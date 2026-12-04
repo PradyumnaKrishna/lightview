@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/health.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
@@ -15,7 +16,6 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import 'health_text.dart';
 
 /// Hidden files are counted, never named.
 class GonePage extends ConsumerStatefulWidget {
@@ -34,12 +34,12 @@ class _GonePageState extends ConsumerState<GonePage> {
   void _toggle(int id) => setState(() => _selected.contains(id) ? _selected.remove(id) : _selected.add(id));
 
   Future<void> _delete() async {
-    final n = _selected.length;
+    final l10n = context.l10n;
     final sure = await confirm(
       context,
-      title: 'Delete $n file${n == 1 ? '' : 's'} from this phone?',
-      message: 'Their previews and details go too. Drive isn\'t changed. If one comes back to Drive, it\'s read again.',
-      action: 'Delete',
+      title: l10n.healthGoneDeleteTitle(_selected.length),
+      message: l10n.healthGoneDeleteMessage,
+      action: l10n.commonDelete,
       destructive: true,
     );
     if (!sure || !mounted) return;
@@ -53,11 +53,11 @@ class _GonePageState extends ConsumerState<GonePage> {
     switch (result.outcome) {
       case GoneDeletionOutcome.deleted:
         setState(_selected.clear);
-        showToast(context, 'Deleted ${result.deleted} file${result.deleted == 1 ? '' : 's'}');
+        showToast(context, l10n.healthGoneDeleted(result.deleted));
       case GoneDeletionOutcome.walkRunning:
-        showToast(context, 'Not while Drive is being checked. Try again after.', kind: ToastKind.error);
+        showToast(context, l10n.healthGoneWalkRunning, kind: ToastKind.error);
       case GoneDeletionOutcome.sweepHeld:
-        showToast(context, 'Answer the missing files in Library health first', kind: ToastKind.error);
+        showToast(context, l10n.healthGoneSweepHeld, kind: ToastKind.error);
     }
   }
 
@@ -67,16 +67,21 @@ class _GonePageState extends ConsumerState<GonePage> {
     final gone = ref.watch(goneProvider(folderId));
     final folder = ref.watch(libraryFoldersProvider).value?.where((f) => f.id == folderId).firstOrNull;
     final selecting = _selected.isNotEmpty;
+    final l10n = context.l10n;
     return PopScope(
       canPop: !selecting,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) setState(_selected.clear);
       },
       child: PageScaffold(
-        title: selecting ? '${_selected.length} selected' : 'Gone from Drive',
+        title: selecting ? l10n.healthSelected(_selected.length) : l10n.healthGoneTitle,
         actions: [
           if (selecting)
-            IconButton(icon: const Icon(Icons.delete_outline), tooltip: 'Delete from this phone', onPressed: _delete),
+            IconButton(
+              icon: const Icon(Icons.delete_outline),
+              tooltip: l10n.healthGoneDeleteTooltip,
+              onPressed: _delete,
+            ),
         ],
         body: AsyncBody(
           values: [gone],
@@ -84,17 +89,13 @@ class _GonePageState extends ConsumerState<GonePage> {
           builder: (context) {
             final (:files, :hidden) = gone.requireValue;
             if (files.isEmpty && hidden == 0) {
-              return const StateView.empty(icon: Icons.check_circle_outline, title: 'Nothing gone');
+              return StateView.empty(icon: Icons.check_circle_outline, title: l10n.healthNothingGone);
             }
             return ListView(
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(Space.l, Space.l, Space.l, 0),
-                  child: Text(
-                    'Hidden on this phone. They come back if Drive has them again, or are deleted from this phone '
-                    'after 30 days. Touch and hold to delete them now.',
-                    style: context.textStyles.muted,
-                  ),
+                  child: Text(l10n.healthGoneExplanation, style: context.textStyles.muted),
                 ),
                 if (folder != null) GroupTitle(folder.name, divider: false),
                 for (final f in files)
@@ -106,13 +107,16 @@ class _GonePageState extends ConsumerState<GonePage> {
                         : Icons.radio_button_unchecked,
                     iconColor: _selected.contains(f.id) ? context.palette.accent : null,
                     title: f.name,
-                    subtitle:
-                        '${f.folder.isEmpty ? '' : '${f.folder} · '}${formatBytes(f.bytes)} · ${formatWhen(f.since)}',
+                    subtitle: [
+                      if (f.folder.isNotEmpty) f.folder,
+                      formatBytes(l10n, f.bytes),
+                      formatWhen(l10n, f.since),
+                    ].join(' · '),
                     selected: _selected.contains(f.id),
                     onTap: selecting ? () => _toggle(f.id) : null,
                     onLongPress: () => _toggle(f.id),
                   ),
-                if (hidden > 0) ListRow(icon: Icons.visibility_off_outlined, title: hiddenItemsText(hidden)),
+                if (hidden > 0) ListRow(icon: Icons.visibility_off_outlined, title: l10n.healthHiddenItems(hidden)),
               ],
             );
           },

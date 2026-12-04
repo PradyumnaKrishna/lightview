@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../infrastructure/engine/clients.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
@@ -47,34 +48,36 @@ bool isPassphrase(String text) {
 Future<bool> makePassphrase(BuildContext context, {required DeviceClient device, required BackupClient backup}) async {
   final passphrase = await backup.newPassphrase();
   if (!context.mounted) return false;
+  final l10n = context.l10n;
   final keep = await _showSecret(
     context,
     device,
     passphrase,
-    title: 'Your new recovery key',
-    message: 'Save it somewhere safe, like a password manager.',
+    title: l10n.backupKeyNewTitle,
+    message: l10n.backupKeySaveSafe,
     cancellable: true,
   );
-  if (!keep || !await unlockedToKeep(device, 'Keep your recovery key')) return false;
+  if (!keep || !await unlockedToKeep(device, l10n.backupKeyKeepReason)) return false;
   if (!await backup.setPassphrase() && context.mounted) {
-    await tell(
-      context,
-      title: 'Keep your copy',
-      message: 'This device couldn\'t keep your new recovery key to show again.',
-    );
+    await tell(context, title: l10n.backupKeyKeepCopyTitle, message: l10n.backupKeyKeepCopyMessage);
   }
   return true;
 }
 
-/// Shows the kept [passphrase], out of screenshots, until the user taps Got it; [title]
-/// and [message] for a key the engine has just changed.
 Future<void> showPassphrase(
   BuildContext context, {
   required DeviceClient device,
   required String passphrase,
-  String title = 'Your recovery key',
+  String? title,
   String? message,
-}) => _showSecret(context, device, passphrase, title: title, message: message, cancellable: false);
+}) => _showSecret(
+  context,
+  device,
+  passphrase,
+  title: title ?? context.l10n.backupKeyTitle,
+  message: message,
+  cancellable: false,
+);
 
 Future<bool> _showSecret(
   BuildContext context,
@@ -109,7 +112,7 @@ Future<bool> _showSecret(
                   onPressed: () => Navigator.pop(context, false),
                   child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
                 ),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Got it')),
+              FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.l10n.backupKeyGotIt)),
             ],
           ),
         ) ??
@@ -133,18 +136,18 @@ Future<String?> askPassphrase(
     if (!context.mounted) return null;
     return await askText(
       context,
-      title: 'Enter your recovery key',
+      title: context.l10n.backupKeyEnterTitle,
       message: message,
       error: error,
       action: action,
-      label: 'Recovery key',
+      label: context.l10n.backupKeyLabel,
       // A text keyboard that keeps the passphrase out of its suggestions and learning.
       keyboardType: TextInputType.visiblePassword,
       private: true,
       textCapitalization: TextCapitalization.characters,
       inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9A-Za-z -]')), _UpperCase()],
       valid: isPassphrase,
-      extra: onForgot == null ? null : ('Forgot recovery key?', onForgot),
+      extra: onForgot == null ? null : (context.l10n.backupKeyForgot, onForgot),
     );
   } finally {
     await device.setSecureScreen(on: false);
@@ -177,7 +180,7 @@ class PassphraseBlock extends StatelessWidget {
         borderRadius: shape,
         onTap: () async {
           await device.copySecret(passphrase);
-          if (context.mounted) showToast(context, 'Copied', kind: ToastKind.success);
+          if (context.mounted) showToast(context, context.l10n.backupKeyCopied, kind: ToastKind.success);
         },
         child: Padding(
           padding: const EdgeInsets.all(Space.l),
@@ -190,7 +193,7 @@ class PassphraseBlock extends StatelessWidget {
                 spacing: Space.xs,
                 children: [
                   Icon(Icons.copy, size: IconSizes.small, color: palette.muted),
-                  Text('Tap to copy', style: text.labelMedium?.copyWith(color: palette.muted)),
+                  Text(context.l10n.backupKeyTapToCopy, style: text.labelMedium?.copyWith(color: palette.muted)),
                 ],
               ),
             ],

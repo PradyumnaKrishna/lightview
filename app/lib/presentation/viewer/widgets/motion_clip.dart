@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../../ui/components/progress_line.dart';
 import '../../../ui/components/spinner.dart';
 import '../../../ui/palette.dart';
@@ -75,7 +77,7 @@ class _MotionClipState extends State<MotionClip> {
             if (!value.isInitialized || value.isBuffering)
               Center(
                 child: Semantics(
-                  label: 'Loading motion',
+                  label: context.l10n.viewerLoadingMotion,
                   child: Spinner(size: IconSizes.regular, color: palette.onMedia),
                 ),
               ),

@@ -3,13 +3,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/people.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/viewer_providers.dart';
 import '../../../ui/face_avatar.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
 import '../../people/faces.dart';
-import '../../people/people_text.dart';
 import 'details_people.dart';
 
 /// Keyed by item, so paging folds the faces at the back again.
@@ -62,7 +62,7 @@ class _FacesSheetState extends ConsumerState<FacesSheet> {
                   face: f.face,
                   size: faceTileSize,
                   caption: f.name,
-                  label: notNamedYet,
+                  label: context.l10n.peopleNotNamedYet,
                   mark: f.name == null ? FaceMark.unknown : FaceMark.none,
                   selected: f.face.key == selected,
                   onTap: () => widget.onFace(f),
@@ -79,13 +79,13 @@ class _FacesSheetState extends ConsumerState<FacesSheet> {
           padding: const EdgeInsets.only(left: Space.l, right: Space.s),
           child: Row(
             children: [
-              Expanded(child: Text('Faces', style: text.titleLarge)),
-              TextButton(onPressed: widget.onDone, child: const Text('Done')),
+              Expanded(child: Text(context.l10n.viewerFaces, style: text.titleLarge)),
+              TextButton(onPressed: widget.onDone, child: Text(context.l10n.peopleDone)),
             ],
           ),
         ),
-        if (named.isNotEmpty) section('IN THIS PHOTO · ${named.length}', named),
-        if (unnamed.isNotEmpty) section('NOT NAMED YET · ${unnamed.length}', unnamed),
+        if (named.isNotEmpty) section(context.l10n.viewerInThisPhoto(named.length), named),
+        if (unnamed.isNotEmpty) section(context.l10n.viewerNotNamedYet(unnamed.length), unnamed),
         if (folded) _AtTheBack(faces: back, onTap: () => setState(() => _expanded = true)),
         const SizedBox(height: Space.l),
       ],
@@ -140,10 +140,7 @@ class _AtTheBack extends StatelessWidget {
                     ),
                   ),
                   Expanded(
-                    child: Text(
-                      n == 1 ? '1 small face at the back' : '$n small faces at the back',
-                      style: Theme.of(context).textTheme.bodyLarge,
-                    ),
+                    child: Text(context.l10n.viewerFacesAtBack(n), style: Theme.of(context).textTheme.bodyLarge),
                   ),
                   Icon(Icons.chevron_right, color: context.palette.muted),
                 ],

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/library_index.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/scope.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
@@ -132,7 +133,7 @@ class _TileRow extends ConsumerWidget {
           dimension: layout.tileExtent,
           child: item == null
               ? Semantics(
-                  label: 'Loading',
+                  label: context.l10n.commonLoading,
                   child: ColoredBox(color: context.palette.placeholder),
                 )
               : _FadeIn(

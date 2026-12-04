@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
@@ -17,15 +18,14 @@ import 'sync_join.dart';
 
 /// The Backup level picked is kept only once sync is on.
 Future<bool?> turnSyncOn(BuildContext context, WidgetRef ref) async {
-  if (!await unlocked(ref.read(deviceClientProvider), 'Sync your collections') ||
+  final l10n = context.l10n;
+  if (!await unlocked(ref.read(deviceClientProvider), l10n.syncUnlockReason) ||
       !context.mounted ||
       !await confirm(
         context,
-        title: 'Sync your collections?',
-        message:
-            'Albums, favorites, archive and hidden are kept encrypted in your Drive and stay the same on all your '
-            'devices. Photos aren\'t uploaded.',
-        action: 'Turn on',
+        title: l10n.syncTurnOnTitle,
+        message: l10n.syncTurnOnMessage,
+        action: l10n.commonTurnOn,
       ) ||
       !context.mounted) {
     return null;
@@ -42,9 +42,9 @@ Future<bool?> turnSyncOn(BuildContext context, WidgetRef ref) async {
 Future<bool?> turnSyncOff(BuildContext context, WidgetRef ref) async {
   if (!await confirm(
         context,
-        title: 'Turn off sync here?',
-        message: 'Collections stay here and in Drive.',
-        action: 'Turn off',
+        title: context.l10n.syncTurnOffTitle,
+        message: context.l10n.syncTurnOffMessage,
+        action: context.l10n.syncTurnOffAction,
       ) ||
       !context.mounted) {
     return null;
@@ -60,7 +60,7 @@ Future<bool?> joinLibrary(BuildContext context, WidgetRef ref) async {
   if (!context.mounted) return joined == Joined.on ? true : null;
   switch (joined) {
     case Joined.on:
-      showToast(context, 'Sync is on');
+      showToast(context, context.l10n.syncIsOn);
       await _offerKnownPassphrase(context, ref);
       return true;
     case Joined.forgot:
@@ -73,9 +73,9 @@ Future<bool?> joinLibrary(BuildContext context, WidgetRef ref) async {
 Future<bool?> forgotRecoveryKey(BuildContext context, WidgetRef ref) async {
   if (!await confirm(
         context,
-        title: 'Forgot your recovery key?',
-        message: 'It can\'t be recovered. Delete Light View data in Drive to start again with a new key.',
-        action: 'Continue',
+        title: context.l10n.syncForgotTitle,
+        message: context.l10n.syncForgotMessage,
+        action: context.l10n.commonContinue,
       ) ||
       !context.mounted ||
       !await deleteDriveData(context, ref)) {
@@ -84,9 +84,9 @@ Future<bool?> forgotRecoveryKey(BuildContext context, WidgetRef ref) async {
   if (!context.mounted ||
       !await confirm(
         context,
-        title: 'Turn on sync again?',
-        message: 'A new recovery key will be made. Sync starts again once the old data is deleted.',
-        action: 'Turn on',
+        title: context.l10n.syncTurnOnAgainTitle,
+        message: context.l10n.syncTurnOnAgainMessage,
+        action: context.l10n.commonTurnOn,
       ) ||
       !context.mounted ||
       !await makePassphrase(context, device: ref.read(deviceClientProvider), backup: ref.read(backupClientProvider)) ||
@@ -97,15 +97,14 @@ Future<bool?> forgotRecoveryKey(BuildContext context, WidgetRef ref) async {
 }
 
 Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
-  if (!await unlocked(ref.read(deviceClientProvider), 'Delete Light View data in Drive') ||
+  final l10n = context.l10n;
+  if (!await unlocked(ref.read(deviceClientProvider), l10n.syncDeleteReason) ||
       !context.mounted ||
       !await confirm(
         context,
-        title: 'Delete Light View data in Drive?',
-        message:
-            'Deletes synced collections and backups in Drive and turns off sync here. Collections on this device '
-            'stay.',
-        action: 'Delete',
+        title: l10n.syncDeleteTitle,
+        message: l10n.syncDeleteMessage,
+        action: l10n.commonDelete,
         destructive: true,
       )) {
     return false;
@@ -119,7 +118,7 @@ Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {
     case DeleteDriveDataCancelled():
       return false;
     case DeleteDriveDataFailed(:final problem):
-      await tell(context, title: 'Couldn\'t delete', message: syncProblemText(problem));
+      await tell(context, title: l10n.syncCouldntDelete, message: syncProblemText(l10n, problem));
       return false;
   }
 }
@@ -129,9 +128,9 @@ Future<void> _offerKnownPassphrase(BuildContext context, WidgetRef ref) async {
   if (await backup.passphraseKnown() || !context.mounted) return;
   if (await confirm(
         context,
-        title: 'Make a new recovery key?',
-        message: 'This device can\'t show the current one. Your other devices will ask for the new key.',
-        action: 'Make a new recovery key',
+        title: context.l10n.syncMakeNewKeyTitle,
+        message: context.l10n.syncMakeNewKeyMessage,
+        action: context.l10n.backupKeyMakeNew,
       ) &&
       context.mounted) {
     await makePassphrase(context, device: ref.read(deviceClientProvider), backup: backup);

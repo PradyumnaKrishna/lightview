@@ -1,30 +1,33 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import '../../domain/models/smart_features.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
-
-({String title, String source}) featureText(Feature f) => switch (f) {
-  Feature.people => (title: 'People', source: 'InsightFace\'s release on GitHub'),
-  Feature.photoSearch => (title: 'Photo search', source: 'Hugging Face'),
-};
 
 double fractionDone(int left, int of) => of > 0 ? ((of - left) / of).clamp(0.0, 1.0) : 0;
 
-String analysisTitle(SmartFeature f) => switch (f.feature) {
-  Feature.people when f.firstPassDone => 'Looking closer',
-  Feature.people => 'Finding faces',
-  Feature.photoSearch => 'Indexing photos',
+String _analysisKind(SmartFeature f) => switch (f.feature) {
+  Feature.people when f.firstPassDone => 'lookingCloser',
+  Feature.people => 'findingFaces',
+  Feature.photoSearch => 'indexingPhotos',
 };
 
-String analysisLine(SmartFeature f) => '${analysisTitle(f)} · ${percentText(fractionDone(f.left, f.total))}';
+String analysisTitle(AppLocalizations l10n, SmartFeature f) => l10n.smartFeaturesAnalysis(_analysisKind(f));
 
-String percentText(double fraction) => '${(fraction * 100).floor()}%';
+String analysisLine(AppLocalizations l10n, SmartFeature f, {bool inline = false}) {
+  final kind = _analysisKind(f);
+  final title = inline ? l10n.smartFeaturesAnalysisInline(kind) : l10n.smartFeaturesAnalysis(kind);
+  return '$title · ${percentText(l10n, fractionDone(f.left, f.total))}';
+}
 
-/// Why [f]'s download of [bytes] failed, for the user; [title] names what was downloaded,
-/// when it isn't the feature itself.
-String failureText(Feature f, DownloadFailure failure, int bytes, {String? title}) => switch (failure) {
-  DownloadFailure.noSpace => 'Not enough space: ${title ?? featureText(f).title} needs ${formatBytes(bytes)}.',
-  DownloadFailure.mismatch => 'The download didn\'t match the expected file. Nothing was installed.',
-  DownloadFailure.unreachable => 'Couldn\'t reach ${featureText(f).source}. Check the connection and try again.',
-  DownloadFailure.hostRefused =>
-    'The download was sent somewhere Light View doesn\'t download from. Nothing was installed.',
-};
+String percentText(AppLocalizations l10n, double fraction) => l10n.smartFeaturesPercent((fraction * 100).floor());
+
+String failureText(AppLocalizations l10n, Feature f, DownloadFailure failure, int bytes, {String? title}) =>
+    switch (failure) {
+      DownloadFailure.noSpace => l10n.smartFeaturesNoSpace(
+        title ?? l10n.smartFeaturesName(f.name),
+        formatBytes(l10n, bytes),
+      ),
+      DownloadFailure.mismatch => l10n.smartFeaturesMismatch,
+      DownloadFailure.unreachable => l10n.smartFeaturesUnreachable(l10n.smartFeaturesSource(f.name)),
+      DownloadFailure.hostRefused => l10n.smartFeaturesHostRefused,
+    };

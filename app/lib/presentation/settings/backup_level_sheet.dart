@@ -2,10 +2,10 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/models/backup.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/switch_row.dart';
 import '../../ui/format.dart';
-import 'backup_text.dart';
 
 class BackupLevelSheet extends StatefulWidget {
   const BackupLevelSheet({super.key, required this.sizes});
@@ -29,14 +29,14 @@ class _BackupLevelSheetState extends State<BackupLevelSheet> {
         SwitchRow(
           value: _encrypt,
           onChanged: (on) => setState(() => _encrypt = on),
-          title: 'Encrypt with your recovery key',
-          subtitle: 'Without it, anyone with the file can see hidden items.',
+          title: context.l10n.backupEncrypt,
+          subtitle: context.l10n.backupEncryptSubtitle,
         ),
         const Divider(),
         for (final level in BackupLevel.values)
           ListRow(
-            title: backupLevelName(level),
-            subtitle: _levelDetail(level, widget.sizes[level] ?? 0),
+            title: context.l10n.backupLevelName(level.name),
+            subtitle: _levelDetail(context.l10n, level, widget.sizes[level] ?? 0),
             onTap: () => Navigator.pop(context, (level: level, encrypt: _encrypt)),
           ),
       ],
@@ -44,7 +44,7 @@ class _BackupLevelSheetState extends State<BackupLevelSheet> {
   );
 }
 
-String _levelDetail(BackupLevel l, int bytes) => switch (l) {
-  BackupLevel.data => 'Albums, favorites, archive and hidden · ${formatBytes(bytes)}',
-  BackupLevel.details || BackupLevel.complete => 'About ${formatBytes(bytes)}',
+String _levelDetail(AppLocalizations l10n, BackupLevel l, int bytes) => switch (l) {
+  BackupLevel.data => l10n.backupLevelDataDetail(formatBytes(l10n, bytes)),
+  BackupLevel.details || BackupLevel.complete => l10n.backupAbout(formatBytes(l10n, bytes)),
 };

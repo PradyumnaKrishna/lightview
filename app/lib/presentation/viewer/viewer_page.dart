@@ -12,6 +12,7 @@ import '../../domain/models/media_item.dart';
 import '../../domain/models/people.dart';
 import '../../domain/models/scope.dart';
 import '../../infrastructure/engine/clients.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/viewer_providers.dart';
 import '../../ui/components/state_view.dart';
@@ -19,7 +20,7 @@ import '../../ui/components/toast.dart';
 import '../../ui/image_cache.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../choices/choice_text.dart';
+import '../choices/choice_actions.dart';
 import '../people/people_actions.dart';
 import 'details/details_panel.dart';
 import 'viewer_state.dart';
@@ -93,6 +94,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   /// there, after the viewer has gone.
   late OverlayState _overlay;
 
+  /// The wording for [_overlay]'s toasts, read while mounted for the same reason.
+  late AppLocalizations _l10n;
+
   @override
   void initState() {
     super.initState();
@@ -103,6 +107,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _overlay = Overlay.of(context, rootOverlay: true);
+    _l10n = context.l10n;
     final route = ModalRoute.of(context) as ModalRoute<void>?;
     if (route == _route) return;
     _route?.animation?.removeStatusListener(_onRouteStatus);
@@ -123,7 +128,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
           .then(
             (r) => r.changed,
             onError: (Object _) {
-              if (_overlay.mounted) showToastOver(_overlay, 'Couldn\'t save your changes', kind: ToastKind.error);
+              if (_overlay.mounted) showToastOver(_overlay, _l10n.viewerSaveFailed, kind: ToastKind.error);
               return <String>{};
             },
           );
@@ -156,14 +161,14 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
       };
 
   void _mark(MediaItem item, Mark mark, {required bool on}) {
-    // Nothing keys a choice until its details are read.
-    if (!item.isMarkable) return showToast(context, notReadyText(1));
+    final l10n = context.l10n;
+    if (!item.isMarkable) return showToast(context, l10n.choicesNotReady(1));
     setState(() => _pending[(item.id, mark)] = on);
     showToast(
       context,
-      markedText(mark, on: on, count: 1),
+      markedText(l10n, mark, on: on, count: 1),
       kind: ToastKind.success,
-      action: ('Undo', () => _undo(item, mark, on: on)),
+      action: (l10n.commonUndo, () => _undo(item, mark, on: on)),
     );
   }
 
@@ -376,7 +381,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
           itemBuilder: (context, n) => Consumer(
             builder: (context, ref, _) {
               final item = _itemAt(n, ref);
-              if (item == null) return Semantics(label: 'Loading', child: const SizedBox.expand());
+              if (item == null) return Semantics(label: context.l10n.commonLoading, child: const SizedBox.expand());
               return AssetPage(
                 key: ValueKey(item.id),
                 item: item,

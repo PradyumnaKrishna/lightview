@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/scope.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/selection_provider.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/floating_icon_button.dart';
@@ -14,11 +15,6 @@ class HomeShell extends ConsumerWidget {
   const HomeShell({super.key, required this.shell});
 
   final StatefulNavigationShell shell;
-
-  static const destinations = <NavDestination>[
-    (icon: Icons.photo_outlined, label: 'Photos'),
-    (icon: Icons.photo_library_outlined, label: 'Library'),
-  ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -58,13 +54,16 @@ class HomeShell extends ConsumerWidget {
                 spacing: Space.s,
                 children: [
                   NavPill(
-                    destinations: destinations,
+                    destinations: [
+                      (icon: Icons.photo_outlined, label: context.l10n.shellPhotos),
+                      (icon: Icons.photo_library_outlined, label: context.l10n.shellLibrary),
+                    ],
                     selected: shell.currentIndex,
                     onSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
                   ),
                   FloatingIconButton(
                     icon: Icons.search,
-                    tooltip: 'Search',
+                    tooltip: context.l10n.shellSearch,
                     size: NavPill.height,
                     onPressed: () => context.push(Routes.search),
                   ),

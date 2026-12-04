@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
@@ -11,7 +12,6 @@ import '../../ui/components/app_button.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/components/section_header.dart';
 import '../../ui/components/state_view.dart';
-import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
@@ -20,7 +20,6 @@ import '../smart_features/smart_features_text.dart';
 import 'faces.dart';
 import 'people_actions.dart';
 import 'people_gate.dart';
-import 'people_text.dart';
 import 'person_picker.dart';
 
 class PeoplePage extends ConsumerWidget {
@@ -33,14 +32,14 @@ class PeoplePage extends ConsumerWidget {
     void open(Person p) => context.push(Routes.person(p.id));
     return Scaffold(
       appBar: AppBar(
-        title: Text(all ? 'All people' : 'People'),
+        title: Text(all ? context.l10n.peopleAllTitle : context.l10n.peopleTitle),
         actions: [
           if (!all)
             PopupMenuButton<String>(
               onSelected: context.push,
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: Routes.hidePeople, child: Text('Hide people')),
-                PopupMenuItem(value: Routes.mergePeople, child: Text('Merge people')),
+              itemBuilder: (_) => [
+                PopupMenuItem(value: Routes.hidePeople, child: Text(context.l10n.peopleHidePeople)),
+                PopupMenuItem(value: Routes.mergePeople, child: Text(context.l10n.peopleMergePeople)),
               ],
             ),
         ],
@@ -49,14 +48,14 @@ class PeoplePage extends ConsumerWidget {
         builder: (context, _) {
           final shown = ref.watch(visiblePeopleProvider) ?? const <Person>[];
           if (shown.isEmpty) {
-            return const Column(
+            return Column(
               children: [
-                _Finding(),
+                const _Finding(),
                 Expanded(
                   child: StateView.empty(
                     icon: Icons.people_outline,
-                    title: 'No people yet',
-                    message: 'Faces show here as they\'re found. You can keep using Light View.',
+                    title: context.l10n.peopleNoPeopleYet,
+                    message: context.l10n.peopleNoPeopleYetMessage,
                   ),
                 ),
               ],
@@ -73,17 +72,23 @@ class PeoplePage extends ConsumerWidget {
           return CustomScrollView(
             slivers: [
               if (all)
-                FaceGrid(items: shown, face: (p) => p.cover, caption: (p) => p.name, label: notNamedYet, onTap: open)
+                FaceGrid(
+                  items: shown,
+                  face: (p) => p.cover,
+                  caption: (p) => p.name,
+                  label: context.l10n.peopleNotNamedYet,
+                  onTap: open,
+                )
               else ...[
                 const SliverToBoxAdapter(child: _Finding()),
                 if (named.isNotEmpty) FaceGrid(items: named, face: (p) => p.cover, caption: (p) => p.name, onTap: open),
                 const SliverToBoxAdapter(child: _ReviewAll()),
                 if (strangers.isNotEmpty) ...[
-                  const SliverToBoxAdapter(child: SectionHeader('Do you know them?')),
+                  SliverToBoxAdapter(child: SectionHeader(context.l10n.peopleDoYouKnowThem)),
                   FaceGrid(
                     items: strangers,
                     face: (p) => p.cover,
-                    label: notNamedYet,
+                    label: context.l10n.peopleNotNamedYet,
                     onTap: (p) => _whoIs(context, p),
                   ),
                 ],
@@ -93,7 +98,7 @@ class PeoplePage extends ConsumerWidget {
                       child: AppButton(
                         emphasis: ButtonEmphasis.plain,
                         onPressed: () => context.push(Routes.allPeople),
-                        label: 'View all (${formatCount(shown.length)})',
+                        label: context.l10n.peopleViewAll(shown.length),
                       ),
                     ),
                   ),
@@ -132,7 +137,7 @@ class _ReviewAll extends ConsumerWidget {
         child: AppButton(
           emphasis: ButtonEmphasis.secondary,
           onPressed: () => context.push(Routes.reviewAll),
-          label: 'Review all · ${count == 1 ? '1 question' : '${formatCount(count)} questions'}',
+          label: context.l10n.peopleReviewAll(count),
         ),
       ),
     );
@@ -148,7 +153,7 @@ class _Finding extends ConsumerWidget {
     if (people == null || people.left == 0) return const SizedBox.shrink();
     final wait = ref.watch(analysisStageProvider)?.waiting;
     final text = Theme.of(context).textTheme;
-    // Flat and as rounded as Library's tiles, the page's grey step alone setting it apart.
+    final l10n = context.l10n;
     return Card(
       color: context.palette.surface,
       elevation: 0,
@@ -163,12 +168,12 @@ class _Finding extends ConsumerWidget {
             Row(
               spacing: Space.l,
               children: [
-                Expanded(child: Text(analysisTitle(people), style: text.titleMedium)),
-                Text(percentText(fractionDone(people.left, people.total)), style: text.bodyMedium),
+                Expanded(child: Text(analysisTitle(l10n, people), style: text.titleMedium)),
+                Text(percentText(l10n, fractionDone(people.left, people.total)), style: text.bodyMedium),
               ],
             ),
             ProgressLine(value: people.total > 0 ? fractionDone(people.left, people.total) : null),
-            if (wait != null) Text(stageWaitText(wait), style: context.textStyles.muted),
+            if (wait != null) Text(stageWaitText(l10n, wait), style: context.textStyles.muted),
           ],
         ),
       ),

@@ -10,6 +10,7 @@ import 'package:light_view/domain/models/mark.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/settings.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
+import 'package:light_view/l10n/l10n.dart';
 import 'package:light_view/presentation/timeline/timeline_view.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/providers/engine_providers.dart';
@@ -31,7 +32,9 @@ void main() {
       overrides: fakeEngineOverrides(engine),
       child: MaterialApp(
         theme: appTheme(Brightness.light),
-        home: const Scaffold(body: TimelineView()),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: const Scaffold(body: TimelineView(emptyTitle: 'No photos yet')),
       ),
     ),
   );

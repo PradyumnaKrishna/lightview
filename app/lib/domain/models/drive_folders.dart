@@ -33,8 +33,7 @@ sealed class Browse {
   const Browse();
 }
 
-/// Folder [id], named [name] as Drive shows it (crypt names decrypted), holds
-/// [folders]: add it, or open one of them.
+/// Where browsing starts, [name] is empty when the engine doesn't know it (My Drive, a pasted link's folder).
 final class BrowseAt extends Browse {
   const BrowseAt(this.id, this.name, this.folders);
   final String id;

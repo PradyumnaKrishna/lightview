@@ -1,0 +1,2852 @@
+{
+  "@@locale": "en",
+  "appTitle": "Light View",
+  "@appTitle": {
+    "description": "The app's name, as the task switcher shows it."
+  },
+  "commonLoadFailed": "Couldn't load this",
+  "@commonLoadFailed": {
+    "description": "A page's error title, above the engine's reason."
+  },
+  "commonTryAgain": "Try again",
+  "commonNotNow": "Can't right now: signed out or offline",
+  "@commonNotNow": {
+    "description": "An action that needs Drive, refused while signed out or offline."
+  },
+  "formatSize": "{size} {unit, select, kb{KB} mb{MB} gb{GB} tb{TB} other{B}}",
+  "@formatSize": {
+    "description": "A size in decimal units: \"48.2 MB\". The size is already formatted.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
+  "formatDayRange": "{first} – {last}",
+  "@formatDayRange": {
+    "description": "Two days, the first without its year when both are in the same year: \"30 Oct – 31 Oct 2026\".",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
+  },
+  "formatWhenToday": "today {time}",
+  "@formatWhenToday": {
+    "description": "A moment today, inside a sentence: \"today 09:12\".",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "formatWhenYesterday": "yesterday {time}",
+  "@formatWhenYesterday": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "formatWhenTomorrow": "tomorrow {time}",
+  "@formatWhenTomorrow": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "formatWhenOther": "{day} {time}",
+  "@formatWhenOther": {
+    "description": "A moment on another day: \"3 Nov 18:40\".",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleNotNamedYet": "Not named yet",
+  "@peopleNotNamedYet": {
+    "description": "What stands for a person nobody named, where a name would show."
+  },
+  "peopleNotFound": "Couldn't find this person",
+  "foldersSignInTitle": "Sign in to Google Drive to see your photos",
+  "foldersSignInMessage": "Light View only reads your photos in Drive; it never changes your files.",
+  "commonUndo": "Undo",
+  "choicesStop": "Stop",
+  "@choicesStop": {
+    "description": "A toast's action that stops a share or save under way."
+  },
+  "choicesAddedToFavorites": "{count, plural, =1{Added to favorites} other{Added {count} to favorites}}",
+  "@choicesAddedToFavorites": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesRemovedFromFavorites": "{count, plural, =1{Removed from favorites} other{Removed {count} from favorites}}",
+  "@choicesRemovedFromFavorites": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesArchived": "{count, plural, =1{Archived} other{Archived {count}}}",
+  "@choicesArchived": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesUnarchived": "{count, plural, =1{Unarchived} other{Unarchived {count}}}",
+  "@choicesUnarchived": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesMovedToHidden": "{count, plural, =1{Moved to Hidden} other{Moved {count} to Hidden}}",
+  "@choicesMovedToHidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesRemovedFromHidden": "{count, plural, =1{Removed from Hidden} other{Removed {count} from Hidden}}",
+  "@choicesRemovedFromHidden": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesNotReady": "{count, plural, =1{This item is still being indexed; try again soon} other{{count} items are still being indexed; try again soon}}",
+  "@choicesNotReady": {
+    "description": "Items whose details aren't read yet have nothing to key a choice by.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesDoneNotReady": "{done}; {count, plural, =1{this item is still being indexed; try again soon} other{{count} items are still being indexed; try again soon}}",
+  "@choicesDoneNotReady": {
+    "description": "What was done, then the items left as they were because their details aren't read yet.",
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "commonNewAlbum": "New album",
+  "commonCreate": "Create",
+  "choicesAddedToAlbum": "{count, plural, =1{Added to {album}} other{Added {count} to {album}}}",
+  "@choicesAddedToAlbum": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "album": {
+        "type": "String"
+      }
+    }
+  },
+  "choicesRemovedFromAlbum": "{count, plural, =1{Removed from the album} other{Removed {count} from the album}}",
+  "@choicesRemovedFromAlbum": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesSharePreviews": "{count, plural, =1{Share preview} other{Share previews}}",
+  "@choicesSharePreviews": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesSharePreviewsDetail": "The copy on this phone, at once",
+  "choicesShareOriginals": "{count, plural, =1{Share original} other{Share originals}}",
+  "@choicesShareOriginals": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesShareOriginalsDetail": "Full quality, downloaded first",
+  "choicesShareOriginalsDetailSize": "Full quality, {size} downloaded first",
+  "@choicesShareOriginalsDetailSize": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "choicesPreparing": "{action, select, save{{count, plural, =1{Saving the original…} other{Saving {count} files…}}} other{{count, plural, =1{Sharing the original…} other{Sharing {count} files…}}}}",
+  "@choicesPreparing": {
+    "description": "Said as a save or share starts, before the file or the share sheet appears.",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesExporting": "{action, select, save{Saving} other{Sharing}} · {bytes} of {total}",
+  "@choicesExporting": {
+    "description": "One file's save or share under way: \"Sharing · 12 MB of 40 MB\".",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      },
+      "bytes": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "choicesExportingOf": "{action, select, save{Saving} other{Sharing}} {file} of {files} · {bytes} of {total}",
+  "@choicesExportingOf": {
+    "description": "Several files' save or share under way: \"Sharing 2 of 3 · 12 MB of 40 MB\".",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      },
+      "file": {
+        "type": "int"
+      },
+      "files": {
+        "type": "int"
+      },
+      "bytes": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "choicesSaved": "{count, plural, =1{Saved to Downloads/Light View} other{Saved {count} to Downloads/Light View}}",
+  "@choicesSaved": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "choicesNotSaved": "{count, plural, =1{Not saved} other{{count} not saved}}: {reason}",
+  "@choicesNotSaved": {
+    "description": "What a save left out, by the reason most of them share: \"2 not saved: can't reach Drive\".",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "choicesSavedSome": "{saved}; {count, plural, =1{not saved} other{{count} not saved}}: {reason}",
+  "@choicesSavedSome": {
+    "description": "What a save did, then what it left out.",
+    "placeholders": {
+      "saved": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "choicesNotShared": "{count, plural, =1{Not shared} other{{count} not shared}}: {reason}",
+  "@choicesNotShared": {
+    "description": "What a share left out; the share sheet itself says what went.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "choicesNotExportedReason": "{reason, select, hidden{hidden items stay in the app} gone{no longer in the library} waitingForWifi{mobile data is set to download nothing} noPreview{no preview on the phone yet} offline{can't reach Drive} signedOut{signed out of Drive} noPermission{no access to its folder} noSpace{the phone is full} unreadable{the file couldn't be read} other{something went wrong}}",
+  "@choicesNotExportedReason": {
+    "description": "Why a file wasn't saved or shared, inside a sentence.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleThisPerson": "this person",
+  "@peopleThisPerson": {
+    "description": "Stands for a person nobody named, inside a sentence: \"Not this person\"."
+  },
+  "peoplePhotos": "{count, plural, =1{1 photo} other{{count} photos}}",
+  "@peoplePhotos": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "peopleFace": "Face",
+  "@peopleFace": {
+    "description": "What a screen reader says for a face shown without a name, where no person is meant."
+  },
+  "peopleTitle": "People",
+  "peopleAllTitle": "All people",
+  "peopleHidePeople": "Hide people",
+  "peopleMergePeople": "Merge people",
+  "peopleNoPeopleYet": "No people yet",
+  "peopleNoPeopleYetMessage": "Faces show here as they're found. You can keep using Light View.",
+  "peopleDoYouKnowThem": "Do you know them?",
+  "@peopleDoYouKnowThem": {
+    "description": "Heads the groups of faces nobody named that are in many photos."
+  },
+  "peopleViewAll": "View all ({count})",
+  "@peopleViewAll": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "peopleReviewAll": "Review all · {count, plural, =1{1 question} other{{count} questions}}",
+  "@peopleReviewAll": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "peopleIsOff": "People is off",
+  "peopleIsOffMessage": "Turn it on to find the people in your photos, on this phone.",
+  "commonTurnOn": "Turn on",
+  "peopleChooseCover": "Choose cover",
+  "peopleNoFacesForCover": "No faces to choose from",
+  "commonMore": "More",
+  "peopleDone": "Done",
+  "peopleHideHint": "Tap the people you don't want to see",
+  "peopleMergeWith": "Merge {name} with…",
+  "@peopleMergeWith": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleMerge": "Merge",
+  "peopleNoOneElse": "No one else yet",
+  "peoplePickToMerge": "Pick the people who are one person",
+  "peoplePickUpTo": "Pick up to {count}",
+  "@peoplePickUpTo": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "peoplePickedInto": "{count} picked · into {name}",
+  "@peoplePickedInto": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peoplePicked": "{count} picked",
+  "@peoplePicked": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "peopleSuggestFromContacts": "Suggest names from contacts",
+  "peopleFromContacts": "FROM CONTACTS",
+  "peopleBadName": "Names are 1 to 100 characters",
+  "peopleMerged": "Merged",
+  "peopleHidden": "Hidden",
+  "@peopleHidden": {
+    "description": "Said once a person is hidden."
+  },
+  "peopleNotTheirPhotos": "{count, plural, =1{1 photo isn't {name}.} other{{count} photos aren't {name}.}}",
+  "@peopleNotTheirPhotos": {
+    "description": "Asks who is in photos just taken from a person: \"3 photos aren't Asha.\"",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleRemovedPhotos": "Removed {count, plural, =1{1 photo} other{{count} photos}}",
+  "@peopleRemovedPhotos": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "peopleRemoved": "Removed",
+  "@peopleRemoved": {
+    "description": "Said once a face is taken off a photo's people."
+  },
+  "peopleRemovedFrom": "Removed from {name}",
+  "@peopleRemovedFrom": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleNamed": "Named {name}",
+  "@peopleNamed": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleNamedWithPhotos": "Named {name} · {count, plural, =1{1 photo} other{{count} photos}}",
+  "@peopleNamedWithPhotos": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "peopleMovedTo": "Moved to {name}",
+  "@peopleMovedTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleNoPhotos": "No photos",
+  "peopleAddName": "Add a name",
+  "peopleSamePersonMerge": "Same person? Merge",
+  "@peopleSamePersonMerge": {
+    "description": "Under a person suggested while naming someone: picking them merges the two."
+  },
+  "commonHide": "Hide",
+  "peopleReview": "Review",
+  "peopleNameRemoved": "Name removed",
+  "peopleWhoIsThis": "Who is this?",
+  "peopleWhoIsThisInstead": "Who is this instead?",
+  "peopleNow": "Now: {name}",
+  "@peopleNow": {
+    "description": "Who a face is now, while picking someone else.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleSearchOrTypeName": "Search or type a name",
+  "peopleDontKnow": "Don't know",
+  "peopleNewPerson": "New person \"{name}\"",
+  "@peopleNewPerson": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleLooksLike": "Looks like",
+  "@peopleLooksLike": {
+    "description": "Heads the people whose faces look most like the one being named."
+  },
+  "peopleReviewAllTitle": "Review all",
+  "peopleReviewName": "Review {name}",
+  "@peopleReviewName": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleReviewTitle": "Review",
+  "peopleQuestionOf": "{at} of {count}",
+  "@peopleQuestionOf": {
+    "description": "Which question Review is on.",
+    "placeholders": {
+      "at": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "peopleNothingToReview": "Nothing more to review",
+  "peopleSamePersonAs": "Same person as {name}?",
+  "@peopleSamePersonAs": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleSamePerson": "Same person?",
+  "peopleAreThese": "Are these {name}?",
+  "@peopleAreThese": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleAreTheseSamePerson": "Are these the same person?",
+  "peopleAnotherPerson": "Another person · {count, plural, =1{1 photo} other{{count} photos}}",
+  "@peopleAnotherPerson": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "peopleHoldToSelect": "Hold to select the ones that aren't {name}",
+  "@peopleHoldToSelect": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleMarkedNot": "{count} not {name}",
+  "@peopleMarkedNot": {
+    "description": "How many faces are marked as not this person.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleNo": "No",
+  "peopleYes": "Yes",
+  "peopleYesToTheRest": "Yes to the rest",
+  "peopleNot": "Not {name}",
+  "@peopleNot": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleAddedTo": "Added to {name}",
+  "@peopleAddedTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "peopleSkip": "Skip",
+  "viewerSaveFailed": "Couldn't save your changes",
+  "@viewerSaveFailed": {
+    "description": "Marks set in the viewer and applied as it closed didn't go through."
+  },
+  "commonLoading": "Loading",
+  "viewerGone": "This file is no longer in the library",
+  "viewerMegapixels": "{mp} MP",
+  "@viewerMegapixels": {
+    "placeholders": {
+      "mp": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerDimensions": "{width} × {height}",
+  "@viewerDimensions": {
+    "placeholders": {
+      "width": {
+        "type": "int"
+      },
+      "height": {
+        "type": "int"
+      }
+    }
+  },
+  "viewerDimensionsRotated": "{width} × {height} (rotated)",
+  "@viewerDimensionsRotated": {
+    "placeholders": {
+      "width": {
+        "type": "int"
+      },
+      "height": {
+        "type": "int"
+      }
+    }
+  },
+  "viewerTimeZoneUnknown": "Time zone unknown",
+  "viewerUtcOffset": "UTC{offset}",
+  "@viewerUtcOffset": {
+    "description": "A time zone: \"UTC+05:30\".",
+    "placeholders": {
+      "offset": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerDateFromFile": "No date in the file; using the file's date",
+  "viewerDuration": "Duration",
+  "viewerCamera": "Camera",
+  "viewerExposure": "Exposure",
+  "viewerLocation": "Location",
+  "viewerDescription": "Description",
+  "viewerRating": "Rating",
+  "viewerMotionPhoto": "Motion photo",
+  "viewerLivePhoto": "Live Photo",
+  "viewerBurst": "Burst",
+  "viewerUnreadable": "Details could not be read",
+  "viewerUnreadableCause": "{cause, select, headersTooLarge{Its headers are larger than Light View reads} unknownFormat{Light View doesn't know this file's format} other{The file looks damaged}}",
+  "@viewerUnreadableCause": {
+    "placeholders": {
+      "cause": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerFNumber": "f/{value}",
+  "@viewerFNumber": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerExposureTime": "{value} s",
+  "@viewerExposureTime": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerIso": "ISO {value}",
+  "@viewerIso": {
+    "placeholders": {
+      "value": {
+        "type": "int"
+      }
+    }
+  },
+  "viewerFocalLength": "{value} mm",
+  "@viewerFocalLength": {
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerPeople": "PEOPLE",
+  "viewerMoreFaces": "{count, plural, =1{1 more face} other{{count} more faces}}",
+  "@viewerMoreFaces": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewerMoreFacesBadge": "+{count}",
+  "@viewerMoreFacesBadge": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewerFaces": "Faces",
+  "viewerInThisPhoto": "IN THIS PHOTO · {count}",
+  "@viewerInThisPhoto": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewerNotNamedYet": "NOT NAMED YET · {count}",
+  "@viewerNotNamedYet": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewerFacesAtBack": "{count, plural, =1{1 small face at the back} other{{count} small faces at the back}}",
+  "@viewerFacesAtBack": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "viewerPreparingShare": "Preparing to share · Tap to stop",
+  "viewerSharing": "Sharing · {progress} · Tap to stop",
+  "@viewerSharing": {
+    "placeholders": {
+      "progress": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerSavingOriginal": "Saving the original · Tap to stop",
+  "viewerSaving": "Saving · {progress} · Tap to stop",
+  "@viewerSaving": {
+    "placeholders": {
+      "progress": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerViewOriginal": "View original · {size}",
+  "@viewerViewOriginal": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerBytesOf": "{bytes} of {total}",
+  "@viewerBytesOf": {
+    "description": "How much of a download has arrived: \"1.2 MB of 6.2 MB\".",
+    "placeholders": {
+      "bytes": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerNotOpened": "{reason, select, waitingForWifi{Photos you open are set to Wi-Fi only. Connect to Wi-Fi, or change it in Settings › Data and battery.} undecodable{This phone can't display this file.} noAccess{Light View can't read Drive. Sign in again in Library › Cloud.} unavailable{Can't reach Drive right now.} gone{This file is no longer in the library.} other{Download stopped.}}",
+  "@viewerNotOpened": {
+    "description": "Why a photo's original didn't open.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerPreparingOriginal": "Preparing original…",
+  "viewerOriginalProgress": "Original · {progress}",
+  "@viewerOriginalProgress": {
+    "placeholders": {
+      "progress": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerDownloading": "Downloading {progress}",
+  "@viewerDownloading": {
+    "placeholders": {
+      "progress": {
+        "type": "String"
+      }
+    }
+  },
+  "commonOpen": "Open",
+  "viewerAssign": "Assign",
+  "viewerSomeoneElse": "Someone else",
+  "commonRemove": "Remove",
+  "viewerLoadingMotion": "Loading motion",
+  "viewerPlay": "Play",
+  "viewerPause": "Pause",
+  "viewerSeek": "Seek",
+  "viewerMute": "Mute",
+  "viewerUnmute": "Unmute",
+  "viewerVideoFailed": "This video can't be played right now. Check the connection and try again.",
+  "commonShare": "Share",
+  "commonUnhide": "Unhide",
+  "commonArchive": "Archive",
+  "commonUnarchive": "Unarchive",
+  "viewerOriginal": "Original",
+  "@viewerOriginal": {
+    "description": "Shows the photo's original instead of its preview."
+  },
+  "viewerInfo": "Info",
+  "viewerBack": "Back",
+  "commonFavorite": "Favorite",
+  "viewerDateTime": "{date} · {time}",
+  "@viewerDateTime": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "viewerPlayMotion": "Play motion",
+  "viewerStopMotion": "Stop motion",
+  "viewerAddToAlbum": "Add to album",
+  "commonSave": "Save",
+  "commonRepairMenu": "Repair…",
+  "viewerRepair": "Repair",
+  "settingsTitle": "Settings",
+  "settingsShareDiagnostics": "Share diagnostics",
+  "settingsBackupAndSync": "Backup and sync",
+  "settingsDataAndBattery": "Data and battery",
+  "settingsStorage": "Storage",
+  "settingsDevices": "Devices",
+  "smartFeaturesTitle": "Smart features",
+  "settingsAbout": "About",
+  "settingsOff": "Off",
+  "@settingsOff": {
+    "description": "A setting turned off: no pause, no original cache."
+  },
+  "settingsGb": "{number} GB",
+  "@settingsGb": {
+    "description": "A size in whole or decimal gigabytes: \"10 GB\", \"0.5 GB\".",
+    "placeholders": {
+      "number": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAboutTagline": "A gallery built on your phone, for memories kept in the cloud.",
+  "settingsAboutVersion": "Version",
+  "settingsAboutDevelopedBy": "Developed by",
+  "settingsAboutDeveloper": "Pradyumna Krishna",
+  "@settingsAboutDeveloper": {
+    "description": "The developer's name; not translated."
+  },
+  "settingsAboutLicence": "Licence",
+  "settingsAboutLicenceName": "GNU GPL v3.0 or later",
+  "@settingsAboutLicenceName": {
+    "description": "The app's licence's name; not translated."
+  },
+  "settingsDataLimit": "Data limit",
+  "settingsDataNoLimit": "No limit",
+  "settingsDataPerDay": "{limit} a day",
+  "@settingsDataPerDay": {
+    "description": "The daily data limit: \"1 GB a day\".",
+    "placeholders": {
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDataPause": "Pause",
+  "settingsDataPausedUntil": "Until {when}",
+  "@settingsDataPausedUntil": {
+    "description": "Background work paused until a moment: \"Until today 18:40\".",
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDataPausedIndefinitely": "Until you turn it back on",
+  "settingsDataMobileTitle": "Use mobile data for",
+  "@settingsDataMobileTitle": {
+    "description": "A heading; the switches under it finish the sentence."
+  },
+  "settingsDataMobileSubtitle": "Off means Wi-Fi only",
+  "settingsDataOpened": "Photos you open",
+  "settingsDataCheck": "Finding new photos",
+  "settingsDataDetails": "Photo details",
+  "settingsDataPreviews": "Previews",
+  "settingsDataBackup": "Backup",
+  "settingsDataChargingTitle": "Only while charging",
+  "settingsPauseTitle": "Pause background activity",
+  "settingsPauseForHour": "For 1 hour",
+  "settingsPauseUntilTomorrow": "Until tomorrow",
+  "settingsPauseUntilTurnedOn": "Until I turn it back on",
+  "settingsDataLimitTitle": "Background data per day",
+  "settingsStorageFreeSpace": "Free space",
+  "settingsStoragePreviewsTitle": "Previews",
+  "settingsStoragePreviewsSubtitle": "So photos open fast, without the original.",
+  "settingsStorageKeepPreviews": "Keep previews for",
+  "settingsStorageOriginals": "Originals",
+  "settingsStorageCacheSize": "Cache size",
+  "settingsStorageOriginalCache": "Original cache",
+  "settingsStorageClearCache": "Clear original cache",
+  "settingsStorageCleared": "Cleared {size}",
+  "@settingsStorageCleared": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsStorageOnPhone": "{size} on this phone",
+  "@settingsStorageOnPhone": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsStorageToDownload": "{count} to download · {size} when done",
+  "@settingsStorageToDownload": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsStorageDownloadNow": "{count, plural, =1{Download 1 preview now} other{Download {count} previews now}}",
+  "@settingsStorageDownloadNow": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "settingsStorageUsedLabel": "{size} used by Light View",
+  "@settingsStorageUsedLabel": {
+    "description": "What a screen reader says for the storage ring.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsStorageUsedBy": "used by Light View",
+  "@settingsStorageUsedBy": {
+    "description": "Under the total size in the storage ring."
+  },
+  "settingsStoragePart": "{part, select, previews{Previews} thumbnails{Thumbnails} details{Photo details} catalog{Catalog} originalCache{Original cache} models{Models} analysis{Analysis} other{Other}}",
+  "@settingsStoragePart": {
+    "description": "A part of what Light View keeps on the phone.",
+    "placeholders": {
+      "part": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsStorageScope": "{scope, select, all{All photos} lastYear{Last 12 months} openedOnly{Only ones I open} other{}}",
+  "@settingsStorageScope": {
+    "description": "Which photos keep previews on the phone.",
+    "placeholders": {
+      "scope": {
+        "type": "String"
+      }
+    }
+  },
+  "syncStateSignedOut": "Signed out",
+  "syncStatePaused": "Paused",
+  "syncStateStorageLow": "Paused: phone storage is low",
+  "syncStateChecking": "Checking for new photos…",
+  "syncStateReadingDetails": "Reading photo details · {left} left",
+  "@syncStateReadingDetails": {
+    "placeholders": {
+      "left": {
+        "type": "int"
+      }
+    }
+  },
+  "syncStateDownloadingPreviews": "Downloading previews · {left} left",
+  "@syncStateDownloadingPreviews": {
+    "placeholders": {
+      "left": {
+        "type": "int"
+      }
+    }
+  },
+  "syncStateWaiting": "Waiting {reason, select, charging{for the charger} wifi{for Wi-Fi} dailyLimit{for tomorrow: today's data limit is used} other{for the next run}}",
+  "@syncStateWaiting": {
+    "description": "Background work waiting, and for what.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "syncStateUpToDate": "Up to date",
+  "syncDataUsed": "Data used today: {used}",
+  "@syncDataUsed": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "syncDataUsedOf": "Data used today: {used} of {limit}",
+  "@syncDataUsedOf": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "limit": {
+        "type": "String"
+      }
+    }
+  },
+  "syncWork": "{stage, select, keys{Checking the library's keys} choices{Syncing collections} fetchDetails{Getting details from your backup} fetchPreviews{Getting previews from your backup} upload{Backing up details and previews} copy{Saving a restore point} other{}}",
+  "@syncWork": {
+    "description": "A sync stage's work, as the work notification titles it.",
+    "placeholders": {
+      "stage": {
+        "type": "String"
+      }
+    }
+  },
+  "syncWorkLeft": "{work} · {left} left",
+  "@syncWorkLeft": {
+    "placeholders": {
+      "work": {
+        "type": "String"
+      },
+      "left": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "syncStageWait": "{wait, select, paused{Paused} signedOut{Signed out of Google} storageLow{Waiting for storage space} batteryLow{Waiting for the battery to charge} offline{Waiting for a connection} wifi{Waiting for Wi-Fi} charger{Waiting for the charger} dailyLimit{Today's data limit reached} needsPassphrase{Needs your recovery key} systemJob{Starts when Android runs it} memory{Waiting for memory} hot{Waiting for the phone to cool} other{}}",
+  "@syncStageWait": {
+    "description": "Why background work waits.",
+    "placeholders": {
+      "wait": {
+        "type": "String"
+      }
+    }
+  },
+  "syncProblem": "{problem, select, signedOut{Signed out of Google} offline{Waiting for a connection} noSpace{Google Drive is full} keyChanged{Sync was restarted on another device · turn it off and on here} damaged{Some sync data couldn't be read} other{Couldn't sync · will try again}}",
+  "@syncProblem": {
+    "description": "Why sync stopped, for problems that don't name a device.",
+    "placeholders": {
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
+  "syncProblemNeedsUpdate": "Update Light View on {device} to keep syncing",
+  "@syncProblemNeedsUpdate": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "syncProblemNeedsUpdateUnnamed": "Update Light View on your other device to keep syncing",
+  "syncProblemRollback": "{device}'s collections went back to an older state",
+  "@syncProblemRollback": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "syncProblemRollbackUnnamed": "A device's collections went back to an older state",
+  "syncProblemLibraryDeleted": "Sync data in Drive was deleted from {device}. Collections here stay.",
+  "@syncProblemLibraryDeleted": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "syncProblemLibraryDeletedUnnamed": "Light View's data in Drive was deleted. Collections here stay.",
+  "backupSyncCollections": "Sync collections",
+  "backupSyncCollectionsSubtitle": "Albums, favorites, archive and hidden, the same on all your devices",
+  "backupTitle": "Backup",
+  "@backupTitle": {
+    "description": "What this device backs up to Drive beside its synced collections."
+  },
+  "backupDeleting": "Deleting Light View data in Drive",
+  "backupDeletingStopped": "Stopped · {problem}",
+  "@backupDeletingStopped": {
+    "placeholders": {
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
+  "backupDeletingRetrying": "{problem} · trying again soon",
+  "@backupDeletingRetrying": {
+    "placeholders": {
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
+  "backupDeletingLeft": "{count} left",
+  "@backupDeletingLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "backupDeletingStarting": "Starting…",
+  "backupTryNow": "Try now",
+  "backupExportToFile": "Export backup to a file",
+  "backupRestoreFromFile": "Restore backup from a file",
+  "commonResume": "Resume",
+  "backupSyncNow": "Sync now",
+  "backupEnterKey": "Enter key",
+  "backupSpaceInDrive": "Space in Drive",
+  "backupSpaceUsed": "{used} used",
+  "@backupSpaceUsed": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "backupSpaceUsedFree": "{used} used · {free} free",
+  "@backupSpaceUsedFree": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "free": {
+        "type": "String"
+      }
+    }
+  },
+  "backupSpaceUnknown": "Can't tell now",
+  "backupStopDeletingTitle": "Stop deleting?",
+  "backupStopDeletingMessage": "What's deleted stays deleted, and once deleting started your other devices stop syncing. Sync stays off here. To finish, delete again; to start afresh, turn sync on.",
+  "backupStopDeletingAction": "Stop deleting",
+  "backupCouldntStart": "Couldn't start now",
+  "backupSyncing": "Syncing…",
+  "backupLastSynced": "Last synced",
+  "backupNotSyncedYet": "Not synced yet",
+  "backupOnlyCollections": "Only collections sync",
+  "backupAbout": "About {size}",
+  "@backupAbout": {
+    "description": "An estimated size: \"About 1.4 GB\".",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "backupEncrypt": "Encrypt with your recovery key",
+  "backupEncryptSubtitle": "Without it, anyone with the file can see hidden items.",
+  "backupLevelDataDetail": "Albums, favorites, archive and hidden · {size}",
+  "@backupLevelDataDetail": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "backupLevelName": "{level, select, data{Collections} details{With photo details} complete{With details and previews} other{}}",
+  "@backupLevelName": {
+    "description": "What a backup file holds.",
+    "placeholders": {
+      "level": {
+        "type": "String"
+      }
+    }
+  },
+  "backupChoiceName": "{level, select, data{Off} details{Photo details} complete{Details and previews} other{}}",
+  "@backupChoiceName": {
+    "description": "What this device backs up to Drive beside its synced collections.",
+    "placeholders": {
+      "level": {
+        "type": "String"
+      }
+    }
+  },
+  "backupSpaceCollections": "Collections",
+  "backupSpaceDetails": "Photo details",
+  "backupSpacePreviews": "Previews",
+  "backupSpaceRestorePoints": "Restore points",
+  "backupSpaceCantTell": "Can't tell what Light View takes in Drive now.",
+  "backupSpaceFreeInDrive": "Free in Drive",
+  "backupDeleteFromDrive": "Delete from Drive…",
+  "backupKeyNeeded": "Needed to add a device or open an encrypted backup",
+  "backupKeyMake": "Make a recovery key",
+  "backupKeyMakeNew": "Make a new recovery key",
+  "backupKeyCantShow": "This device can't show the current one.",
+  "backupKeyShow": "Show recovery key",
+  "backupKeyChangedElsewhere": "Changed on another device",
+  "backupKeyChange": "Change recovery key",
+  "backupKeyShowReason": "Show your recovery key",
+  "@backupKeyShowReason": {
+    "description": "Why the phone asks for its screen lock."
+  },
+  "backupKeyUnlockAgain": "Unlock again to show your recovery key",
+  "backupKeyChangeTitle": "Change your recovery key?",
+  "backupKeyChangeMessage": "Your other devices will ask for the new key. Older backup files still need the old one.",
+  "backupKeyChangeAction": "Change",
+  "backupKeyNewTitle": "Your new recovery key",
+  "backupKeySaveSafe": "Save it somewhere safe, like a password manager.",
+  "backupKeyKeepReason": "Keep your recovery key",
+  "@backupKeyKeepReason": {
+    "description": "Why the phone asks for its screen lock."
+  },
+  "backupKeyKeepCopyTitle": "Keep your copy",
+  "backupKeyKeepCopyMessage": "This device couldn't keep your new recovery key to show again.",
+  "backupKeyTitle": "Your recovery key",
+  "backupKeyGotIt": "Got it",
+  "backupKeyEnterTitle": "Enter your recovery key",
+  "backupKeyLabel": "Recovery key",
+  "backupKeyForgot": "Forgot recovery key?",
+  "backupKeyIncorrect": "Incorrect recovery key",
+  "backupKeyCopied": "Copied",
+  "backupKeyTapToCopy": "Tap to copy",
+  "syncUnlockReason": "Sync your collections",
+  "syncCouldntTurnOn": "Couldn't turn on sync",
+  "syncRefusedNewerApp": "Light View's data in Drive was made by a newer version of Light View. Update the app first.",
+  "syncRefusedDamaged": "Light View's data in Drive is damaged, so this phone can't join it.",
+  "syncFindKey": "Find it on your other device, in Settings › Backup and sync.",
+  "commonContinue": "Continue",
+  "syncTurnOnTitle": "Sync your collections?",
+  "syncTurnOnMessage": "Albums, favorites, archive and hidden are kept encrypted in your Drive and stay the same on all your devices. Photos aren't uploaded.",
+  "syncTurnOffTitle": "Turn off sync here?",
+  "syncTurnOffMessage": "Collections stay here and in Drive.",
+  "syncTurnOffAction": "Turn off",
+  "syncIsOn": "Sync is on",
+  "syncForgotTitle": "Forgot your recovery key?",
+  "syncForgotMessage": "It can't be recovered. Delete Light View data in Drive to start again with a new key.",
+  "syncTurnOnAgainTitle": "Turn on sync again?",
+  "syncTurnOnAgainMessage": "A new recovery key will be made. Sync starts again once the old data is deleted.",
+  "syncDeleteReason": "Delete Light View data in Drive",
+  "@syncDeleteReason": {
+    "description": "Why the phone asks for its screen lock."
+  },
+  "syncDeleteTitle": "Delete Light View data in Drive?",
+  "syncDeleteMessage": "Deletes synced collections and backups in Drive and turns off sync here. Collections on this device stay.",
+  "commonDelete": "Delete",
+  "syncCouldntDelete": "Couldn't delete",
+  "syncMakeNewKeyTitle": "Make a new recovery key?",
+  "syncMakeNewKeyMessage": "This device can't show the current one. Your other devices will ask for the new key.",
+  "settingsDevicesCouldntRemove": "Couldn't remove · {problem}",
+  "@settingsDevicesCouldntRemove": {
+    "placeholders": {
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDevicesRemovingRetry": "Removing… {problem} · trying again soon",
+  "@settingsDevicesRemovingRetry": {
+    "placeholders": {
+      "problem": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDevicesRemoving": "Removing…",
+  "settingsDevicesNotSeenSince": "Not seen since {day}",
+  "@settingsDevicesNotSeenSince": {
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDevicesSeen": "Seen {when}",
+  "@settingsDevicesSeen": {
+    "description": "When a device last synced: \"Seen today 09:12\".",
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDevicesThisDevice": "This device",
+  "settingsDevicesCancel": "Cancel",
+  "@settingsDevicesCancel": {
+    "description": "Cancels removing a device."
+  },
+  "settingsDevicesNeedKey": "Enter your recovery key to see your devices.",
+  "settingsDevicesOpenBackup": "Open Backup and sync",
+  "settingsDevicesRemoveTitle": "Remove {name}?",
+  "@settingsDevicesRemoveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDevicesRemoveMessage": "Your recovery key changes, so it can't read anything new; your other devices take the new key. Its restore points in Drive are deleted. Collections stay.",
+  "settingsDevicesRemoveReason": "Remove {name}",
+  "@settingsDevicesRemoveReason": {
+    "description": "Why the phone asks for its screen lock.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsDevicesNewKeyMessage": "Save it somewhere safe. Your other devices get it on their own.",
+  "backupExportReason": "Export a backup",
+  "@backupExportReason": {
+    "description": "Why the phone asks for its screen lock."
+  },
+  "backupExported": "Backup exported",
+  "backupExportedIn": "In {path}",
+  "@backupExportedIn": {
+    "description": "Where the backup file was saved.",
+    "placeholders": {
+      "path": {
+        "type": "String"
+      }
+    }
+  },
+  "backupCantRestore": "Couldn't restore",
+  "backupRestoreReason": "Restore a backup",
+  "@backupRestoreReason": {
+    "description": "Why the phone asks for its screen lock."
+  },
+  "backupOtherKey": "This backup was made with another recovery key.",
+  "backupRestored": "Restored",
+  "backupRefused": "{refusal, select, notABackup{This isn't a Light View backup.} madeByNewer{This backup was made by a newer version of Light View. Update the app first.} madeEarlier{This backup was made by an earlier version of Light View, which this version doesn't read.} damaged{This backup is damaged.} incomplete{This backup is incomplete: its collections are missing.} other{}}",
+  "@backupRefused": {
+    "description": "Why a backup file can't be restored.",
+    "placeholders": {
+      "refusal": {
+        "type": "String"
+      }
+    }
+  },
+  "backupRestoreTitle": "Restore this backup?",
+  "backupRestoreAction": "Restore",
+  "backupExportFailed": "Couldn't export the backup",
+  "backupClose": "Close",
+  "backupExporting": "Exporting…",
+  "backupExportProgress": "{done} of {total} files",
+  "@backupExportProgress": {
+    "placeholders": {
+      "done": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "backupRestoring": "Restoring…",
+  "backupReading": "Reading the backup",
+  "backupFolders": "Of the library folders:",
+  "@backupFolders": {
+    "description": "Above the list of library folders a backup file names."
+  },
+  "backupFolder": "· {folder}",
+  "@backupFolder": {
+    "description": "One library folder in that list.",
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "backupReadOf": "{read} of {total} read",
+  "@backupReadOf": {
+    "placeholders": {
+      "read": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "backupRead": "{read} read",
+  "@backupRead": {
+    "placeholders": {
+      "read": {
+        "type": "String"
+      }
+    }
+  },
+  "backupFailed": "{cause, select, noSpace{The phone is out of space; nothing was saved.} noPermission{Light View can't write to Downloads; nothing was saved.} unreadable{The file couldn't be read; nothing changed.} other{Something went wrong; nothing changed.}}",
+  "@backupFailed": {
+    "description": "Why exporting or restoring a backup failed.",
+    "placeholders": {
+      "cause": {
+        "type": "String"
+      }
+    }
+  },
+  "backupDescribe": "Made {day} on {device} · {level} · {size}",
+  "@backupDescribe": {
+    "description": "A backup file: when, where, what and how big.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "device": {
+        "type": "String"
+      },
+      "level": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "backupMerges": "{level, select, data{Adds its collections. Nothing here is replaced.} details{Adds its collections and photo details. Nothing here is replaced.} complete{Adds its collections, photo details and previews. Nothing here is replaced.} other{}}",
+  "@backupMerges": {
+    "description": "What restoring a backup file of this level does.",
+    "placeholders": {
+      "level": {
+        "type": "String"
+      }
+    }
+  },
+  "backupReport": "Added {albums, plural, =1{1 album} other{{albums} albums}} and {marks, plural, =1{1 other change} other{{marks} other changes}}. {inLibrary, plural, =1{1 is} other{{inLibrary} are}} in the library; {waiting} will attach as indexing finds them.",
+  "@backupReport": {
+    "description": "What a restore added.",
+    "placeholders": {
+      "albums": {
+        "type": "int"
+      },
+      "marks": {
+        "type": "int"
+      },
+      "inLibrary": {
+        "type": "int"
+      },
+      "waiting": {
+        "type": "int"
+      }
+    }
+  },
+  "backupReportDetails": "{count, plural, =1{Photo details came back for 1 file.} other{Photo details came back for {count} files.}}",
+  "@backupReportDetails": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "backupReportSkipped": "{count, plural, =1{1 damaged entry skipped.} other{{count} damaged entries skipped.}}",
+  "@backupReportSkipped": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "healthTitle": "Library health",
+  "healthShareReport": "Share report",
+  "healthHealthy": "Your library is healthy",
+  "healthNeedCount": "{count, plural, =1{1 thing needs you} other{{count} things need you}}",
+  "@healthNeedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "healthNeedsYou": "Needs you",
+  "@healthNeedsYou": {
+    "description": "The section of what the user must act on."
+  },
+  "healthIgnore": "Ignore",
+  "healthIgnored": "Ignored",
+  "@healthIgnored": {
+    "description": "A check the user silenced."
+  },
+  "healthIgnoreAll": "Ignore all",
+  "healthStopIgnoring": "Stop ignoring",
+  "healthAlertAgain": "Alert again",
+  "healthSweep": "{count, plural, =1{1 file not found in {folder}} other{{count} files not found in {folder}}}",
+  "@healthSweep": {
+    "description": "Files a complete check of a folder no longer found.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "healthSweepQuestion": "Hide them? They come back if they turn up again.",
+  "healthKeep": "Keep",
+  "healthReview": "Review",
+  "healthRetry": "Retry",
+  "healthRetryAll": "Retry all",
+  "healthFiles": "Files",
+  "healthBackgroundChecks": "Background checks",
+  "healthChecksFine": "{fine} of {total} fine",
+  "@healthChecksFine": {
+    "placeholders": {
+      "fine": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "healthCheckAction": "{action, select, allow{Allow} openSettings{Open} indexNow{Index now} other{Read now}}",
+  "@healthCheckAction": {
+    "description": "The button that fixes a failing check.",
+    "placeholders": {
+      "action": {
+        "type": "String"
+      }
+    }
+  },
+  "healthHiddenItems": "{count, plural, =1{1 hidden item} other{{count} hidden items}}",
+  "@healthHiddenItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "healthProblemGroup": "{group, select, waiting{Waiting to retry} setAside{Set aside after 6 tries} unreadable{Details can't be read} noPreview{No preview} other{Ignored}}",
+  "@healthProblemGroup": {
+    "description": "A group of problem files.",
+    "placeholders": {
+      "group": {
+        "type": "String"
+      }
+    }
+  },
+  "healthListingNever": "{folder}: never",
+  "@healthListingNever": {
+    "description": "A library folder never listed in full.",
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "healthListingAt": "{folder}: {when}",
+  "@healthListingAt": {
+    "description": "When a library folder was last listed in full: \"Photos: today 09:12\".",
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      },
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "healthDetailsAllRead": "Every file's details are read",
+  "healthDetailsWaitingSince": "Waiting since {when}",
+  "@healthDetailsWaitingSince": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "healthDetailsWaitingSinceLimit": "Waiting since {when}; today's data limit is used up",
+  "@healthDetailsWaitingSinceLimit": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "healthLastFinished": "Last finished {when}",
+  "@healthLastFinished": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "healthNoRunYet": "No background run has finished yet",
+  "healthStandby": "{bucket, select, active{Active} workingSet{Working set} frequent{Frequent} rare{Rare: about 10 minutes of background work a day} restricted{Restricted: background work about once a day} other{A bucket this app doesn't know}}",
+  "@healthStandby": {
+    "description": "Android's standby bucket for the app.",
+    "placeholders": {
+      "bucket": {
+        "type": "String"
+      }
+    }
+  },
+  "healthStorageFree": "{gigabytes} GB free",
+  "@healthStorageFree": {
+    "description": "Free space in gigabytes, already formatted with one decimal.",
+    "placeholders": {
+      "gigabytes": {
+        "type": "String"
+      }
+    }
+  },
+  "healthStoragePaused": "{free} MB free. Background work is paused until {floor} MB are free, then resumes on its own; nothing kept is deleted to make room.",
+  "@healthStoragePaused": {
+    "placeholders": {
+      "free": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "floor": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "healthCheckName": "{kind, select, listing{Folder listing} details{Photo details} lastRun{Background runs} batteryExempt{Battery optimisation} standbyBucket{Android standby} powerSave{Power saving} backgroundRestricted{Background use} samsungSleeping{Samsung sleeping apps} other{Free space}}",
+  "@healthCheckName": {
+    "description": "A background check's short name.",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "healthSeverity": "{severity, select, fine{Fine} handled{Handled; nothing to do} needsYou{Needs you} cantFixHere{Can't be fixed from the app} other{Can't tell; check it yourself}}",
+  "@healthSeverity": {
+    "description": "How a background check stands.",
+    "placeholders": {
+      "severity": {
+        "type": "String"
+      }
+    }
+  },
+  "healthCause": "{cause, select, offline{Couldn't reach the cloud} signedOut{Signed out of Drive} noPermission{Access refused: is it still shared with you?} noSpace{The phone is out of space} unreadable{The file can't be read} other{Something went wrong}}",
+  "@healthCause": {
+    "description": "Why a file or folder has a problem.",
+    "placeholders": {
+      "cause": {
+        "type": "String"
+      }
+    }
+  },
+  "healthGoneTitle": "Gone from Drive",
+  "healthSelected": "{count} selected",
+  "@healthSelected": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "healthGoneDeleteTooltip": "Delete from this phone",
+  "healthGoneDeleteTitle": "{count, plural, =1{Delete 1 file from this phone?} other{Delete {count} files from this phone?}}",
+  "@healthGoneDeleteTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "healthGoneDeleteMessage": "Their previews and details go too. Drive isn't changed. If one comes back to Drive, it's read again.",
+  "healthGoneDeleted": "{count, plural, =1{Deleted 1 file} other{Deleted {count} files}}",
+  "@healthGoneDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "healthGoneWalkRunning": "Not while Drive is being checked. Try again after.",
+  "healthGoneSweepHeld": "Answer the missing files in Library health first",
+  "healthNothingGone": "Nothing gone",
+  "healthGoneExplanation": "Hidden on this phone. They come back if Drive has them again, or are deleted from this phone after 30 days. Touch and hold to delete them now.",
+  "healthTryingAgain": "Trying again",
+  "healthNothingToRetry": "Nothing left to try again",
+  "healthNothingHere": "Nothing here",
+  "healthTechnicalDetails": "Technical details",
+  "healthTries": "Tried {attempts} of {max} times",
+  "@healthTries": {
+    "placeholders": {
+      "attempts": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "healthTriesLast": "last {when}",
+  "@healthTriesLast": {
+    "description": "When a problem file was last tried.",
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "healthTriesNext": "next {when}",
+  "@healthTriesNext": {
+    "description": "When a problem file is tried next.",
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "healthProblemNotFound": "Gone from Drive since it was listed",
+  "healthProblemChanged": "It changed in Drive while it was read",
+  "healthProblemInterrupted": "The app stopped while working on it",
+  "healthProblemUnreadable": "Its details can't be read",
+  "healthProblemUndecodable": "This phone can't decode it",
+  "healthTechnicalFile": "{path} ({bytes} bytes)",
+  "@healthTechnicalFile": {
+    "placeholders": {
+      "path": {
+        "type": "String"
+      },
+      "bytes": {
+        "type": "int"
+      }
+    }
+  },
+  "healthTechnicalStage": "{kind} while {stage, select, details{reading details} preview{making the preview} other{analysing it}}",
+  "@healthTechnicalStage": {
+    "description": "A problem kind (a code name) and what was being done.",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "stage": {
+        "type": "String"
+      }
+    }
+  },
+  "healthTechnicalStageAttempt": "{kind} while {stage, select, details{reading details} preview{making the preview} other{analysing it}}, attempt {attempt} of {max}",
+  "@healthTechnicalStageAttempt": {
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "stage": {
+        "type": "String"
+      },
+      "attempt": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "healthTechnicalCause": "Cause: {cause}",
+  "@healthTechnicalCause": {
+    "description": "A failure code name.",
+    "placeholders": {
+      "cause": {
+        "type": "String"
+      }
+    }
+  },
+  "healthReportHeld": "Not found, waiting for you to hide or keep: {files} files in {folders} folders",
+  "@healthReportHeld": {
+    "description": "A line of the shared health report.",
+    "placeholders": {
+      "files": {
+        "type": "int"
+      },
+      "folders": {
+        "type": "int"
+      }
+    }
+  },
+  "healthReportUnlisted": "Folders that couldn't be listed: {count}",
+  "@healthReportUnlisted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "healthReportProblems": "Files with problems",
+  "healthReportCount": "{name}: {count}",
+  "@healthReportCount": {
+    "description": "A count in the shared health report.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "healthReportCountHidden": "{name}: {count} ({hidden} hidden)",
+  "@healthReportCountHidden": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      },
+      "hidden": {
+        "type": "int"
+      }
+    }
+  },
+  "healthReportCheck": "{name}: {state}",
+  "@healthReportCheck": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "healthReportCheckIgnored": "{name}: {state} (ignored)",
+  "@healthReportCheckIgnored": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "activityTitle": "Activity",
+  "activityDetailsLeft": "{count} details to read",
+  "@activityDetailsLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "activityPreviewsLeft": "{count, plural, =1{{count} preview to download} other{{count} previews to download}}",
+  "@activityPreviewsLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "activityThumbnailsLeft": "{count, plural, =1{{count} thumbnail to make} other{{count} thumbnails to make}}",
+  "@activityThumbnailsLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "activityTilesWaiting": "{count, plural, =1{{count} tile is waiting for a preview} other{{count} tiles are waiting for a preview}}",
+  "@activityTilesWaiting": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "activityTilesWaitingOpened": "{count, plural, =1{{count} tile is waiting for a preview, made when opened} other{{count} tiles are waiting for a preview, made when opened}}",
+  "@activityTilesWaitingOpened": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "activityAnalysing": "Analysing photos",
+  "activityAnalysingLeft": "Analysing photos · {count} left",
+  "@activityAnalysingLeft": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "activitySlowedDown": "Drive asked us to slow down · retrying in {seconds} s",
+  "@activitySlowedDown": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "activityLeftToDo": "Left to do",
+  "activityNothingLeft": "Nothing left to do.",
+  "activityNextCheck": "Next check after {when}",
+  "@activityNextCheck": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "activityNow": "Now",
+  "@activityNow": {
+    "description": "The section of work running now."
+  },
+  "activityRecently": "Recently",
+  "activityStage": "{stage, select, listing{Listing folder} readingDetails{Reading details} downloadingPreview{Downloading preview} opening{Opening} other{Analysing photos}}",
+  "@activityStage": {
+    "description": "What a piece of work in flight is doing.",
+    "placeholders": {
+      "stage": {
+        "type": "String"
+      }
+    }
+  },
+  "activitySeconds": "{seconds} s",
+  "@activitySeconds": {
+    "description": "Time since work started.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "activityBytesOf": "{done} of {total}",
+  "@activityBytesOf": {
+    "description": "Sizes, already formatted: \"1.2 MB of 4.6 MB\".",
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "activityResult": "{result, select, done{Done} offline{Couldn't reach the cloud} signedOut{Signed out of Drive} noPermission{Access refused} noSpace{The phone is out of space} unreadable{The file can't be read} dailyLimit{Today's data limit is reached} detailsUnreadable{Its details can't be read} undecodable{This phone can't decode it} failed{Failed} other{Stopped}}",
+  "@activityResult": {
+    "description": "How recent work ended.",
+    "placeholders": {
+      "result": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersMyDrive": "My Drive",
+  "@foldersMyDrive": {
+    "description": "Where browsing Drive starts."
+  },
+  "foldersLinked": "Linked folder",
+  "@foldersLinked": {
+    "description": "A folder opened from a pasted link."
+  },
+  "foldersCause": "{cause, select, offline{Can't reach Drive. Try again when online.} signedOut{Sign in to Drive first.} noPermission{Light View has no access to this folder.} unreadable{The folder can't be read with these keys.} other{Something went wrong; nothing was added.}}",
+  "@foldersCause": {
+    "description": "Why a folder could not be browsed or added.",
+    "placeholders": {
+      "cause": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersCryptFileUnreadable": "This file can't be read.",
+  "foldersCryptEncrypted": "This config is encrypted: export a plain copy with `rclone config show`.",
+  "foldersCryptNoSuchRemote": "No crypt remote named \"{remote}\".",
+  "@foldersCryptNoSuchRemote": {
+    "placeholders": {
+      "remote": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersCryptNoCryptRemote": "No crypt remote in this config.",
+  "foldersCryptSeveralRemotes": "Several crypt remotes: choose one.",
+  "foldersCryptNoPassword": "The remote has no password.",
+  "foldersCryptUnknownNameMode": "Light View doesn't know this config's filename_encryption.",
+  "foldersCryptUnsupportedEncoding": "Light View reads base32 and base64 names, not {encoding}.",
+  "@foldersCryptUnsupportedEncoding": {
+    "placeholders": {
+      "encoding": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersCryptCantCheckOffline": "Couldn't check this config against {folder}. Try again when online.",
+  "@foldersCryptCantCheckOffline": {
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersCryptCantCheckSignedOut": "Couldn't check this config against {folder}. Sign in to Drive first.",
+  "@foldersCryptCantCheckSignedOut": {
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersCryptCantCheck": "Couldn't check this config against {folder}. Try again later.",
+  "@foldersCryptCantCheck": {
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersCryptDoesNotOpenFolder": "This config doesn't open the files in {folder}: its passwords or name settings are not the ones they were encrypted with.",
+  "@foldersCryptDoesNotOpenFolder": {
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersCryptDoesNotOpenLibrary": "This config doesn't open your library's encrypted folders: its passwords or name settings are not the ones they were encrypted with.",
+  "foldersCount": "{noun, select, photo{{count, plural, =1{{count} photo} other{{count} photos}}} video{{count, plural, =1{{count} video} other{{count} videos}}} folder{{count, plural, =1{{count} folder} other{{count} folders}}} other{{count, plural, =1{{count} file} other{{count} files}}}}",
+  "@foldersCount": {
+    "description": "A count of photos, videos, folders or files: \"1,204 photos\".",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "noun": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersImportConf": "Import rclone.conf",
+  "foldersPasteLink": "Paste a folder link",
+  "foldersLinkLabel": "Drive folder link",
+  "foldersReconnected": "Reconnected. Matching your photos at the new place…",
+  "foldersAdded": "Added. Finding your photos…",
+  "foldersAlreadyAdded": "That folder is already in your library",
+  "foldersCantAdd": "Can't add this folder",
+  "foldersAddTitle": "Add a folder",
+  "foldersReconnectTitle": "Reconnect {folder}",
+  "@foldersReconnectTitle": {
+    "placeholders": {
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "commonSignIn": "Sign in",
+  "foldersPlain": "A Drive folder",
+  "foldersCrypt": "Encrypted (rclone)",
+  "foldersNoConfigMessage": "Light View keeps only its crypt section, to read your encrypted folder.",
+  "foldersNotFoundMessage": "The encrypted folder isn't where the config says. Paste its Drive link instead.",
+  "foldersUseThis": "Use this folder",
+  "foldersUseWholeRemote": "Use whole remote",
+  "foldersAddThis": "Add this folder",
+  "foldersOpenToAdd": "Open the folder that holds your photos, then add it.",
+  "foldersOverlapsInside": "This folder is inside a folder already in your library, so its photos are there already.",
+  "foldersOverlapsHolds": "This folder holds a folder already in your library. Remove that one first, then add this one.",
+  "foldersHiddenEverywhere": "Hidden on all devices",
+  "foldersHiddenHere": "Hidden on this phone",
+  "foldersRename": "Rename",
+  "foldersRemoveHere": "Remove from this phone",
+  "foldersRemoveFromLibrary": "Remove from library",
+  "foldersNoLongerInLibrary": "This folder is no longer in your library",
+  "foldersRenameTitle": "Rename folder",
+  "foldersRenameMessage": "On all your devices. Drive keeps its own name.",
+  "foldersRenameFailed": "Couldn't rename this folder",
+  "foldersNameLength": "A folder's name needs 1 to 100 characters",
+  "foldersRemoveFromLibraryTitle": "Remove from library?",
+  "foldersRemoveHereTitle": "Remove from this phone?",
+  "foldersRemoveFromLibraryMessage": "No device will show it. Favorites, albums and backups stay; Drive doesn't change.",
+  "foldersRemoveHereMessage": "Your other devices keep it. Favorites, albums and backups stay.",
+  "foldersThisFolder": "This folder",
+  "foldersGoneCount": "{count} gone from Drive",
+  "@foldersGoneCount": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "foldersReconnect": "Reconnect",
+  "foldersReconnectHint": "If it moved in Drive. Its photos stay.",
+  "foldersCloudTitle": "Cloud folders",
+  "foldersGroupFolders": "Folders",
+  "foldersInLibrary": "In your library",
+  "@foldersInLibrary": {
+    "description": "The library's folders this phone doesn't show."
+  },
+  "foldersDrive": "Drive",
+  "@foldersDrive": {
+    "description": "The Drive account section."
+  },
+  "foldersReadOnly": "Read only",
+  "foldersSignOutTitle": "Sign out of Drive?",
+  "foldersSignOutMessage": "Your library stays on this phone. New photos and originals wait until you sign in.",
+  "foldersSignOut": "Sign out",
+  "foldersCryptConfig": "rclone crypt config",
+  "foldersNoneLoaded": "None loaded",
+  "foldersImport": "Import",
+  "foldersUpdate": "Update",
+  "foldersNoneInside": "No folders inside",
+  "foldersFound": "{count} found",
+  "@foldersFound": {
+    "description": "Files found so far while listing a folder.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "foldersWaitingConnection": "Waiting for a connection",
+  "foldersSignInToRead": "Sign in to Drive to read it",
+  "foldersCantOpen": "Can't open it in Drive · Reconnect",
+  "foldersCantReadKeys": "Can't read it with these keys",
+  "foldersStorageLow": "Phone storage is low",
+  "foldersCouldntRead": "Couldn't read it · Check now",
+  "foldersPartlyRead": "Partly read {when}",
+  "@foldersPartlyRead": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersReadOf": "{read} of {total}",
+  "@foldersReadOf": {
+    "description": "Files whose details are read, of all.",
+    "placeholders": {
+      "read": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "total": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "foldersEncrypted": "Encrypted",
+  "foldersReadingState": "Reading, {state}",
+  "@foldersReadingState": {
+    "description": "What a screen reader says of a folder being read.",
+    "placeholders": {
+      "state": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersCheckedAt": "checked {when}",
+  "@foldersCheckedAt": {
+    "description": "When Drive was last checked: a time today, else a day.",
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersNotChecked": "not checked yet",
+  "foldersChecking": "Checking…",
+  "foldersCheckNow": "Check now",
+  "foldersNeedsConfig": "Import the rclone crypt config first",
+  "foldersConfigDoesNotFit": "The crypt config on this phone doesn't open this folder",
+  "foldersShowHere": "Show on this phone",
+  "foldersPhotos": "Photos",
+  "foldersOtherAccount": "Another account",
+  "foldersOtherAccountMessage": "Your library's folders are in {account}. Sign in with that account, or remove the folders first.",
+  "@foldersOtherAccountMessage": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "foldersHideTitle": "Hide this folder",
+  "foldersOnAllDevices": "On all devices",
+  "foldersOnThisPhone": "On this phone",
+  "foldersCouldntShow": "Couldn't show this folder",
+  "foldersCouldntHide": "Couldn't hide this folder",
+  "foldersRemovedFromLibrary": "This folder was removed from the library",
+  "foldersNoLongerInDrive": "This folder is no longer in Drive",
+  "onboardingCouldntReachDrive": "Couldn't reach Drive",
+  "onboardingLooking": "Looking for your library",
+  "onboardingGettingFolders": "Getting your folders",
+  "onboardingFoundTitle": "Light View data found in Drive",
+  "onboardingFoundMessage": "Enter your recovery key to bring your collections here.",
+  "onboardingNotNow": "Not now",
+  "repairStarted": "Started; see Activity",
+  "repairNothingNeeded": "Nothing needed repairing",
+  "repairCheckFailed": "Couldn't check what to repair",
+  "repairNothing": "Nothing to repair",
+  "repairRun": "Run",
+  "repairName": "{kind, select, rederive{Read details and remake thumbnail} previewAgain{Download the preview again} other{Previews outside your setting}}",
+  "@repairName": {
+    "description": "A repair the engine offers.",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "repairFiles": "{count, plural, =1{1 file} other{{count} files}}",
+  "@repairFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "repairFrees": "Frees {size} · {files}",
+  "@repairFrees": {
+    "description": "Sizes already formatted; files is a count of files.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "files": {
+        "type": "String"
+      }
+    }
+  },
+  "repairFreesComesBack": "Frees {size} · {files} · {back} downloads if needed again",
+  "@repairFreesComesBack": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "files": {
+        "type": "String"
+      },
+      "back": {
+        "type": "String"
+      }
+    }
+  },
+  "repairDownload": "About {size} to download, within today's data limit",
+  "@repairDownload": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "repairFree": "Free: nothing downloads · {files}",
+  "@repairFree": {
+    "placeholders": {
+      "files": {
+        "type": "String"
+      }
+    }
+  },
+  "timelineTileLabel": "{kind, select, video{Video} other{Photo}}, {day}, {time}",
+  "@timelineTileLabel": {
+    "description": "What a screen reader says for a grid tile: \"Video, Sat, 31 Oct, 09:14\".",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "timelineScrubberLabel": "Drag to move through the timeline",
+  "@timelineScrubberLabel": {
+    "description": "The scrubber thumb's screen reader label; its value is the date at the scroll position."
+  },
+  "timelineEmptyTitle": "No photos yet",
+  "timelineEmptyMessage": "Add a folder on the Library tab to see your photos here.",
+  "timelineLoadFailed": "Could not load the timeline",
+  "timelinePageLoadFailed": "Could not load this page",
+  "timelineGroupByDate": "Group by date",
+  "timelineOptions": "Timeline options",
+  "timelineClearSelection": "Clear selection",
+  "timelineSelectedCount": "{count} selected",
+  "@timelineSelectedCount": {
+    "description": "What a screen reader says for the selection count.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timelineSelectionNotPerson": "Not {person}",
+  "@timelineSelectionNotPerson": {
+    "description": "Action on a person's page: the selected photos aren't this person. The person is their name, or \"this person\".",
+    "placeholders": {
+      "person": {
+        "type": "String"
+      }
+    }
+  },
+  "timelineSelectionUnfavorite": "Unfavorite",
+  "timelineSelectionAlbum": "Album",
+  "@timelineSelectionAlbum": {
+    "description": "Adds the selection to an album."
+  },
+  "timelineSelectionRepairTitle": "Repair",
+  "@timelineSelectionRepairTitle": {
+    "description": "The repair sheet's title for selected items."
+  },
+  "timelineSelectionItems": "{count, plural, =1{1 item} other{{count} items}}",
+  "@timelineSelectionItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timelineSelectionPhotos": "{count, plural, =1{1 photo} other{{count} photos}}",
+  "@timelineSelectionPhotos": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "timelineSelectionVideos": "{count, plural, =1{1 video} other{{count} videos}}",
+  "@timelineSelectionVideos": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "shellPhotos": "Photos",
+  "@shellPhotos": {
+    "description": "The Photos tab on the navigation pill."
+  },
+  "shellLibrary": "Library",
+  "@shellLibrary": {
+    "description": "The Library tab on the navigation pill."
+  },
+  "shellSearch": "Search",
+  "photosNoFolderTitle": "No photos yet",
+  "photosNoFolderMessage": "Choose the Drive folder that holds your photos.",
+  "photosSignedOutBanner": "Signed out of Drive: new photos and originals wait",
+  "libraryEngineUnavailable": "Engine unavailable",
+  "libraryFavorites": "Favorites",
+  "libraryArchive": "Archive",
+  "libraryHidden": "Hidden",
+  "libraryCloudFolders": "Cloud folders",
+  "libraryCloudFoldersDetail": "{folders, plural, =1{1 folder} other{{folders} folders}} · {files, plural, =1{1 file} other{{files} files}}",
+  "@libraryCloudFoldersDetail": {
+    "description": "Under Cloud folders: how many library folders, and the files in them.",
+    "placeholders": {
+      "folders": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "files": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "libraryNeedsYou": "{count, plural, =0{Nothing needs you} =1{1 needs you} other{{count} need you}}",
+  "@libraryNeedsYou": {
+    "description": "Under Library health: how many problems need the user.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryStorageLow": "Background data waits: the phone has under 500 MB free",
+  "libraryFindingFaces": "Finding faces",
+  "libraryPausedUntil": "Background data is paused until {when}",
+  "@libraryPausedUntil": {
+    "description": "The when is a moment near now, such as \"today 09:12\".",
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "libraryPausedUntilResumed": "Background data is paused until you resume",
+  "libraryFavoritesEmptyTitle": "No favorites yet",
+  "libraryFavoritesEmptyMessage": "Tap the heart on a photo to add it here.",
+  "libraryArchiveEmptyTitle": "Nothing archived",
+  "libraryArchiveEmptyMessage": "Archived photos leave the timeline but stay in folders, albums and search.",
+  "libraryAlbums": "Albums",
+  "libraryNoAlbums": "No albums yet",
+  "libraryAlbumName": "Album name",
+  "libraryAlbumGone": "This album no longer exists",
+  "libraryAlbumInvalidName": "Album names are 1 to 100 characters",
+  "libraryAlbumNotReady": "This item's details aren't read yet",
+  "libraryAlbumItems": "{count, plural, =1{1 item} other{{count} items}}",
+  "@libraryAlbumItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "libraryAlbumEmpty": "This album is empty",
+  "libraryAlbumRename": "Rename",
+  "libraryAlbumUseNewestCover": "Use newest as cover",
+  "libraryAlbumDelete": "Delete album",
+  "libraryAlbumDeleteMessage": "The photos stay in your library.",
+  "libraryHiddenUnlockReason": "Show hidden items",
+  "@libraryHiddenUnlockReason": {
+    "description": "Shown in Android's screen-lock prompt when Hidden opens."
+  },
+  "libraryNothingHidden": "Nothing hidden",
+  "libraryHiddenLocked": "Hidden items are locked",
+  "libraryUnlock": "Unlock",
+  "askMobileDataTitle": "Use mobile data?",
+  "askMobileDataAction": "Use mobile data",
+  "askMobileDataCancel": "Wi-Fi only",
+  "askMobileDataKind": "{kind, select, opened{opening photos} check{finding new photos} details{photo details} previews{previews} other{backing up details and previews}}",
+  "@askMobileDataKind": {
+    "description": "A kind of work kept to Wi-Fi, inside the mobile data question.",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "askMobileDataList": "{rest} and {last}",
+  "@askMobileDataList": {
+    "description": "The last of several kinds of work, after the others joined by commas.",
+    "placeholders": {
+      "rest": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
+  },
+  "askMobileDataMessage": "{count, plural, =1{This network counts as mobile data, and {kinds} is set to Wi-Fi only. Mobile data would be used until it's done.} other{This network counts as mobile data, and {kinds} are set to Wi-Fi only. Mobile data would be used until they're done.}}",
+  "@askMobileDataMessage": {
+    "description": "Asked before work that would use mobile data; the kinds name the work kept to Wi-Fi.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "kinds": {
+        "type": "String"
+      }
+    }
+  },
+  "searchHint": "Places, cameras, albums, file names",
+  "searchClear": "Clear",
+  "@searchClear": {
+    "description": "Clears the words typed, or a filter in its sheet."
+  },
+  "searchPlace": "Place",
+  "searchCamera": "Camera",
+  "searchDate": "Date",
+  "searchType": "Type",
+  "searchRecentlyTaken": "Recently taken",
+  "searchVideos": "Videos",
+  "searchFavorites": "Favorites",
+  "searchPeopleHeader": "PEOPLE",
+  "@searchPeopleHeader": {
+    "description": "Heading above the people row, in capitals."
+  },
+  "searchNothingMatches": "Nothing matches",
+  "searchNothingMatchesMessage": "Words match file names, folders, cameras, places and album names.",
+  "searchResults": "{count, plural, =1{1 result} other{{count} results}}",
+  "@searchResults": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "searchTypesMore": "{first} +{more}",
+  "@searchTypesMore": {
+    "description": "The type filter's label with several types chosen: \"Photos +2\".",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "more": {
+        "type": "int"
+      }
+    }
+  },
+  "searchIncomplete": "{count, plural, =1{Still reading 1 photo's details: places and cameras may be missing} other{Still reading {count} photos' details: places and cameras may be missing}}",
+  "@searchIncomplete": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "searchNothingToChoose": "Nothing to choose yet",
+  "searchLastMonths": "{count, plural, =1{Last month} other{Last {count} months}}",
+  "@searchLastMonths": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchInYear": "In {year}",
+  "@searchInYear": {
+    "placeholders": {
+      "year": {
+        "type": "int"
+      }
+    }
+  },
+  "searchPickRange": "Pick a range",
+  "searchApply": "Apply",
+  "searchTypeName": "{type, select, photos{Photos} videos{Videos} motionPhotos{Motion photos} livePhotos{Live Photos} raw{RAW} screenshots{Screenshots} other{Panoramas}}",
+  "@searchTypeName": {
+    "description": "A media type to search for.",
+    "placeholders": {
+      "type": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesName": "{feature, select, people{People} other{Photo search}}",
+  "@smartFeaturesName": {
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesSource": "{feature, select, people{InsightFace's release on GitHub} other{Hugging Face}}",
+  "@smartFeaturesSource": {
+    "description": "Where a feature's models are downloaded from, inside a sentence.",
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesAnalysis": "{kind, select, lookingCloser{Looking closer} findingFaces{Finding faces} other{Indexing photos}}",
+  "@smartFeaturesAnalysis": {
+    "description": "What a feature's analysis is doing: People's first pass, its later passes, or Photo search's.",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesAnalysisInline": "{kind, select, lookingCloser{looking closer} findingFaces{finding faces} other{indexing photos}}",
+  "@smartFeaturesAnalysisInline": {
+    "description": "smartFeaturesAnalysis inside a line, after \"On · \".",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesPercent": "{percent}%",
+  "@smartFeaturesPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "smartFeaturesNoSpace": "Not enough space: {what} needs {size}.",
+  "@smartFeaturesNoSpace": {
+    "description": "A download failed for want of space; the what is the feature or the mode downloaded.",
+    "placeholders": {
+      "what": {
+        "type": "String"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesMismatch": "The download didn't match the expected file. Nothing was installed.",
+  "smartFeaturesUnreachable": "Couldn't reach {source}. Check the connection and try again.",
+  "@smartFeaturesUnreachable": {
+    "placeholders": {
+      "source": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesHostRefused": "The download was sent somewhere Light View doesn't download from. Nothing was installed.",
+  "smartFeaturesIsOn": "{feature} is on",
+  "@smartFeaturesIsOn": {
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesIntro": "Runs on this phone. Photos, faces and searches are never sent anywhere.",
+  "smartFeaturesWhenItRuns": "When it runs",
+  "smartFeaturesMoreIn": "Photos are analysed on this phone. More in ",
+  "@smartFeaturesMoreIn": {
+    "description": "Followed by a link to Data and battery."
+  },
+  "smartFeaturesStatusOff": "Off · {size} download",
+  "@smartFeaturesStatusOff": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesStatusDownloading": "Downloading {percent}",
+  "@smartFeaturesStatusDownloading": {
+    "placeholders": {
+      "percent": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesStatusOn": "On",
+  "smartFeaturesStatusCantLoad": "Can't load · download again",
+  "smartFeaturesDownloadingTitle": "Downloading {feature}",
+  "@smartFeaturesDownloadingTitle": {
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesDoneOf": "{done} of {total}",
+  "@smartFeaturesDoneOf": {
+    "description": "Bytes downloaded of the total: \"74.1 MB of 176 MB\", or \"74.1 of 176 MB\" when both share a unit.",
+    "placeholders": {
+      "done": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesYouCanLeave": "You can leave: it goes on in the background.",
+  "smartFeaturesDownloadFailedTitle": "Couldn't download {feature}",
+  "@smartFeaturesDownloadFailedTitle": {
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesDownloadTitle": "Download {feature}?",
+  "@smartFeaturesDownloadTitle": {
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesDownloadMessage": "{size} from {source}. {whileCharging, select, true{Photos are analysed while charging.} other{Photos are analysed in the background.}}",
+  "@smartFeaturesDownloadMessage": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "source": {
+        "type": "String"
+      },
+      "whileCharging": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesDownload": "Download",
+  "smartFeaturesLicenceTitle": "InsightFace's licence",
+  "smartFeaturesLicenceIntro": "People uses face models from InsightFace. Their licence allows non-commercial research use only:",
+  "smartFeaturesLicenceAccept": "You accept it for this phone. The models come from InsightFace's own release.",
+  "smartFeaturesAccept": "Accept",
+  "smartFeaturesAbout": "{feature, select, people{Finds and groups the faces in your photos, on this phone.} other{Finds photos by what's in them, on this phone.}}",
+  "@smartFeaturesAbout": {
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesAccuracy": "Accuracy",
+  "smartFeaturesOnThisPhone": "On this phone",
+  "smartFeaturesRemove": "Remove {feature}",
+  "@smartFeaturesRemove": {
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesRemoveTitle": "Remove {feature}?",
+  "@smartFeaturesRemoveTitle": {
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesRemovePeopleMessage": "This removes its face models ({size}) and the faces it found. Names you gave stay.",
+  "@smartFeaturesRemovePeopleMessage": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesRemoveSearchMessage": "This removes the model and what it found in your photos. Names you gave stay.",
+  "smartFeaturesStillDownloading": "{feature} is downloading: cancel it first",
+  "@smartFeaturesStillDownloading": {
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesRemoved": "{feature} removed",
+  "@smartFeaturesRemoved": {
+    "placeholders": {
+      "feature": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesPausedForFile": "Paused until the file is back",
+  "smartFeaturesModeUpdating": "{mode} · updating",
+  "@smartFeaturesModeUpdating": {
+    "description": "People's mode is being updated after a model change.",
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesSwitchingTo": "Switching to {mode}",
+  "@smartFeaturesSwitchingTo": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesAllAnalysed": "All photos analysed",
+  "smartFeaturesAnalysisTitle": "Analysis",
+  "smartFeaturesStandardWhileSwitching": "In use until Most accurate is ready.",
+  "smartFeaturesStandardAbout": "Fast. Uses the files you have.",
+  "smartFeaturesDownloadingProgress": "Downloading · {progress}",
+  "@smartFeaturesDownloadingProgress": {
+    "placeholders": {
+      "progress": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesAccurateAbout": "Finds more small faces and faces in group photos.",
+  "smartFeaturesAccurateOffer": "Finds more small faces and faces in group photos. {size}.",
+  "@smartFeaturesAccurateOffer": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesAccurateOfferTimed": "Finds more small faces and faces in group photos. {size}, then {hours, plural, =0{under an hour} =1{about 1 hour} other{about {hours} hours}} while charging.",
+  "@smartFeaturesAccurateOfferTimed": {
+    "description": "Most accurate's download size, then how long its analysis takes; 0 hours means under an hour.",
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "smartFeaturesCouldntSwitch": "Couldn't switch to {mode}",
+  "@smartFeaturesCouldntSwitch": {
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesPeopleBusy": "People is downloading: wait for it to finish",
+  "smartFeaturesAccurateNotOffered": "Most accurate isn't offered on this phone",
+  "smartFeaturesAccurateNeedsPeople": "Most accurate needs People on and working first",
+  "smartFeaturesTapToTryAgain": "{failure} Tap to try again.",
+  "@smartFeaturesTapToTryAgain": {
+    "placeholders": {
+      "failure": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesCantLoad": "Can't load. Tap to download again.",
+  "smartFeaturesNeedsFiles": "{count, plural, =1{Needs a file ({size}). Tap to download.} other{Needs {count} files ({size}). Tap to download.}}",
+  "@smartFeaturesNeedsFiles": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "size": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesPeopleLicence": "InsightFace · non-commercial research only",
+  "smartFeaturesSearchLicence": "SigLIP · {licence}",
+  "@smartFeaturesSearchLicence": {
+    "placeholders": {
+      "licence": {
+        "type": "String"
+      }
+    }
+  },
+  "smartFeaturesModels": "Models",
+  "smartFeaturesModeName": "{mode, select, mostAccurate{Most accurate} other{Standard}}",
+  "@smartFeaturesModeName": {
+    "description": "People's two modes.",
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      }
+    }
+  }
+}

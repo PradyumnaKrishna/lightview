@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models/settings.dart';
+import '../l10n/l10n.dart';
 import '../providers/engine_providers.dart';
 import '../ui/components/dialogs.dart';
 
@@ -14,29 +15,20 @@ Future<bool?> askMobileData(BuildContext context, WidgetRef ref, NowAction actio
   if (!context.mounted) return null;
   return askEither(
     context,
-    title: 'Use mobile data?',
-    message: _kindsText(kinds),
-    action: 'Use mobile data',
-    cancelLabel: 'Wi-Fi only',
+    title: context.l10n.askMobileDataTitle,
+    message: _kindsText(context.l10n, kinds),
+    action: context.l10n.askMobileDataAction,
+    cancelLabel: context.l10n.askMobileDataCancel,
   );
 }
 
-/// "This network counts as mobile data, and previews are set to Wi-Fi only…", naming
-/// [kinds] (not empty) in Settings › Data and battery's order.
-String _kindsText(Set<DataKind> kinds) {
+String _kindsText(AppLocalizations l10n, Set<DataKind> kinds) {
   final names = [
     for (final k in DataKind.values)
-      if (kinds.contains(k))
-        switch (k) {
-          DataKind.opened => 'opening photos',
-          DataKind.check => 'finding new photos',
-          DataKind.details => 'photo details',
-          DataKind.previews => 'previews',
-          DataKind.backup => 'backing up details and previews',
-        },
+      if (kinds.contains(k)) l10n.askMobileDataKind(k.name),
   ];
-  final list = names.length == 1 ? names.single : '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
-  final one = names.length == 1;
-  return 'This network counts as mobile data, and $list ${one ? 'is' : 'are'} set to Wi-Fi only. '
-      'Mobile data would be used until ${one ? 'it\'s' : 'they\'re'} done.';
+  final list = names.length == 1
+      ? names.single
+      : l10n.askMobileDataList(names.sublist(0, names.length - 1).join(', '), names.last);
+  return l10n.askMobileDataMessage(names.length, list);
 }

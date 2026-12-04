@@ -50,12 +50,12 @@ class PigeonSources implements SourcesClient {
     pigeon.CryptImportCancelledMessage() => const CryptImportCancelled(),
   };
 
-  // Where browsing starts is named here: the engine knows the folder only by its ID.
+  // The crypt remote's folder is named here: the engine knows it only by its ID.
   @override
   Future<Browse> browseTop(Encryption encryption) async => _browse(
     await _api.browseTop(_encryption(encryption)),
     name: switch (encryption) {
-      Encryption.plain => 'My Drive',
+      Encryption.plain => '',
       Encryption.crypt => await _api.cryptRemote() ?? '',
     },
   );
@@ -66,7 +66,7 @@ class PigeonSources implements SourcesClient {
 
   @override
   Future<Browse> browseLink(String link, Encryption encryption) async =>
-      _browse(await _api.browseLink(link, _encryption(encryption)), name: 'Linked folder');
+      _browse(await _api.browseLink(link, _encryption(encryption)), name: '');
 
   @override
   Future<AddFolderResult> addFolder(PickableFolder folder, Encryption encryption) async =>

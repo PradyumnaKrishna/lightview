@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/drive_folders.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
-import 'folders_text.dart';
 
 Future<bool> signIn(BuildContext context) async {
   final container = ProviderScope.containerOf(context);
@@ -19,12 +19,13 @@ Future<bool> signIn(BuildContext context) async {
     case SignInCancelled():
       break;
     case SignInOtherAccount(:final expected):
-      await tell(context, title: 'Another account', message: _otherAccount(expected));
+      await tell(
+        context,
+        title: context.l10n.foldersOtherAccount,
+        message: context.l10n.foldersOtherAccountMessage(expected),
+      );
     case SignInFailed(:final cause):
-      showToast(context, folderCauseText(cause), kind: ToastKind.error);
+      showToast(context, context.l10n.foldersCause(cause.name), kind: ToastKind.error);
   }
   return false;
 }
-
-String _otherAccount(String expected) =>
-    'Your library\'s folders are in $expected. Sign in with that account, or remove the folders first.';

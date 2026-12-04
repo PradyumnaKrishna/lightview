@@ -5,12 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../../domain/models/scope.dart';
+import '../../l10n/l10n.dart';
+import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import 'sliver_timeline.dart';
 import 'timeline_layout.dart';
 import 'timeline_row.dart';
-import 'timeline_text.dart';
 import 'timeline_thumbnails.dart';
 
 class TimelineList extends StatelessWidget {
@@ -108,8 +109,13 @@ class _Header extends StatelessWidget {
         ),
       ),
     );
-    final month = line(monthTitle(day), style.titleLarge, TimelineLayout.monthHeaderHeight);
-    final dayLine = line(dayTitle(day, thisYear: thisYear), style.titleSmall, TimelineLayout.dayHeaderHeight);
+    final l10n = context.l10n;
+    final month = line(formatMonth(l10n, day), style.titleLarge, TimelineLayout.monthHeaderHeight);
+    final dayLine = line(
+      formatWeekday(l10n, day, thisYear: thisYear),
+      style.titleSmall,
+      TimelineLayout.dayHeaderHeight,
+    );
     return switch (segment.header) {
       HeaderKind.none => const SizedBox.shrink(),
       HeaderKind.month => month,

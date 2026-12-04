@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import 'infrastructure/engine/clients.dart';
 import 'infrastructure/engine/fake_engine.dart';
+import 'l10n/l10n.dart';
 import 'providers/engine_providers.dart';
 import 'routing/router.dart';
 import 'routing/routes.dart';
@@ -79,7 +80,9 @@ class _LightViewAppState extends ConsumerState<LightViewApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp.router(
-      title: 'Light View',
+      onGenerateTitle: (context) => context.l10n.appTitle,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       theme: appTheme(Brightness.light),
       darkTheme: appTheme(Brightness.dark),
       routerConfig: _router,

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/smart_features.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/components/async_body.dart';
@@ -18,7 +19,6 @@ import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../common_text.dart';
 import 'licence_dialog.dart';
 import 'smart_features_text.dart';
 
@@ -30,13 +30,12 @@ class SmartFeaturePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final features = ref.watch(smartFeaturesProvider);
-    final title = featureText(feature).title;
+    final l10n = context.l10n;
+    final title = l10n.smartFeaturesName(feature.name);
     return PageScaffold(
       title: title,
       body: AsyncBody(
         values: [features],
-        errorTitle: loadFailed,
-        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(smartFeaturesProvider),
         builder: (context) {
           final f = features.requireValue.firstWhere((f) => f.feature == feature);
@@ -45,16 +44,13 @@ class SmartFeaturePage extends ConsumerWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.m),
-                child: Text(switch (feature) {
-                  Feature.people => 'Finds and groups the faces in your photos, on this phone.',
-                  Feature.photoSearch => 'Finds photos by what\'s in them, on this phone.',
-                }, style: context.textStyles.muted),
+                child: Text(l10n.smartFeaturesAbout(feature.name), style: context.textStyles.muted),
               ),
               _Analysis(f),
-              if (f.offered) ...[const GroupTitle('Accuracy'), _Accuracy(f)],
-              const GroupTitle('On this phone'),
+              if (f.offered) ...[GroupTitle(l10n.smartFeaturesAccuracy), _Accuracy(f)],
+              GroupTitle(l10n.smartFeaturesOnThisPhone),
               _Models(f),
-              ListRow(title: 'Remove $title', destructive: true, onTap: () => _remove(context, ref, f)),
+              ListRow(title: l10n.smartFeaturesRemove(title), destructive: true, onTap: () => _remove(context, ref, f)),
             ],
           );
         },
@@ -63,26 +59,26 @@ class SmartFeaturePage extends ConsumerWidget {
   }
 
   Future<void> _remove(BuildContext context, WidgetRef ref, SmartFeature f) async {
-    final title = featureText(feature).title;
+    final l10n = context.l10n;
+    final title = l10n.smartFeaturesName(feature.name);
     final sure = await confirm(
       context,
-      title: 'Remove $title?',
+      title: l10n.smartFeaturesRemoveTitle(title),
       message: switch (feature) {
-        Feature.people =>
-          'This removes its face models (${formatBytes(f.installedBytes)}) and the faces it found. Names you gave stay.',
-        Feature.photoSearch => 'This removes the model and what it found in your photos. Names you gave stay.',
+        Feature.people => l10n.smartFeaturesRemovePeopleMessage(formatBytes(l10n, f.installedBytes)),
+        Feature.photoSearch => l10n.smartFeaturesRemoveSearchMessage,
       },
-      action: 'Remove',
+      action: l10n.commonRemove,
       destructive: true,
     );
     if (!sure || !context.mounted) return;
     final removed = await ref.read(smartFeaturesClientProvider).remove(feature);
     if (!context.mounted) return;
     if (!removed) {
-      showToast(context, '$title is downloading: cancel it first');
+      showToast(context, l10n.smartFeaturesStillDownloading(title));
       return;
     }
-    showToast(context, '$title removed');
+    showToast(context, l10n.smartFeaturesRemoved(title));
     context.pop();
   }
 }
@@ -95,18 +91,19 @@ class _Analysis extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Without a file analysis waits; a lacking add-on holds the deeper passes alone.
+    final l10n = context.l10n;
     final paused = f.state is FeatureCantLoad || f.missingBytes > 0 && f.firstPassDone && f.left > 0;
     final (String subtitle, double? progress) = switch (f.modeChange) {
-      _ when paused => ('Paused until the file is back', null),
+      _ when paused => (l10n.smartFeaturesPausedForFile, null),
       ModeSwitching(:final to, :final facesLeft, :final faces, :final updating) => (
-        '${updating ? '${_modeName(to)} · updating' : 'Switching to ${_modeName(to)}'} · '
-            '${percentText(fractionDone(facesLeft, faces))}',
+        '${updating ? l10n.smartFeaturesModeUpdating(_modeName(l10n, to)) : l10n.smartFeaturesSwitchingTo(_modeName(l10n, to))} · '
+            '${percentText(l10n, fractionDone(facesLeft, faces))}',
         fractionDone(facesLeft, faces),
       ),
-      _ when f.left > 0 => (analysisLine(f), fractionDone(f.left, f.total)),
-      _ => ('All photos analysed', null),
+      _ when f.left > 0 => (analysisLine(l10n, f), fractionDone(f.left, f.total)),
+      _ => (l10n.smartFeaturesAllAnalysed, null),
     };
-    return ListRow(title: 'Analysis', subtitle: subtitle, progress: progress, failed: paused);
+    return ListRow(title: l10n.smartFeaturesAnalysisTitle, subtitle: subtitle, progress: progress, failed: paused);
   }
 }
 
@@ -129,6 +126,7 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
     final change = f.modeChange;
     final client = ref.read(smartFeaturesClientProvider);
     final mode = f.mode ?? PeopleMode.standard;
+    final l10n = context.l10n;
     return RadioGroup<PeopleMode>(
       groupValue: mode,
       onChanged: (picked) {
@@ -139,32 +137,44 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
           _ModeRow(
             mode: PeopleMode.standard,
             subtitle: switch (change) {
-              ModeSwitching(to: PeopleMode.mostAccurate, updating: false) => 'In use until Most accurate is ready.',
-              _ => 'Fast. Uses the files you have.',
+              ModeSwitching(to: PeopleMode.mostAccurate, updating: false) => l10n.smartFeaturesStandardWhileSwitching,
+              _ => l10n.smartFeaturesStandardAbout,
             },
           ),
           switch (change) {
             ModeDownloading(:final done, :final total, :final fraction) => _ModeRow(
               mode: PeopleMode.mostAccurate,
-              subtitle: 'Downloading · ${_doneOf(done, total)}',
+              subtitle: l10n.smartFeaturesDownloadingProgress(_doneOf(l10n, done, total)),
               progress: fraction,
-              action: ('Cancel', () => unawaited(client.cancelDownload(Feature.people))),
+              action: (
+                MaterialLocalizations.of(context).cancelButtonLabel,
+                () => unawaited(client.cancelDownload(Feature.people)),
+              ),
             ),
             ModeFailed(:final failure) => _ModeRow(
               mode: PeopleMode.mostAccurate,
-              subtitle: failureText(Feature.people, failure, f.accurateBytes, title: 'Most accurate'),
+              subtitle: failureText(
+                l10n,
+                Feature.people,
+                failure,
+                f.accurateBytes,
+                title: _modeName(l10n, PeopleMode.mostAccurate),
+              ),
               failed: true,
-              action: ('Try again', () => unawaited(_choose(PeopleMode.mostAccurate))),
+              action: (l10n.commonTryAgain, () => unawaited(_choose(PeopleMode.mostAccurate))),
             ),
-            _ when mode == PeopleMode.mostAccurate => const _ModeRow(
+            _ when mode == PeopleMode.mostAccurate => _ModeRow(
               mode: PeopleMode.mostAccurate,
-              subtitle: 'Finds more small faces and faces in group photos.',
+              subtitle: l10n.smartFeaturesAccurateAbout,
             ),
             _ => _ModeRow(
               mode: PeopleMode.mostAccurate,
-              subtitle:
-                  'Finds more small faces and faces in group photos. ${formatBytes(f.accurateBytes)}'
-                  '${f.accurateSeconds > 0 ? ', then ${_hoursText(analysisHours(f.accurateSeconds))} while charging' : ''}.',
+              subtitle: f.accurateSeconds > 0
+                  ? l10n.smartFeaturesAccurateOfferTimed(
+                      formatBytes(l10n, f.accurateBytes),
+                      analysisHours(f.accurateSeconds) ?? 0,
+                    )
+                  : l10n.smartFeaturesAccurateOffer(formatBytes(l10n, f.accurateBytes)),
             ),
           },
         ],
@@ -189,7 +199,13 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
     try {
       outcome = await client.setMode(mode);
     } on Object {
-      if (mounted) showToast(context, 'Couldn\'t switch to ${_modeName(mode)}', kind: ToastKind.error);
+      if (mounted) {
+        showToast(
+          context,
+          context.l10n.smartFeaturesCouldntSwitch(_modeName(context.l10n, mode)),
+          kind: ToastKind.error,
+        );
+      }
       return;
     }
     if (!mounted) return;
@@ -197,11 +213,11 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
       case ModeOutcome.done || ModeOutcome.failed || ModeOutcome.cancelled:
         break;
       case ModeOutcome.busy:
-        showToast(context, 'People is downloading: wait for it to finish');
+        showToast(context, context.l10n.smartFeaturesPeopleBusy);
       case ModeOutcome.notOffered:
-        showToast(context, 'Most accurate isn\'t offered on this phone');
+        showToast(context, context.l10n.smartFeaturesAccurateNotOffered);
       case ModeOutcome.notOn:
-        showToast(context, 'Most accurate needs People on and working first');
+        showToast(context, context.l10n.smartFeaturesAccurateNeedsPeople);
       case ModeOutcome.needsConsent:
         final people = ref.read(peopleFeatureProvider);
         if (people == null || !await showLicence(context, people)) return;
@@ -227,7 +243,7 @@ class _ModeRow extends StatelessWidget {
     return RadioListTile<PeopleMode>(
       value: mode,
       contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
-      title: Text(_modeName(mode)),
+      title: Text(_modeName(context.l10n, mode)),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: Space.s,
@@ -249,32 +265,36 @@ class _Models extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final client = ref.read(smartFeaturesClientProvider);
+    final l10n = context.l10n;
     // How it went shows in the stream the row follows; a call that failed outright leaves it to tap again.
     void download() => unawaited(client.download(f.feature).catchError((Object _) {}));
     final lacking = f.state is FeatureCantLoad || f.missingBytes > 0;
     final (String subtitle, bool failed) = switch (f.state) {
-      FeatureDownloading(:final done, :final total) => ('Downloading · ${_doneOf(done, total)}', false),
+      FeatureDownloading(:final done, :final total) => (
+        l10n.smartFeaturesDownloadingProgress(_doneOf(l10n, done, total)),
+        false,
+      ),
       _ when lacking && f.lastFailure != null => (
-        '${failureText(f.feature, f.lastFailure!, f.missingBytes > 0 ? f.missingBytes : f.downloadBytes)} '
-            'Tap to try again.',
+        l10n.smartFeaturesTapToTryAgain(
+          failureText(l10n, f.feature, f.lastFailure!, f.missingBytes > 0 ? f.missingBytes : f.downloadBytes),
+        ),
         true,
       ),
-      FeatureCantLoad() => ('Can\'t load. Tap to download again.', true),
+      FeatureCantLoad() => (l10n.smartFeaturesCantLoad, true),
       _ when f.missingBytes > 0 => (
-        'Needs ${f.missingFiles == 1 ? 'a file' : '${f.missingFiles} files'} (${formatBytes(f.missingBytes)}). '
-            'Tap to download.',
+        l10n.smartFeaturesNeedsFiles(f.missingFiles, formatBytes(l10n, f.missingBytes)),
         true,
       ),
       _ => (
         switch (f.feature) {
-          Feature.people => 'InsightFace · non-commercial research only',
-          Feature.photoSearch => 'SigLIP · ${f.licenceName}',
+          Feature.people => l10n.smartFeaturesPeopleLicence,
+          Feature.photoSearch => l10n.smartFeaturesSearchLicence(f.licenceName),
         },
         false,
       ),
     };
     return ListRow(
-      title: 'Models',
+      title: l10n.smartFeaturesModels,
       subtitle: subtitle,
       failed: failed,
       progress: switch (f.state) {
@@ -284,22 +304,21 @@ class _Models extends ConsumerWidget {
       trailing: switch (f.state) {
         FeatureDownloading() => TextButton(
           onPressed: () => unawaited(client.cancelDownload(f.feature)),
-          child: const Text('Cancel'),
+          child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
         ),
         _ when lacking => null,
-        _ => Text(formatBytes(f.installedBytes), style: Theme.of(context).textTheme.bodyLarge),
+        _ => Text(formatBytes(l10n, f.installedBytes), style: Theme.of(context).textTheme.bodyLarge),
       },
       onTap: lacking && f.state is! FeatureDownloading ? download : null,
     );
   }
 }
 
-/// "74.1 of 176 MB": [done] of [total] bytes, the unit once where both share it.
-String _doneOf(int done, int total) {
-  final d = formatBytes(done);
-  final t = formatBytes(total);
+String _doneOf(AppLocalizations l10n, int done, int total) {
+  final d = formatBytes(l10n, done);
+  final t = formatBytes(l10n, total);
   final unit = t.substring(t.lastIndexOf(' '));
-  return d.endsWith(unit) ? '${d.substring(0, d.length - unit.length)} of $t' : '$d of $t';
+  return l10n.smartFeaturesDoneOf(d.endsWith(unit) ? d.substring(0, d.length - unit.length) : d, t);
 }
 
 /// To the hour under 10 hours, to 5 above; null under an hour.
@@ -310,13 +329,4 @@ int? analysisHours(int seconds) {
   return hours < 10 ? hours.round() : (hours / 5).round() * 5;
 }
 
-String _hoursText(int? hours) => switch (hours) {
-  null => 'under an hour',
-  1 => 'about 1 hour',
-  _ => 'about $hours hours',
-};
-
-String _modeName(PeopleMode mode) => switch (mode) {
-  PeopleMode.standard => 'Standard',
-  PeopleMode.mostAccurate => 'Most accurate',
-};
+String _modeName(AppLocalizations l10n, PeopleMode mode) => l10n.smartFeaturesModeName(mode.name);

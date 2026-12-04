@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/search_query.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/filter_pill.dart';
 import '../../ui/components/list_row.dart';
@@ -31,7 +32,7 @@ class _ClearRow extends StatelessWidget {
         AppButton(
           emphasis: ButtonEmphasis.plain,
           onPressed: () => Navigator.pop(context, const (null,)),
-          label: 'Clear',
+          label: context.l10n.searchClear,
         ),
         ?trailing,
       ],
@@ -50,9 +51,9 @@ Future<(String?,)?> pickFacet(BuildContext context, {required FutureProvider<Lis
           Flexible(
             child: Consumer(
               builder: (context, ref, _) => switch (ref.watch(facets)) {
-                AsyncValue(value: final list?) when list.isEmpty => const StateView.empty(
+                AsyncValue(value: final list?) when list.isEmpty => StateView.empty(
                   icon: Icons.search_off,
-                  title: 'Nothing to choose yet',
+                  title: context.l10n.searchNothingToChoose,
                 ),
                 AsyncValue(value: final list?) => ListView(
                   shrinkWrap: true,
@@ -66,7 +67,7 @@ Future<(String?,)?> pickFacet(BuildContext context, {required FutureProvider<Lis
                       ),
                   ],
                 ),
-                AsyncError() => const StateView.error(title: 'Nothing to choose yet'),
+                AsyncError() => StateView.error(title: context.l10n.searchNothingToChoose),
                 _ => const StateView.loading(),
               },
             ),
@@ -77,15 +78,16 @@ Future<(String?,)?> pickFacet(BuildContext context, {required FutureProvider<Lis
 
 /// `(range,)`, `(null,)` when the user chose Clear, or null when dismissed.
 Future<(DateFilter?,)?> pickDate(BuildContext context, {required List<int> years}) {
+  final l10n = context.l10n;
   final now = DateTime.now();
   // Wall-clock days in UTC fields, as items' days are.
   final tomorrow = DateTime.utc(now.year, now.month, now.day + 1);
-  DateFilter monthsBack(int months, String label) {
+  DateFilter monthsBack(int months) {
     // The same day that many months back, or that month's last day: 31 March less a
     // month is 28 February, not 3 March.
     final lastDay = DateTime.utc(now.year, now.month - months + 1, 0).day;
     final from = DateTime.utc(now.year, now.month - months, now.day > lastDay ? lastDay : now.day);
-    return (from: from, until: tomorrow, label: label);
+    return (from: from, until: tomorrow, label: l10n.searchLastMonths(months));
   }
 
   return showSheet<(DateFilter?,)>(
@@ -95,14 +97,14 @@ Future<(DateFilter?,)?> pickDate(BuildContext context, {required List<int> years
       children: [
         const _ClearRow(),
         for (final c in [
-          monthsBack(1, 'Last month'),
-          monthsBack(3, 'Last 3 months'),
-          monthsBack(9, 'Last 9 months'),
-          for (final y in years) (from: DateTime.utc(y), until: DateTime.utc(y + 1), label: 'In $y'),
+          monthsBack(1),
+          monthsBack(3),
+          monthsBack(9),
+          for (final y in years) (from: DateTime.utc(y), until: DateTime.utc(y + 1), label: l10n.searchInYear(y)),
         ])
           ListRow(title: c.label, onTap: () => Navigator.pop(context, (c,))),
         ListRow(
-          title: 'Pick a range',
+          title: l10n.searchPickRange,
           icon: Icons.date_range,
           onTap: () async {
             final range = await showDateRangePicker(
@@ -113,7 +115,7 @@ Future<(DateFilter?,)?> pickDate(BuildContext context, {required List<int> years
             if (range == null || !context.mounted) return;
             final from = DateTime.utc(range.start.year, range.start.month, range.start.day);
             final until = DateTime.utc(range.end.year, range.end.month, range.end.day + 1);
-            Navigator.pop(context, ((from: from, until: until, label: _range(from, until)),));
+            Navigator.pop(context, ((from: from, until: until, label: _range(l10n, from, until)),));
           },
         ),
       ],
@@ -139,7 +141,7 @@ Future<(Set<SearchType>?,)?> pickTypes(BuildContext context, Set<SearchType> cur
               children: [
                 for (final t in SearchType.values)
                   FilterPill(
-                    label: searchTypeName(t),
+                    label: searchTypeName(context.l10n, t),
                     selected: chosen.contains(t),
                     onSelected: (on) => setState(() => on ? chosen.add(t) : chosen.remove(t)),
                   ),
@@ -147,7 +149,7 @@ Future<(Set<SearchType>?,)?> pickTypes(BuildContext context, Set<SearchType> cur
             ),
           ),
           _ClearRow(
-            trailing: AppButton(onPressed: () => Navigator.pop(context, (chosen,)), label: 'Apply'),
+            trailing: AppButton(onPressed: () => Navigator.pop(context, (chosen,)), label: context.l10n.searchApply),
           ),
         ],
       ),
@@ -155,15 +157,7 @@ Future<(Set<SearchType>?,)?> pickTypes(BuildContext context, Set<SearchType> cur
   },
 );
 
-String searchTypeName(SearchType type) => switch (type) {
-  SearchType.photos => 'Photos',
-  SearchType.videos => 'Videos',
-  SearchType.motionPhotos => 'Motion photos',
-  SearchType.livePhotos => 'Live Photos',
-  SearchType.raw => 'RAW',
-  SearchType.screenshots => 'Screenshots',
-  SearchType.panoramas => 'Panoramas',
-};
+String searchTypeName(AppLocalizations l10n, SearchType type) => l10n.searchTypeName(type.name);
 
-/// "12 Mar – 3 Apr 2024", for a picked range; [until] is the day after its end.
-String _range(DateTime from, DateTime until) => formatDays(from, until.subtract(const Duration(days: 1)));
+String _range(AppLocalizations l10n, DateTime from, DateTime until) =>
+    formatDays(l10n, from, until.subtract(const Duration(days: 1)));

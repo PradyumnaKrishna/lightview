@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/people.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/components/section_header.dart';
@@ -111,7 +113,7 @@ class _NameSuggestionsState extends ConsumerState<NameSuggestions> {
       ContactsAccess.ask || ContactsAccess.settings => [
         _row(
           leading: nameRowIcon(Icons.contacts_outlined),
-          title: 'Suggest names from contacts',
+          title: context.l10n.peopleSuggestFromContacts,
           onTap: () => _setAccess(_people.askForContacts()),
         ),
       ],
@@ -132,7 +134,7 @@ class _NameSuggestionsState extends ConsumerState<NameSuggestions> {
         if (contacts.isNotEmpty) ...[
           Divider(height: Space.s, indent: widget.padding, endIndent: widget.padding),
           SectionHeader(
-            'FROM CONTACTS',
+            context.l10n.peopleFromContacts,
             padding: EdgeInsets.fromLTRB(widget.padding, Space.s, widget.padding, Space.xs),
           ),
           ...contacts,

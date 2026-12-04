@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/people.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/viewer_providers.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
@@ -34,7 +36,10 @@ class DetailsPeople extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: Space.m,
         children: [
-          Text('PEOPLE', style: Theme.of(context).textTheme.labelMedium?.merge(context.textStyles.muted)),
+          Text(
+            context.l10n.viewerPeople,
+            style: Theme.of(context).textTheme.labelMedium?.merge(context.textStyles.muted),
+          ),
           LayoutBuilder(
             builder: (context, space) {
               final fit = math.max(1, ((space.maxWidth + Space.m) / (faceTileSize + Space.m)).floor());
@@ -67,7 +72,7 @@ class _MoreFaces extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
     button: true,
     container: true,
-    label: count == 1 ? '1 more face' : '$count more faces',
+    label: context.l10n.viewerMoreFaces(count),
     onTap: onTap,
     excludeSemantics: true,
     child: GestureDetector(
@@ -86,11 +91,13 @@ class _MoreFaces extends StatelessWidget {
               customBorder: const CircleBorder(),
               child: SizedBox.square(
                 dimension: faceTileSize,
-                child: Center(child: Text('+$count', style: Theme.of(context).textTheme.labelLarge)),
+                child: Center(
+                  child: Text(context.l10n.viewerMoreFacesBadge(count), style: Theme.of(context).textTheme.labelLarge),
+                ),
               ),
             ),
           ),
-          Text('More', style: Theme.of(context).textTheme.bodyMedium?.merge(context.textStyles.muted)),
+          Text(context.l10n.commonMore, style: Theme.of(context).textTheme.bodyMedium?.merge(context.textStyles.muted)),
         ],
       ),
     ),

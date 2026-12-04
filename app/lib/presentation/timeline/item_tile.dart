@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/media_item.dart';
 import '../../domain/models/scope.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/selection_provider.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/media_tile.dart';
@@ -53,7 +54,7 @@ class ItemTile extends ConsumerWidget {
         image: image,
         waiting: waiting,
         badges: badges,
-        label: tileLabel(video: video, at: item.capturedAt, thisYear: thisYear),
+        label: tileLabel(context.l10n, video: video, at: item.capturedAt, thisYear: thisYear),
         video: video,
         // A length not read yet (0) shows nothing rather than "0:00".
         duration: switch (item.duration) {

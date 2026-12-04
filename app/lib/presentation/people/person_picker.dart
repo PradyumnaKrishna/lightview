@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/people.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/components/section_header.dart';
@@ -100,10 +101,11 @@ class _PickerState extends ConsumerState<_Picker> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              widget.now == null ? 'Who is this?' : 'Who is this instead?',
+                              widget.now == null ? context.l10n.peopleWhoIsThis : context.l10n.peopleWhoIsThisInstead,
                               style: Theme.of(context).textTheme.titleLarge,
                             ),
-                            if (widget.now case final now?) Text('Now: $now', style: context.textStyles.muted),
+                            if (widget.now case final now?)
+                              Text(context.l10n.peopleNow(now), style: context.textStyles.muted),
                           ],
                         ),
                       ),
@@ -117,9 +119,9 @@ class _PickerState extends ConsumerState<_Picker> {
                     onChanged: (_) {
                       if (_scroll.hasClients) _scroll.jumpTo(0);
                     },
-                    decoration: const InputDecoration(
-                      prefixIcon: Icon(Icons.search),
-                      hintText: 'Search or type a name',
+                    decoration: InputDecoration(
+                      prefixIcon: const Icon(Icons.search),
+                      hintText: context.l10n.peopleSearchOrTypeName,
                       counterText: '',
                     ),
                   ),
@@ -147,7 +149,7 @@ class _PickerState extends ConsumerState<_Picker> {
                   if (widget.onDontKnow case final dontKnow?)
                     TextButton.icon(
                       icon: const Icon(Icons.visibility_off_outlined),
-                      label: const Text('Don\'t know'),
+                      label: Text(context.l10n.peopleDontKnow),
                       onPressed: () {
                         Navigator.pop(context);
                         dontKnow();
@@ -182,7 +184,7 @@ class _PickerState extends ConsumerState<_Picker> {
         if (!taken.contains(typed.toLowerCase()))
           nameRow(
             leading: nameRowIcon(Icons.person_add_alt),
-            title: 'New person "$typed"',
+            title: context.l10n.peopleNewPerson(typed),
             onTap: () => Navigator.pop(context, NewPersonPick(typed)),
           ),
       ];
@@ -190,7 +192,10 @@ class _PickerState extends ConsumerState<_Picker> {
     final closest = [for (final id in looksLike) ?named[id]];
     return [
       if (closest.isNotEmpty) ...[
-        const SectionHeader('Looks like', padding: EdgeInsets.fromLTRB(Space.xl, Space.s, Space.xl, Space.xs)),
+        SectionHeader(
+          context.l10n.peopleLooksLike,
+          padding: const EdgeInsets.fromLTRB(Space.xl, Space.s, Space.xl, Space.xs),
+        ),
         for (final p in closest)
           nameRow(
             leading: PersonFace(face: p.cover, size: nameRowLeading),

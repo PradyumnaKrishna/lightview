@@ -13,7 +13,6 @@ import 'package:light_view/presentation/viewer/widgets/download_pill.dart';
 import 'package:light_view/presentation/viewer/widgets/zoomable_image.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/components/toast_box.dart';
-import 'package:light_view/ui/format.dart';
 
 import 'pump_app.dart';
 
@@ -204,7 +203,7 @@ void main() {
     engine.opened[id] = const OpenedPhoto(path: '/none.jpg', width: 1440, height: 1080, originalBytes: 6200000);
     await tester.tap(find.byType(MediaTile).first);
     await tester.pumpAndSettle();
-    final offer = find.textContaining(formatBytes(6200000));
+    final offer = find.textContaining('6.2 MB');
     expect(offer, findsNothing);
 
     final centre = tester.getCenter(find.byType(PageView));

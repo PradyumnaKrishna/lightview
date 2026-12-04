@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/components/app_button.dart';
@@ -31,14 +32,14 @@ class _CoverPageState extends ConsumerState<CoverPage> {
   Widget build(BuildContext context) {
     final faces = ref.watch(personFacesProvider(widget.id));
     return Scaffold(
-      appBar: AppBar(leading: const CloseButton(), title: const Text('Choose cover')),
+      appBar: AppBar(leading: const CloseButton(), title: Text(context.l10n.peopleChooseCover)),
       body: AsyncBody(
         values: [faces],
         onRetry: () => ref.invalidate(personFacesProvider(widget.id)),
         builder: (context) => switch (faces.requireValue) {
-          final faces when faces.isEmpty => const StateView.empty(
+          final faces when faces.isEmpty => StateView.empty(
             icon: Icons.face_outlined,
-            title: 'No faces to choose from',
+            title: context.l10n.peopleNoFacesForCover,
           ),
           final faces => CustomScrollView(
             slivers: [
@@ -49,7 +50,7 @@ class _CoverPageState extends ConsumerState<CoverPage> {
                     child: AppButton(
                       emphasis: ButtonEmphasis.plain,
                       onPressed: () => setState(() => _shown += _page),
-                      label: 'More',
+                      label: context.l10n.commonMore,
                     ),
                   ),
                 ),

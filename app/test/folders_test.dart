@@ -5,6 +5,7 @@ import 'package:light_view/domain/models/drive_folders.dart';
 import 'package:light_view/domain/models/outcome.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
+import 'package:light_view/l10n/l10n.dart';
 import 'package:light_view/presentation/folders/add_folder_page.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/format.dart';
@@ -238,7 +239,7 @@ void main() {
     await openCloudFolders(tester, FakeEngine(itemCount: 2000));
     final f = (await engine.libraryFolders()).single;
 
-    expect(find.textContaining(formatCount(f.photos)), findsOneWidget);
+    expect(find.textContaining(formatCount(lookupAppLocalizations(const Locale('en')), f.photos)), findsOneWidget);
   });
 
   testWidgets('a folder row shows how far reading its details has come', (tester) async {
@@ -246,7 +247,7 @@ void main() {
     fake.setFolderScan(1, ScanComplete(DateTime.now(), added: 0, changed: 0, missing: 0), awaitingDetails: 500);
     await openCloudFolders(tester, fake);
 
-    expect(find.textContaining(formatCount(1500)), findsOneWidget);
+    expect(find.textContaining('1,500'), findsOneWidget);
   });
 
   testWidgets('a folder Drive no longer opens leads to reconnecting it', (tester) async {

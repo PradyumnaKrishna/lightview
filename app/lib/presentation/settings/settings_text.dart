@@ -3,32 +3,26 @@ library;
 
 import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 
-String syncStateText(LibraryStatus? s) => switch (s?.state) {
+String syncStateText(AppLocalizations l10n, LibraryStatus? s) => switch (s?.state) {
   null => '',
-  SyncState.signedOut => 'Signed out',
-  SyncState.paused => 'Paused',
-  SyncState.storageLow => 'Paused: phone storage is low',
-  SyncState.checking => 'Checking for new photos…',
-  SyncState.readingDetails => 'Reading photo details · ${s!.detailsLeft} left',
-  SyncState.downloadingPreviews => 'Downloading previews · ${s!.previewsLeft} left',
-  SyncState.waiting => 'Waiting ${_wait(s!.waitingFor)}',
-  SyncState.upToDate => 'Up to date',
+  SyncState.signedOut => l10n.syncStateSignedOut,
+  SyncState.paused => l10n.syncStatePaused,
+  SyncState.storageLow => l10n.syncStateStorageLow,
+  SyncState.checking => l10n.syncStateChecking,
+  SyncState.readingDetails => l10n.syncStateReadingDetails(s!.detailsLeft),
+  SyncState.downloadingPreviews => l10n.syncStateDownloadingPreviews(s!.previewsLeft),
+  SyncState.waiting => l10n.syncStateWaiting(s!.waitingFor?.name ?? 'other'),
+  SyncState.upToDate => l10n.syncStateUpToDate,
 };
 
-String _wait(WaitReason? reason) => switch (reason) {
-  WaitReason.charging => 'for the charger',
-  WaitReason.wifi => 'for Wi-Fi',
-  WaitReason.dailyLimit => 'for tomorrow: today\'s data limit is used',
-  null => 'for the next run',
+String dataUsedText(AppLocalizations l10n, int used, DailyLimit limit) => switch (limit.bytes) {
+  null => l10n.syncDataUsed(formatBytes(l10n, used)),
+  final bytes => l10n.syncDataUsedOf(formatBytes(l10n, used), formatBytes(l10n, bytes)),
 };
 
-String dataUsedText(int used, DailyLimit limit) => switch (limit.bytes) {
-  null => 'Data used today: ${formatBytes(used)}',
-  final bytes => 'Data used today: ${formatBytes(used)} of ${formatBytes(bytes)}',
-};
-
-String gbText(int bytes) => '${_gbNumber(bytes)} GB';
+String gbText(AppLocalizations l10n, int bytes) => l10n.settingsGb(_gbNumber(bytes));
 
 String _gbNumber(int bytes) => (bytes / AppSettings.gb).toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');

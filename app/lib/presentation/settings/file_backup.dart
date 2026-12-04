@@ -6,12 +6,12 @@ import 'package:flutter/material.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/outcome.dart';
 import '../../infrastructure/engine/clients.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/progress_dialog.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/format.dart';
 import 'backup_level_sheet.dart';
-import 'backup_text.dart';
 import 'passphrase_flow.dart';
 
 // Exporting and restoring backup files. Both ask for the credential
@@ -23,7 +23,7 @@ Future<void> backUpToFile(
   BackupClient backup,
   Map<BackupLevel, int> sizes,
 ) async {
-  if (!await unlocked(device, 'Export a backup') || !context.mounted) return;
+  if (!await unlocked(device, context.l10n.backupExportReason) || !context.mounted) return;
   final choice = await showSheet<({BackupLevel level, bool encrypt})>(
     context,
     builder: (context) => BackupLevelSheet(sizes: sizes),
@@ -42,21 +42,20 @@ Future<void> backUpToFile(
     );
     if (!context.mounted) return;
     if (end case BackupSaved(:final path)) {
-      await tell(context, title: 'Backup exported', message: 'In $path');
+      await tell(context, title: context.l10n.backupExported, message: context.l10n.backupExportedIn(path));
       return;
     }
     if (end is! BackupNeedsPassphrase || !await makePassphrase(context, device: device, backup: backup)) return;
   }
 }
 
-const _cantRestore = 'Couldn\'t restore';
-
 Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupClient backup) async {
-  if (!await unlocked(device, 'Restore a backup')) return;
+  final l10n = context.l10n;
+  if (!await unlocked(device, l10n.backupRestoreReason)) return;
   final picked = await backup.pickRestoreFile();
   if (picked is! Done<PickedFile>) {
     if (picked case Failed(:final cause) when context.mounted) {
-      await tell(context, title: _cantRestore, message: _failed(cause));
+      await tell(context, title: l10n.backupCantRestore, message: l10n.backupFailed(cause.name));
     }
     return;
   }
@@ -68,9 +67,9 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
     passphrase = await askPassphrase(
       context,
       device: device,
-      message: 'This backup was made with another recovery key.',
-      error: restoreFile.wrong ? 'Incorrect recovery key' : null,
-      action: 'Open',
+      message: l10n.backupOtherKey,
+      error: restoreFile.wrong ? l10n.backupKeyIncorrect : null,
+      action: l10n.commonOpen,
     );
     if (passphrase == null) return;
     restoreFile = await backup.inspect(file, passphrase: passphrase);
@@ -80,14 +79,14 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
     case LockedFile():
       return;
     case final RefusedFile refused:
-      await tell(context, title: _cantRestore, message: _refused(refused.refusal));
+      await tell(context, title: l10n.backupCantRestore, message: l10n.backupRefused(refused.refusal.name));
     case UnreadableFile(:final cause):
-      await tell(context, title: _cantRestore, message: _failed(cause));
+      await tell(context, title: l10n.backupCantRestore, message: l10n.backupFailed(cause.name));
     case final BackupFile described:
       if (!await _confirmRestore(context, described) || !context.mounted) return;
       // A recovery key typed for the file becomes this phone's once merged, when it has
       // none: its text is kept only shortly after an unlock.
-      if (passphrase != null && (!await unlockedToKeep(device, 'Restore a backup') || !context.mounted)) return;
+      if (passphrase != null && (!await unlockedToKeep(device, l10n.backupRestoreReason) || !context.mounted)) return;
       final merging = backup.restore(file, passphrase: passphrase);
       await showDialog<void>(
         context: context,
@@ -101,37 +100,36 @@ Future<void> restoreFromFile(BuildContext context, DeviceClient device, BackupCl
       if (!context.mounted) return;
       await tell(
         context,
-        title: restored is Restored ? 'Restored' : _cantRestore,
+        title: restored is Restored ? l10n.backupRestored : l10n.backupCantRestore,
         message: switch (restored) {
-          Restored(:final report) => _report(report),
-          RestoreRefused(file: RefusedFile(:final refusal)) => _refused(refusal),
-          RestoreRefused(file: UnreadableFile(:final cause)) => _failed(cause),
+          Restored(:final report) => _report(l10n, report),
+          RestoreRefused(file: RefusedFile(:final refusal)) => l10n.backupRefused(refusal.name),
+          RestoreRefused(file: UnreadableFile(:final cause)) => l10n.backupFailed(cause.name),
           // Opened a moment ago with the same key: it changed meanwhile.
-          RestoreRefused() => _failed(Cause.unreadable),
+          RestoreRefused() => l10n.backupFailed(Cause.unreadable.name),
         },
       );
   }
 }
 
-String _refused(BackupRefusal refusal) => switch (refusal) {
-  BackupRefusal.notABackup => 'This isn\'t a Light View backup.',
-  BackupRefusal.madeByNewer => 'This backup was made by a newer version of Light View. Update the app first.',
-  BackupRefusal.madeEarlier =>
-    'This backup was made by an earlier version of Light View, which this version doesn\'t read.',
-  BackupRefusal.damaged => 'This backup is damaged.',
-  BackupRefusal.incomplete => 'This backup is incomplete: its collections are missing.',
-};
-
-Future<bool> _confirmRestore(BuildContext context, BackupFile file) => confirm(
-  context,
-  title: 'Restore this backup?',
-  message: [
-    _describe(file),
-    if (file.folders.isNotEmpty) _backupFolders(file.folders),
-    _merges(file.level),
-  ].join('\n\n'),
-  action: 'Restore',
-);
+Future<bool> _confirmRestore(BuildContext context, BackupFile file) {
+  final l10n = context.l10n;
+  return confirm(
+    context,
+    title: l10n.backupRestoreTitle,
+    message: [
+      l10n.backupDescribe(
+        formatDay(l10n, file.made),
+        file.device,
+        l10n.backupLevelName(file.level.name),
+        formatBytes(l10n, file.bytes),
+      ),
+      if (file.folders.isNotEmpty) [l10n.backupFolders, for (final f in file.folders) l10n.backupFolder(f)].join('\n'),
+      l10n.backupMerges(file.level.name),
+    ].join('\n\n'),
+    action: l10n.backupRestoreAction,
+  );
+}
 
 /// Subscribes once, so a rebuild never starts another backup.
 class _BackupDialog extends StatefulWidget {
@@ -175,16 +173,16 @@ class _BackupDialogState extends State<_BackupDialog> {
   @override
   Widget build(BuildContext context) => switch (_last) {
     BackupFailed(:final cause) => AlertDialog(
-      title: const Text('Couldn\'t export the backup'),
-      content: Text(_failed(cause)),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
+      title: Text(context.l10n.backupExportFailed),
+      content: Text(context.l10n.backupFailed(cause.name)),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(context.l10n.backupClose))],
     ),
-    BackupWriting(:final done, :final total) && final last when total > 0 => ProgressDialog(
-      title: 'Exporting…',
+    BackupWriting(:final done, :final total) when total > 0 => ProgressDialog(
+      title: context.l10n.backupExporting,
       fraction: done / total,
-      line: '${formatCount(last.done)} of ${formatCount(last.total)} files',
+      line: context.l10n.backupExportProgress(done, total),
     ),
-    _ => const ProgressDialog(title: 'Exporting…'),
+    _ => ProgressDialog(title: context.l10n.backupExporting),
   };
 }
 
@@ -221,37 +219,24 @@ class _RestoreDialogState extends State<_RestoreDialog> {
   @override
   Widget build(BuildContext context) {
     final last = _last;
+    final l10n = context.l10n;
     return ProgressDialog(
-      title: 'Restoring…',
+      title: l10n.backupRestoring,
       fraction: last != null && last.total > 0 ? last.read / last.total : null,
-      line: last == null ? 'Reading the backup' : _restoringProgress(last.read, last.total),
+      line: switch (last) {
+        null => l10n.backupReading,
+        (:final read, :final total) when total > 0 => l10n.backupReadOf(
+          formatBytes(l10n, read),
+          formatBytes(l10n, total),
+        ),
+        (:final read, total: _) => l10n.backupRead(formatBytes(l10n, read)),
+      },
     );
   }
 }
 
-String _backupFolders(List<String> folders) => ['Of the library folders:', for (final f in folders) '· $f'].join('\n');
-
-String _restoringProgress(int read, int total) =>
-    total > 0 ? '${formatBytes(read)} of ${formatBytes(total)} read' : '${formatBytes(read)} read';
-
-String _failed(Cause cause) => switch (cause) {
-  Cause.noSpace => 'The phone is out of space; nothing was saved.',
-  Cause.noPermission => 'Light View can\'t write to Downloads; nothing was saved.',
-  Cause.unreadable => 'The file couldn\'t be read; nothing changed.',
-  Cause.offline || Cause.signedOut || Cause.unknown => 'Something went wrong; nothing changed.',
-};
-
-String _describe(BackupFile b) =>
-    'Made ${formatDay(b.made)} on ${b.device} · ${backupLevelName(b.level)} · ${formatBytes(b.bytes)}';
-
-String _merges(BackupLevel l) => switch (l) {
-  BackupLevel.data => 'Adds its collections. Nothing here is replaced.',
-  BackupLevel.details => 'Adds its collections and photo details. Nothing here is replaced.',
-  BackupLevel.complete => 'Adds its collections, photo details and previews. Nothing here is replaced.',
-};
-
-String _report(RestoreReport r) =>
-    'Added ${r.albums} albums and ${r.marks} other changes. ${r.inLibrary} are in the library; '
-    '${r.waiting} will attach as indexing finds them.'
-    '${r.contents > 0 ? ' Photo details came back for ${formatCount(r.contents)} files.' : ''}'
-    '${r.skipped > 0 ? ' ${r.skipped} damaged entries skipped.' : ''}';
+String _report(AppLocalizations l10n, RestoreReport r) => [
+  l10n.backupReport(r.albums, r.marks, r.inLibrary, r.waiting),
+  if (r.contents > 0) l10n.backupReportDetails(r.contents),
+  if (r.skipped > 0) l10n.backupReportSkipped(r.skipped),
+].join(' ');

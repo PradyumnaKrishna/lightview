@@ -6,6 +6,7 @@ import '../../../domain/models/mark.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
 import '../../../domain/models/repair.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/progress_line.dart';
 import '../../../ui/format.dart';
@@ -14,7 +15,6 @@ import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
 import '../../choices/choice_actions.dart';
 import '../../repair/repair_sheet.dart';
-import '../../timeline/timeline_text.dart';
 import '../viewer_state.dart';
 import 'download_bar.dart';
 
@@ -66,7 +66,7 @@ class ViewerTopBar extends ConsumerWidget {
                   leading: _Pill(
                     child: IconButton(
                       icon: const Icon(Icons.arrow_back_ios_new_rounded, size: IconSizes.compact),
-                      tooltip: 'Back',
+                      tooltip: context.l10n.viewerBack,
                       onPressed: () => Navigator.of(context).pop(),
                     ),
                   ),
@@ -85,7 +85,7 @@ class ViewerTopBar extends ConsumerWidget {
                                         ? Icons.favorite_rounded
                                         : Icons.favorite_border_rounded,
                                   ),
-                                  tooltip: 'Favorite',
+                                  tooltip: context.l10n.commonFavorite,
                                   onPressed: () => onMark(item, Mark.favorite, on: !marked(item, Mark.favorite)),
                                 ),
                               _More(item: item, hidden: hidden, onInfo: onInfo),
@@ -129,8 +129,9 @@ class _Title extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
     final city = ref.watch(viewerItemProvider(item.id).select((i) => i.value?.details?.place?.city));
-    final date = dayTitle(item.capturedAt, thisYear: DateTime.now().year);
-    final time = formatTime(item.capturedAt);
+    final l10n = context.l10n;
+    final date = formatWeekday(l10n, item.capturedAt, thisYear: DateTime.now().year);
+    final time = formatTime(l10n, item.capturedAt);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -140,7 +141,7 @@ class _Title extends ConsumerWidget {
           overflow: TextOverflow.ellipsis,
         ),
         Text(
-          city == null ? time : '$date · $time',
+          city == null ? time : l10n.viewerDateTime(date, time),
           style: text.labelSmall?.copyWith(color: palette.onMediaMuted),
           overflow: TextOverflow.ellipsis,
         ),
@@ -168,7 +169,7 @@ class _MotionButton extends ConsumerWidget {
     final motion = ref.read(motionPlayingProvider.notifier);
     return IconButton(
       icon: Icon(playing ? Icons.motion_photos_pause_outlined : Icons.motion_photos_on_outlined),
-      tooltip: playing ? 'Stop motion' : 'Play motion',
+      tooltip: playing ? context.l10n.viewerStopMotion : context.l10n.viewerPlayMotion,
       onPressed: clip == null ? null : () => playing ? motion.stop() : motion.play(item.id),
     );
   }
@@ -193,18 +194,19 @@ class _More extends ConsumerWidget {
         ],
       ),
     );
+    final l10n = context.l10n;
     return PopupMenuButton<void>(
       icon: const Icon(Icons.more_vert_rounded),
-      tooltip: 'More',
+      tooltip: l10n.commonMore,
       itemBuilder: (_) => [
-        entry(Icons.info_outline_rounded, 'Info', onInfo),
-        if (!hidden) entry(Icons.add_rounded, 'Add to album', () => addToAlbum(context, ref, {item.id})),
+        entry(Icons.info_outline_rounded, l10n.viewerInfo, onInfo),
+        if (!hidden) entry(Icons.add_rounded, l10n.viewerAddToAlbum, () => addToAlbum(context, ref, {item.id})),
         if (!hidden)
-          entry(Icons.save_alt_rounded, 'Save', () => saveItems(context, ref, {item.id}, showsProgress: true)),
+          entry(Icons.save_alt_rounded, l10n.commonSave, () => saveItems(context, ref, {item.id}, showsProgress: true)),
         entry(
           Icons.build_outlined,
-          'Repair…',
-          () => showRepairSheet(context, target: ItemsTarget({item.id}), title: 'Repair'),
+          l10n.commonRepairMenu,
+          () => showRepairSheet(context, target: ItemsTarget({item.id}), title: l10n.viewerRepair),
         ),
       ],
     );

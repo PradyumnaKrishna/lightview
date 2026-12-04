@@ -1,15 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/people.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/face_avatar.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import 'people_text.dart';
 
 class PersonFace extends ConsumerWidget {
   const PersonFace({super.key, required this.face, required this.size, this.ringed = false});
@@ -23,9 +24,6 @@ class PersonFace extends ConsumerWidget {
       FaceAvatar(path: ref.watch(faceImageProvider(face)).value, size: size, ringed: ringed);
 }
 
-/// What a screen reader says for a face shown without a name, where no person is meant.
-const aFace = 'Face';
-
 extension FaceBox on Face {
   /// Where the face is on its photo, in thousandths of the upright photo.
   Rect get box => Rect.fromLTRB(x0.toDouble(), y0.toDouble(), x1.toDouble(), y1.toDouble());
@@ -33,16 +31,14 @@ extension FaceBox on Face {
 
 enum FaceMark { none, picked, notThem, off, unknown }
 
-/// A face with its [caption] under it, or none; without a caption a screen reader says
-/// [label]. One semantics node, so a screen reader announces the face and can tap it.
-/// A [selected] face is ringed, as one picked for the photo's actions.
+/// One semantics node, so a screen reader announces the face and can tap it.
 class FaceTile extends StatelessWidget {
   const FaceTile({
     super.key,
     required this.face,
     required this.size,
     this.caption,
-    this.label = aFace,
+    this.label,
     this.mark = FaceMark.none,
     this.selected = false,
     this.onTap,
@@ -52,7 +48,7 @@ class FaceTile extends StatelessWidget {
   final Face face;
   final double size;
   final String? caption;
-  final String label;
+  final String? label;
   final FaceMark mark;
   final bool selected;
   final VoidCallback? onTap;
@@ -152,7 +148,7 @@ class FaceTile extends StatelessWidget {
       child: Semantics(
         button: onTap != null,
         selected: ringed || mark == FaceMark.off,
-        label: caption == null ? label : null,
+        label: caption == null ? label ?? context.l10n.peopleFace : null,
         child: touchable,
       ),
     );
@@ -191,7 +187,7 @@ class FaceGrid<T> extends StatelessWidget {
     required this.face,
     required this.onTap,
     this.caption,
-    this.label = aFace,
+    this.label,
     this.mark,
     this.maxSize,
     this.onLongPress,
@@ -203,7 +199,7 @@ class FaceGrid<T> extends StatelessWidget {
   final ValueChanged<T>? onLongPress;
   final double? maxSize;
   final String? Function(T item)? caption;
-  final String label;
+  final String? label;
   final FaceMark Function(T item)? mark;
 
   @override
@@ -287,7 +283,7 @@ class FaceStrip<T> extends StatelessWidget {
               face: face(item),
               size: size,
               caption: caption?.call(item),
-              label: captioned ? notNamedYet : aFace,
+              label: captioned ? context.l10n.peopleNotNamedYet : context.l10n.peopleFace,
               onTap: onTap == null ? null : () => onTap(item),
             ),
           );

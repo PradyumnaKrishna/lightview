@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/health.dart';
 import '../../domain/models/outcome.dart';
 import '../../domain/models/settings.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -18,7 +19,6 @@ import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../ask_mobile_data.dart';
-import '../common_text.dart';
 import '../settings/backup_text.dart';
 import 'health_text.dart';
 
@@ -31,6 +31,7 @@ class HealthPage extends ConsumerWidget {
     final sources = ref.read(sourcesClientProvider);
     final container = ProviderScope.containerOf(context);
     final health = ref.watch(healthProvider);
+    final l10n = context.l10n;
     final syncProblem = ref.watch(syncProblemProvider);
     final needsOwner =
         ref.watch(statusProvider.select((s) => s.value?.needsOwner ?? 0)) + (syncProblem == null ? 0 : 1);
@@ -41,7 +42,7 @@ class HealthPage extends ConsumerWidget {
         // Signed out or offline passes; anything else (no settings screen for it on this phone) is said as it is.
         showToast(
           context,
-          cause == Cause.offline || cause == Cause.signedOut ? notNow : problemCauseText(cause),
+          cause == Cause.offline || cause == Cause.signedOut ? l10n.commonNotNow : l10n.healthCause(cause.name),
           kind: ToastKind.error,
         );
       }
@@ -64,13 +65,13 @@ class HealthPage extends ConsumerWidget {
     final device = ref.read(deviceClientProvider);
     final shown = health.value;
     return PageScaffold(
-      title: 'Library health',
+      title: l10n.healthTitle,
       actions: [
         IconButton(
           icon: const Icon(Icons.share_outlined),
-          tooltip: 'Share report',
+          tooltip: l10n.healthShareReport,
           // The page's summary ahead of the diagnostics: neither names a file or folder.
-          onPressed: shown == null ? null : () => device.shareDiagnostics(_report(shown)),
+          onPressed: shown == null ? null : () => device.shareDiagnostics(_report(l10n, shown)),
         ),
       ],
       body: AsyncBody(
@@ -97,7 +98,7 @@ class HealthPage extends ConsumerWidget {
                     ),
                     Expanded(
                       child: Text(
-                        needsYou ? _needCount(needsOwner) : 'Your library is healthy',
+                        needsYou ? l10n.healthNeedCount(needsOwner) : l10n.healthHealthy,
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
@@ -105,78 +106,80 @@ class HealthPage extends ConsumerWidget {
                 ),
               ),
               if (needsYou) ...[
-                const SectionHeader('Needs you'),
+                SectionHeader(l10n.healthNeedsYou),
                 if (syncProblem != null)
                   ListRow(
-                    title: syncProblemText(syncProblem.problem, syncProblem.device),
+                    title: syncProblemText(l10n, syncProblem.problem, syncProblem.device),
                     onTap: () => context.push(Routes.settingsBackup),
                   ),
                 for (final c in failing)
                   ListRow(
-                    title: checkName(c),
-                    subtitle: checkFactsText(c.facts),
+                    title: checkName(l10n, c),
+                    subtitle: checkFactsText(l10n, c.facts),
                     trailing: switch (c.action) {
                       final action? => AppButton(
                         emphasis: ButtonEmphasis.plain,
                         onPressed: () => fix(c.kind, action),
-                        label: _action(action),
+                        label: l10n.healthCheckAction(action.name),
                       ),
                       null => null,
                     },
-                    onTap: () => _choose(context, checkName(c), {
-                      if (c.action case final action?) _action(action): () => fix(c.kind, action),
-                      'Ignore': () => act(healthClient.ignoreCheck(c.kind, ignored: true)),
+                    onTap: () => _choose(context, checkName(l10n, c), {
+                      if (c.action case final action?) l10n.healthCheckAction(action.name): () => fix(c.kind, action),
+                      l10n.healthIgnore: () => act(healthClient.ignoreCheck(c.kind, ignored: true)),
                     }),
                   ),
                 for (final s in report.heldSweeps)
                   ListRow(
-                    title: _sweep(s.name, s.missing),
-                    subtitle: 'Hide them? They come back if they turn up again.',
+                    title: l10n.healthSweep(s.missing, s.name),
+                    subtitle: l10n.healthSweepQuestion,
                     trailing: AppButton(
                       emphasis: ButtonEmphasis.plain,
-                      onPressed: () => _choose(context, _sweep(s.name, s.missing), {
-                        'Hide': () => act(sources.resolveHeldSweep(s.folderId, hide: true)),
-                        'Keep': () => act(sources.resolveHeldSweep(s.folderId, hide: false)),
+                      onPressed: () => _choose(context, l10n.healthSweep(s.missing, s.name), {
+                        l10n.commonHide: () => act(sources.resolveHeldSweep(s.folderId, hide: true)),
+                        l10n.healthKeep: () => act(sources.resolveHeldSweep(s.folderId, hide: false)),
                       }),
-                      label: 'Review',
+                      label: l10n.healthReview,
                     ),
                   ),
                 for (final u in report.unlisted)
                   ListRow(
                     title: u.path,
-                    subtitle: problemCauseText(u.cause),
+                    subtitle: l10n.healthCause(u.cause.name),
                     trailing: AppButton(
                       emphasis: ButtonEmphasis.plain,
                       onPressed: () => runNow(
                         NowAction.check,
                         (onMobileData) => sources.indexFolder(u.folderId, onMobileData: onMobileData),
                       ),
-                      label: 'Retry',
+                      label: l10n.healthRetry,
                     ),
                   ),
               ],
               if (groups.isNotEmpty || gone > 0) ...[
-                const SectionHeader('Files'),
+                SectionHeader(l10n.healthFiles),
                 for (final e in groups)
                   ListRow(
                     icon: _icon(e.key),
-                    title: problemGroupName(e.key),
+                    title: l10n.healthProblemGroup(e.key.name),
                     trailing: Text('${e.value.files + e.value.hidden}'),
                     onTap: () => context.push(Routes.healthGroup(e.key)),
                   ),
                 if (gone > 0)
                   ListRow(
                     icon: Icons.cloud_off_outlined,
-                    title: 'Gone from Drive',
+                    title: l10n.healthGoneTitle,
                     trailing: Text('$gone'),
                     onTap: () => context.push(Routes.gone()),
                   ),
               ],
               const Divider(),
               ListRow(
-                title: 'Background checks',
-                subtitle:
-                    '${report.checks.where((c) => c.severity == Severity.fine).length} of ${report.checks.length} fine',
+                title: l10n.healthBackgroundChecks,
+                subtitle: l10n.healthChecksFine(
+                  report.checks.where((c) => c.severity == Severity.fine).length,
+                  report.checks.length,
+                ),
                 onTap: () => context.push(Routes.healthChecks),
               ),
             ],
@@ -213,46 +216,30 @@ class HealthPage extends ConsumerWidget {
   }
 }
 
-String _needCount(int n) => n == 1 ? '1 thing needs you' : '$n things need you';
-
-String _sweep(String folder, int n) => '$n file${n == 1 ? '' : 's'} not found in $folder';
-
-String _action(CheckAction a) => switch (a) {
-  CheckAction.allow => 'Allow',
-  CheckAction.openSettings => 'Open',
-  CheckAction.indexNow => 'Index now',
-  CheckAction.readNow => 'Read now',
-};
-
-/// Library health as plain text, for Share report ahead of the diagnostics report:
-/// every check's state, the missing files held, the folders that couldn't be listed
-/// and each problem group's count.
-///
-/// Like the diagnostics report, it names no file or folder, so only counts, states
-/// and causes appear: a held sweep's folder, an unlisted path and a check's detail
-/// (the listing check names folders) are left out.
-String _report(HealthReport r) {
-  final text = StringBuffer('Library health\n\nBackground checks\n');
+/// Names no file or folder, like the diagnostics report: only counts, states and causes.
+String _report(AppLocalizations l10n, HealthReport r) {
+  String count(String name, int files, int hidden) =>
+      hidden > 0 ? l10n.healthReportCountHidden(name, files + hidden, hidden) : l10n.healthReportCount(name, files);
+  final text = StringBuffer('${l10n.healthTitle}\n\n${l10n.healthBackgroundChecks}\n');
   for (final c in r.checks) {
-    text.writeln('  ${checkName(c)}: ${severityText(c.severity)}${c.ignored ? ' (ignored)' : ''}');
+    final (name, state) = (checkName(l10n, c), l10n.healthSeverity(c.severity.name));
+    text.writeln('  ${c.ignored ? l10n.healthReportCheckIgnored(name, state) : l10n.healthReportCheck(name, state)}');
   }
   final missing = r.heldSweeps.fold(0, (n, s) => n + s.missing);
   text
-    ..writeln('\nNot found, waiting for you to hide or keep: $missing files in ${r.heldSweeps.length} folders')
-    ..writeln('\nFolders that couldn\'t be listed: ${r.unlisted.length}');
+    ..writeln('\n${l10n.healthReportHeld(missing, r.heldSweeps.length)}')
+    ..writeln('\n${l10n.healthReportUnlisted(r.unlisted.length)}');
   final byCause = <Cause, int>{};
   for (final u in r.unlisted) {
     byCause.update(u.cause, (n) => n + 1, ifAbsent: () => 1);
   }
   for (final MapEntry(key: c, value: n) in byCause.entries) {
-    text.writeln('  ${problemCauseText(c)}: $n');
+    text.writeln('  ${l10n.healthReportCount(l10n.healthCause(c.name), n)}');
   }
-  text.writeln(
-    '\nGone from Drive: ${r.gone.files + r.gone.hidden}${r.gone.hidden > 0 ? ' (${r.gone.hidden} hidden)' : ''}',
-  );
-  text.writeln('\nFiles with problems');
+  text.writeln('\n${count(l10n.healthGoneTitle, r.gone.files, r.gone.hidden)}');
+  text.writeln('\n${l10n.healthReportProblems}');
   for (final MapEntry(key: g, value: n) in r.groups.entries) {
-    text.writeln('  ${problemGroupName(g)}: ${n.files + n.hidden}${n.hidden > 0 ? ' (${n.hidden} hidden)' : ''}');
+    text.writeln('  ${count(l10n.healthProblemGroup(g.name), n.files, n.hidden)}');
   }
   return text.toString();
 }

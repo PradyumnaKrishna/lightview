@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/outcome.dart';
+import '../../l10n/l10n.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/format.dart';
@@ -22,32 +23,29 @@ class FolderEntry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
+    final l10n = context.l10n;
     // Files awaiting details may include a Live Photo's video, which the counts fold into
     // its still, so the total covers both.
     final total = max(folder.photos + folder.videos, folder.awaitingDetails);
     final read = total - folder.awaitingDetails;
     final (reading, said) = switch (folder.scan) {
-      ScanListing(waitingFor: null, :final found) => (_Reading.reading, '${formatCount(found)} found'),
+      ScanListing(waitingFor: null, :final found) => (_Reading.reading, l10n.foldersFound(found)),
       ScanListing(waitingFor: Cause.offline) ||
-      ScanFailed(cause: Cause.offline) => (_Reading.waiting, 'Waiting for a connection'),
+      ScanFailed(cause: Cause.offline) => (_Reading.waiting, l10n.foldersWaitingConnection),
       ScanListing(waitingFor: Cause.signedOut) ||
-      ScanFailed(cause: Cause.signedOut) => (_Reading.needsOwner, 'Sign in to Drive to read it'),
+      ScanFailed(cause: Cause.signedOut) => (_Reading.needsOwner, l10n.foldersSignInToRead),
       // The folder itself stopped answering: gone from where it was, or no access.
-      ScanListing() ||
-      ScanFailed(cause: Cause.noPermission) => (_Reading.needsOwner, 'Can\'t open it in Drive · Reconnect'),
-      ScanFailed(cause: Cause.unreadable) => (_Reading.needsOwner, 'Can\'t read it with these keys'),
-      ScanFailed(cause: Cause.noSpace) => (_Reading.needsOwner, 'Phone storage is low'),
-      ScanFailed() => (_Reading.needsOwner, 'Couldn\'t read it · Check now'),
-      ScanIncomplete(:final at) => (_Reading.waiting, 'Partly read ${formatWhen(at)}'),
-      ScanComplete() when folder.awaitingDetails > 0 => (
-        _Reading.reading,
-        '${formatCount(read)} of ${formatCount(total)}',
-      ),
-      ScanComplete() => (_Reading.upToDate, 'Up to date'),
+      ScanListing() || ScanFailed(cause: Cause.noPermission) => (_Reading.needsOwner, l10n.foldersCantOpen),
+      ScanFailed(cause: Cause.unreadable) => (_Reading.needsOwner, l10n.foldersCantReadKeys),
+      ScanFailed(cause: Cause.noSpace) => (_Reading.needsOwner, l10n.foldersStorageLow),
+      ScanFailed() => (_Reading.needsOwner, l10n.foldersCouldntRead),
+      ScanIncomplete(:final at) => (_Reading.waiting, l10n.foldersPartlyRead(formatWhen(l10n, at))),
+      ScanComplete() when folder.awaitingDetails > 0 => (_Reading.reading, l10n.foldersReadOf(read, total)),
+      ScanComplete() => (_Reading.upToDate, l10n.syncStateUpToDate),
     };
     final contents = [
-      folderContentsText(photos: folder.photos, videos: folder.videos, folders: 0),
-      if (folder.encryption == Encryption.crypt) 'Encrypted',
+      folderContentsText(l10n, photos: folder.photos, videos: folder.videos, folders: 0),
+      if (folder.encryption == Encryption.crypt) l10n.foldersEncrypted,
     ].where((part) => part.isNotEmpty).join(' · ');
     final (badge, color) = switch (reading) {
       _Reading.upToDate => (Icons.check, palette.accent),
@@ -75,7 +73,7 @@ class FolderEntry extends StatelessWidget {
       label: [
         folder.name,
         if (contents.isNotEmpty) contents,
-        reading == _Reading.reading ? 'Reading, $said' : said,
+        reading == _Reading.reading ? l10n.foldersReadingState(said) : said,
       ].join(', '),
       onTap: open,
       child: InkWell(

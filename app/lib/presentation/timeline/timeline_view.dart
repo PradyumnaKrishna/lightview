@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/library_index.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/settings.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/selection_provider.dart';
 import '../../ui/components/action_sheet.dart';
@@ -31,12 +32,7 @@ import 'timeline_thumbnails.dart';
 /// Day counts alone fix the whole layout; items load a month at a time as their rows show,
 /// so tens of thousands of items cost only what is on screen.
 class TimelineView extends ConsumerStatefulWidget {
-  const TimelineView({
-    super.key,
-    this.scope = timelineScope,
-    this.emptyTitle = 'No photos yet',
-    this.emptyMessage = 'Add a folder on the Library tab to see your photos here.',
-  });
+  const TimelineView({super.key, this.scope = timelineScope, required this.emptyTitle, this.emptyMessage});
 
   final Scope scope;
   final String emptyTitle;
@@ -266,12 +262,12 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     ),
     AsyncValue(value: final index?) => _grid(index),
     AsyncError(:final error) => StateView.error(
-      title: scope == timelineScope ? 'Could not load the timeline' : 'Could not load this page',
+      title: scope == timelineScope ? context.l10n.timelineLoadFailed : context.l10n.timelinePageLoadFailed,
       message: formatReason(error),
       action: AppButton(
         emphasis: ButtonEmphasis.plain,
         onPressed: () => ref.invalidate(daysProvider(scope)),
-        label: tryAgain,
+        label: context.l10n.commonTryAgain,
       ),
     ),
     _ => _loading(),
@@ -376,12 +372,12 @@ class _TimelineMenu extends ConsumerWidget {
       CheckboxMenuButton(
         value: groupByDate,
         onChanged: (on) => unawaited(ref.read(settingsClientProvider).updateSettings(SetGroupByDate(on ?? false))),
-        child: const Text('Group by date'),
+        child: Text(context.l10n.timelineGroupByDate),
       ),
     ],
     builder: (context, controller, _) => FloatingIconButton(
       icon: Icons.more_vert,
-      tooltip: 'Timeline options',
+      tooltip: context.l10n.timelineOptions,
       onPressed: () => controller.isOpen ? controller.close() : controller.open(),
     ),
   );

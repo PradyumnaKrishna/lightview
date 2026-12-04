@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../domain/models/health.dart';
 import '../domain/models/scope.dart';
 import '../domain/models/smart_features.dart';
+import '../l10n/l10n.dart';
 import '../presentation/activity/activity_page.dart';
 import '../presentation/folders/add_folder_page.dart';
 import '../presentation/folders/cloud_folder_page.dart';
@@ -58,20 +59,20 @@ GoRouter appRouter() => GoRouter(
     // Pages over the tabs cover the pill.
     GoRoute(
       path: Routes.favorites,
-      builder: (_, _) => const ItemGridPage(
+      builder: (context, _) => ItemGridPage(
         scope: favoritesScope,
-        title: 'Favorites',
-        emptyTitle: 'No favorites yet',
-        emptyMessage: 'Tap the heart on a photo to add it here.',
+        title: context.l10n.libraryFavorites,
+        emptyTitle: context.l10n.libraryFavoritesEmptyTitle,
+        emptyMessage: context.l10n.libraryFavoritesEmptyMessage,
       ),
     ),
     GoRoute(
       path: Routes.archive,
-      builder: (_, _) => const ItemGridPage(
+      builder: (context, _) => ItemGridPage(
         scope: archivedScope,
-        title: 'Archive',
-        emptyTitle: 'Nothing archived',
-        emptyMessage: 'Archived photos leave the timeline but stay in folders, albums and search.',
+        title: context.l10n.libraryArchive,
+        emptyTitle: context.l10n.libraryArchiveEmptyTitle,
+        emptyMessage: context.l10n.libraryArchiveEmptyMessage,
       ),
     ),
     GoRoute(path: Routes.search, builder: (_, _) => const SearchPage()),

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/outcome.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -30,19 +31,23 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
   var _encryption = Encryption.plain;
 
   final List<PickableFolder> _path = [];
-  late Future<Browse> _browse = _start(ref.read(sourcesClientProvider).browseTop(_encryption));
+  late Future<Browse> _browse = _top();
 
-  /// Browses from a new start: its folder, once found, is the first breadcrumb.
-  Future<Browse> _start(Future<Browse> browse) {
+  Future<Browse> _start(Future<Browse> browse, {required String unnamed}) {
     _path.clear();
     return browse.then((b) {
-      if (b is BrowseAt && mounted) setState(() => _path.add((id: b.id, name: b.name)));
+      if (b is BrowseAt && mounted) setState(() => _path.add((id: b.id, name: b.name.isEmpty ? unnamed : b.name)));
       return b;
     });
   }
 
+  Future<Browse> _top() => _start(
+    ref.read(sourcesClientProvider).browseTop(_encryption),
+    unnamed: _encryption == Encryption.plain ? context.l10n.foldersMyDrive : '',
+  );
+
   void _restart() => setState(() {
-    _browse = _start(ref.read(sourcesClientProvider).browseTop(_encryption));
+    _browse = _top();
   });
 
   void _open(PickableFolder folder) => setState(() {
@@ -62,22 +67,23 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
       case CryptImported():
         _restart();
       case final CryptUnusable unusable:
-        await tell(context, title: 'Import rclone.conf', message: cryptUnusableText(unusable));
+        await tell(context, title: context.l10n.foldersImportConf, message: cryptUnusableText(context.l10n, unusable));
       case CryptImportCancelled():
     }
   }
 
   Future<void> _pasteLink() async {
+    final l10n = context.l10n;
     final link = await askText(
       context,
-      title: 'Paste a folder link',
-      action: 'Open',
-      label: 'Drive folder link',
+      title: l10n.foldersPasteLink,
+      action: l10n.commonOpen,
+      label: l10n.foldersLinkLabel,
       keyboardType: TextInputType.url,
     );
     if (link == null || !mounted) return;
     setState(() {
-      _browse = _start(ref.read(sourcesClientProvider).browseLink(link, _encryption));
+      _browse = _start(ref.read(sourcesClientProvider).browseLink(link, _encryption), unnamed: l10n.foldersLinked);
     });
   }
 
@@ -85,6 +91,7 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
     final container = ProviderScope.containerOf(context);
     final sources = ref.read(sourcesClientProvider);
     final reconnect = widget.reconnect;
+    final l10n = context.l10n;
     final result = reconnect == null
         ? await sources.addFolder(folder, _encryption)
         : await sources.reconnectFolder(reconnect.id, folder, _encryption);
@@ -94,24 +101,24 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
         container
           ..invalidate(libraryFoldersProvider)
           ..invalidate(daysProvider);
-        showToast(context, 'Reconnected. Matching your photos at the new place…');
+        showToast(context, l10n.foldersReconnected);
         context.pop();
       case FolderAdded():
         container
           ..invalidate(libraryFoldersProvider)
           ..invalidate(daysProvider);
-        showToast(context, 'Added. Finding your photos…');
+        showToast(context, l10n.foldersAdded);
         context.go(Routes.photos);
       case FolderAlreadyAdded():
-        showToast(context, 'That folder is already in your library');
+        showToast(context, l10n.foldersAlreadyAdded);
       case FolderOverlaps(:final inside):
         await tell(
           context,
-          title: 'Can\'t add this folder',
-          message: _overlaps(inside: inside),
+          title: l10n.foldersCantAdd,
+          message: inside ? l10n.foldersOverlapsInside : l10n.foldersOverlapsHolds,
         );
       case FolderUnreadable(:final cause):
-        await tell(context, title: 'Can\'t add this folder', message: folderCauseText(cause));
+        await tell(context, title: l10n.foldersCantAdd, message: l10n.foldersCause(cause.name));
     }
   }
 
@@ -124,14 +131,15 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
     final signedIn = ref.watch(accountProvider).value != null;
     // My Drive itself is not a library folder; the crypt remote's own folder is "the whole remote".
     final atStart = _path.length <= 1;
+    final l10n = context.l10n;
     return PageScaffold(
-      title: widget.reconnect == null ? 'Add a folder' : 'Reconnect ${widget.reconnect!.name}',
+      title: widget.reconnect == null ? l10n.foldersAddTitle : l10n.foldersReconnectTitle(widget.reconnect!.name),
       body: !signedIn
           ? StateView.empty(
               icon: Icons.cloud_outlined,
-              title: signInTitle,
-              message: signInMessage,
-              action: AppButton(onPressed: () => signIn(context), label: 'Sign in'),
+              title: l10n.foldersSignInTitle,
+              message: l10n.foldersSignInMessage,
+              action: AppButton(onPressed: () => signIn(context), label: l10n.commonSignIn),
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -139,9 +147,9 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                 Padding(
                   padding: const EdgeInsets.all(Space.l),
                   child: SegmentedButton<Encryption>(
-                    segments: const [
-                      ButtonSegment(value: Encryption.plain, label: Text('A Drive folder')),
-                      ButtonSegment(value: Encryption.crypt, label: Text('Encrypted (rclone)')),
+                    segments: [
+                      ButtonSegment(value: Encryption.plain, label: Text(l10n.foldersPlain)),
+                      ButtonSegment(value: Encryption.crypt, label: Text(l10n.foldersCrypt)),
                     ],
                     selected: {_encryption},
                     onSelectionChanged: (s) {
@@ -157,25 +165,25 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                     future: _browse,
                     builder: (context, snapshot) => switch (snapshot.data) {
                       null when snapshot.hasError => StateView.error(
-                        title: folderCauseText(Cause.unknown),
-                        action: AppButton(onPressed: _restart, label: 'Open'),
+                        title: l10n.foldersCause(Cause.unknown.name),
+                        action: AppButton(onPressed: _restart, label: l10n.commonOpen),
                       ),
                       null => const StateView.loading(),
                       BrowseNoConfig() => StateView.empty(
                         icon: Icons.key_outlined,
-                        title: 'Import rclone.conf',
-                        message: 'Light View keeps only its crypt section, to read your encrypted folder.',
-                        action: AppButton(onPressed: _import, label: 'Import rclone.conf'),
+                        title: l10n.foldersImportConf,
+                        message: l10n.foldersNoConfigMessage,
+                        action: AppButton(onPressed: _import, label: l10n.foldersImportConf),
                       ),
                       BrowseNotFound() => StateView.empty(
                         icon: Icons.link,
-                        title: 'Paste a folder link',
-                        message: 'The encrypted folder isn\'t where the config says. Paste its Drive link instead.',
-                        action: AppButton(onPressed: _pasteLink, label: 'Paste a folder link'),
+                        title: l10n.foldersPasteLink,
+                        message: l10n.foldersNotFoundMessage,
+                        action: AppButton(onPressed: _pasteLink, label: l10n.foldersPasteLink),
                       ),
                       BrowseFailed(:final cause) => StateView.error(
-                        title: folderCauseText(cause),
-                        action: AppButton(onPressed: _restart, label: 'Open'),
+                        title: l10n.foldersCause(cause.name),
+                        action: AppButton(onPressed: _restart, label: l10n.commonOpen),
                       ),
                       BrowseAt(:final folders) => FolderBrowser(
                         crumbs: [for (final f in _path) f.name],
@@ -183,11 +191,11 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
                         onCrumb: _crumb,
                         onOpen: _open,
                         addLabel: widget.reconnect != null
-                            ? 'Use this folder'
-                            : (atStart && _encryption == Encryption.crypt ? 'Use whole remote' : 'Add this folder'),
-                        note: atStart && _encryption == Encryption.plain
-                            ? 'Open the folder that holds your photos, then add it.'
-                            : null,
+                            ? l10n.foldersUseThis
+                            : (atStart && _encryption == Encryption.crypt
+                                  ? l10n.foldersUseWholeRemote
+                                  : l10n.foldersAddThis),
+                        note: atStart && _encryption == Encryption.plain ? l10n.foldersOpenToAdd : null,
                         onAdd: (atStart && _encryption == Encryption.plain) || _path.isEmpty
                             ? null
                             : () => _add(_path.last),
@@ -200,7 +208,3 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
     );
   }
 }
-
-String _overlaps({required bool inside}) => inside
-    ? 'This folder is inside a folder already in your library, so its photos are there already.'
-    : 'This folder holds a folder already in your library. Remove that one first, then add this one.';

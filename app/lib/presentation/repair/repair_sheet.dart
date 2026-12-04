@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/repair.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/sheet.dart';
@@ -19,7 +20,9 @@ Future<void> showRepairSheet(BuildContext context, {required RepairTarget target
   );
   if (ids == null || ids.isEmpty) return;
   final touched = await healthClient.repair(target, ids);
-  if (context.mounted) showToast(context, touched > 0 ? 'Started; see Activity' : 'Nothing needed repairing');
+  if (context.mounted) {
+    showToast(context, touched > 0 ? context.l10n.repairStarted : context.l10n.repairNothingNeeded);
+  }
 }
 
 class _RepairSheet extends StatefulWidget {
@@ -40,9 +43,10 @@ class _RepairSheetState extends State<_RepairSheet> {
     future: widget.offers,
     builder: (context, snapshot) {
       final offers = snapshot.data;
-      if (snapshot.hasError) return const StateView.error(title: 'Couldn\'t check what to repair');
+      final l10n = context.l10n;
+      if (snapshot.hasError) return StateView.error(title: l10n.repairCheckFailed);
       if (offers == null) return const SizedBox(height: 160, child: StateView.loading());
-      if (offers.isEmpty) return const StateView.empty(icon: Icons.check_circle_outline, title: 'Nothing to repair');
+      if (offers.isEmpty) return StateView.empty(icon: Icons.check_circle_outline, title: l10n.repairNothing);
       final chosen = _chosen ??= {
         for (final o in offers)
           if (o.recommended) o.id,
@@ -59,12 +63,15 @@ class _RepairSheetState extends State<_RepairSheet> {
             CheckboxListTile(
               value: chosen.contains(o.id),
               onChanged: (on) => setState(() => on! ? chosen.add(o.id) : chosen.remove(o.id)),
-              title: Text(_repairName(o)),
-              subtitle: Text(_repairCost(o)),
+              title: Text(o.kind == RepairKind.other ? o.label : l10n.repairName(o.kind.name)),
+              subtitle: Text(_repairCost(l10n, o)),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 0),
-            child: AppButton(onPressed: chosen.isEmpty ? null : () => Navigator.pop(context, chosen), label: 'Run'),
+            child: AppButton(
+              onPressed: chosen.isEmpty ? null : () => Navigator.pop(context, chosen),
+              label: l10n.repairRun,
+            ),
           ),
         ],
       );
@@ -72,20 +79,14 @@ class _RepairSheetState extends State<_RepairSheet> {
   );
 }
 
-String _repairName(RepairOffer offer) => switch (offer.kind) {
-  RepairKind.rederive => 'Read details and remake thumbnail',
-  RepairKind.previewAgain => 'Download the preview again',
-  RepairKind.extraPreviews => 'Previews outside your setting',
-  RepairKind.other => offer.label,
-};
-
-/// "Free · 3 files", "About 4.1 MB to download", "Frees 96 MB · 310 MB downloads if they come back".
-String _repairCost(RepairOffer o) {
-  final files = '${o.files} file${o.files == 1 ? '' : 's'}';
+String _repairCost(AppLocalizations l10n, RepairOffer o) {
+  final files = l10n.repairFiles(o.files);
   if (o.freedBytes > 0) {
-    final back = o.comesBackBytes > 0 ? ' · ${formatBytes(o.comesBackBytes)} downloads if needed again' : '';
-    return 'Frees ${formatBytes(o.freedBytes)} · $files$back';
+    final freed = formatBytes(l10n, o.freedBytes);
+    return o.comesBackBytes > 0
+        ? l10n.repairFreesComesBack(freed, files, formatBytes(l10n, o.comesBackBytes))
+        : l10n.repairFrees(freed, files);
   }
-  if (o.downloadBytes > 0) return 'About ${formatBytes(o.downloadBytes)} to download, within today\'s data limit';
-  return 'Free: nothing downloads · $files';
+  if (o.downloadBytes > 0) return l10n.repairDownload(formatBytes(l10n, o.downloadBytes));
+  return l10n.repairFree(files);
 }

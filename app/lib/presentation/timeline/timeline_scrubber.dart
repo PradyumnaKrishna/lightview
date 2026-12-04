@@ -6,10 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../domain/library_index.dart';
+import '../../l10n/l10n.dart';
+import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import 'timeline_layout.dart';
-import 'timeline_text.dart';
 
 class TimelineSkipping extends InheritedNotifier<ValueNotifier<bool>> {
   const TimelineSkipping({super.key, required ValueNotifier<bool> super.notifier, required super.child});
@@ -171,7 +172,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
     widget.controller.jumpTo(offset.clamp(0.0, widget.controller.position.maxScrollExtent));
   }
 
-  String _label(int day) => dayTitle(widget.layout.days[day].day, thisYear: DateTime.now().year);
+  String _label(int day) => formatWeekday(context.l10n, widget.layout.days[day].day, thisYear: DateTime.now().year);
 
   int _dayIndexAt(double offset) => widget.layout.locate(widget.layout.itemAt(0, offset).$1).$1;
 
@@ -221,7 +222,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
                             child: Padding(
                               padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
                               child: Text(
-                                dayTitle(_dayAt(controller.offset), thisYear: DateTime.now().year),
+                                formatWeekday(context.l10n, _dayAt(controller.offset), thisYear: DateTime.now().year),
                                 style: Theme.of(context).textTheme.labelLarge,
                               ),
                             ),
@@ -271,8 +272,12 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
                             widget.skipping.value = false;
                           },
                           child: Semantics(
-                            label: 'Drag to move through the timeline',
-                            value: dayTitle(_dayAt(controller.offset), thisYear: DateTime.now().year),
+                            label: context.l10n.timelineScrubberLabel,
+                            value: formatWeekday(
+                              context.l10n,
+                              _dayAt(controller.offset),
+                              thisYear: DateTime.now().year,
+                            ),
                             increasedValue: _label(_monthFrom(-1)),
                             decreasedValue: _label(_monthFrom(1)),
                             onIncrease: () => _jumpTo(_monthFrom(-1)),

@@ -10,6 +10,7 @@ import 'package:light_view/domain/models/settings.dart';
 import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
+import 'package:light_view/l10n/l10n.dart';
 import 'package:light_view/presentation/settings/backup_page.dart';
 import 'package:light_view/ui/components/state_view.dart';
 import 'package:light_view/ui/format.dart';
@@ -18,6 +19,7 @@ import 'pump_app.dart';
 
 void main() {
   late FakeEngine engine;
+  final l10n = lookupAppLocalizations(const Locale('en'));
 
   Future<void> tap(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);
@@ -388,11 +390,11 @@ void main() {
     final space = engine.driveSpaceGives;
     final row = find.widgetWithText(ListTile, 'Space in Drive');
     await tester.scrollUntilVisible(row, 300, scrollable: find.byType(Scrollable).last);
-    expect(find.descendant(of: row, matching: find.textContaining(formatBytes(space.total))), findsOneWidget);
+    expect(find.descendant(of: row, matching: find.textContaining(formatBytes(l10n, space.total))), findsOneWidget);
 
     await tap(tester, row);
     expect(
-      find.descendant(of: find.byType(AlertDialog), matching: find.text(formatBytes(space.details))),
+      find.descendant(of: find.byType(AlertDialog), matching: find.text(formatBytes(l10n, space.details))),
       findsOneWidget,
     );
   });

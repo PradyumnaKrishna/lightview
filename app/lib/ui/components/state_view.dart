@@ -6,11 +6,6 @@ import 'package:flutter/material.dart';
 import '../palette.dart';
 import '../tokens.dart';
 
-/// A page's error title, above the engine's reason; [tryAgain] retries it.
-const loadFailed = 'Couldn\'t load this';
-
-const tryAgain = 'Try again';
-
 enum _Kind { loading, empty, error }
 
 class StateView extends StatelessWidget {

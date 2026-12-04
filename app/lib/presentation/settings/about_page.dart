@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -18,7 +19,7 @@ class AboutPage extends ConsumerWidget {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
     return PageScaffold(
-      title: 'About',
+      title: context.l10n.settingsAbout,
       body: ListView(
         padding: const EdgeInsets.only(bottom: Space.xxl),
         children: [
@@ -26,10 +27,10 @@ class AboutPage extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.l),
             child: Column(
               children: [
-                Text('Light View', style: context.textStyles.figure),
+                Text(context.l10n.appTitle, style: context.textStyles.figure),
                 const SizedBox(height: Space.m),
                 Text(
-                  'A gallery built on your phone, for memories kept in the cloud.',
+                  context.l10n.settingsAboutTagline,
                   textAlign: TextAlign.center,
                   style: text.bodyMedium?.copyWith(color: palette.muted),
                 ),
@@ -37,13 +38,14 @@ class AboutPage extends ConsumerWidget {
             ),
           ),
           // Its row kept while the version loads, so nothing below jumps.
-          ListRow(title: 'Version', subtitle: version ?? ' '),
-          const ListRow(title: 'Developed by', subtitle: 'Pradyumna Krishna'),
-          // Opens the licences of what Light View builds on: GeoNames asks to be credited.
+          ListRow(title: context.l10n.settingsAboutVersion, subtitle: version ?? ' '),
+          ListRow(title: context.l10n.settingsAboutDevelopedBy, subtitle: context.l10n.settingsAboutDeveloper),
+          // GeoNames asks to be credited; its licence is registered in main.
           ListRow(
-            title: 'Licence',
-            subtitle: 'GNU GPL v3.0 or later',
-            onTap: () => showLicensePage(context: context, applicationName: 'Light View', applicationVersion: version),
+            title: context.l10n.settingsAboutLicence,
+            subtitle: context.l10n.settingsAboutLicenceName,
+            onTap: () =>
+                showLicensePage(context: context, applicationName: context.l10n.appTitle, applicationVersion: version),
           ),
         ],
       ),

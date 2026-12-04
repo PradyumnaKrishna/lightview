@@ -9,6 +9,7 @@ import '../../domain/models/outcome.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
@@ -22,7 +23,6 @@ import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../ask_mobile_data.dart';
-import '../common_text.dart';
 import '../repair/repair_sheet.dart';
 import 'settings_text.dart';
 
@@ -38,8 +38,9 @@ class StoragePage extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final storage = ref.watch(storageProvider);
     final estimates = ref.watch(previewEstimatesProvider);
+    final l10n = context.l10n;
     return PageScaffold(
-      title: 'Storage',
+      title: l10n.settingsStorage,
       body: AsyncBody(
         values: [settings, storage, estimates],
         onRetry: () => ref
@@ -61,10 +62,10 @@ class StoragePage extends ConsumerWidget {
                 child: AppButton(
                   emphasis: ButtonEmphasis.tonal,
                   onPressed: () async {
-                    await showRepairSheet(context, target: const LibraryTarget(), title: 'Free space');
+                    await showRepairSheet(context, target: const LibraryTarget(), title: l10n.settingsStorageFreeSpace);
                     container.invalidate(storageProvider);
                   },
-                  label: 'Free space',
+                  label: l10n.settingsStorageFreeSpace,
                 ),
               ),
               const SizedBox(height: Space.s),
@@ -74,37 +75,37 @@ class StoragePage extends ConsumerWidget {
                     contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
                     leading: _Dot(color: _color(context, i)),
                     minLeadingWidth: Space.m,
-                    title: Text(_part(part)),
-                    trailing: Text(formatBytes(use[part] ?? 0), style: Theme.of(context).textTheme.bodyLarge),
+                    title: Text(l10n.settingsStoragePart(part.name)),
+                    trailing: Text(formatBytes(l10n, use[part] ?? 0), style: Theme.of(context).textTheme.bodyLarge),
                   ),
-              const GroupTitle('Previews', subtitle: 'So photos open fast, without the original.'),
+              GroupTitle(l10n.settingsStoragePreviewsTitle, subtitle: l10n.settingsStoragePreviewsSubtitle),
               ListRow(
-                title: 'Keep previews for',
-                subtitle: _scope(s.previewScope),
+                title: l10n.settingsStorageKeepPreviews,
+                subtitle: l10n.settingsStorageScope(s.previewScope.name),
                 onTap: () => _choosePreviews(context, ref, estimates.requireValue, s.previewScope),
               ),
               if (pending case final p? when p.toDownload > 0) _DownloadNow(pending: p),
-              const GroupTitle('Originals'),
+              GroupTitle(l10n.settingsStorageOriginals),
               ListRow(
-                title: 'Cache size',
-                subtitle: cacheBytes == 0 ? 'Off' : gbText(cacheBytes),
+                title: l10n.settingsStorageCacheSize,
+                subtitle: cacheBytes == 0 ? l10n.settingsOff : gbText(l10n, cacheBytes),
                 onTap: () async {
                   final picked = await chooseOne<int>(
                     context,
-                    title: 'Original cache',
+                    title: l10n.settingsStorageOriginalCache,
                     options: {0, AppSettings.gb, 2 * AppSettings.gb, 5 * AppSettings.gb, cacheBytes}.toList()..sort(),
                     current: cacheBytes,
-                    label: (bytes) => bytes == 0 ? 'Off' : gbText(bytes),
+                    label: (bytes) => bytes == 0 ? l10n.settingsOff : gbText(l10n, bytes),
                   );
                   if (picked != null) await settingsClient.updateSettings(SetOriginalCache(picked));
                 },
               ),
               ListRow(
-                title: 'Clear original cache',
+                title: l10n.settingsStorageClearCache,
                 onTap: () async {
                   final freed = await device.clearOriginalCache();
                   container.invalidate(storageProvider);
-                  if (context.mounted) showToast(context, 'Cleared ${formatBytes(freed)}');
+                  if (context.mounted) showToast(context, l10n.settingsStorageCleared(formatBytes(l10n, freed)));
                 },
               ),
             ],
@@ -120,15 +121,16 @@ class StoragePage extends ConsumerWidget {
     List<PreviewEstimate> estimates,
     PreviewScope current,
   ) async {
+    final l10n = context.l10n;
     final picked = await chooseOne<PreviewEstimate>(
       context,
-      title: 'Keep previews for',
+      title: l10n.settingsStorageKeepPreviews,
       options: estimates,
       current: estimates.where((e) => e.scope == current).firstOrNull,
-      label: (e) => _scope(e.scope),
+      label: (e) => l10n.settingsStorageScope(e.scope.name),
       detail: (e) => e.toDownload == 0
-          ? '${formatBytes(e.onPhoneBytes)} on this phone'
-          : '${formatCount(e.toDownload)} to download · ${formatBytes(e.onPhoneBytes)} when done',
+          ? l10n.settingsStorageOnPhone(formatBytes(l10n, e.onPhoneBytes))
+          : l10n.settingsStorageToDownload(e.toDownload, formatBytes(l10n, e.onPhoneBytes)),
     );
     if (picked == null || picked.scope == current) return;
     await ref.read(settingsClientProvider).updateSettings(SetPreviewScope(picked.scope));
@@ -151,7 +153,7 @@ class _DownloadNowState extends ConsumerState<_DownloadNow> {
 
   @override
   Widget build(BuildContext context) => ListRow(
-    title: 'Download ${formatCount(widget.pending.toDownload)} previews now',
+    title: context.l10n.settingsStorageDownloadNow(widget.pending.toDownload),
     onTap: _starting ? null : _start,
   );
 
@@ -163,7 +165,7 @@ class _DownloadNowState extends ConsumerState<_DownloadNow> {
       if (onMobileData == null || !mounted) return;
       final outcome = await ref.read(deviceClientProvider).downloadPreviewsNow(onMobileData: onMobileData);
       ref.invalidate(previewEstimatesProvider);
-      if (outcome is Failed && mounted) showToast(context, notNow, kind: ToastKind.error);
+      if (outcome is Failed && mounted) showToast(context, context.l10n.commonNotNow, kind: ToastKind.error);
     } finally {
       if (mounted) setState(() => _starting = false);
     }
@@ -195,8 +197,9 @@ class _Ring extends StatelessWidget {
   Widget build(BuildContext context) {
     final total = use.values.fold(0, (a, b) => a + b);
     final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
     return Semantics(
-      label: '${formatBytes(total)} used by Light View',
+      label: l10n.settingsStorageUsedLabel(formatBytes(l10n, total)),
       excludeSemantics: true,
       child: SizedBox.square(
         dimension: 176,
@@ -219,8 +222,8 @@ class _Ring extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(formatBytes(total), style: context.textStyles.figure),
-                Text('used by Light View', style: text.labelMedium?.copyWith(color: context.palette.muted)),
+                Text(formatBytes(l10n, total), style: context.textStyles.figure),
+                Text(l10n.settingsStorageUsedBy, style: text.labelMedium?.copyWith(color: context.palette.muted)),
               ],
             ),
           ),
@@ -258,22 +261,5 @@ class _RingPainter extends CustomPainter {
   @override
   bool shouldRepaint(_RingPainter old) => old.sweep != sweep || !listEquals(old.parts, parts) || old.track != track;
 }
-
-String _part(StoragePart p) => switch (p) {
-  StoragePart.previews => 'Previews',
-  StoragePart.thumbnails => 'Thumbnails',
-  StoragePart.details => 'Photo details',
-  StoragePart.catalog => 'Catalog',
-  StoragePart.originalCache => 'Original cache',
-  StoragePart.models => 'Models',
-  StoragePart.analysis => 'Analysis',
-  StoragePart.other => 'Other',
-};
-
-String _scope(PreviewScope s) => switch (s) {
-  PreviewScope.all => 'All photos',
-  PreviewScope.lastYear => 'Last 12 months',
-  PreviewScope.openedOnly => 'Only ones I open',
-};
 
 const _smart = {StoragePart.models, StoragePart.analysis};

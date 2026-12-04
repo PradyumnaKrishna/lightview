@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/sync.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -40,8 +41,9 @@ class DevicesPage extends ConsumerWidget {
       ),
       (_, _) => ref.invalidate(syncDevicesProvider),
     );
+    final l10n = context.l10n;
     return PageScaffold(
-      title: 'Devices',
+      title: l10n.settingsDevices,
       body: AsyncBody(
         values: [devices],
         onRetry: () => ref.invalidate(syncDevicesProvider),
@@ -54,25 +56,25 @@ class DevicesPage extends ConsumerWidget {
                   title: d.name,
                   subtitle: switch (removals[d.stream]) {
                     (failed: true, :final problem, id: _, kind: _, target: _, left: _) =>
-                      'Couldn\'t remove · ${syncProblemText(problem ?? SyncProblem.unknown)}',
+                      l10n.settingsDevicesCouldntRemove(syncProblemText(l10n, problem ?? SyncProblem.unknown)),
                     (problem: final problem?, failed: false, id: _, kind: _, target: _, left: _) =>
-                      'Removing… ${syncProblemText(problem)} · trying again soon',
-                    _? => 'Removing…',
-                    null when d.stale => 'Not seen since ${formatDay(d.lastSynced)}',
-                    null => 'Seen ${formatWhen(d.lastSynced)}',
+                      l10n.settingsDevicesRemovingRetry(syncProblemText(l10n, problem)),
+                    _? => l10n.settingsDevicesRemoving,
+                    null when d.stale => l10n.settingsDevicesNotSeenSince(formatDay(l10n, d.lastSynced)),
+                    null => l10n.settingsDevicesSeen(formatWhen(l10n, d.lastSynced)),
                   },
                   trailing: switch (removals[d.stream]) {
-                    _ when d.thisDevice => Text('This device', style: context.textStyles.muted),
+                    _ when d.thisDevice => Text(l10n.settingsDevicesThisDevice, style: context.textStyles.muted),
                     // Only once it failed for good: a removal under way already changed the key here.
                     final removal? when removal.failed => AppButton(
                       emphasis: ButtonEmphasis.plain,
                       onPressed: () => ref.read(syncClientProvider).cancelIntent(removal.id),
-                      label: 'Cancel',
+                      label: l10n.settingsDevicesCancel,
                     ),
                     null when d.stale => AppButton(
                       emphasis: ButtonEmphasis.plain,
                       onPressed: () => _remove(context, ref, d),
-                      label: 'Remove',
+                      label: l10n.commonRemove,
                     ),
                     _ => null,
                   },
@@ -81,11 +83,11 @@ class DevicesPage extends ConsumerWidget {
           ),
           DevicesNeedKey() => StateView.empty(
             icon: Icons.devices_outlined,
-            title: 'Enter your recovery key to see your devices.',
+            title: l10n.settingsDevicesNeedKey,
             action: AppButton(
               emphasis: ButtonEmphasis.tonal,
               onPressed: () => context.push(Routes.settingsBackup),
-              label: 'Open Backup and sync',
+              label: l10n.settingsDevicesOpenBackup,
             ),
           ),
         },
@@ -97,15 +99,16 @@ class DevicesPage extends ConsumerWidget {
   /// right before, as this phone keeps a key's text only shortly after an unlock.
   Future<void> _remove(BuildContext context, WidgetRef ref, SyncDevice device) async {
     final phone = ref.read(deviceClientProvider);
+    final l10n = context.l10n;
     if (!await confirm(
           context,
-          title: 'Remove ${device.name}?',
-          message: 'Your recovery key changes, so it can\'t read anything new; your other devices take the new key. Its restore points in Drive are deleted. Collections stay.',
-          action: 'Remove',
+          title: l10n.settingsDevicesRemoveTitle(device.name),
+          message: l10n.settingsDevicesRemoveMessage,
+          action: l10n.commonRemove,
           destructive: true,
         ) ||
         !context.mounted ||
-        !await unlocked(phone, 'Remove ${device.name}') ||
+        !await unlocked(phone, l10n.settingsDevicesRemoveReason(device.name)) ||
         !context.mounted) {
       return;
     }
@@ -122,11 +125,11 @@ class DevicesPage extends ConsumerWidget {
           context,
           device: phone,
           passphrase: passphrase,
-          title: 'Your new recovery key',
-          message: 'Save it somewhere safe. Your other devices get it on their own.',
+          title: l10n.backupKeyNewTitle,
+          message: l10n.settingsDevicesNewKeyMessage,
         );
       case RemoveDeviceFailed(:final problem):
-        showToast(context, syncProblemText(problem), kind: ToastKind.error);
+        showToast(context, syncProblemText(l10n, problem), kind: ToastKind.error);
     }
   }
 }

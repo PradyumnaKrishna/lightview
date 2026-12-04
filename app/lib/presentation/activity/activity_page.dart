@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/activity.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
@@ -29,7 +30,7 @@ class ActivityPage extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final activity = ref.watch(activityProvider).value;
     return PageScaffold(
-      title: 'Activity',
+      title: context.l10n.activityTitle,
       body: AsyncBody(
         values: [status, settings],
         onRetry: () => ref
@@ -51,14 +52,17 @@ class _Body extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
     final paused = settings.pause is! Running;
     final slowedUntil = activity?.slowedUntil;
     final left = [
-      if (status.detailsLeft > 0) '${formatCount(status.detailsLeft)} details to read',
-      if (status.previewsLeft > 0) '${formatCount(status.previewsLeft)} previews to download',
-      if (status.thumbnailsLeft > 0) '${formatCount(status.thumbnailsLeft)} thumbnails to make',
+      if (status.detailsLeft > 0) l10n.activityDetailsLeft(status.detailsLeft),
+      if (status.previewsLeft > 0) l10n.activityPreviewsLeft(status.previewsLeft),
+      if (status.thumbnailsLeft > 0) l10n.activityThumbnailsLeft(status.thumbnailsLeft),
       if (status.tilesWaiting > 0)
-        _tilesWaiting(status.tilesWaiting, onlyOpened: settings.previewScope == PreviewScope.openedOnly),
+        settings.previewScope == PreviewScope.openedOnly
+            ? l10n.activityTilesWaitingOpened(status.tilesWaiting)
+            : l10n.activityTilesWaiting(status.tilesWaiting),
     ];
     final sync = status.stages.where((s) => s.stage.isSync).toList();
     final analysis = ref.watch(analysisStageProvider);
@@ -82,9 +86,9 @@ class _Body extends ConsumerWidget {
                       child: Text(
                         // One stage runs at a time: a sync stage or analysis running means indexing is idle.
                         switch (running) {
-                          final stage? when stage.isSync => syncWorkText(stage, null),
-                          Stage.analysis => 'Analysing photos',
-                          _ => syncStateText(status),
+                          final stage? when stage.isSync => syncWorkText(l10n, stage, null),
+                          Stage.analysis => l10n.activityAnalysing,
+                          _ => syncStateText(l10n, status),
                         },
                         style: text.titleMedium,
                       ),
@@ -93,55 +97,59 @@ class _Body extends ConsumerWidget {
                       AppButton(
                         emphasis: ButtonEmphasis.plain,
                         onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
-                        label: 'Resume',
+                        label: l10n.commonResume,
                       ),
                   ],
                 ),
                 if (slowedUntil != null)
-                  Text(
-                    'Drive asked us to slow down · retrying in ${slowedUntil.difference(DateTime.now()).inSeconds} s',
-                  ),
-                Text(dataUsedText(status.usedTodayBytes, settings.dailyLimit), style: text.bodySmall),
+                  Text(l10n.activitySlowedDown(slowedUntil.difference(DateTime.now()).inSeconds)),
+                Text(dataUsedText(l10n, status.usedTodayBytes, settings.dailyLimit), style: text.bodySmall),
                 if (settings.dailyLimit.bytes case final limit?)
                   ProgressLine(value: (status.usedTodayBytes / limit).clamp(0.0, 1.0)),
               ],
             ),
           ),
         ),
-        const SectionHeader('Left to do'),
+        SectionHeader(l10n.activityLeftToDo),
         if (left.isEmpty && sync.isEmpty && analysis == null)
-          ListRow(title: 'Nothing left to do.', subtitle: _nextCheck(status.nextCheck))
+          ListRow(
+            title: l10n.activityNothingLeft,
+            subtitle: switch (status.nextCheck) {
+              final at? => l10n.activityNextCheck(formatWhen(l10n, at)),
+              null => '',
+            },
+          )
         else ...[
           for (final line in left) ListRow(title: line),
           for (final s in sync)
             ListRow(
-              title: syncWorkText(s.stage, s.left),
+              title: syncWorkText(l10n, s.stage, s.left),
               subtitle: switch (s.waiting) {
-                final wait? => stageWaitText(wait),
+                final wait? => stageWaitText(l10n, wait),
                 null => null,
               },
             ),
           if (analysis != null)
             ListRow(
               title: switch (analysis.left) {
-                final n? => 'Analysing photos · ${formatCount(n)} left',
-                null => 'Analysing photos',
+                final n? => l10n.activityAnalysingLeft(n),
+                null => l10n.activityAnalysing,
               },
               subtitle: switch (analysis.waiting) {
-                final wait? => stageWaitText(wait),
+                final wait? => stageWaitText(l10n, wait),
                 null => null,
               },
             ),
         ],
-        if (now.isNotEmpty) ...[const SectionHeader('Now'), for (final w in now) _Working(work: w)],
+        if (now.isNotEmpty) ...[SectionHeader(l10n.activityNow), for (final w in now) _Working(work: w)],
         if (recent.isNotEmpty) ...[
-          const SectionHeader('Recently'),
+          SectionHeader(l10n.activityRecently),
           for (final d in recent)
             ListRow(
               icon: d.result == WorkResult.done ? Icons.check : Icons.close,
               destructive: d.result == WorkResult.failed,
               title: d.name,
-              subtitle: '${_done(d)} · ${formatWhen(d.at)}',
+              subtitle: '${l10n.activityResult(_result(d))} · ${formatWhen(l10n, d.at)}',
             ),
         ],
       ],
@@ -180,14 +188,15 @@ class _WorkingState extends State<_Working> {
   Widget build(BuildContext context) {
     final work = widget.work;
     final total = work.total;
+    final l10n = context.l10n;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: Space.xs,
         children: [
-          Text('${_stage(work.stage)} · ${work.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(_progress(work, DateTime.now()), style: Theme.of(context).textTheme.bodySmall),
+          Text('${l10n.activityStage(work.stage.name)} · ${work.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
+          Text(_progress(l10n, work, DateTime.now()), style: Theme.of(context).textTheme.bodySmall),
           ProgressLine(value: total == null || total == 0 ? null : work.bytes / total),
         ],
       ),
@@ -195,37 +204,19 @@ class _WorkingState extends State<_Working> {
   }
 }
 
-String _nextCheck(DateTime? at) => at == null ? '' : 'Next check after ${formatWhen(at)}';
-
-String _tilesWaiting(int n, {required bool onlyOpened}) =>
-    '${formatCount(n)} ${n == 1 ? 'tile is' : 'tiles are'} waiting for a preview${onlyOpened ? ', made when opened' : ''}';
-
-String _stage(WorkStage s) => switch (s) {
-  WorkStage.listing => 'Listing folder',
-  WorkStage.readingDetails => 'Reading details',
-  WorkStage.downloadingPreview => 'Downloading preview',
-  WorkStage.opening => 'Opening',
-  WorkStage.analysing => 'Analysing photos',
-};
-
-/// "1.2 MB of 4.6 MB · 7 s": bytes read, and the time since [w] started until [now];
-/// analysing reads nothing, so only the time.
-String _progress(WorkNow w, DateTime now) {
-  if (w.stage == WorkStage.analysing) return '${now.difference(w.started).inSeconds} s';
-  final bytes = w.total == null ? formatBytes(w.bytes) : '${formatBytes(w.bytes)} of ${formatBytes(w.total!)}';
-  return '$bytes · ${now.difference(w.started).inSeconds} s';
+String _progress(AppLocalizations l10n, WorkNow w, DateTime now) {
+  final seconds = l10n.activitySeconds(now.difference(w.started).inSeconds);
+  if (w.stage == WorkStage.analysing) return seconds;
+  final bytes = switch (w.total) {
+    null => formatBytes(l10n, w.bytes),
+    final total => l10n.activityBytesOf(formatBytes(l10n, w.bytes), formatBytes(l10n, total)),
+  };
+  return '$bytes · $seconds';
 }
 
-String _done(WorkDone d) => switch ((d.result, d.why)) {
-  (WorkResult.done, _) => 'Done',
-  (_, WorkWhy.offline) => 'Couldn\'t reach the cloud',
-  (_, WorkWhy.signedOut) => 'Signed out of Drive',
-  (_, WorkWhy.noPermission) => 'Access refused',
-  (_, WorkWhy.noSpace) => 'The phone is out of space',
-  (_, WorkWhy.unreadable) => 'The file can\'t be read',
-  (_, WorkWhy.dailyLimit) => 'Today\'s data limit is reached',
-  (_, WorkWhy.detailsUnreadable) => 'Its details can\'t be read',
-  (_, WorkWhy.undecodable) => 'This phone can\'t decode it',
-  (WorkResult.failed, WorkWhy.unknown || null) => 'Failed',
-  (WorkResult.stopped, WorkWhy.unknown || null) => 'Stopped',
+String _result(WorkDone d) => switch ((d.result, d.why)) {
+  (WorkResult.done, _) => 'done',
+  (_, final why?) when why != WorkWhy.unknown => why.name,
+  (WorkResult.failed, _) => 'failed',
+  (WorkResult.stopped, _) => 'stopped',
 };

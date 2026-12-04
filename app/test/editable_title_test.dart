@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/l10n/l10n.dart';
 import 'package:light_view/ui/components/editable_title.dart';
 
 void main() {
@@ -10,6 +11,8 @@ void main() {
     final saving = Completer<void>();
     await tester.pumpWidget(
       MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: Scaffold(
           body: EditableTitle(value: 'Asha', placeholder: 'Add a name', style: null, onSave: (_) => saving.future),
         ),

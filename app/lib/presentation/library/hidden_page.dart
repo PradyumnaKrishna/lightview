@@ -4,15 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/scope.dart';
 import '../../infrastructure/engine/clients.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
 import '../timeline/timeline_view.dart';
 
-/// The device credential for Hidden: asked when the page opens and again on each return
-/// to it from the background.
-final _unlockProvider = FutureProvider.autoDispose(
-  (ref) => ref.watch(deviceClientProvider).authenticate('Show hidden items'),
+/// Keyed by the reason the phone's prompt shows.
+final _unlockProvider = FutureProvider.autoDispose.family(
+  (ref, String reason) => ref.watch(deviceClientProvider).authenticate(reason),
 );
 
 /// Asks for the device credential on every visit, even right after the app was unlocked,
@@ -35,7 +35,7 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
     // that hides the app, and asking again then would loop.
     _lifecycle = AppLifecycleListener(
       onHide: () {
-        if (ref.read(_unlockProvider).isLoading) return;
+        if (ref.read(_unlockProvider(context.l10n.libraryHiddenUnlockReason)).isLoading) return;
         final route = ModalRoute.of(context);
         Navigator.of(context).popUntil((r) => r == route);
         ref.invalidate(_unlockProvider);
@@ -53,18 +53,17 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
   Widget build(BuildContext context) {
     ref.watch(secureScreenProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Hidden')),
-      body: switch (ref.watch(_unlockProvider)) {
+      appBar: AppBar(title: Text(context.l10n.libraryHidden)),
+      body: switch (ref.watch(_unlockProvider(context.l10n.libraryHiddenUnlockReason))) {
         AsyncValue(isLoading: true) => const StateView.loading(),
-        AsyncData(value: AuthOutcome.passed || AuthOutcome.unavailable) => const TimelineView(
+        AsyncData(value: AuthOutcome.passed || AuthOutcome.unavailable) => TimelineView(
           scope: hiddenScope,
-          emptyTitle: 'Nothing hidden',
-          emptyMessage: null,
+          emptyTitle: context.l10n.libraryNothingHidden,
         ),
         _ => StateView.empty(
           icon: Icons.lock_outline,
-          title: 'Hidden items are locked',
-          action: AppButton(onPressed: () => ref.invalidate(_unlockProvider), label: 'Unlock'),
+          title: context.l10n.libraryHiddenLocked,
+          action: AppButton(onPressed: () => ref.invalidate(_unlockProvider), label: context.l10n.libraryUnlock),
         ),
       },
     );

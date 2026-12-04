@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
 import '../../domain/models/scope.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
@@ -20,7 +22,6 @@ import 'faces.dart';
 import 'name_suggestions.dart';
 import 'people_actions.dart';
 import 'people_gate.dart';
-import 'people_text.dart';
 
 class PersonPage extends ConsumerWidget {
   const PersonPage({super.key, required this.id});
@@ -34,7 +35,7 @@ class PersonPage extends ConsumerWidget {
         // The page's ID, not the person's: the engine's scope follows a move, so the grid keeps its photos.
         scope: personScope(id),
         title: '',
-        emptyTitle: 'No photos',
+        emptyTitle: context.l10n.peopleNoPhotos,
         header: _Header(person: person),
         actions: [
           // Not a null value: a menu picking null counts as dismissed, and onSelected never ran.
@@ -42,7 +43,7 @@ class PersonPage extends ConsumerWidget {
             itemBuilder: (_) => [
               PopupMenuItem(
                 onTap: () => context.push(Routes.personCover(person.id)),
-                child: const Text('Choose cover'),
+                child: Text(context.l10n.peopleChooseCover),
               ),
             ],
           ),
@@ -51,7 +52,7 @@ class PersonPage extends ConsumerWidget {
       null => Scaffold(
         appBar: AppBar(),
         body: PeopleGate(
-          builder: (_, _) => const StateView.empty(icon: Icons.person_off_outlined, title: personNotFound),
+          builder: (context, _) => StateView.empty(icon: Icons.person_off_outlined, title: context.l10n.peopleNotFound),
         ),
       ),
     };
@@ -82,19 +83,22 @@ class _Header extends ConsumerWidget {
                   children: [
                     EditableTitle(
                       value: person.name,
-                      placeholder: 'Add a name',
+                      placeholder: context.l10n.peopleAddName,
                       style: text.headlineSmall,
                       onSave: (name) => _rename(context, ref, name),
                       below: (typed, use) => NameSuggestions(
                         typed: typed,
                         exclude: {person.id},
-                        personSubtitle: 'Same person? Merge',
+                        personSubtitle: context.l10n.peopleSamePersonMerge,
                         padding: Space.l,
                         onPerson: (same) => _merge(context, same),
                         onContact: use,
                       ),
                     ),
-                    Text(photosText(person.photos), style: text.bodyMedium?.merge(context.textStyles.muted)),
+                    Text(
+                      context.l10n.peoplePhotos(person.photos),
+                      style: text.bodyMedium?.merge(context.textStyles.muted),
+                    ),
                   ],
                 ),
               ),
@@ -106,19 +110,19 @@ class _Header extends ConsumerWidget {
             children: [
               ActionChip(
                 avatar: Icon(Icons.call_merge, size: IconSizes.small, color: context.palette.muted),
-                label: const Text('Merge'),
+                label: Text(context.l10n.peopleMerge),
                 onPressed: () => context.push(Routes.mergeWith(person.id)),
               ),
               ActionChip(
                 avatar: Icon(Icons.visibility_off_outlined, size: IconSizes.small, color: context.palette.muted),
-                label: const Text('Hide'),
+                label: Text(context.l10n.commonHide),
                 onPressed: () async {
                   if (await hidePerson(context, person) is PersonDone && context.mounted) context.pop();
                 },
               ),
               ActionChip(
                 avatar: Icon(Icons.fact_check_outlined, size: IconSizes.small, color: context.palette.muted),
-                label: const Text('Review'),
+                label: Text(context.l10n.peopleReview),
                 onPressed: () => context.push(Routes.reviewPerson(person.id)),
               ),
             ],
@@ -131,7 +135,7 @@ class _Header extends ConsumerWidget {
   Future<void> _rename(BuildContext context, WidgetRef ref, String name) => changePerson(
     context,
     ref.read(peopleClientProvider).rename(person.id, name),
-    done: name.isEmpty ? 'Name removed' : 'Named $name',
+    done: name.isEmpty ? context.l10n.peopleNameRemoved : context.l10n.peopleNamed(name),
   );
 
   void _merge(BuildContext context, Person same) => mergePeople(context, into: same.id, others: [person.id]);

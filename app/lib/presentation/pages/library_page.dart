@@ -8,6 +8,7 @@ import '../../domain/models/library_status.dart';
 import '../../domain/models/people.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/smart_features.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
@@ -22,7 +23,6 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../folders/folders_text.dart';
 import '../people/faces.dart';
 import '../settings/backup_text.dart';
 import '../settings/settings_text.dart';
@@ -40,9 +40,9 @@ class LibraryPage extends ConsumerWidget {
       return PageScaffold(
         body: status.hasError
             ? StateView.error(
-                title: 'Engine unavailable',
+                title: context.l10n.libraryEngineUnavailable,
                 message: formatReason(status.error!),
-                action: AppButton(onPressed: () => ref.invalidate(statusProvider), label: tryAgain),
+                action: AppButton(onPressed: () => ref.invalidate(statusProvider), label: context.l10n.commonTryAgain),
               )
             : const StateView.loading(),
       );
@@ -51,28 +51,39 @@ class LibraryPage extends ConsumerWidget {
     final needsOwner =
         ref.watch(statusProvider.select((s) => s.requireValue.needsOwner)) +
         (ref.watch(syncProblemProvider) == null ? 0 : 1);
+    final l10n = context.l10n;
     final tiles = [
-      GridTileItem(icon: Icons.favorite_border, label: 'Favorites', onTap: () => context.push(Routes.favorites)),
-      GridTileItem(icon: Icons.archive_outlined, label: 'Archive', onTap: () => context.push(Routes.archive)),
-      GridTileItem(icon: Icons.lock_outline, label: 'Hidden', onTap: () => context.push(Routes.hidden)),
+      GridTileItem(
+        icon: Icons.favorite_border,
+        label: l10n.libraryFavorites,
+        onTap: () => context.push(Routes.favorites),
+      ),
+      GridTileItem(icon: Icons.archive_outlined, label: l10n.libraryArchive, onTap: () => context.push(Routes.archive)),
+      GridTileItem(icon: Icons.lock_outline, label: l10n.libraryHidden, onTap: () => context.push(Routes.hidden)),
       GridTileItem(
         icon: Icons.cloud_outlined,
-        label: 'Cloud folders',
+        label: l10n.libraryCloudFolders,
         detail: switch (folders) {
           null || [] => null,
-          final folders =>
-            '${countOf(folders.length, 'folder')} · ${countOf(folders.fold(0, (sum, f) => sum + f.photos + f.videos), 'file')}',
+          final folders => l10n.libraryCloudFoldersDetail(
+            folders.length,
+            folders.fold(0, (sum, f) => sum + f.photos + f.videos),
+          ),
         },
         onTap: () => context.push(Routes.cloudFolders),
       ),
       GridTileItem(
         icon: Icons.health_and_safety_outlined,
-        label: 'Library health',
-        detail: needsOwner == 0 ? 'Nothing needs you' : _needYou(needsOwner),
+        label: l10n.healthTitle,
+        detail: l10n.libraryNeedsYou(needsOwner),
         badge: needsOwner,
         onTap: () => context.push(Routes.health),
       ),
-      GridTileItem(icon: Icons.settings_outlined, label: 'Settings', onTap: () => context.push(Routes.settings)),
+      GridTileItem(
+        icon: Icons.settings_outlined,
+        label: l10n.settingsTitle,
+        onTap: () => context.push(Routes.settings),
+      ),
     ];
     return PageScaffold(
       body: ListView(
@@ -105,30 +116,27 @@ class _Card extends ConsumerWidget {
     if (settings.pause is! Running) {
       return StatusCard(
         icon: Icons.pause_circle_outline,
-        text: _paused(settings.pause),
+        text: _paused(context.l10n, settings.pause),
         action: AppButton(
           emphasis: ButtonEmphasis.plain,
           onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
-          label: 'Resume',
+          label: context.l10n.commonResume,
         ),
       );
     }
     if (ref.watch(syncProblemProvider) case final problem?) {
       return StatusCard(
         icon: Icons.sync_problem,
-        text: syncProblemText(problem.problem, problem.device),
+        text: syncProblemText(context.l10n, problem.problem, problem.device),
         onTap: () => context.push(Routes.settingsBackup),
       );
     }
     return switch (state) {
-      SyncState.storageLow => const StatusCard(
-        icon: Icons.sd_card_alert_outlined,
-        text: 'Background data waits: the phone has under 500 MB free',
-      ),
+      SyncState.storageLow => StatusCard(icon: Icons.sd_card_alert_outlined, text: context.l10n.libraryStorageLow),
       SyncState.checking || SyncState.readingDetails || SyncState.downloadingPreviews => StatusCard(
         icon: Icons.sync,
         // Its progress, so the whole status, only while it shows.
-        text: syncStateText(ref.watch(statusProvider).requireValue),
+        text: syncStateText(context.l10n, ref.watch(statusProvider).requireValue),
         onTap: () => context.push(Routes.activity),
       ),
       _ => null,
@@ -158,11 +166,11 @@ class _PeopleTile extends ConsumerWidget {
                   spacing: Space.l,
                   children: [
                     Icon(Icons.people_outline, color: palette.muted),
-                    Expanded(child: Text('People', style: Theme.of(context).textTheme.bodyLarge)),
+                    Expanded(child: Text(context.l10n.peopleTitle, style: Theme.of(context).textTheme.bodyLarge)),
                     if (finding != null)
-                      Text('Finding faces', style: context.textStyles.muted)
+                      Text(context.l10n.libraryFindingFaces, style: context.textStyles.muted)
                     else if (people.isNotEmpty)
-                      Text(formatCount(people.length), style: context.textStyles.muted),
+                      Text(formatCount(context.l10n, people.length), style: context.textStyles.muted),
                   ],
                 ),
                 if (top.isNotEmpty)
@@ -184,9 +192,7 @@ class _PeopleTile extends ConsumerWidget {
   }
 }
 
-String _paused(Pause pause) => switch (pause) {
-  PausedUntil(:final until) => 'Background data is paused until ${formatWhen(until)}',
-  _ => 'Background data is paused until you resume',
+String _paused(AppLocalizations l10n, Pause pause) => switch (pause) {
+  PausedUntil(:final until) => l10n.libraryPausedUntil(formatWhen(l10n, until)),
+  _ => l10n.libraryPausedUntilResumed,
 };
-
-String _needYou(int n) => n == 1 ? '1 needs you' : '$n need you';

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
@@ -54,13 +55,15 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         appBar: AppBar(
           leading: const CloseButton(),
           title: Text(switch ((id, name)) {
-            (null, _) => 'Review all',
-            (_, final name?) => 'Review $name',
-            (_, null) => 'Review',
+            (null, _) => context.l10n.peopleReviewAllTitle,
+            (_, final name?) => context.l10n.peopleReviewName(name),
+            (_, null) => context.l10n.peopleReviewTitle,
           }),
           actions: [
             if (queue != null && _at < queue.length)
-              Center(child: Text('${_at + 1} of ${queue.length}', style: context.textStyles.muted)),
+              Center(
+                child: Text(context.l10n.peopleQuestionOf(_at + 1, queue.length), style: context.textStyles.muted),
+              ),
             const SizedBox(width: Space.s),
           ],
         ),
@@ -68,7 +71,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           values: [asked],
           onRetry: () => id == null ? ref.invalidate(questionsProvider) : ref.invalidate(suggestionsProvider(id)),
           builder: (context) => switch ((question, person)) {
-            (null, _) => const StateView.empty(icon: Icons.check_circle_outline, title: 'Nothing more to review'),
+            (null, _) => StateView.empty(icon: Icons.check_circle_outline, title: context.l10n.peopleNothingToReview),
             (_, null) => const StateView.loading(),
             (final question?, final person?) => _group(context, person, question.suggestion),
           },
@@ -81,23 +84,24 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final name = person.name;
     final photos = {for (final f in group.faces) f.itemId}.length;
     final other = group.person ? ref.watch(personProvider(group.group)) : null;
+    final l10n = context.l10n;
     return _QuestionCard(
       faces: [
         PersonFace(face: person.cover, size: 56),
         if (other case final other?) PersonFace(face: other.cover, size: 56),
       ],
       question: switch ((group.person, name, other?.name)) {
-        (true, _, final other?) => 'Same person as $other?',
-        (true, _, null) => 'Same person?',
-        (false, final name?, _) => 'Are these $name?',
-        (false, null, _) => 'Are these the same person?',
+        (true, _, final other?) => l10n.peopleSamePersonAs(other),
+        (true, _, null) => l10n.peopleSamePerson,
+        (false, final name?, _) => l10n.peopleAreThese(name),
+        (false, null, _) => l10n.peopleAreTheseSamePerson,
       },
-      caption: group.person ? 'Another person · ${photosText(other?.photos ?? photos)}' : photosText(photos),
+      caption: group.person ? l10n.peopleAnotherPerson(other?.photos ?? photos) : l10n.peoplePhotos(photos),
       // A merge takes the whole person, so no face of theirs can be marked.
       hint: switch ((group.person, _marked.length)) {
         (true, _) => null,
-        (false, 0) => 'Hold to select the ones that aren\'t ${called(person)}',
-        (false, final n) => '$n not ${called(person)}',
+        (false, 0) => l10n.peopleHoldToSelect(called(l10n, person)),
+        (false, final n) => l10n.peopleMarkedNot(n, called(l10n, person)),
       },
       grid: FaceGrid<Face>(
         items: group.faces,
@@ -116,13 +120,13 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         AppButton(
           emphasis: ButtonEmphasis.secondary,
           onPressed: _answering ? null : () => _answer(group.faces, (_) => false),
-          label: 'No',
+          label: l10n.peopleNo,
         ),
         AppButton(
           onPressed: _answering
               ? null
               : () => group.person ? _merge(group.group) : _answer(group.faces, (f) => !_marked.contains(f.key)),
-          label: _marked.isEmpty ? 'Yes' : 'Yes to the rest',
+          label: _marked.isEmpty ? l10n.peopleYes : l10n.peopleYesToTheRest,
         ),
       ],
       onSkip: () => setState(() => _ask(_at + 1)),
@@ -147,14 +151,18 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     return _record(
       () => ref.read(peopleClientProvider).answer(id, yes: yes, no: no),
       done: yes.isEmpty
-          ? 'Not ${called(ref.read(personProvider(id)))}'
-          : 'Added to ${called(ref.read(personProvider(id)))}',
+          ? context.l10n.peopleNot(called(context.l10n, ref.read(personProvider(id))))
+          : context.l10n.peopleAddedTo(called(context.l10n, ref.read(personProvider(id)))),
     );
   }
 
   Future<void> _merge(String other) {
     final id = _queue![_at].personId;
-    return _record(() => ref.read(peopleClientProvider).merge(id, [other]), done: 'Merged', merged: other);
+    return _record(
+      () => ref.read(peopleClientProvider).merge(id, [other]),
+      done: context.l10n.peopleMerged,
+      merged: other,
+    );
   }
 
   Future<void> _record(Future<PersonOutcome> Function() change, {required String done, String? merged}) async {
@@ -274,7 +282,7 @@ class _QuestionCard extends StatelessWidget {
                   child: Row(
                     spacing: Space.s,
                     children: [
-                      AppButton(emphasis: ButtonEmphasis.plain, onPressed: onSkip, label: 'Skip'),
+                      AppButton(emphasis: ButtonEmphasis.plain, onPressed: onSkip, label: context.l10n.peopleSkip),
                       for (final answer in answers) Expanded(child: answer),
                     ],
                   ),

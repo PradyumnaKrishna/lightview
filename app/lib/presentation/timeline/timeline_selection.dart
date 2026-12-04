@@ -6,6 +6,7 @@ import '../../domain/models/mark.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/selection_summary.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
 import '../../providers/selection_provider.dart';
 import '../../ui/components/action_sheet.dart';
@@ -71,7 +72,7 @@ class _SelectionCount extends ConsumerWidget {
           shape: const StadiumBorder(),
           elevation: Elevations.floating,
           child: Tooltip(
-            message: 'Clear selection',
+            message: context.l10n.timelineClearSelection,
             child: InkWell(
               customBorder: const StadiumBorder(),
               onTap: ref.read(selectionProvider(scope).notifier).clear,
@@ -83,7 +84,11 @@ class _SelectionCount extends ConsumerWidget {
                   spacing: Space.s,
                   children: [
                     const Icon(Icons.close_rounded, size: IconSizes.small),
-                    Text('$count', semanticsLabel: '$count selected', style: Theme.of(context).textTheme.titleSmall),
+                    Text(
+                      '$count',
+                      semanticsLabel: context.l10n.timelineSelectedCount(count),
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
                   ],
                 ),
               ),
@@ -102,6 +107,7 @@ class _SelectionSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final summary = ref.watch(selectionSummaryProvider(scope)).value;
     final hidden = scope.kind == ScopeKind.hidden;
     final archived = scope.kind == ScopeKind.archived;
@@ -116,54 +122,62 @@ class _SelectionSheet extends ConsumerWidget {
         if (scope.kind == ScopeKind.person)
           (
             icon: Icons.person_remove_outlined,
-            label: 'Not ${called(ref.watch(personProvider(scope.key!)))}',
+            label: l10n.timelineSelectionNotPerson(called(l10n, ref.watch(personProvider(scope.key!)))),
             onPressed: act((ids) => notThisPerson(context, scope.key!, ids)),
           ),
         // Hidden items are neither shared nor saved to Downloads, which other apps can read.
         if (!hidden) ...[
           (
             icon: Icons.share_outlined,
-            label: 'Share',
+            label: l10n.commonShare,
             onPressed: act((ids) => shareItems(context, ref, ids, originalBytes: summary?.bytes)),
           ),
-          (icon: Icons.download_rounded, label: 'Save', onPressed: act((ids) => saveItems(context, ref, ids))),
+          (icon: Icons.download_rounded, label: l10n.commonSave, onPressed: act((ids) => saveItems(context, ref, ids))),
           // Sets, not toggles: all favorites already, it unfavorites them.
           (
             icon: allFavorites ? Icons.favorite : Icons.favorite_border,
-            label: allFavorites ? 'Unfavorite' : 'Favorite',
+            label: allFavorites ? l10n.timelineSelectionUnfavorite : l10n.commonFavorite,
             onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.favorite, on: !allFavorites)),
           ),
           if (scope.kind == ScopeKind.album)
             (
               icon: Icons.remove_circle_outline,
-              label: 'Remove',
+              label: l10n.commonRemove,
               onPressed: act((ids) => removeFromAlbum(context, ref, scope.key!, ids)),
             )
           else
-            (icon: Icons.library_add_outlined, label: 'Album', onPressed: act((ids) => addToAlbum(context, ref, ids))),
+            (
+              icon: Icons.library_add_outlined,
+              label: l10n.timelineSelectionAlbum,
+              onPressed: act((ids) => addToAlbum(context, ref, ids)),
+            ),
         ],
         (
           icon: hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-          label: hidden ? 'Unhide' : 'Hide',
+          label: hidden ? l10n.commonUnhide : l10n.commonHide,
           onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.hidden, on: !hidden)),
         ),
         if (!hidden)
           (
             icon: archived ? Icons.unarchive_outlined : Icons.archive_outlined,
-            label: archived ? 'Unarchive' : 'Archive',
+            label: archived ? l10n.commonUnarchive : l10n.commonArchive,
             onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.archived, on: !archived)),
           ),
         (
           icon: Icons.sync_rounded,
-          label: 'Repair…',
+          label: l10n.commonRepairMenu,
           onPressed: () async {
             final selection = ref.read(selectionProvider(scope).notifier);
-            await showRepairSheet(context, target: ItemsTarget(ref.read(selectionProvider(scope))), title: 'Repair');
+            await showRepairSheet(
+              context,
+              target: ItemsTarget(ref.read(selectionProvider(scope))),
+              title: l10n.timelineSelectionRepairTitle,
+            );
             if (context.mounted) selection.clear();
           },
         ),
       ],
-      summary: summary == null ? null : _summary(summary),
+      summary: summary == null ? null : _summary(l10n, summary),
     );
   }
 }
@@ -187,14 +201,15 @@ class _SlideIn extends StatelessWidget {
   );
 }
 
-/// "3 items · 2 photos, 1 video · 48.2 MB · 30 Oct – 31 Oct 2026".
-String _summary(SelectionSummary s) {
-  String plural(int n, String one) => '$n $one${n == 1 ? '' : 's'}';
-  final kinds = [if (s.photos > 0) plural(s.photos, 'photo'), if (s.videos > 0) plural(s.videos, 'video')];
+String _summary(AppLocalizations l10n, SelectionSummary s) {
+  final kinds = [
+    if (s.photos > 0) l10n.timelineSelectionPhotos(s.photos),
+    if (s.videos > 0) l10n.timelineSelectionVideos(s.videos),
+  ];
   return [
-    plural(s.count, 'item'),
+    l10n.timelineSelectionItems(s.count),
     kinds.join(', '),
-    formatBytes(s.bytes),
-    if (s.days case (:final first, :final last)) formatDays(first, last),
+    formatBytes(l10n, s.bytes),
+    if (s.days case (:final first, :final last)) formatDays(l10n, first, last),
   ].join(' · ');
 }

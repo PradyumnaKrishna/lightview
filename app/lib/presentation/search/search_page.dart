@@ -6,16 +6,15 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/people.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/search_query.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/filter_pill.dart';
 import '../../ui/components/list_row.dart';
-import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../people/faces.dart';
-import '../people/people_text.dart';
 import '../timeline/timeline_view.dart';
 import 'search_filters.dart';
 
@@ -61,7 +60,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           controller: _words,
           autofocus: true,
           textInputAction: TextInputAction.search,
-          decoration: const InputDecoration(hintText: 'Places, cameras, albums, file names', border: InputBorder.none),
+          decoration: InputDecoration(hintText: context.l10n.searchHint, border: InputBorder.none),
           onSubmitted: (_) => _set(_current),
         ),
         actions: [
@@ -69,7 +68,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
             listenable: _words,
             builder: (context, _) => _words.text.isEmpty
                 ? const SizedBox.shrink()
-                : IconButton(icon: const Icon(Icons.close), tooltip: 'Clear', onPressed: _clearWords),
+                : IconButton(icon: const Icon(Icons.close), tooltip: context.l10n.searchClear, onPressed: _clearWords),
           ),
         ],
         bottom: PreferredSize(
@@ -83,14 +82,14 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 for (final person in _chosen(current.people))
                   FilterPill(
                     leading: PersonFace(face: person.cover, size: IconSizes.small),
-                    label: person.name ?? notNamedYet,
+                    label: person.name ?? context.l10n.peopleNotNamedYet,
                     selected: true,
                     onSelected: (_) {},
                     onDeleted: () => _set(_current.copyWith(people: {...current.people}..remove(person.id))),
                   ),
                 FilterPill(
                   icon: Icons.place_outlined,
-                  label: current.place ?? 'Place',
+                  label: current.place ?? context.l10n.searchPlace,
                   selected: current.place != null,
                   onSelected: (_) async {
                     final place = await pickFacet(context, facets: placesProvider, current: current.place);
@@ -100,7 +99,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
                 FilterPill(
                   icon: Icons.photo_camera_outlined,
-                  label: current.camera ?? 'Camera',
+                  label: current.camera ?? context.l10n.searchCamera,
                   selected: current.camera != null,
                   onSelected: (_) async {
                     final camera = await pickFacet(context, facets: camerasProvider, current: current.camera);
@@ -110,7 +109,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
                 FilterPill(
                   icon: Icons.calendar_today_outlined,
-                  label: current.from == null ? 'Date' : _dateLabel ?? 'Date',
+                  label: current.from == null ? context.l10n.searchDate : _dateLabel ?? context.l10n.searchDate,
                   selected: current.from != null,
                   onSelected: (_) async {
                     final picked = await pickDate(context, years: ref.read(yearsProvider).value ?? const []);
@@ -123,7 +122,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 ),
                 FilterPill(
                   icon: Icons.photo_library_outlined,
-                  label: current.types.isEmpty ? 'Type' : _types(current.types),
+                  label: current.types.isEmpty ? context.l10n.searchType : _types(context.l10n, current.types),
                   selected: current.types.isNotEmpty,
                   onSelected: (_) async {
                     final picked = await pickTypes(context, current.types);
@@ -167,16 +166,20 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       ? ListView(
           children: [
             ListRow(
-              title: 'Recently taken',
+              title: context.l10n.searchRecentlyTaken,
               icon: Icons.schedule,
               onTap: () => setState(() => _query = const SearchQuery()),
             ),
             ListRow(
-              title: 'Videos',
+              title: context.l10n.searchVideos,
               icon: Icons.videocam_outlined,
               onTap: () => _set(const SearchQuery(types: {SearchType.videos})),
             ),
-            ListRow(title: 'Favorites', icon: Icons.favorite_border, onTap: () => context.push(Routes.favorites)),
+            ListRow(
+              title: context.l10n.searchFavorites,
+              icon: Icons.favorite_border,
+              onTap: () => context.push(Routes.favorites),
+            ),
           ],
         )
       : _Results(scope: searchScope(query));
@@ -203,7 +206,10 @@ class _PeopleRow extends ConsumerWidget {
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.s),
-          child: Text('PEOPLE', style: Theme.of(context).textTheme.labelMedium?.merge(context.textStyles.muted)),
+          child: Text(
+            context.l10n.searchPeopleHeader,
+            style: Theme.of(context).textTheme.labelMedium?.merge(context.textStyles.muted),
+          ),
         ),
         FaceStrip(
           items: people,
@@ -236,9 +242,9 @@ class _Results extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (count > 0) Text(_results(count), style: text.labelLarge),
-              // Places and cameras come from details still being read (Google Photos says so too).
-              if (detailsLeft > 0) Text(_incomplete(detailsLeft), style: text.bodySmall),
+              if (count > 0) Text(context.l10n.searchResults(count), style: text.labelLarge),
+              // Places and cameras come from details still being read.
+              if (detailsLeft > 0) Text(context.l10n.searchIncomplete(detailsLeft), style: text.bodySmall),
             ],
           ),
         ),
@@ -247,8 +253,8 @@ class _Results extends ConsumerWidget {
             // A new search starts at its top, at the default size.
             key: ValueKey(scope),
             scope: scope,
-            emptyTitle: 'Nothing matches',
-            emptyMessage: 'Words match file names, folders, cameras, places and album names.',
+            emptyTitle: context.l10n.searchNothingMatches,
+            emptyMessage: context.l10n.searchNothingMatchesMessage,
           ),
         ),
       ],
@@ -256,13 +262,7 @@ class _Results extends ConsumerWidget {
   }
 }
 
-String _results(int n) => n == 1 ? '1 result' : '${formatCount(n)} results';
-
-/// "Photos", or "Photos +2" for several.
-String _types(Set<SearchType> types) {
-  final first = SearchType.values.firstWhere(types.contains);
-  return types.length == 1 ? searchTypeName(first) : '${searchTypeName(first)} +${types.length - 1}';
+String _types(AppLocalizations l10n, Set<SearchType> types) {
+  final first = searchTypeName(l10n, SearchType.values.firstWhere(types.contains));
+  return types.length == 1 ? first : l10n.searchTypesMore(first, types.length - 1);
 }
-
-String _incomplete(int left) =>
-    'Still reading ${formatCount(left)} photos\' details: places and cameras may be missing';

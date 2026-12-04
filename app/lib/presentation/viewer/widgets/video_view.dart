@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../../ui/format.dart';
 import '../../../ui/image_cache.dart';
 import '../../../ui/palette.dart';
@@ -72,7 +74,7 @@ class _VideoViewState extends State<VideoView> {
               child: AspectRatio(aspectRatio: value.aspectRatio, child: VideoPlayer(_controller)),
             ),
           if (_failed || value.hasError)
-            ViewerNotice("This video can't be played right now. Check the connection and try again.", retry: _retry)
+            ViewerNotice(context.l10n.viewerVideoFailed, retry: _retry)
           else if (!value.isInitialized)
             const Center(child: CircularProgressIndicator())
           else ...[
@@ -80,7 +82,7 @@ class _VideoViewState extends State<VideoView> {
               Center(
                 child: IconButton(
                   icon: Icon(Icons.play_circle_outline, size: IconSizes.large, color: palette.onMedia),
-                  tooltip: 'Play',
+                  tooltip: context.l10n.viewerPlay,
                   onPressed: _controller.play,
                 ),
               ),
@@ -122,13 +124,13 @@ class _VideoControls extends StatelessWidget {
         children: [
           IconButton(
             icon: Icon(value.isPlaying ? Icons.pause : Icons.play_arrow, color: palette.onMedia),
-            tooltip: value.isPlaying ? 'Pause' : 'Play',
+            tooltip: value.isPlaying ? context.l10n.viewerPause : context.l10n.viewerPlay,
             onPressed: value.isPlaying ? controller.pause : controller.play,
           ),
           Text(formatDuration(value.position), style: style),
           Expanded(
             child: Semantics(
-              label: 'Seek',
+              label: context.l10n.viewerSeek,
               child: Slider(
                 value: value.position.inMilliseconds.clamp(0, length).toDouble(),
                 max: length > 0 ? length.toDouble() : 1,
@@ -140,7 +142,7 @@ class _VideoControls extends StatelessWidget {
           Text(formatDuration(value.duration), style: style),
           IconButton(
             icon: Icon(value.volume == 0 ? Icons.volume_off : Icons.volume_up, color: palette.onMedia),
-            tooltip: value.volume == 0 ? 'Unmute' : 'Mute',
+            tooltip: value.volume == 0 ? context.l10n.viewerUnmute : context.l10n.viewerMute,
             onPressed: () => controller.setVolume(value.volume == 0 ? 1 : 0),
           ),
         ],

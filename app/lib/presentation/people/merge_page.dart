@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/tokens.dart';
@@ -38,11 +39,11 @@ class _MergePageState extends ConsumerState<MergePage> {
       appBar: AppBar(
         leading: const CloseButton(),
         title: Text(switch (into) {
-          null => 'Merge people',
-          _ => 'Merge ${called(target)} with…',
+          null => context.l10n.peopleMergePeople,
+          _ => context.l10n.peopleMergeWith(called(context.l10n, target)),
         }),
         actions: [
-          TextButton(onPressed: ready ? _merge : null, child: const Text('Merge')),
+          TextButton(onPressed: ready ? _merge : null, child: Text(context.l10n.peopleMerge)),
           const SizedBox(width: Space.s),
         ],
       ),
@@ -52,16 +53,20 @@ class _MergePageState extends ConsumerState<MergePage> {
             for (final p in ref.watch(visiblePeopleProvider) ?? const <Person>[])
               if (p.id != target?.id) p,
           ];
-          if (others.isEmpty) return const StateView.empty(icon: Icons.people_outline, title: 'No one else yet');
+          if (others.isEmpty) return StateView.empty(icon: Icons.people_outline, title: context.l10n.peopleNoOneElse);
           return CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 0),
                   child: Text(switch (first) {
-                    _ when _picked.isEmpty => into == null ? 'Pick the people who are one person' : 'Pick up to $_most',
-                    final first? when into == null => '${_picked.length} picked · into ${called(first)}',
-                    _ => '${_picked.length} picked',
+                    _ when _picked.isEmpty =>
+                      into == null ? context.l10n.peoplePickToMerge : context.l10n.peoplePickUpTo(_most),
+                    final first? when into == null => context.l10n.peoplePickedInto(
+                      _picked.length,
+                      called(context.l10n, first),
+                    ),
+                    _ => context.l10n.peoplePicked(_picked.length),
                   }, style: context.textStyles.muted),
                 ),
               ),
@@ -69,7 +74,7 @@ class _MergePageState extends ConsumerState<MergePage> {
                 items: others,
                 face: (p) => p.cover,
                 caption: (p) => p.name,
-                label: notNamedYet,
+                label: context.l10n.peopleNotNamedYet,
                 mark: (p) => _picked.contains(p.id) ? FaceMark.picked : FaceMark.none,
                 onTap: _toggle,
               ),

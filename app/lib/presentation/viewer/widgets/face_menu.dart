@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/people.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/people_providers.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
@@ -64,14 +65,19 @@ class FaceMenu extends ConsumerWidget {
                     style: text.labelLarge?.merge(context.textStyles.muted),
                   ),
                 ),
-              row(Icons.person_outline, 'Open', openable ? () => openFace(context, face) : null),
+              row(Icons.person_outline, context.l10n.commonOpen, openable ? () => openFace(context, face) : null),
               row(
                 name == null ? Icons.person_add_alt : Icons.swap_horiz,
-                name == null ? 'Assign' : 'Someone else',
+                name == null ? context.l10n.viewerAssign : context.l10n.viewerSomeoneElse,
                 () => pickWhoIs(context, face, faces),
               ),
               const Divider(height: 1),
-              row(Icons.remove_circle_outline, 'Remove', () => removeFace(context, face), color: palette.danger),
+              row(
+                Icons.remove_circle_outline,
+                context.l10n.commonRemove,
+                () => removeFace(context, face),
+                color: palette.danger,
+              ),
             ],
           ),
         ),

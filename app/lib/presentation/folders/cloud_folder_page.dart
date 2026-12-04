@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/scope.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
@@ -15,7 +16,6 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import 'own_photos_section.dart';
 import 'subfolder_tile.dart';
@@ -32,6 +32,7 @@ class CloudFolderPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final id = this.id;
+    final l10n = context.l10n;
     final folders = ref.watch(libraryFoldersProvider);
     final folder = folders.value?.where((f) => f.id == id).firstOrNull;
     final top = path.isEmpty;
@@ -45,22 +46,22 @@ class CloudFolderPage extends ConsumerWidget {
     final hidden = self == null || self.shown
         ? null
         : self.everywhere
-        ? 'Hidden on all devices'
-        : 'Hidden on this phone';
+        ? l10n.foldersHiddenEverywhere
+        : l10n.foldersHiddenHere;
     return PageScaffold(
       title: top ? folder?.name ?? '' : path.split('/').last,
       actions: [
         if (top && folder != null) ...[
           IconButton(
             icon: const Icon(Icons.edit_outlined),
-            tooltip: 'Rename',
+            tooltip: l10n.foldersRename,
             onPressed: () => _rename(context, folder),
           ),
           PopupMenuButton<bool>(
             onSelected: (fromLibrary) => _remove(context, folder, fromLibrary: fromLibrary),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: false, child: Text('Remove from this phone')),
-              PopupMenuItem(value: true, child: Text('Remove from library')),
+            itemBuilder: (_) => [
+              PopupMenuItem(value: false, child: Text(l10n.foldersRemoveHere)),
+              PopupMenuItem(value: true, child: Text(l10n.foldersRemoveFromLibrary)),
             ],
           ),
         ],
@@ -71,8 +72,7 @@ class CloudFolderPage extends ConsumerWidget {
           ..invalidate(libraryFoldersProvider)
           ..invalidate(subfoldersProvider(at)),
         builder: (context) => folder == null
-            // Removed meanwhile, on this page or by a restore.
-            ? const StateView.empty(icon: Icons.folder_off_outlined, title: 'This folder is no longer in your library')
+            ? StateView.empty(icon: Icons.folder_off_outlined, title: l10n.foldersNoLongerInLibrary)
             : CustomScrollView(
                 slivers: [
                   SliverList.list(
@@ -95,11 +95,12 @@ class CloudFolderPage extends ConsumerWidget {
 
   Future<void> _rename(BuildContext context, LibraryFolder folder) async {
     final container = ProviderScope.containerOf(context);
+    final l10n = context.l10n;
     final name = await askText(
       context,
-      title: 'Rename folder',
-      message: 'On all your devices. Drive keeps its own name.',
-      action: 'Rename',
+      title: l10n.foldersRenameTitle,
+      message: l10n.foldersRenameMessage,
+      action: l10n.foldersRename,
       initial: folder.name,
       // Limited without a counter: a folder's name is rarely near it.
       inputFormatters: [LengthLimitingTextInputFormatter(100)],
@@ -113,21 +114,20 @@ class CloudFolderPage extends ConsumerWidget {
       case RenameFolderResult.renamed:
         break;
       case RenameFolderResult.notFound:
-        showToast(context, 'Couldn\'t rename this folder', kind: ToastKind.error);
+        showToast(context, l10n.foldersRenameFailed, kind: ToastKind.error);
       case RenameFolderResult.invalidName:
-        showToast(context, 'A folder\'s name needs 1 to 100 characters', kind: ToastKind.error);
+        showToast(context, l10n.foldersNameLength, kind: ToastKind.error);
     }
   }
 
   Future<void> _remove(BuildContext context, LibraryFolder folder, {required bool fromLibrary}) async {
     final container = ProviderScope.containerOf(context);
+    final l10n = context.l10n;
     final sure = await confirm(
       context,
-      title: fromLibrary ? 'Remove from library?' : 'Remove from this phone?',
-      message: fromLibrary
-          ? 'No device will show it. Favorites, albums and backups stay; Drive doesn\'t change.'
-          : 'Your other devices keep it. Favorites, albums and backups stay.',
-      action: 'Remove',
+      title: fromLibrary ? l10n.foldersRemoveFromLibraryTitle : l10n.foldersRemoveHereTitle,
+      message: fromLibrary ? l10n.foldersRemoveFromLibraryMessage : l10n.foldersRemoveHereMessage,
+      action: l10n.commonRemove,
       destructive: true,
     );
     if (!sure) return;
@@ -148,19 +148,20 @@ class _ThisFolder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = context.l10n;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        GroupTitle('This folder', divider: divider),
+        GroupTitle(l10n.foldersThisFolder, divider: divider),
         if (folder.missing > 0)
           ListRow(
-            title: '${formatCount(folder.missing)} gone from Drive',
+            title: l10n.foldersGoneCount(folder.missing),
             trailing: Icon(Icons.chevron_right, color: context.palette.muted),
             onTap: () => context.push(Routes.gone(folderId: folder.id)),
           ),
         ListRow(
-          title: 'Reconnect',
-          subtitle: 'If it moved in Drive. Its photos stay.',
+          title: l10n.foldersReconnect,
+          subtitle: l10n.foldersReconnectHint,
           onTap: () => context.push(Routes.reconnectFolder(folder.id, folder.name)),
         ),
       ],

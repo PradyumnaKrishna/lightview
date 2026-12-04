@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/models/smart_features.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 
@@ -10,16 +11,13 @@ Future<bool> showLicence(BuildContext context, SmartFeature feature) => showDial
   builder: (context) {
     final text = Theme.of(context).textTheme;
     return AlertDialog(
-      title: const Text('InsightFace\'s licence'),
+      title: Text(context.l10n.smartFeaturesLicenceTitle),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: Space.m,
         children: [
-          const Text(
-            'People uses face models from InsightFace. Their licence allows non-commercial research use only:',
-          ),
-          // The licence alone scrolls, between the lines around it.
+          Text(context.l10n.smartFeaturesLicenceIntro),
           Flexible(
             child: DecoratedBox(
               decoration: BoxDecoration(color: context.palette.surface, borderRadius: BorderRadius.circular(Radii.m)),
@@ -29,7 +27,7 @@ Future<bool> showLicence(BuildContext context, SmartFeature feature) => showDial
               ),
             ),
           ),
-          const Text('You accept it for this phone. The models come from InsightFace\'s own release.'),
+          Text(context.l10n.smartFeaturesLicenceAccept),
         ],
       ),
       actions: [
@@ -37,7 +35,7 @@ Future<bool> showLicence(BuildContext context, SmartFeature feature) => showDial
           onPressed: () => Navigator.pop(context, false),
           child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
         ),
-        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Accept')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.l10n.smartFeaturesAccept)),
       ],
     );
   },

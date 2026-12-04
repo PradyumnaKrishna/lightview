@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/settings.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
@@ -23,8 +24,9 @@ class DataBatteryPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final client = ref.read(settingsClientProvider);
     final settings = ref.watch(settingsProvider);
+    final l10n = context.l10n;
     return PageScaffold(
-      title: 'Data and battery',
+      title: l10n.settingsDataAndBattery,
       body: AsyncBody(
         values: [settings],
         onRetry: () => ref.invalidate(settingsProvider),
@@ -40,41 +42,41 @@ class DataBatteryPage extends ConsumerWidget {
             padding: const EdgeInsets.only(bottom: Space.xl),
             children: [
               ListRow(
-                title: 'Data limit',
+                title: l10n.settingsDataLimit,
                 trailing: Text(switch (s.dailyLimit) {
-                  DailyLimit.notSet => 'No limit',
-                  final limit => '${_limitText(limit)} a day',
+                  DailyLimit.notSet => l10n.settingsDataNoLimit,
+                  final limit => l10n.settingsDataPerDay(_limitText(l10n, limit)),
                 }, style: valueStyle),
                 onTap: () => _chooseLimit(context, ref, s.dailyLimit),
               ),
               ListRow(
-                title: 'Pause',
+                title: l10n.settingsDataPause,
                 trailing: Text(switch (s.pause) {
-                  Running() => 'Off',
-                  PausedUntil(:final until) => 'Until ${formatWhen(until)}',
-                  PausedIndefinitely() => 'Until you turn it back on',
+                  Running() => l10n.settingsOff,
+                  PausedUntil(:final until) => l10n.settingsDataPausedUntil(formatWhen(l10n, until)),
+                  PausedIndefinitely() => l10n.settingsDataPausedIndefinitely,
                 }, style: valueStyle),
                 onTap: () => _choosePause(context, ref, s.pause),
               ),
-              const GroupTitle('Use mobile data for', subtitle: 'Off means Wi-Fi only'),
-              mobile('Photos you open', DataKind.opened),
-              mobile('Finding new photos', DataKind.check),
-              mobile('Photo details', DataKind.details),
-              mobile('Previews', DataKind.previews),
-              mobile('Backup', DataKind.backup),
-              const GroupTitle('Only while charging'),
+              GroupTitle(l10n.settingsDataMobileTitle, subtitle: l10n.settingsDataMobileSubtitle),
+              mobile(l10n.settingsDataOpened, DataKind.opened),
+              mobile(l10n.settingsDataCheck, DataKind.check),
+              mobile(l10n.settingsDataDetails, DataKind.details),
+              mobile(l10n.settingsDataPreviews, DataKind.previews),
+              mobile(l10n.settingsDataBackup, DataKind.backup),
+              GroupTitle(l10n.settingsDataChargingTitle),
               SwitchRow(
-                title: 'Previews',
+                title: l10n.settingsDataPreviews,
                 value: s.previewsWhileChargingOnly,
                 onChanged: (on) => client.updateSettings(SetPreviewsWhileChargingOnly(on)),
               ),
               SwitchRow(
-                title: 'Backup',
+                title: l10n.settingsDataBackup,
                 value: s.backupsWhileChargingOnly,
                 onChanged: (on) => client.updateSettings(SetBackupsWhileChargingOnly(on)),
               ),
               SwitchRow(
-                title: 'Smart features',
+                title: l10n.smartFeaturesTitle,
                 value: s.analysisWhileChargingOnly,
                 onChanged: (on) => client.updateSettings(SetAnalysisWhileChargingOnly(on)),
               ),
@@ -88,15 +90,16 @@ class DataBatteryPage extends ConsumerWidget {
   /// A timed pause marks no option, as its end no longer matches an option's.
   Future<void> _choosePause(BuildContext context, WidgetRef ref, Pause current) async {
     final now = DateTime.now();
+    final l10n = context.l10n;
     final options = <(String, Pause)>[
-      ('Off', const Running()),
-      ('For 1 hour', PausedUntil(now.add(const Duration(hours: 1)))),
-      ('Until tomorrow', PausedUntil(DateTime(now.year, now.month, now.day + 1))),
-      ('Until I turn it back on', const PausedIndefinitely()),
+      (l10n.settingsOff, const Running()),
+      (l10n.settingsPauseForHour, PausedUntil(now.add(const Duration(hours: 1)))),
+      (l10n.settingsPauseUntilTomorrow, PausedUntil(DateTime(now.year, now.month, now.day + 1))),
+      (l10n.settingsPauseUntilTurnedOn, const PausedIndefinitely()),
     ];
     final picked = await chooseOne<(String, Pause)>(
       context,
-      title: 'Pause background activity',
+      title: l10n.settingsPauseTitle,
       options: options,
       current: switch (current) {
         Running() => options.first,
@@ -111,16 +114,16 @@ class DataBatteryPage extends ConsumerWidget {
   Future<void> _chooseLimit(BuildContext context, WidgetRef ref, DailyLimit current) async {
     final picked = await chooseOne<DailyLimit>(
       context,
-      title: 'Background data per day',
+      title: context.l10n.settingsDataLimitTitle,
       options: DailyLimit.values,
       current: current,
-      label: _limitText,
+      label: (limit) => _limitText(context.l10n, limit),
     );
     if (picked != null) await ref.read(settingsClientProvider).updateSettings(SetDailyLimit(picked));
   }
 }
 
-String _limitText(DailyLimit limit) => switch (limit.bytes) {
-  null => 'No limit',
-  final bytes => gbText(bytes),
+String _limitText(AppLocalizations l10n, DailyLimit limit) => switch (limit.bytes) {
+  null => l10n.settingsDataNoLimit,
+  final bytes => gbText(l10n, bytes),
 };

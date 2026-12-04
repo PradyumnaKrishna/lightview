@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../providers/viewer_providers.dart';
@@ -27,6 +28,7 @@ Future<PersonOutcome> changePerson(
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final overlay = Overlay.of(context, rootOverlay: true);
+  final l10n = context.l10n;
   final people = container.read(peopleClientProvider);
   final outcome = await change;
   switch (outcome) {
@@ -44,14 +46,16 @@ Future<PersonOutcome> changePerson(
           overlay,
           done,
           kind: ToastKind.success,
-          action: action == null ? null : ('Undo', () => unawaited(Future.sync(action).then((_) => written?.call()))),
+          action: action == null
+              ? null
+              : (l10n.commonUndo, () => unawaited(Future.sync(action).then((_) => written?.call()))),
         );
       }
     case PersonNotFound():
-      showToastOver(overlay, personNotFound, kind: ToastKind.error);
+      showToastOver(overlay, l10n.peopleNotFound, kind: ToastKind.error);
       if (close && context.mounted) context.pop();
     case PersonBadName():
-      showToastOver(overlay, 'Names are 1 to 100 characters', kind: ToastKind.error);
+      showToastOver(overlay, l10n.peopleBadName, kind: ToastKind.error);
   }
   return outcome;
 }
@@ -63,7 +67,7 @@ Future<PersonOutcome> mergePeople(
   bool close = true,
 }) {
   final people = ProviderScope.containerOf(context, listen: false).read(peopleClientProvider);
-  return changePerson(context, people.merge(into, others), done: 'Merged', close: close);
+  return changePerson(context, people.merge(into, others), done: context.l10n.peopleMerged, close: close);
 }
 
 Future<PersonOutcome> hidePerson(BuildContext context, Person person, {bool close = true}) {
@@ -71,7 +75,7 @@ Future<PersonOutcome> hidePerson(BuildContext context, Person person, {bool clos
   return changePerson(
     context,
     people.setHidden(person.id, true),
-    done: 'Hidden',
+    done: context.l10n.peopleHidden,
     undo: (outcome) =>
         () => people.setHidden(outcome.id, false),
     close: close,
@@ -100,14 +104,14 @@ Future<void> notThisPerson(BuildContext context, String id, Set<String> itemIds)
       : await pickPerson(
           context,
           face: faces.first,
-          message: '${photosText(n)} ${n == 1 ? 'isn\'t' : 'aren\'t'} ${called(person)}.',
+          message: context.l10n.peopleNotTheirPhotos(n, called(context.l10n, person)),
           exclude: {person.id},
         );
   if (!context.mounted) return;
   if (pick != null) {
     await _moveFaces(context, faces, pick);
   } else {
-    showToast(context, 'Removed ${photosText(n)}');
+    showToast(context, context.l10n.peopleRemovedPhotos(n));
   }
 }
 
@@ -139,20 +143,21 @@ Future<void> removeFace(BuildContext context, FaceInItem f) async {
   final (name, person) = (f.name, f.personId);
   if (name == null || person == null) {
     final overlay = Overlay.of(context, rootOverlay: true);
+    final l10n = context.l10n;
     final written = _photoOf(context, f);
     await people.ignoreFace(f.face, ignored: true);
     written();
     showToastOver(
       overlay,
-      'Removed',
-      action: ('Undo', () => unawaited(people.ignoreFace(f.face, ignored: false).then((_) => written()))),
+      l10n.peopleRemoved,
+      action: (l10n.commonUndo, () => unawaited(people.ignoreFace(f.face, ignored: false).then((_) => written()))),
     );
     return;
   }
   await changePerson(
     context,
     people.answer(person, yes: const [], no: [f.face]),
-    done: 'Removed from $name',
+    done: context.l10n.peopleRemovedFrom(name),
     close: false,
     written: _photoOf(context, f),
   );
@@ -169,14 +174,15 @@ Future<PersonOutcome> nameGroup(BuildContext context, String group, PersonTarget
   final container = ProviderScope.containerOf(context, listen: false);
   final people = container.read(peopleClientProvider);
   final photos = container.read(personProvider(group))?.photos;
+  final l10n = context.l10n;
   final (name, change) = switch (pick) {
-    PickedPerson(:final person) => (called(person), people.merge(person.id, [group])),
+    PickedPerson(:final person) => (called(l10n, person), people.merge(person.id, [group])),
     NewPersonPick(name: final typed) => (typed, people.rename(group, typed)),
   };
   return changePerson(
     context,
     change,
-    done: photos == null ? 'Named $name' : 'Named $name · ${photosText(photos)}',
+    done: photos == null ? l10n.peopleNamed(name) : l10n.peopleNamedWithPhotos(name, photos),
     written: written,
     close: false,
   );
@@ -196,8 +202,8 @@ Future<PersonOutcome> _moveFaces(
       NewPersonPick(:final name) => people.newPerson(faces, name),
     },
     done: switch (pick) {
-      PickedPerson(:final person) => 'Moved to ${called(person)}',
-      NewPersonPick(:final name) => 'Moved to $name',
+      PickedPerson(:final person) => context.l10n.peopleMovedTo(called(context.l10n, person)),
+      NewPersonPick(:final name) => context.l10n.peopleMovedTo(name),
     },
     close: false,
     written: written,

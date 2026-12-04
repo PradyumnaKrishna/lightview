@@ -7,8 +7,8 @@ import 'package:light_view/domain/models/people.dart';
 import 'package:light_view/domain/models/smart_features.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
+import 'package:light_view/l10n/l10n.dart';
 import 'package:light_view/presentation/people/faces.dart';
-import 'package:light_view/presentation/people/people_text.dart';
 import 'package:light_view/presentation/people/person_page.dart';
 import 'package:light_view/presentation/viewer/details/details_people.dart';
 import 'package:light_view/presentation/viewer/details/faces_sheet.dart';
@@ -50,8 +50,8 @@ void main() {
     await tap(tester, link);
   }
 
-  /// The faces of people not named yet in the page's list, leaving out its title.
-  Finder unnamedFaces() => find.descendant(of: find.byType(Scrollable), matching: find.bySemanticsLabel(notNamedYet));
+  Finder unnamedFaces() =>
+      find.descendant(of: find.byType(Scrollable), matching: find.bySemanticsLabel('Not named yet'));
 
   Future<void> openUnnamed(WidgetTester tester) async {
     await viewAll(tester);
@@ -176,7 +176,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.text(personNotFound), findsNothing);
+    expect(find.text('Couldn\'t find this person'), findsNothing);
     expect(find.text('Add a name'), findsOneWidget);
   });
 
@@ -203,9 +203,9 @@ void main() {
     testWidgets('Yes to the rest keeps the faces marked out of the person', (tester) async {
       final group = await openReview(tester);
 
-      await tester.longPress(find.bySemanticsLabel(aFace).at(0));
+      await tester.longPress(find.bySemanticsLabel('Face').at(0));
       await tester.pumpAndSettle();
-      await tap(tester, find.bySemanticsLabel(aFace).at(1));
+      await tap(tester, find.bySemanticsLabel('Face').at(1));
       await tap(tester, find.text('Yes to the rest'));
 
       expect(engine.people.now.firstWhere((p) => p.id == group.group).photos, 2);
@@ -218,7 +218,7 @@ void main() {
       await tap(tester, find.text('Skip'));
       final place = tester.widget<Text>(position).data;
 
-      await tap(tester, find.bySemanticsLabel(aFace).at(0));
+      await tap(tester, find.bySemanticsLabel('Face').at(0));
       expect(find.byType(ViewerPage), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -291,7 +291,7 @@ void main() {
       await tap(tester, find.text('Cancel'));
 
       expect(find.text('Removed 1 photo'), findsOneWidget);
-      expect(find.text(photosText(before - 1)), findsOneWidget);
+      expect(find.text(lookupAppLocalizations(const Locale('en')).peoplePhotos(before - 1)), findsOneWidget);
     });
 
     testWidgets('her grid no longer shows the photo', (tester) async {
@@ -409,7 +409,7 @@ void main() {
       expect(find.byType(FacesSheet), findsOneWidget);
       expect(onMenu('Someone else'), findsOneWidget);
 
-      await tapPhoto(tester, onPhoto(notNamedYet));
+      await tapPhoto(tester, onPhoto('Not named yet'));
       expect(onMenu('Assign'), findsOneWidget);
       expect(onMenu('Someone else'), findsNothing);
     });
@@ -458,7 +458,7 @@ void main() {
       await openDetails(tester);
       final groups = engine.people.now.where((p) => p.name == null).length;
 
-      await tapPhoto(tester, onPhoto(notNamedYet));
+      await tapPhoto(tester, onPhoto('Not named yet'));
       await tap(tester, onMenu('Assign'));
       await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'Zara');
       await tester.pumpAndSettle();
@@ -474,7 +474,7 @@ void main() {
     testWidgets('a name given shows on the sheet as soon as the change answers', (tester) async {
       // The sheet reads the photo's faces again itself: here the people stream never sends the change.
       await openDetails(tester, overrides: [peopleProvider.overrideWith((ref) => engine.people.people().take(1))]);
-      await tapPhoto(tester, onPhoto(notNamedYet));
+      await tapPhoto(tester, onPhoto('Not named yet'));
       await tap(tester, onMenu('Assign'));
       await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'Zara');
       await tester.pumpAndSettle();
@@ -519,7 +519,7 @@ void main() {
 
     testWidgets('picking a name from contacts names the face', (tester) async {
       await openDetails(tester);
-      await tapPhoto(tester, onPhoto(notNamedYet));
+      await tapPhoto(tester, onPhoto('Not named yet'));
       await tap(tester, onMenu('Assign'));
       await tap(tester, find.byIcon(Icons.contacts_outlined));
       await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'rahul');

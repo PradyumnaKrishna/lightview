@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/smart_features.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/components/spinner.dart';
@@ -32,7 +33,8 @@ class _DownloadDialog extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final client = ref.read(smartFeaturesClientProvider);
-    final title = featureText(feature).title;
+    final l10n = context.l10n;
+    final title = l10n.smartFeaturesName(feature.name);
     SmartFeature? of(AsyncValue<List<SmartFeature>> all) => all.value?.firstWhere((f) => f.feature == feature);
     ref.listen(smartFeaturesProvider.select(of), (before, after) {
       final ended = before?.state is FeatureDownloading && after?.state is! FeatureDownloading;
@@ -52,7 +54,7 @@ class _DownloadDialog extends ConsumerWidget {
     if (now == null) return const AlertDialog(content: Spinner());
     if (now.state case FeatureDownloading(:final done, :final total, :final fraction)) {
       return AlertDialog(
-        title: Text('Downloading $title'),
+        title: Text(l10n.smartFeaturesDownloadingTitle(title)),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -62,11 +64,11 @@ class _DownloadDialog extends ConsumerWidget {
               spacing: Space.m,
               children: [
                 Expanded(child: ProgressLine(value: fraction)),
-                Text(percentText(fraction)),
+                Text(percentText(l10n, fraction)),
               ],
             ),
-            Text('${formatBytes(done)} of ${formatBytes(total)}'),
-            const Text('You can leave: it goes on in the background.'),
+            Text(l10n.smartFeaturesDoneOf(formatBytes(l10n, done), formatBytes(l10n, total))),
+            Text(l10n.smartFeaturesYouCanLeave),
           ],
         ),
         actions: [
@@ -74,30 +76,33 @@ class _DownloadDialog extends ConsumerWidget {
             onPressed: () => unawaited(client.cancelDownload(feature)),
             child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
           ),
-          FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Hide')),
+          FilledButton(onPressed: () => Navigator.pop(context), child: Text(l10n.commonHide)),
         ],
       );
     }
     if (now.lastFailure case final failure?) {
       return AlertDialog(
-        title: Text('Couldn\'t download $title'),
-        content: Text(failureText(feature, failure, bytes), style: context.textStyles.danger),
+        title: Text(l10n.smartFeaturesDownloadFailedTitle(title)),
+        content: Text(failureText(l10n, feature, failure, bytes), style: context.textStyles.danger),
         actions: [
           close,
-          FilledButton(onPressed: start, child: const Text('Try again')),
+          FilledButton(onPressed: start, child: Text(l10n.commonTryAgain)),
         ],
       );
     }
     final whileCharging = ref.watch(settingsProvider).value?.analysisWhileChargingOnly ?? true;
     return AlertDialog(
-      title: Text('Download $title?'),
+      title: Text(l10n.smartFeaturesDownloadTitle(title)),
       content: Text(
-        '${formatBytes(bytes)} from ${featureText(feature).source}. '
-        '${whileCharging ? 'Photos are analysed while charging.' : 'Photos are analysed in the background.'}',
+        l10n.smartFeaturesDownloadMessage(
+          formatBytes(l10n, bytes),
+          l10n.smartFeaturesSource(feature.name),
+          '$whileCharging',
+        ),
       ),
       actions: [
         close,
-        FilledButton(onPressed: start, child: const Text('Download')),
+        FilledButton(onPressed: start, child: Text(l10n.smartFeaturesDownload)),
       ],
     );
   }

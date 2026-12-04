@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/drive_folders.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -26,6 +27,7 @@ class CloudFoldersPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sources = ref.read(sourcesClientProvider);
     final container = ProviderScope.containerOf(context);
+    final l10n = context.l10n;
     // Only whether the status came: it changes up to once a second, which the header alone follows.
     final status = ref.watch(statusProvider.select((s) => s.whenData((_) {})));
     final folders = ref.watch(libraryFoldersProvider);
@@ -34,11 +36,11 @@ class CloudFoldersPage extends ConsumerWidget {
     // The library's other folders follow once they load; the page never waits for them.
     final notShown = ref.watch(notShownFoldersProvider).value ?? const <LibraryOnlyFolder>[];
     return PageScaffold(
-      title: 'Cloud folders',
+      title: l10n.foldersCloudTitle,
       actions: [
         IconButton(
           icon: const Icon(Icons.add),
-          tooltip: 'Add a folder',
+          tooltip: l10n.foldersAddTitle,
           onPressed: () => context.push(Routes.addFolder),
         ),
       ],
@@ -51,50 +53,50 @@ class CloudFoldersPage extends ConsumerWidget {
         builder: (context) => ListView(
           children: [
             const FolderReadingHeader(),
-            const GroupTitle('Folders'),
+            GroupTitle(l10n.foldersGroupFolders),
             if (folders.requireValue.isEmpty)
-              ListRow(icon: Icons.add, title: 'Add a folder', onTap: () => context.push(Routes.addFolder)),
+              ListRow(icon: Icons.add, title: l10n.foldersAddTitle, onTap: () => context.push(Routes.addFolder)),
             for (final f in folders.requireValue) FolderEntry(folder: f),
             if (notShown.isNotEmpty) ...[
-              const GroupTitle('In your library'),
+              GroupTitle(l10n.foldersInLibrary),
               for (final f in notShown) NotShownEntry(folder: f),
             ],
-            const GroupTitle('Drive'),
+            GroupTitle(l10n.foldersDrive),
             switch (account.requireValue) {
-              null => ListRow(title: 'Sign in', onTap: () => signIn(context)),
+              null => ListRow(title: l10n.commonSignIn, onTap: () => signIn(context)),
               final email => ListRow(
                 title: email,
-                subtitle: 'Read only',
+                subtitle: l10n.foldersReadOnly,
                 trailing: AppButton(
                   emphasis: ButtonEmphasis.plain,
                   onPressed: () async {
                     final sure = await confirm(
                       context,
-                      title: 'Sign out of Drive?',
-                      message: 'Your library stays on this phone. New photos and originals wait until you sign in.',
-                      action: 'Sign out',
+                      title: l10n.foldersSignOutTitle,
+                      message: l10n.foldersSignOutMessage,
+                      action: l10n.foldersSignOut,
                     );
                     if (!sure) return;
                     await sources.signOut();
                     container.invalidate(accountProvider);
                   },
-                  label: 'Sign out',
+                  label: l10n.foldersSignOut,
                 ),
               ),
             },
             ListRow(
-              title: 'rclone crypt config',
-              subtitle: crypt ?? 'None loaded',
+              title: l10n.foldersCryptConfig,
+              subtitle: crypt ?? l10n.foldersNoneLoaded,
               trailing: AppButton(
                 emphasis: ButtonEmphasis.plain,
                 onPressed: () async {
                   final result = await sources.importCrypt();
                   container.invalidate(cryptRemoteProvider);
                   if (result case final CryptUnusable unusable when context.mounted) {
-                    showToast(context, cryptUnusableText(unusable), kind: ToastKind.error);
+                    showToast(context, cryptUnusableText(l10n, unusable), kind: ToastKind.error);
                   }
                 },
-                label: crypt == null ? 'Import' : 'Update',
+                label: crypt == null ? l10n.foldersImport : l10n.foldersUpdate,
               ),
             ),
           ],

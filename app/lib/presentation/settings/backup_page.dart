@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/sync.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/dialogs.dart';
@@ -73,16 +74,17 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     // grant yet (a fresh install whose recovery key is lost) it can't be known, and this is
     // the way out.
     final canDelete = deleting == null && ref.watch(syncDriveDataProvider).value != false;
+    final l10n = context.l10n;
     return PageScaffold(
-      title: 'Backup and sync',
+      title: l10n.settingsBackupAndSync,
       body: ListView(
         padding: const EdgeInsets.only(bottom: Space.xl),
         children: [
           SwitchRow(
             value: on,
             onChanged: status == null || _toggling || deleting != null ? null : _toggle,
-            title: 'Sync collections',
-            subtitle: 'Albums, favorites, archive and hidden, the same on all your devices',
+            title: l10n.backupSyncCollections,
+            subtitle: l10n.backupSyncCollectionsSubtitle,
           ),
           if (on && status != null) ...[
             _statusRow(status, library, paused: paused, syncing: syncing),
@@ -93,7 +95,11 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 child: ProgressLine(),
               ),
             if (level != null)
-              ListRow(title: 'Backup', subtitle: backupChoiceName(level), onTap: () => chooseBackupLevel(context, ref)),
+              ListRow(
+                title: l10n.backupTitle,
+                subtitle: l10n.backupChoiceName(level.name),
+                onTap: () => chooseBackupLevel(context, ref),
+              ),
           ],
           _driveSpace(
             ref.watch(driveSpaceProvider),
@@ -103,20 +109,20 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           ),
           if (deleting != null)
             ListRow(
-              title: 'Deleting Light View data in Drive',
+              title: l10n.backupDeleting,
               subtitle: switch ((deleting.failed, deleting.problem)) {
-                (true, final p) => 'Stopped · ${syncProblemText(p ?? SyncProblem.unknown)}',
-                (false, final p?) => '${syncProblemText(p)} · trying again soon',
+                (true, final p) => l10n.backupDeletingStopped(syncProblemText(l10n, p ?? SyncProblem.unknown)),
+                (false, final p?) => l10n.backupDeletingRetrying(syncProblemText(l10n, p)),
                 (false, null) => switch (deleting.left) {
-                  final left? => '${formatCount(left)} left',
-                  null => 'Starting…',
+                  final left? => l10n.backupDeletingLeft(left),
+                  null => l10n.backupDeletingStarting,
                 },
               },
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (deleting.problem != null)
-                    AppButton(emphasis: ButtonEmphasis.plain, onPressed: _deleteNow, label: 'Try now'),
+                    AppButton(emphasis: ButtonEmphasis.plain, onPressed: _deleteNow, label: l10n.backupTryNow),
                   AppButton(
                     emphasis: ButtonEmphasis.plain,
                     onPressed: () => _stopDeleting(deleting.id),
@@ -127,10 +133,10 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             ),
           const Divider(height: Space.xxl),
           ListRow(
-            title: 'Export backup to a file',
+            title: l10n.backupExportToFile,
             onTap: sizes == null ? null : () => backUpToFile(context, device, backup, sizes),
           ),
-          ListRow(title: 'Restore backup from a file', onTap: () => restoreFromFile(context, device, backup)),
+          ListRow(title: l10n.backupRestoreFromFile, onTap: () => restoreFromFile(context, device, backup)),
           const RecoveryKeyGroup(),
         ],
       ),
@@ -138,7 +144,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   Widget _statusRow(SyncStatus status, LibraryStatus? library, {required bool paused, required bool syncing}) {
-    final (title, detail) = _syncState(status, library, paused: paused);
+    final (title, detail) = _syncState(context.l10n, status, library, paused: paused);
     return ListRow(
       title: title,
       subtitle: detail,
@@ -151,7 +157,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
             AppButton(
               emphasis: ButtonEmphasis.tonal,
               onPressed: () => ref.read(settingsClientProvider).updateSettings(const SetPause(Running())),
-              label: 'Resume',
+              label: context.l10n.commonResume,
             ),
             if (needsKey) _enterKey(),
           ],
@@ -166,7 +172,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         (false, false, false) => AppButton(
           emphasis: ButtonEmphasis.tonal,
           onPressed: _starting ? null : _syncNow,
-          label: 'Sync now',
+          label: context.l10n.backupSyncNow,
         ),
       },
     );
@@ -175,19 +181,20 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   Widget _enterKey() => AppButton(
     emphasis: ButtonEmphasis.tonal,
     onPressed: () => _follow(joinLibrary(context, ref)),
-    label: 'Enter key',
+    label: context.l10n.backupEnterKey,
   );
 
   Widget _driveSpace(AsyncValue<DriveSpace?> asked, {VoidCallback? onDelete}) {
     final space = asked.value;
+    final l10n = context.l10n;
     return ListRow(
-      title: 'Space in Drive',
+      title: l10n.backupSpaceInDrive,
       subtitle: switch (asked) {
-        AsyncData(value: final s?) => [
-          '${formatBytes(s.total)} used',
-          if (s.free case final free?) '${formatBytes(free)} free',
-        ].join(' · '),
-        AsyncData() || AsyncError() => 'Can\'t tell now',
+        AsyncData(value: final s?) => switch (s.free) {
+          final free? => l10n.backupSpaceUsedFree(formatBytes(l10n, s.total), formatBytes(l10n, free)),
+          null => l10n.backupSpaceUsed(formatBytes(l10n, s.total)),
+        },
+        AsyncData() || AsyncError() => l10n.backupSpaceUnknown,
         _ => null,
       },
       // Still asking Drive, it takes no tap, so the dialog never says it can't tell when it soon
@@ -201,19 +208,16 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   Future<void> _deleteNow() async {
     final outcome = await ref.read(syncClientProvider).deleteDriveData();
     if (outcome is DeleteDriveDataFailed && mounted) {
-      showToast(context, syncProblemText(outcome.problem), kind: ToastKind.error);
+      showToast(context, syncProblemText(context.l10n, outcome.problem), kind: ToastKind.error);
     }
   }
 
   Future<void> _stopDeleting(int id) async {
     if (!await confirm(
           context,
-          title: 'Stop deleting?',
-          message:
-              'What\'s deleted stays deleted, and once deleting started your other devices '
-              'stop syncing. Sync stays off here. To finish, delete again; to start '
-              'afresh, turn sync on.',
-          action: 'Stop deleting',
+          title: context.l10n.backupStopDeletingTitle,
+          message: context.l10n.backupStopDeletingMessage,
+          action: context.l10n.backupStopDeletingAction,
         ) ||
         !mounted) {
       return;
@@ -238,7 +242,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       if (onMobileData == null || !mounted) return;
       await ref.read(syncClientProvider).syncNow(onMobileData: onMobileData);
     } on PlatformException {
-      if (mounted) showToast(context, 'Couldn\'t start now', kind: ToastKind.error);
+      if (mounted) showToast(context, context.l10n.backupCouldntStart, kind: ToastKind.error);
     } finally {
       if (mounted) setState(() => _starting = false);
     }
@@ -255,20 +259,19 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
 bool? _switchedOn(SyncStatus? s) => s == null ? null : s.on || s.unlocking || s.needsKey;
 
-/// Sync's status as a title and its detail: paused; the sync stage running in the
-/// background ([library]) and what is left of it; a problem only the user can fix; why
-/// sync's work waits; or when it last finished.
-(String, String?) _syncState(SyncStatus s, LibraryStatus? library, {required bool paused}) {
-  if (paused) return ('Paused', null);
+(String, String?) _syncState(AppLocalizations l10n, SyncStatus s, LibraryStatus? library, {required bool paused}) {
+  if (paused) return (l10n.syncStatePaused, null);
   if (library?.running case final stage? when stage.isSync) {
-    return ('Syncing…', syncWorkText(stage, library!.runningLeft));
+    return (l10n.backupSyncing, syncWorkText(l10n, stage, library!.runningLeft));
   }
-  if (s.problem case final problem? when problem.needsOwner) return (syncProblemText(problem, s.problemDevice), null);
+  if (s.problem case final problem? when problem.needsOwner) {
+    return (syncProblemText(l10n, problem, s.problemDevice), null);
+  }
   final waiting = library?.stages.where((st) => st.stage.isSync && st.waiting != null).firstOrNull?.waiting;
   return switch ((waiting, s.problem, s.lastSynced)) {
-    (final wait?, _, _) => (stageWaitText(wait), null),
-    (null, final problem?, _) => (syncProblemText(problem, s.problemDevice), null),
-    (null, null, final at?) => ('Last synced', formatWhen(at)),
-    (null, null, null) => ('Not synced yet', null),
+    (final wait?, _, _) => (stageWaitText(l10n, wait), null),
+    (null, final problem?, _) => (syncProblemText(l10n, problem, s.problemDevice), null),
+    (null, null, final at?) => (l10n.backupLastSynced, formatWhen(l10n, at)),
+    (null, null, null) => (l10n.backupNotSyncedYet, null),
   };
 }

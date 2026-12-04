@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/models/mark.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/engine_providers.dart';
 import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/icon_action.dart';
@@ -45,7 +46,7 @@ class ViewerBottomBar extends ConsumerWidget {
               if (!hidden)
                 IconAction(
                   icon: Icons.share_rounded,
-                  label: 'Share',
+                  label: context.l10n.commonShare,
                   // A video has no preview to share: its original goes, without asking.
                   onPressed: item == null
                       ? null
@@ -61,14 +62,14 @@ class ViewerBottomBar extends ConsumerWidget {
                 ),
               IconAction(
                 icon: hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
-                label: hidden ? 'Unhide' : 'Hide',
+                label: hidden ? context.l10n.commonUnhide : context.l10n.commonHide,
                 onPressed: item == null ? null : () => onMark(item, Mark.hidden, on: !hidden),
                 color: palette.onMedia,
               ),
               if (!hidden)
                 IconAction(
                   icon: archived ? Icons.unarchive_outlined : Icons.archive_outlined,
-                  label: archived ? 'Unarchive' : 'Archive',
+                  label: archived ? context.l10n.commonUnarchive : context.l10n.commonArchive,
                   onPressed: item == null ? null : () => onMark(item, Mark.archived, on: !archived),
                   color: palette.onMedia,
                 ),
@@ -92,7 +93,7 @@ class _OriginalButton extends ConsumerWidget {
     final shown = asked && ref.watch(originalProvider(item.id)).value is OpenedPhoto;
     return IconAction(
       icon: shown ? Icons.hd_rounded : Icons.hd_outlined,
-      label: 'Original',
+      label: context.l10n.viewerOriginal,
       onPressed: () => ref.read(originalAskedProvider.notifier).ask(item.id),
       color: context.palette.onMedia,
     );

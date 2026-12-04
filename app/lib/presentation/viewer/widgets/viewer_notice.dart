@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
+import '../../../l10n/l10n.dart';
 import '../../../ui/components/app_button.dart';
-import '../../../ui/components/state_view.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
@@ -33,8 +33,10 @@ class ViewerNotice extends StatelessWidget {
               Wrap(
                 spacing: Space.s,
                 children: [
-                  if (info != null) AppButton(emphasis: ButtonEmphasis.plain, onPressed: info, label: 'Info'),
-                  if (retry != null) AppButton(emphasis: ButtonEmphasis.tonal, onPressed: retry, label: tryAgain),
+                  if (info != null)
+                    AppButton(emphasis: ButtonEmphasis.plain, onPressed: info, label: context.l10n.viewerInfo),
+                  if (retry != null)
+                    AppButton(emphasis: ButtonEmphasis.tonal, onPressed: retry, label: context.l10n.commonTryAgain),
                 ],
               ),
             ],

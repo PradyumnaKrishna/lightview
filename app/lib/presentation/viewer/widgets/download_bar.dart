@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/export.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/engine_providers.dart';
 import '../../../ui/components/progress_line.dart';
 import '../../../ui/format.dart';
@@ -18,7 +19,7 @@ class DownloadBar extends ConsumerWidget {
     final progress = ref.watch(readProgressProvider(itemId));
     if (progress == null) return const SizedBox(height: ProgressLine.thinHeight);
     return Semantics(
-      label: 'Downloading ${_bytes(progress)}',
+      label: context.l10n.viewerDownloading(_bytes(context.l10n, progress)),
       child: ProgressLine(thin: true, value: progress.fraction),
     );
   }
@@ -31,5 +32,7 @@ extension ReadProgressFraction on ReadProgress {
   };
 }
 
-String _bytes(ReadProgress p) =>
-    p.total == null ? formatBytes(p.bytes) : '${formatBytes(p.bytes)} of ${formatBytes(p.total!)}';
+String _bytes(AppLocalizations l10n, ReadProgress p) => switch (p.total) {
+  null => formatBytes(l10n, p.bytes),
+  final total => l10n.viewerBytesOf(formatBytes(l10n, p.bytes), formatBytes(l10n, total)),
+};

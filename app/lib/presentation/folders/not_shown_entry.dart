@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/drive_folders.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/list_row.dart';
@@ -29,11 +30,12 @@ class _NotShownEntryState extends ConsumerState<NotShownEntry> {
       ..invalidate(notShownFoldersProvider);
     if (!mounted) return;
     setState(() => _busy = false);
+    final l10n = context.l10n;
     final problem = switch (result) {
       ShowFolderResult.shown => null,
-      ShowFolderResult.notFound => 'This folder is no longer in your library',
-      ShowFolderResult.needsConfig => 'Import the rclone crypt config first',
-      ShowFolderResult.configDoesNotFit => 'The crypt config on this phone doesn\'t open this folder',
+      ShowFolderResult.notFound => l10n.foldersNoLongerInLibrary,
+      ShowFolderResult.needsConfig => l10n.foldersNeedsConfig,
+      ShowFolderResult.configDoesNotFit => l10n.foldersConfigDoesNotFit,
     };
     if (problem != null) showToast(context, problem, kind: ToastKind.error);
   }
@@ -42,7 +44,11 @@ class _NotShownEntryState extends ConsumerState<NotShownEntry> {
   Widget build(BuildContext context) => ListRow(
     icon: Icons.folder_outlined,
     title: widget.folder.name,
-    subtitle: widget.folder.encryption == Encryption.crypt ? 'Encrypted' : null,
-    trailing: AppButton(emphasis: ButtonEmphasis.plain, onPressed: _busy ? null : _show, label: 'Show on this phone'),
+    subtitle: widget.folder.encryption == Encryption.crypt ? context.l10n.foldersEncrypted : null,
+    trailing: AppButton(
+      emphasis: ButtonEmphasis.plain,
+      onPressed: _busy ? null : _show,
+      label: context.l10n.foldersShowHere,
+    ),
   );
 }

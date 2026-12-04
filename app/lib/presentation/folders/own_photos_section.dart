@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/scope.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/palette.dart';
@@ -36,7 +37,7 @@ class _OwnPhotosSectionState extends ConsumerState<OwnPhotosSection> {
     if (widget.hidden case final hidden?) {
       return SliverList.list(
         children: [
-          GroupTitle('Photos', divider: widget.divider),
+          GroupTitle(context.l10n.foldersPhotos, divider: widget.divider),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.l),
             child: Text(hidden, style: context.textStyles.muted),
@@ -49,7 +50,7 @@ class _OwnPhotosSectionState extends ConsumerState<OwnPhotosSection> {
     final thisYear = DateTime.now().year;
     return SliverMainAxisGroup(
       slivers: [
-        SliverToBoxAdapter(child: GroupTitle('Photos', divider: widget.divider)),
+        SliverToBoxAdapter(child: GroupTitle(context.l10n.foldersPhotos, divider: widget.divider)),
         SliverGrid.builder(
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: TimelineView.defaultTile,

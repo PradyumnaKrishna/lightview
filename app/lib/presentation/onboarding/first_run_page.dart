@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -48,21 +49,22 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
       case false:
         _toFolders();
       case null:
-        showToast(context, 'Couldn\'t reach Drive', kind: ToastKind.error);
+        showToast(context, context.l10n.onboardingCouldntReachDrive, kind: ToastKind.error);
         _toFolders();
     }
   }
 
   Future<void> _join() async {
     setState(() => _joining = true);
+    final l10n = context.l10n;
     try {
-      if (!await unlocked(ref.read(deviceClientProvider), 'Sync your collections') || !mounted) return;
+      if (!await unlocked(ref.read(deviceClientProvider), l10n.syncUnlockReason) || !mounted) return;
       // No "Forgot recovery key?" here: its way out deletes the library's data, which
       // belongs in Backup, not in a first run.
       if (await joinSync(context, ref, offerForgot: false) != Joined.on || !mounted) return;
       await chooseBackupLevel(context, ref, firstTime: true);
       if (!mounted) return;
-      showToast(context, 'Sync is on');
+      showToast(context, l10n.syncIsOn);
       setState(() => _gathering = true);
       await _firstSync();
       final notShown = await ref.read(sourcesClientProvider).notShownFolders();
@@ -99,21 +101,26 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
     ref
       ..watch(settingsProvider)
       ..watch(backupSizesProvider);
+    final l10n = context.l10n;
     return PageScaffold(
       body: _looking
-          ? const StateView.loading(title: 'Looking for your library')
+          ? StateView.loading(title: l10n.onboardingLooking)
           : _gathering
-          ? const StateView.loading(title: 'Getting your folders')
+          ? StateView.loading(title: l10n.onboardingGettingFolders)
           : StateView.empty(
               icon: Icons.cloud_done_outlined,
-              title: 'Light View data found in Drive',
-              message: 'Enter your recovery key to bring your collections here.',
+              title: l10n.onboardingFoundTitle,
+              message: l10n.onboardingFoundMessage,
               action: Column(
                 mainAxisSize: MainAxisSize.min,
                 spacing: Space.s,
                 children: [
-                  AppButton(label: 'Continue', onPressed: _joining ? null : _join),
-                  AppButton(label: 'Not now', emphasis: ButtonEmphasis.plain, onPressed: _joining ? null : _toFolders),
+                  AppButton(label: l10n.commonContinue, onPressed: _joining ? null : _join),
+                  AppButton(
+                    label: l10n.onboardingNotNow,
+                    emphasis: ButtonEmphasis.plain,
+                    onPressed: _joining ? null : _toFolders,
+                  ),
                 ],
               ),
             ),

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/album.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -18,25 +19,25 @@ class AlbumsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
-    appBar: AppBar(title: const Text('Albums')),
+    appBar: AppBar(title: Text(context.l10n.libraryAlbums)),
     floatingActionButton: FloatingActionButton.extended(
       onPressed: () async {
-        final name = await askAlbumName(context, title: 'New album', action: 'Create');
+        final name = await askAlbumName(context, title: context.l10n.commonNewAlbum, action: context.l10n.commonCreate);
         if (name == null) return;
         final id = await ref.read(choicesClientProvider).createAlbum(name);
         ref.invalidate(albumsProvider);
         if (id == null && context.mounted) {
-          showToast(context, albumNotChangedText(AlbumChange.invalidName), kind: ToastKind.error);
+          showToast(context, albumNotChangedText(context.l10n, AlbumChange.invalidName), kind: ToastKind.error);
         }
       },
       icon: const Icon(Icons.add),
-      label: const Text('New album'),
+      label: Text(context.l10n.commonNewAlbum),
     ),
     // A refresh keeps the albums shown; the loading and error views come only before the first.
     body: switch (ref.watch(albumsProvider)) {
-      AsyncValue(value: final albums?) when albums.isEmpty => const StateView.empty(
+      AsyncValue(value: final albums?) when albums.isEmpty => StateView.empty(
         icon: Icons.photo_album_outlined,
-        title: 'No albums yet',
+        title: context.l10n.libraryNoAlbums,
       ),
       AsyncValue(value: final albums?) => GridView.extent(
         maxCrossAxisExtent: 200,
@@ -52,8 +53,8 @@ class AlbumsPage extends ConsumerWidget {
         children: [for (final album in albums) _AlbumCard(album: album)],
       ),
       AsyncError() => StateView.error(
-        title: loadFailed,
-        action: AppButton(onPressed: () => ref.invalidate(albumsProvider), label: tryAgain),
+        title: context.l10n.commonLoadFailed,
+        action: AppButton(onPressed: () => ref.invalidate(albumsProvider), label: context.l10n.commonTryAgain),
       ),
       _ => const StateView.loading(),
     },
@@ -86,7 +87,7 @@ class _AlbumCard extends StatelessWidget {
           ),
           const SizedBox(height: Space.s),
           Text(album.name, style: text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(_items(album.count), style: text.bodySmall),
+          Text(context.l10n.libraryAlbumItems(album.count), style: text.bodySmall),
         ],
       ),
     );
@@ -98,15 +99,18 @@ Future<String?> askAlbumName(
   required String title,
   required String action,
   String initial = '',
-}) => askText(context, title: title, action: action, label: 'Album name', initial: initial, maxLength: 100);
+}) => askText(
+  context,
+  title: title,
+  action: action,
+  label: context.l10n.libraryAlbumName,
+  initial: initial,
+  maxLength: 100,
+);
 
-/// Why an album change did nothing.
-String albumNotChangedText(AlbumChange change) => switch (change) {
-  AlbumChange.gone => 'This album no longer exists',
-  AlbumChange.invalidName => 'Album names are 1 to 100 characters',
-  AlbumChange.notReady => 'This item\'s details aren\'t read yet',
+String albumNotChangedText(AppLocalizations l10n, AlbumChange change) => switch (change) {
+  AlbumChange.gone => l10n.libraryAlbumGone,
+  AlbumChange.invalidName => l10n.libraryAlbumInvalidName,
+  AlbumChange.notReady => l10n.libraryAlbumNotReady,
   AlbumChange.done => '',
 };
-
-/// "12 items".
-String _items(int n) => '$n item${n == 1 ? '' : 's'}';

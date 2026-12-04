@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/people.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/highlight_ring.dart';
 import '../../people/faces.dart';
-import '../../people/people_text.dart';
 
 /// A smaller face sits above a larger one it overlaps, so both stay tappable.
 class FaceTargets extends ConsumerWidget {
@@ -27,7 +27,7 @@ class FaceTargets extends ConsumerWidget {
               rect: f.face.box.onPhoto(space.biggest),
               child: Semantics(
                 button: true,
-                label: f.name ?? notNamedYet,
+                label: f.name ?? context.l10n.peopleNotNamedYet,
                 child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => onTap(f)),
               ),
             ),

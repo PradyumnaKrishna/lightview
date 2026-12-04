@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/outcome.dart';
 import '../../domain/models/settings.dart';
+import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
@@ -16,7 +17,6 @@ import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../ask_mobile_data.dart';
-import '../common_text.dart';
 import '../settings/settings_text.dart';
 
 class FolderReadingHeader extends ConsumerWidget {
@@ -26,6 +26,7 @@ class FolderReadingHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(statusProvider).requireValue;
     final palette = context.palette;
+    final l10n = context.l10n;
     final checking = status.state == SyncState.checking;
     final busy = checking || status.state == SyncState.readingDetails || status.state == SyncState.downloadingPreviews;
     // Paused or waiting is how the user set it; signed out or short of space needs them.
@@ -51,8 +52,8 @@ class FolderReadingHeader extends ConsumerWidget {
             child: Text.rich(
               TextSpan(
                 children: [
-                  TextSpan(text: syncStateText(status), style: mustAct ? context.textStyles.danger : null),
-                  TextSpan(text: ' · ${_checked(status.lastCheck)}', style: context.textStyles.muted),
+                  TextSpan(text: syncStateText(l10n, status), style: mustAct ? context.textStyles.danger : null),
+                  TextSpan(text: ' · ${_checked(l10n, status.lastCheck)}', style: context.textStyles.muted),
                 ],
               ),
             ),
@@ -66,13 +67,13 @@ class FolderReadingHeader extends ConsumerWidget {
                     if (onMobileData == null || !context.mounted) return;
                     if (await ref.read(sourcesClientProvider).checkNow(onMobileData: onMobileData) is Failed &&
                         context.mounted) {
-                      showToast(context, notNow, kind: ToastKind.error);
+                      showToast(context, l10n.commonNotNow, kind: ToastKind.error);
                     }
                   },
-            label: checking ? 'Checking…' : 'Check now',
+            label: checking ? l10n.foldersChecking : l10n.foldersCheckNow,
           ),
           IconButton(
-            tooltip: 'Activity',
+            tooltip: l10n.activityTitle,
             onPressed: () => context.push(Routes.activity),
             icon: busy ? const Spinner() : const Icon(Icons.timeline),
           ),
@@ -81,13 +82,12 @@ class FolderReadingHeader extends ConsumerWidget {
     );
   }
 
-  /// "checked 09:12" today, else "checked 3 Nov" (with the year when not this one).
-  static String _checked(DateTime? at) {
-    if (at == null) return 'not checked yet';
+  static String _checked(AppLocalizations l10n, DateTime? at) {
+    if (at == null) return l10n.foldersNotChecked;
     final now = DateTime.now();
     if (at.year == now.year && at.month == now.month && at.day == now.day) {
-      return 'checked ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+      return l10n.foldersCheckedAt(formatTime(l10n, at));
     }
-    return 'checked ${formatDay(at, year: at.year != now.year)}';
+    return l10n.foldersCheckedAt(formatDay(l10n, at, year: at.year != now.year));
   }
 }

@@ -4,72 +4,23 @@
 /// and previews kept in Drive, and for a backup file.
 library;
 
-import '../../domain/models/backup.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/sync.dart';
-import '../../ui/format.dart';
+import '../../l10n/l10n.dart';
 
-/// What a backup file holds: the same three labels wherever a file's level shows.
-String backupLevelName(BackupLevel l) => switch (l) {
-  BackupLevel.data => 'Collections',
-  BackupLevel.details => 'With photo details',
-  BackupLevel.complete => 'With details and previews',
-};
-
-/// What this device backs up to Drive beside its synced collections: the Backup row's
-/// value and its dialog's options.
-String backupChoiceName(BackupLevel l) => switch (l) {
-  BackupLevel.data => 'Off',
-  BackupLevel.details => 'Photo details',
-  BackupLevel.complete => 'Details and previews',
-};
-
-/// A sync [stage]'s work, as the work notification titles it; [stage] must be one of sync's
-/// ([Stage.isSync]).
-String syncWorkText(Stage stage, int? left) {
-  final what = switch (stage) {
-    Stage.keys => 'Checking the library\'s keys',
-    Stage.choices => 'Syncing collections',
-    Stage.fetchDetails => 'Getting details from your backup',
-    Stage.fetchPreviews => 'Getting previews from your backup',
-    Stage.upload => 'Backing up details and previews',
-    Stage.copy => 'Saving a restore point',
-    Stage.walk ||
-    Stage.details ||
-    Stage.local ||
-    Stage.previews ||
-    Stage.analysis => throw ArgumentError.value(stage, 'stage', 'not sync\'s'),
-  };
-  return left != null ? '$what · ${formatCount(left)} left' : what;
+/// [stage] must be one of sync's ([Stage.isSync]).
+String syncWorkText(AppLocalizations l10n, Stage stage, int? left) {
+  if (!stage.isSync) throw ArgumentError.value(stage, 'stage', 'not sync\'s');
+  final what = l10n.syncWork(stage.name);
+  return left != null ? l10n.syncWorkLeft(what, left) : what;
 }
 
-String stageWaitText(StageWait w) => switch (w) {
-  StageWait.paused => 'Paused',
-  StageWait.signedOut => 'Signed out of Google',
-  StageWait.storageLow => 'Waiting for storage space',
-  StageWait.batteryLow => 'Waiting for the battery to charge',
-  StageWait.offline => 'Waiting for a connection',
-  StageWait.wifi => 'Waiting for Wi-Fi',
-  StageWait.charger => 'Waiting for the charger',
-  StageWait.dailyLimit => 'Today\'s data limit reached',
-  StageWait.needsPassphrase => 'Needs your recovery key',
-  StageWait.systemJob => 'Starts when Android runs it',
-  StageWait.memory => 'Waiting for memory',
-  StageWait.hot => 'Waiting for the phone to cool',
-};
+String stageWaitText(AppLocalizations l10n, StageWait w) => l10n.syncStageWait(w.name);
 
-/// The user's words for [p]; [device] names the device it is about, when it is about one.
-String syncProblemText(SyncProblem p, [String? device]) => switch (p) {
-  SyncProblem.signedOut => 'Signed out of Google',
-  SyncProblem.offline => 'Waiting for a connection',
-  SyncProblem.noSpace => 'Google Drive is full',
-  SyncProblem.keyChanged => 'Sync was restarted on another device · turn it off and on here',
-  SyncProblem.damaged => 'Some sync data couldn\'t be read',
-  SyncProblem.needsUpdate => 'Update Light View on ${device ?? 'your other device'} to keep syncing',
-  SyncProblem.rollback => '${device ?? 'A device'}\'s collections went back to an older state',
-  SyncProblem.libraryDeleted => switch (device) {
-    final d? => 'Sync data in Drive was deleted from $d. Collections here stay.',
-    null => 'Light View\'s data in Drive was deleted. Collections here stay.',
-  },
-  SyncProblem.unknown => 'Couldn\'t sync · will try again',
+String syncProblemText(AppLocalizations l10n, SyncProblem p, [String? device]) => switch (p) {
+  SyncProblem.needsUpdate => device == null ? l10n.syncProblemNeedsUpdateUnnamed : l10n.syncProblemNeedsUpdate(device),
+  SyncProblem.rollback => device == null ? l10n.syncProblemRollbackUnnamed : l10n.syncProblemRollback(device),
+  SyncProblem.libraryDeleted =>
+    device == null ? l10n.syncProblemLibraryDeletedUnnamed : l10n.syncProblemLibraryDeleted(device),
+  _ => l10n.syncProblem(p.name),
 };

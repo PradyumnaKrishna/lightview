@@ -370,9 +370,8 @@ class FakeEngine
     return id != null && _drive.containsKey(id) ? _at(id) : const BrowseNotFound();
   }
 
-  /// Folder [id] as browsing finds it, named by its last path part; My Drive at the root.
   static Browse _at(String id) => BrowseAt(id, switch (id) {
-    'root' => 'My Drive',
+    'root' => '',
     'lib' => 'Library',
     _ => id.split('/').last,
   }, _drive[id] ?? const []);

@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/models/drive_folders.dart';
+import '../../l10n/l10n.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/state_view.dart';
@@ -51,7 +52,7 @@ class FolderBrowser extends StatelessWidget {
       ),
       Expanded(
         child: folders.isEmpty
-            ? const StateView.empty(icon: Icons.folder_outlined, title: 'No folders inside')
+            ? StateView.empty(icon: Icons.folder_outlined, title: context.l10n.foldersNoneInside)
             : ListView(
                 children: [
                   for (final f in folders) ListRow(icon: Icons.folder_outlined, title: f.name, onTap: () => onOpen(f)),

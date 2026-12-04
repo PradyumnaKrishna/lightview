@@ -4,13 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/item_details.dart';
 import '../../../domain/models/people.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/app_button.dart';
 import '../../../ui/components/state_view.dart';
 import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
-import '../../timeline/timeline_text.dart';
 import 'details_people.dart';
 import 'faces_sheet.dart';
 
@@ -85,21 +85,21 @@ class _DetailsBody extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: switch (item) {
         _ when details != null => _rows(context, details)..insert(1, DetailsPeople(itemId: id, onOpen: onFace)),
-        AsyncValue(hasValue: true) => const [
+        AsyncValue(hasValue: true) => [
           SizedBox(
             height: 240,
-            child: StateView.empty(icon: Icons.hide_image_outlined, title: 'This file is no longer in the library'),
+            child: StateView.empty(icon: Icons.hide_image_outlined, title: context.l10n.viewerGone),
           ),
         ],
         AsyncError() => [
           SizedBox(
             height: 240,
             child: StateView.error(
-              title: loadFailed,
+              title: context.l10n.commonLoadFailed,
               action: AppButton(
                 emphasis: ButtonEmphasis.plain,
                 onPressed: () => ref.invalidate(viewerItemProvider(id)),
-                label: tryAgain,
+                label: context.l10n.commonTryAgain,
               ),
             ),
           ),
@@ -111,14 +111,15 @@ class _DetailsBody extends ConsumerWidget {
 
   static List<Widget> _rows(BuildContext context, ItemDetails d) {
     final text = Theme.of(context).textTheme;
+    final l10n = context.l10n;
     final taken = d.takenAt;
-    final exposure = _exposure(d);
+    final exposure = _exposure(l10n, d);
     final place = d.place;
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
         child: SelectableText(
-          '${dayTitle(taken, thisYear: DateTime.now().year)} · ${formatTime(taken)}',
+          l10n.viewerDateTime(formatWeekday(l10n, taken, thisYear: DateTime.now().year), formatTime(l10n, taken)),
           style: text.titleMedium,
         ),
       ),
@@ -127,49 +128,43 @@ class _DetailsBody extends ConsumerWidget {
         title: d.name,
         value: [
           [
-            if ((d.width, d.height) case (final w?, final h?)) '${_megapixels(w * h)} MP',
-            formatBytes(d.sizeBytes),
+            if ((d.width, d.height) case (final w?, final h?)) l10n.viewerMegapixels(_megapixels(w * h)),
+            formatBytes(l10n, d.sizeBytes),
             ?d.mimeType,
           ].join(' · '),
-          if ((d.width, d.height) case (final w?, final h?)) '$w × $h${d.rotated ? ' (rotated)' : ''}',
+          if ((d.width, d.height) case (final w?, final h?))
+            d.rotated ? l10n.viewerDimensionsRotated(w, h) : l10n.viewerDimensions(w, h),
           if (d.folderPath.isNotEmpty) d.folderPath,
         ].join('\n'),
       ),
       _Row(
         icon: Icons.schedule,
-        title: d.utcOffset == null ? 'Time zone unknown' : _utcOffset(d.utcOffset!),
-        value: d.dateFromFile ? 'No date in the file; using the file\'s date' : null,
+        title: d.utcOffset == null ? l10n.viewerTimeZoneUnknown : l10n.viewerUtcOffset(_utcOffset(d.utcOffset!)),
+        value: d.dateFromFile ? l10n.viewerDateFromFile : null,
       ),
       if (d.duration case final duration?)
-        _Row(icon: Icons.timer_outlined, title: 'Duration', value: formatDuration(duration)),
+        _Row(icon: Icons.timer_outlined, title: l10n.viewerDuration, value: formatDuration(duration)),
       if (d.camera != null || d.lens != null)
-        _Row(icon: Icons.photo_camera_outlined, title: d.camera ?? 'Camera', value: d.lens),
-      if (exposure.isNotEmpty) _Row(icon: Icons.exposure, title: 'Exposure', value: exposure),
+        _Row(icon: Icons.photo_camera_outlined, title: d.camera ?? l10n.viewerCamera, value: d.lens),
+      if (exposure.isNotEmpty) _Row(icon: Icons.exposure, title: l10n.viewerExposure, value: exposure),
       if (place != null || d.latitude != null)
         _Row(
           icon: Icons.place_outlined,
-          title: place == null ? 'Location' : _place(place),
+          title: place == null ? l10n.viewerLocation : _place(place),
           value: switch ((d.latitude, d.longitude)) {
             (final lat?, final lon?) => '${lat.toStringAsFixed(5)}, ${lon.toStringAsFixed(5)}',
             _ => null,
           },
         ),
-      if (d.description case final description?) _Row(icon: Icons.notes, title: 'Description', value: description),
+      if (d.description case final description?)
+        _Row(icon: Icons.notes, title: l10n.viewerDescription, value: description),
       if (d.rating case final rating? when rating > 0)
-        _Row(icon: Icons.star_outline, title: 'Rating', value: '★' * rating),
-      if (d.isMotionPhoto) const _Row(icon: Icons.motion_photos_on_outlined, title: 'Motion photo'),
-      if (d.isLivePhoto) const _Row(icon: Icons.motion_photos_auto_outlined, title: 'Live Photo'),
-      if (d.burstId case final burst?) _Row(icon: Icons.burst_mode_outlined, title: 'Burst', value: burst),
+        _Row(icon: Icons.star_outline, title: l10n.viewerRating, value: '★' * rating),
+      if (d.isMotionPhoto) _Row(icon: Icons.motion_photos_on_outlined, title: l10n.viewerMotionPhoto),
+      if (d.isLivePhoto) _Row(icon: Icons.motion_photos_auto_outlined, title: l10n.viewerLivePhoto),
+      if (d.burstId case final burst?) _Row(icon: Icons.burst_mode_outlined, title: l10n.viewerBurst, value: burst),
       if (d.unreadable case final cause?)
-        _Row(
-          icon: Icons.warning_amber,
-          title: 'Details could not be read',
-          value: switch (cause) {
-            UnreadableCause.headersTooLarge => 'Its headers are larger than Light View reads',
-            UnreadableCause.unknownFormat => 'Light View doesn\'t know this file\'s format',
-            UnreadableCause.damaged => 'The file looks damaged',
-          },
-        ),
+        _Row(icon: Icons.warning_amber, title: l10n.viewerUnreadable, value: l10n.viewerUnreadableCause(cause.name)),
     ];
   }
 }
@@ -207,19 +202,17 @@ class _Row extends StatelessWidget {
 
 String _megapixels(int pixels) => (pixels / 1e6).toStringAsFixed(pixels >= 1e6 ? 0 : 1);
 
-/// "UTC+05:30".
 String _utcOffset(Duration offset) {
   final minutes = offset.inMinutes.abs();
   final sign = offset.isNegative ? '-' : '+';
-  return 'UTC$sign${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+  return '$sign${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
 }
 
-/// "f/1.8 · 1/120 s · ISO 50 · 26 mm", from what is known; empty when nothing is.
-String _exposure(ItemDetails d) => [
-  if (d.fNumber case final f?) 'f/${f.toStringAsFixed(1)}',
-  if (d.exposureTime case final t?) '$t s',
-  if (d.iso case final iso?) 'ISO $iso',
-  if (d.focalLength case final mm?) '${mm.toStringAsFixed(mm % 1 == 0 ? 0 : 1)} mm',
+String _exposure(AppLocalizations l10n, ItemDetails d) => [
+  if (d.fNumber case final f?) l10n.viewerFNumber(f.toStringAsFixed(1)),
+  if (d.exposureTime case final t?) l10n.viewerExposureTime(t),
+  if (d.iso case final iso?) l10n.viewerIso(iso),
+  if (d.focalLength case final mm?) l10n.viewerFocalLength(mm.toStringAsFixed(mm % 1 == 0 ? 0 : 1)),
 ].join(' · ');
 
 String _place(Place p) => [p.city, p.region, p.country].whereType<String>().join(', ');

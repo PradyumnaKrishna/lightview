@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -10,6 +11,7 @@ import '../../../domain/models/export.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
 import '../../../domain/models/people.dart';
+import '../../../l10n/l10n.dart';
 import '../../../providers/engine_providers.dart';
 import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/highlight_ring.dart';
@@ -115,7 +117,12 @@ class _AssetPageState extends ConsumerState<AssetPage> {
     final asked = widget.settled && ref.watch(originalAskedProvider.select((ids) => ids.contains(item.id)));
     final original = asked ? ref.watch(originalProvider(item.id)) : null;
     return Semantics(
-      label: tileLabel(video: item.kind == MediaKind.video, at: item.capturedAt, thisYear: DateTime.now().year),
+      label: tileLabel(
+        context.l10n,
+        video: item.kind == MediaKind.video,
+        at: item.capturedAt,
+        thisYear: DateTime.now().year,
+      ),
       image: true,
       child: Stack(
         fit: StackFit.expand,
@@ -154,27 +161,28 @@ class _AssetPageState extends ConsumerState<AssetPage> {
 
   Widget _pill(MediaItem item, OpenedPhoto? preview, bool asked, AsyncValue<Opened>? original) {
     final palette = context.palette;
+    final l10n = context.l10n;
     final export = widget.settled ? ref.watch(exportingProvider.select((exports) => exports[item.id])) : null;
     return switch (original) {
       _ when export == Export.share => DownloadPill(
         itemId: item.id,
-        label: (p) => p == null ? 'Preparing to share · Tap to stop' : 'Sharing · ${_of(p)} · Tap to stop',
+        label: (p) => p == null ? l10n.viewerPreparingShare : l10n.viewerSharing(_of(l10n, p)),
         onTap: () => ref.read(viewerClientProvider).cancelExport(),
       ),
       _ when export == Export.save => DownloadPill(
         itemId: item.id,
-        label: (p) => p == null ? 'Saving the original · Tap to stop' : 'Saving · ${_of(p)} · Tap to stop',
+        label: (p) => p == null ? l10n.viewerSavingOriginal : l10n.viewerSaving(_of(l10n, p)),
         onTap: () => ref.read(viewerClientProvider).cancelExport(),
       ),
-      AsyncLoading() => DownloadPill(itemId: item.id, label: _originalProgress),
+      AsyncLoading() => DownloadPill(itemId: item.id, label: (p) => _originalProgress(l10n, p)),
       AsyncData(value: NotOpened(:final reason)) => ViewerPill(
         icon: Icon(Icons.error_outline, size: IconSizes.small, color: palette.danger),
-        label: _notOpened(reason),
+        label: l10n.viewerNotOpened(reason.name),
         onTap: _canRetry(reason) ? () => ref.invalidate(originalProvider(item.id)) : null,
       ),
       _ when !asked && _atLimit && preview != null && _originalIsLarger(item, preview) => ViewerPill(
         icon: Icon(Icons.hd_outlined, size: IconSizes.small, color: palette.accent),
-        label: 'View original · ${formatBytes(preview.originalBytes)}',
+        label: l10n.viewerViewOriginal(formatBytes(l10n, preview.originalBytes)),
         onTap: () => ref.read(originalAskedProvider.notifier).ask(item.id),
       ),
       _ => const SizedBox.shrink(),
@@ -230,14 +238,14 @@ class _AssetPageState extends ConsumerState<AssetPage> {
         ...switch (opened) {
           AsyncData(value: NotOpened(:final reason)) => [
             ViewerNotice(
-              _notOpened(reason),
+              context.l10n.viewerNotOpened(reason.name),
               retry: _canRetry(reason) ? () => ref.invalidate(viewerItemProvider(item.id)) : null,
               info: reason == NotOpenedReason.undecodable ? widget.onInfo : null,
             ),
           ],
           AsyncError() => [
             ViewerNotice(
-              _notOpened(NotOpenedReason.unavailable),
+              context.l10n.viewerNotOpened(NotOpenedReason.unavailable.name),
               retry: () => ref.invalidate(viewerItemProvider(item.id)),
             ),
           ],
@@ -265,8 +273,10 @@ class _AssetPageState extends ConsumerState<AssetPage> {
       reason == NotOpenedReason.waitingForWifi ||
       reason == NotOpenedReason.stopped;
 
-  static String _of(({int bytes, int? total}) p) =>
-      p.total == null ? formatBytes(p.bytes) : '${formatBytes(p.bytes)} of ${formatBytes(p.total!)}';
+  static String _of(AppLocalizations l10n, ({int bytes, int? total}) p) => switch (p.total) {
+    null => formatBytes(l10n, p.bytes),
+    final total => l10n.viewerBytesOf(formatBytes(l10n, p.bytes), formatBytes(l10n, total)),
+  };
 
   static Rect _onPage(Rect box, Size page, int width, int height) {
     final aspect = width > 0 && height > 0 ? width / height : 1.0;
@@ -325,19 +335,10 @@ class _AssetPageState extends ConsumerState<AssetPage> {
   );
 }
 
-String _notOpened(NotOpenedReason reason) => switch (reason) {
-  NotOpenedReason.waitingForWifi =>
-    'Photos you open are set to Wi-Fi only. Connect to Wi-Fi, or change it in Settings › Data and battery.',
-  NotOpenedReason.undecodable => 'This phone can\'t display this file.',
-  NotOpenedReason.noAccess => 'Light View can\'t read Drive. Sign in again in Library › Cloud.',
-  NotOpenedReason.unavailable => 'Can\'t reach Drive right now.',
-  NotOpenedReason.gone => 'This file is no longer in the library.',
-  NotOpenedReason.stopped => 'Download stopped.',
-};
-
-/// The original pill while it downloads: "Original · 1.2 MB of 6.2 MB".
-String _originalProgress(ReadProgress? progress) => switch (progress) {
-  null => 'Preparing original…',
-  (:final bytes, total: final total?) => 'Original · ${formatBytes(bytes)} of ${formatBytes(total)}',
-  (:final bytes, total: null) => 'Original · ${formatBytes(bytes)}',
+String _originalProgress(AppLocalizations l10n, ReadProgress? progress) => switch (progress) {
+  null => l10n.viewerPreparingOriginal,
+  (:final bytes, total: final total?) => l10n.viewerOriginalProgress(
+    l10n.viewerBytesOf(formatBytes(l10n, bytes), formatBytes(l10n, total)),
+  ),
+  (:final bytes, total: null) => l10n.viewerOriginalProgress(formatBytes(l10n, bytes)),
 };
