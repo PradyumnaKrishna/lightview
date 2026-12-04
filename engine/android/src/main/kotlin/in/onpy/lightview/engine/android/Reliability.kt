@@ -5,7 +5,6 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.app.usage.UsageStatsManager
 import android.content.Context
-import android.net.ConnectivityManager
 import android.os.Build
 import android.os.PowerManager
 import android.os.StatFs
@@ -23,6 +22,7 @@ class Reliability internal constructor(
     private val context: Context,
     private val db: CatalogDatabase,
     private val clock: Clock,
+    private val metered: () -> Boolean,
 ) {
     // Index, previews and sync are runs logged by older builds.
     enum class Work(val dbValue: String) { Pipeline("pipeline"), Index("index"), Previews("previews"), Sync("sync") }
@@ -66,7 +66,7 @@ class Reliability internal constructor(
                 usageStats.appStandbyBucket.toLong(),
                 power.isIgnoringBatteryOptimizations(context.packageName).asLong(),
                 context.isOnPower().asLong(),
-                context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered.asLong(),
+                metered().asLong(),
                 foreground.asLong(),
             )
             val id = db.runLogQueries.lastInsertedId().executeAsOne()

@@ -33,7 +33,7 @@ internal class NavigationHost(scope: CoroutineScope) : NavigationStreamHandler()
                     else -> null
                 }
             }
-        }, sink::success) { sink.error("navigation", it.message, null) }
+        }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }

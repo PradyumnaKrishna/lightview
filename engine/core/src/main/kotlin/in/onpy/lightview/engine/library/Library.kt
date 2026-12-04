@@ -2,6 +2,8 @@
 package `in`.onpy.lightview.engine.library
 
 import app.cash.sqldelight.coroutines.asFlow
+import `in`.onpy.lightview.engine.catalog.IN_CHUNK
+import `in`.onpy.lightview.engine.catalog.db.AlbumCovers
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Days
@@ -41,8 +43,6 @@ class Library(
     private companion object {
         const val PAGE = 256L
 
-        /** Keys per `IN` list, well under SQLite's variable limit. */
-        const val CHUNK = 500
         private const val DAY_MILLIS = 86_400_000L
 
         /** Matches the face model's size bar: smaller faces never build a group People shows. */
@@ -96,9 +96,7 @@ class Library(
     /** Fetch on each emission: no change can fall between the fetch and the subscription. */
     fun changes(every: Duration = Duration.ofSeconds(1)): Flow<Unit> =
         flow {
-            // Once when both queries are listening, then once per change of either: each
-            // query's first emission is the library as it is, not a change, so a caller
-            // opening a page loads it once.
+            // Each query's first emission is the current state, not a change, so a page loads once.
             combine(
                 db.browseQueries.days("timeline", null, null, null, null, null).asFlow(),
                 db.browseQueries.albums().asFlow(),
@@ -162,7 +160,7 @@ class Library(
 
     suspend fun summary(ids: Collection<String>): SelectionSummary =
         withContext(Dispatchers.IO) {
-            ids.chunked(500).map { db.browseQueries.summaryOf(it).executeAsOne() }.let { parts ->
+            ids.chunked(IN_CHUNK).map { db.browseQueries.summaryOf(it).executeAsOne() }.let { parts ->
                 SelectionSummary(
                     items = parts.sumOf { it.items },
                     videos = parts.sumOf { it.videos ?: 0L },
@@ -235,17 +233,15 @@ class Library(
 
     suspend fun albums(): List<AlbumSummary> =
         withContext(Dispatchers.IO) {
-            db.browseQueries.albums().executeAsList().map { album ->
-                AlbumSummary(
-                    id = album.id,
-                    name = album.name,
-                    count = album.count,
-                    cover =
-                        db.browseQueries
-                            .albumCover(album.id)
-                            .executeAsOneOrNull()
-                            ?.toItem(),
-                )
+            db.transactionWithResult {
+                val covers =
+                    db.browseQueries
+                        .albumCovers()
+                        .executeAsList()
+                        .associate { it.album_id to it.toItem() }
+                db.browseQueries.albums().executeAsList().map { album ->
+                    AlbumSummary(id = album.id, name = album.name, count = album.count, cover = covers[album.id])
+                }
             }
         }
 
@@ -290,7 +286,7 @@ class Library(
             val found =
                 keys
                     .distinct()
-                    .chunked(CHUNK)
+                    .chunked(IN_CHUNK)
                     .flatMap { db.peopleQueries.visibleFacesWithKeys(it).executeAsList() }
                     .associateBy { it.face_key }
             keys.mapNotNull { k -> found[k]?.let { ItemFace(it.item_id!!, it.face_key, it.x0, it.y0, it.x1, it.y1) } }
@@ -392,7 +388,7 @@ class Library(
                     item =
                         TimelineItem(
                             id = row.id,
-                            isVideo = MediaKind.fromDb(row.kind) == MediaKind.Video,
+                            isVideo = row.kind == MediaKind.Video,
                             localDateTime = wallClock(row.local_date_time),
                             name = row.name,
                             durationMs = row.duration_ms,
@@ -452,6 +448,25 @@ class Library(
             fingerprint,
         )
 
+    private fun AlbumCovers.toItem() =
+        item(
+            id,
+            kind,
+            local_date_time,
+            name,
+            duration_ms,
+            width,
+            height,
+            orientation,
+            motion_video_length,
+            live_video,
+            content_key,
+            thumb_tier,
+            thumb_version,
+            favorite,
+            fingerprint,
+        )
+
     private fun Search_item.toItem() =
         item(
             id,
@@ -473,7 +488,7 @@ class Library(
 
     private fun item(
         id: String,
-        kind: String,
+        kind: MediaKind,
         localDateTime: Long,
         name: String,
         durationMs: Long?,
@@ -489,7 +504,7 @@ class Library(
         fingerprint: String?,
     ) = TimelineItem(
         id = id,
-        isVideo = MediaKind.fromDb(kind) == MediaKind.Video,
+        isVideo = kind == MediaKind.Video,
         localDateTime = wallClock(localDateTime),
         name = name,
         durationMs = durationMs,
@@ -566,7 +581,6 @@ data class FaceInItem(
 
 data class PlaceCount(val city: String, val region: String?, val country: String?, val count: Long)
 
-/** A camera as search names it ("Google Pixel 9a"), with how many visible items it took. */
 data class CameraCount(val name: String, val count: Long)
 
 /** Types overlap (a motion photo is also a photo), and each is decided from the catalog alone, with no download. */
@@ -617,7 +631,6 @@ data class ItemDetails(
     val region: String?,
     val country: String?,
 ) {
-    /** The camera as search names it ([Library.cameras]): "Google Pixel 9a"; null when neither is known. */
     val camera: String? get() = listOfNotNull(make, model).joinToString(" ").trim().ifEmpty { null }
 
     val dateFromFile: Boolean get() = dateSource == "FileModified"

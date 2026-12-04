@@ -4,15 +4,16 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.backup.BackupFolder
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.io.DocumentVersion
+import `in`.onpy.lightview.engine.io.objects
+import `in`.onpy.lightview.engine.io.parsedOrNull
+import `in`.onpy.lightview.engine.io.strings
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
 import `in`.onpy.lightview.engine.user.UserData
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.format.DateTimeParseException
 import java.time.temporal.IsoFields
 
 /**
@@ -64,7 +65,7 @@ data class CopyFile(
         const val READ_VERSION = 5
 
         fun decode(logical: Logical, plain: ByteArray): CopyFile? =
-            try {
+            parsedOrNull {
                 val root = JSONObject(String(plain))
                 val folders = root.getJSONArray("folders")
                 val items = root.getJSONArray("items")
@@ -75,8 +76,7 @@ data class CopyFile(
                     appVersion = root.optString("appVersion"),
                     level = BackupLevel.parse(root.getString("level")) ?: return null,
                     folders =
-                        (0 until folders.length()).map { i ->
-                            val f = folders.getJSONObject(i)
+                        folders.objects().map { f ->
                             BackupFolder(
                                 f.getString("source"),
                                 f.getBoolean("crypt"),
@@ -86,16 +86,12 @@ data class CopyFile(
                         },
                     opsNext = root.getLong("opsNext"),
                     choices = ChoiceLogFile.opsFromJson(root.getJSONArray("choices")).first,
-                    items = (0 until items.length()).map { items.getString(it) },
+                    items = items.strings(),
                 ).takeIf {
                     root.optString("format") == FORMAT &&
                         DocumentVersion.of(root, VERSION, oldest = VERSION) == DocumentVersion.Readable &&
                         logical == Logical.copy(it.stream, it.seq)
                 }
-            } catch (_: JSONException) {
-                null
-            } catch (_: DateTimeParseException) {
-                null
             }
     }
 }

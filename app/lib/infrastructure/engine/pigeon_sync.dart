@@ -5,8 +5,6 @@ import '../../domain/models/sync.dart';
 import 'clients.dart';
 import 'pigeon/sync.g.dart' as pigeon;
 
-/// Keeping choices in step through Drive over contract v2: the only code that imports
-/// the sync Pigeon file.
 class PigeonSync implements SyncClient {
   PigeonSync([pigeon.SyncApi? api]) : _api = api ?? pigeon.SyncApi();
 

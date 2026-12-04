@@ -33,4 +33,11 @@ internal fun driveJson(body: ByteArray): JSONObject =
         throw SourceException(SourceError.Unknown, "Drive's answer could not be read", e)
     }
 
+internal inline fun <T> offlineOnDrop(message: String = "No connection", block: () -> T): T =
+    try {
+        block()
+    } catch (e: IOException) {
+        throw SourceException(SourceError.Offline, e.message ?: message, e)
+    }
+
 internal const val REASON_BYTES = 4096L

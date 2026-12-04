@@ -12,7 +12,6 @@ import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.io.writing
 import `in`.onpy.lightview.engine.pipeline.Stage
 import `in`.onpy.lightview.engine.pipeline.StageRunner
-import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.store.KeptStore
@@ -56,9 +55,8 @@ class MetadataProcessor(
     private val runner = StageRunner(attempts, activity, storage, parallelReads, readDispatcher)
 
     /**
-     * Processes pending assets of library source [sourceId] until none remain, the
-     * budget runs out, the source fails, local storage runs low, or [shouldContinue]
-     * returns false. A null [budget] reads without limit or count (tests).
+     * Only reads run on [readDispatcher]; everything else happens on the caller's coroutine in the
+     * files' order, so outcomes are the same as one at a time.
      *
      * @param budget null reads without limit or count (tests).
      * @param leave content keys whose details come from Drive's app data instead.
@@ -68,7 +66,7 @@ class MetadataProcessor(
         source: MediaSource,
         budget: DownloadBudget?,
         leave: Set<String> = emptySet(),
-        shouldContinue: suspend () -> Boolean = { true },
+        keepGoing: suspend () -> Boolean = { true },
     ): ProcessReport {
         derivations.record(catalog)
         val report =
@@ -78,7 +76,7 @@ class MetadataProcessor(
                 due = { due(sourceId, leave) },
                 sourceOf = { source },
                 budget = budget,
-                keepGoing = shouldContinue,
+                keepGoing,
             )
         return ProcessReport(
             processed = report.results.size,
@@ -197,7 +195,7 @@ class MetadataProcessor(
         fingerprint: Fingerprint,
         readFromSource: Boolean,
     ): Result {
-        val kind = MediaKind.fromDb(item.kind)
+        val kind = item.kind
         val metadata = MediaRules.derive(tags, kind, Instant.ofEpochMilli(item.modified_at), deviceZone, zoneAt)
         return Result(item, contentKey, fingerprint, metadata, error, readFromSource)
     }

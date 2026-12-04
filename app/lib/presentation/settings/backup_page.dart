@@ -174,7 +174,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   Widget _enterKey() => AppButton(
     emphasis: ButtonEmphasis.tonal,
-    onPressed: () => _follow(joinLibrary(context, ref, askFirst: false)),
+    onPressed: () => _follow(joinLibrary(context, ref)),
     label: 'Enter key',
   );
 

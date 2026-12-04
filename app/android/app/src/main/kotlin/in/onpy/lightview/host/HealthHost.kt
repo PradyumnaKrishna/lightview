@@ -3,7 +3,6 @@ package `in`.onpy.lightview.host
 
 import android.content.Intent
 import android.provider.Settings
-import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.Start
 import `in`.onpy.lightview.engine.library.Check
 import `in`.onpy.lightview.engine.library.CheckAction
@@ -52,19 +51,14 @@ import `in`.onpy.lightview.host.health.StandbyFactsMessage
 import `in`.onpy.lightview.host.health.StorageFactsMessage
 import `in`.onpy.lightview.host.health.UnlistedMessage
 
-/**
- * Library health and repairs over contract v2.
- *
- * @param show opens a system settings screen, and [showAppSettings] the app's own page; each
- *   false when the phone has none for it.
- */
+/** [show] and [showAppSettings] return false when the phone has no such screen. */
 internal class HealthHost(
-    private val engine: () -> LightViewEngine,
+    private val engine: EngineCalls,
     private val show: (Intent) -> Boolean,
     private val showAppSettings: () -> Boolean,
 ) : HealthApi {
     override suspend fun report(): HealthReportMessage {
-        val report = engine().health.report()
+        val report = engine { health.report() }
         return HealthReportMessage(
             checks = report.checks.map { it.toMessage() },
             heldSweeps = report.heldSweeps.map { HeldSweepMessage(it.folderId, it.name, it.missing) },
@@ -79,7 +73,7 @@ internal class HealthHost(
     }
 
     override suspend fun gone(folderId: Long?): GoneMessage {
-        val gone = engine().issues.gone(folderId)
+        val gone = engine { issues.gone(folderId) }
         return GoneMessage(
             files = gone.files.map { GoneFileMessage(it.id, it.name, it.folder, it.size, it.since.toEpochMilli()) },
             hidden = gone.hidden.toLong(),
@@ -87,29 +81,30 @@ internal class HealthHost(
     }
 
     override suspend fun deleteGone(ids: List<Long>): DeleteGoneMessage =
-        when (val outcome = engine().deleteGone(ids.toSet())) {
+        when (val outcome = engine { deleteGone(ids.toSet()) }) {
             is GoneDeletion.Deleted -> DeleteGoneMessage(DeleteGoneOutcomeMessage.DELETED, outcome.files.toLong())
             GoneDeletion.WalkRunning -> DeleteGoneMessage(DeleteGoneOutcomeMessage.WALK_RUNNING, 0)
             GoneDeletion.SweepHeld -> DeleteGoneMessage(DeleteGoneOutcomeMessage.SWEEP_HELD, 0)
         }
 
     override suspend fun problems(group: ProblemGroupMessage): List<ProblemMessage> =
-        engine().issues.list(group.toEngine()).map { it.toMessage() }
+        engine { issues.list(group.toEngine()) }.map { it.toMessage() }
 
     override suspend fun retry(group: ProblemGroupMessage, ids: List<String>?): Long =
-        (if (ids == null) engine().issues.retry(group.toEngine()) else engine().issues.retry(ids)).toLong()
+        engine { if (ids == null) issues.retry(group.toEngine()) else issues.retry(ids) }.toLong()
 
     override suspend fun ignore(group: ProblemGroupMessage, ids: List<String>?, ignored: Boolean) {
-        val issues = engine().issues
-        when {
-            ids == null -> issues.ignore(group.toEngine(), ignored)
-            ignored -> issues.ignore(ids)
-            else -> issues.unignore(ids)
+        engine {
+            when {
+                ids == null -> issues.ignore(group.toEngine(), ignored)
+                ignored -> issues.ignore(ids)
+                else -> issues.unignore(ids)
+            }
         }
     }
 
     override suspend fun fixCheck(kind: CheckKindMessage, onMobileData: Boolean): CauseMessage? {
-        val check = engine().health.checks().firstOrNull { it.kind == kind.toEngine() } ?: return null
+        val check = engine { health.checks() }.firstOrNull { it.kind == kind.toEngine() } ?: return null
         when (check.action) {
             // A phone without the screen says so, rather than the tap seeming to work.
             CheckAction.Allow -> {
@@ -121,11 +116,11 @@ internal class HealthHost(
             }
 
             CheckAction.IndexNow -> {
-                return engine().indexNow(onMobileData).toMessage()
+                return engine { indexNow(onMobileData) }.toMessage()
             }
 
             CheckAction.ReadNow -> {
-                return engine().readDetailsNow(onMobileData).toMessage()
+                return engine { readDetailsNow(onMobileData) }.toMessage()
             }
 
             null -> {
@@ -136,13 +131,13 @@ internal class HealthHost(
     }
 
     override suspend fun ignoreCheck(kind: CheckKindMessage, ignored: Boolean) =
-        engine().ignoreCheck(kind.toEngine(), ignored)
+        engine { ignoreCheck(kind.toEngine(), ignored) }
 
     override suspend fun repairs(itemIds: List<String>?): List<RepairOfferMessage> =
-        engine().maintenance.offers(target(itemIds)).map { it.toMessage() }
+        engine { maintenance.offers(target(itemIds)) }.map { it.toMessage() }
 
     override suspend fun repair(itemIds: List<String>?, ids: List<String>): Long =
-        engine().repair(target(itemIds), RepairKind.named(ids.toSet())).toLong()
+        engine { repair(target(itemIds), RepairKind.named(ids.toSet())) }.toLong()
 
     private fun target(itemIds: List<String>?) = itemIds?.let { RepairTarget.Items(it.toSet()) } ?: RepairTarget.Library
 

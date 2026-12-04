@@ -17,7 +17,6 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
-import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.PreviewScope
 import `in`.onpy.lightview.engine.android.Start
 import `in`.onpy.lightview.host.device.AuthMessage
@@ -30,9 +29,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.UUID
 import kotlin.coroutines.resume
 
-/** The phone and the app's own state over contract v2. */
-internal class DeviceHost(private val activity: FragmentActivity, private val engine: () -> LightViewEngine) :
-    DeviceApi {
+internal class DeviceHost(private val activity: FragmentActivity, private val engine: EngineCalls) : DeviceApi {
     override suspend fun authenticate(reason: String): AuthMessage {
         // A phone without a screen lock has nothing to ask; any other reason the prompt can't
         // run (hardware busy) refuses rather than lets the action through.
@@ -126,7 +123,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
 
     // Always the chooser, so the user picks where the report goes each time.
     override suspend fun shareDiagnostics(preface: String) {
-        val file = io { engine().diagnostics(preface) }
+        val file = engine { diagnostics(preface) }
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
         val send =
             Intent(Intent.ACTION_SEND)
@@ -139,7 +136,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
     }
 
     override suspend fun storage(): StorageMessage {
-        val use = io { engine().storage() }
+        val use = engine { storage() }
         return StorageMessage(
             previews = use.previewBytes,
             thumbnails = use.thumbnailBytes,
@@ -152,10 +149,10 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         )
     }
 
-    override suspend fun clearOriginalCache(): Long = io { engine().clearOriginalCache() }
+    override suspend fun clearOriginalCache(): Long = engine { clearOriginalCache() }
 
     override suspend fun previewEstimates(): List<PreviewEstimateMessage> =
-        io { engine().previewEstimates() }.map {
+        engine { previewEstimates() }.map {
             PreviewEstimateMessage(
                 scope =
                     when (it.scope) {
@@ -171,7 +168,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         }
 
     override suspend fun downloadPreviewsNow(onMobileData: Boolean): CauseMessage? =
-        when (io { engine().downloadPreviewsNow(onMobileData) }) {
+        when (engine { downloadPreviewsNow(onMobileData) }) {
             Start.Started -> null
             Start.SignedOut -> CauseMessage.SIGNED_OUT
         }

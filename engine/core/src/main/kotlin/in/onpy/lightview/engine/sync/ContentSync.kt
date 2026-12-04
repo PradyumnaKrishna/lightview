@@ -6,9 +6,6 @@ import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.io.toHex
-import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.SourceException
-import `in`.onpy.lightview.engine.user.UserData
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -26,7 +23,6 @@ import java.time.Clock
 class ContentSync(
     private val data: AppData,
     private val key: DataKey,
-    private val user: UserData,
     private val store: SyncStore,
     private val backup: LibraryBackup,
     private val budget: DownloadBudget,
@@ -58,20 +54,14 @@ class ContentSync(
     fun covered(): Set<String> = view.now(key).covered
 
     /**
-     * Fetches what [wanted] gives, within the daily limit: a pack's wanted items by range
-     * reads of at most [SPAN_BYTES] (neighbours in one), or the whole pack, in such reads,
-     * when most of it is wanted. Each read counts the bytes it received, so a read cut short
-     * loses at most its span, and a pack found gone counts nothing. Nothing is fetched from a
-     * library this device stopped writing to ([SyncStore.stop]): its packs may be gone.
-     *
-     * @param kinds the kinds of item fetched, as for [wanted].
-     * @param stopped asked before each read; true ends the run there, keeping what it did.
+     * A read cut short loses at most its span. Nothing is fetched from a library this device
+     * stopped writing to: its packs may be gone.
      */
     fun fetch(
         previewsSince: Long,
         also: Set<String> = emptySet(),
         kinds: Set<ItemKind> = ALL_KINDS,
-        stopped: () -> Boolean = { false },
+        keepGoing: () -> Boolean = { true },
     ): Report {
         if (store.stop != null) return Report()
         val wanted = wanted(previewsSince, also, kinds)
@@ -93,16 +83,10 @@ class ContentSync(
                 continue
             }
             for (span in spans(items, packs.getValue(pack).bytes)) {
-                if (stopped()) return Report(merging.done(), damaged = damaged, stopped = true)
+                if (!keepGoing()) return Report(merging.done(), damaged = damaged, stopped = true)
                 budget.reserving(span.range.last - span.range.first + 1) { reservation ->
-                    val stream =
-                        try {
-                            reservation.meter(data.open(fileId, span.range))
-                        } catch (e: SourceException) {
-                            // Gone since its index was read: its items are taken from elsewhere, or read from originals.
-                            if (e.error != SourceError.NotFound) throw e
-                            null
-                        }
+                    // Null when gone since its index was read: its items are taken from elsewhere, or read from originals.
+                    val stream = data.open(fileId, span.range)?.let(reservation::meter)
                     // Items are read one at a time as they arrive, so a span is never held whole.
                     stream.use { input ->
                         var at = span.range.first
@@ -193,17 +177,10 @@ class ContentSync(
     fun toUpload(level: BackupLevel): Int = view.now(key).toUpload(level)
 
     /**
-     * Uploads what no live pack carries at [level] as packs within the daily limit: details
-     * at [BackupLevel.Details], details and previews at Complete. Each pack counts the bytes
-     * Drive accepted of it, so one cut short counts only what went. Each pack is checked
-     * against Drive's MD5 of it before its index goes up; one that doesn't match is deleted
-     * and the run stops. Runs after [ChoiceSync.run], which starts this device's stream and
-     * reads the indexes. Nothing is sent while writes to the library are stopped ([SyncStore.writesStopped]); a pack sent as
-     * the library was deleted is taken back ([Deletion.undoIfDeleted]) and the run ends.
-     *
-     * @param stopped asked before each pack; true ends the run there, keeping what it did.
+     * Each pack is checked against Drive's MD5 before its index goes up. Runs after
+     * [ChoiceSync.run], which starts this device's stream and reads the indexes.
      */
-    fun upload(level: BackupLevel, stopped: () -> Boolean = { false }): Report {
+    fun upload(level: BackupLevel, keepGoing: () -> Boolean = { true }): Report {
         require(level != BackupLevel.Data) { "Nothing to upload beside choices" }
         if (store.writesStopped) return Report()
         val stream = stream()
@@ -222,7 +199,7 @@ class ContentSync(
         for (group in todo.groupBy { it.second to it.first.month }.values) {
             val left = ArrayDeque(group)
             while (left.isNotEmpty()) {
-                if (stopped()) return Report(sent = sent, stopped = true)
+                if (!keepGoing()) return Report(sent = sent, stopped = true)
                 // Checked before building one: a pack that can't go today isn't made.
                 if (budget.roomToday() < minOf(packBytes, PACK_BYTES)) return Report(sent = sent, budgetSpent = true)
                 val pack = Logical.pack(stream, store.nextPack())
@@ -329,7 +306,7 @@ class ContentSync(
     private fun itemId(fingerprint: String, kind: ItemKind) = key.itemId(fingerprint, kind.wire, kind.version)
 
     private fun stream(): String =
-        user.syncState().stream.also {
+        store.stream().also {
             require(it.isNotEmpty()) { "Choices sync first, which starts this device's stream" }
         }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.user
 
+import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.user.UserData.Companion.OFF
 import `in`.onpy.lightview.engine.user.UserData.Companion.ON
 import `in`.onpy.lightview.engine.user.UserData.Companion.SWITCH
@@ -89,7 +90,7 @@ class PersonChoices internal constructor(private val data: UserData, private val
             val persons = listOfNotNull(person(id)).associateBy { it.id }
             val within = Folded(persons, emptyMap(), merged, emptySet())
             val ids = merged.keys.filter { within.resolve(it) == id } + id
-            within.copy(faces = decisions(ids.chunked(CHUNK).flatMap { rows.personFacesOf(it).executeAsList() }))
+            within.copy(faces = decisions(ids.chunked(IN_CHUNK).flatMap { rows.personFacesOf(it).executeAsList() }))
         }
 
     private fun decisions(faces: List<Person_face>): Map<String, Map<FaceKey, Decision>> =
@@ -259,9 +260,6 @@ class PersonChoices internal constructor(private val data: UserData, private val
         const val FACE_IGNORED = "faceIgnored"
 
         val FIELDS = setOf(PERSON, PERSON_NAME, PERSON_HIDDEN, PERSON_COVER, PERSON_FACE, MERGED_INTO, FACE_IGNORED)
-
-        /** Persons per `IN` list, well under SQLite's variable limit. */
-        private const val CHUNK = 500
 
         val SWITCHED = setOf(PERSON, PERSON_HIDDEN, FACE_IGNORED)
 

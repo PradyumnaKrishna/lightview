@@ -29,9 +29,6 @@ enum class MediaKind(val dbValue: String) {
                 "wmv",
             )
 
-        /** The kind stored in the catalog's `kind` column ([dbValue]). */
-        fun fromDb(value: String): MediaKind = if (value == "video") Video else Image
-
         /** macOS AppleDouble files (`._IMG_1.jpg`), left beside copied files, hold metadata, not media. */
         fun fromName(name: String): MediaKind? {
             if (name.startsWith("._")) return null

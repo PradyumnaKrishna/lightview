@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../domain/library_index.dart';
 import '../domain/models/activity.dart';
@@ -15,6 +16,7 @@ import '../domain/models/opened.dart';
 import '../domain/models/scope.dart';
 import '../domain/models/sync.dart';
 import '../infrastructure/engine/clients.dart';
+import '../infrastructure/engine/fake_engine.dart';
 import '../infrastructure/engine/pigeon_backup.dart';
 import '../infrastructure/engine/pigeon_choices.dart';
 import '../infrastructure/engine/pigeon_device.dart';
@@ -30,7 +32,6 @@ import '../ui/first_frame.dart';
 import 'keep_for.dart';
 import 'people_providers.dart';
 
-// Tests and ENGINE=fake override them all with one FakeEngine (FakeEngine.overrides).
 final libraryClientProvider = Provider<LibraryClient>((ref) => PigeonLibrary());
 final viewerClientProvider = Provider<ViewerClient>((ref) => PigeonViewer());
 final choicesClientProvider = Provider<ChoicesClient>((ref) => PigeonChoices());
@@ -42,6 +43,20 @@ final backupClientProvider = Provider<BackupClient>((ref) => PigeonBackup());
 final syncClientProvider = Provider<SyncClient>((ref) => PigeonSync());
 final smartFeaturesClientProvider = Provider<SmartFeaturesClient>((ref) => PigeonSmartFeatures());
 final peopleClientProvider = Provider<PeopleClient>((ref) => PigeonPeople());
+
+List<Override> fakeEngineOverrides(FakeEngine engine) => [
+  libraryClientProvider.overrideWithValue(engine),
+  viewerClientProvider.overrideWithValue(engine),
+  choicesClientProvider.overrideWithValue(engine),
+  settingsClientProvider.overrideWithValue(engine),
+  sourcesClientProvider.overrideWithValue(engine),
+  healthClientProvider.overrideWithValue(engine),
+  deviceClientProvider.overrideWithValue(engine),
+  backupClientProvider.overrideWithValue(engine),
+  syncClientProvider.overrideWithValue(engine),
+  smartFeaturesClientProvider.overrideWithValue(engine.smartFeatures),
+  peopleClientProvider.overrideWithValue(engine.people),
+];
 
 final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>((ref, scope) async {
   ref.cacheFor(scope);

@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.sync
 
-import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.io.optText
+import `in`.onpy.lightview.engine.io.parsedOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
-import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
 
@@ -85,26 +84,17 @@ class Deletion(val libraryId: String, val device: String?) {
         private fun deleteTogether(data: AppData, ids: List<String>) =
             runBlocking(Dispatchers.IO) {
                 ids
-                    .map { id ->
-                        async {
-                            try {
-                                data.delete(id)
-                            } catch (e: SourceException) {
-                                if (e.error != SourceError.NotFound) throw e
-                            }
-                        }
-                    }.awaitAll()
+                    .map { id -> async { data.delete(id) } }
+                    .awaitAll()
             }
 
         fun read(data: AppData, file: AppDataFile): Deletion {
             val libraryId = requireNotNull(libraryOf(file.name)) { "Not a deletion mark" }
             val body =
-                try {
+                parsedOrNull {
                     data.read(file.id, MOST)?.let { JSONObject(String(it)) }
-                } catch (_: JSONException) {
-                    null
                 }
-            return Deletion(libraryId, body?.optString("device")?.ifEmpty { null })
+            return Deletion(libraryId, body?.optText("device"))
         }
     }
 }

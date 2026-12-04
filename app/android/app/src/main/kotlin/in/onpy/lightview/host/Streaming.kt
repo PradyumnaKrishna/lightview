@@ -4,6 +4,7 @@ package `in`.onpy.lightview.host
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import `in`.onpy.lightview.engine.android.LightViewEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,16 +29,15 @@ import kotlinx.coroutines.withContext
 internal class Streaming(private val scope: CoroutineScope) {
     private var job: Job? = null
 
-    fun <T> start(flow: () -> Flow<T>, emit: (T) -> Unit, fail: (Throwable) -> Unit) {
+    fun <T> start(flow: suspend () -> Flow<T>, emit: (T) -> Unit, error: (String, String?, Any?) -> Unit) {
         job?.cancel()
         job =
             scope.launch {
                 ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    // The builder defers flow() (it may open the engine) onto IO too.
                     flow { emitAll(flow()) }
                         .flowOn(Dispatchers.IO)
                         .onEach(emit)
-                        .catch { fail(it) }
+                        .catch { error("engine", it.message, null) }
                         .collect()
                 }
             }
@@ -56,8 +56,8 @@ internal fun <T> Flow<T>.paced(gapMs: Long = 250): Flow<T> =
         delay(gapMs)
     }
 
-/**
- * Runs [work] off the main thread: the first engine call opens the databases, and many
- * engine calls touch files or the Keystore.
- */
-internal suspend fun <T> io(work: suspend () -> T): T = withContext(Dispatchers.IO) { work() }
+/** Pigeon runs host calls on the main thread; these run on IO, as most touch databases, files or the Keystore. */
+internal class EngineCalls(private val engine: () -> LightViewEngine) {
+    suspend operator fun <T> invoke(call: suspend LightViewEngine.() -> T): T =
+        withContext(Dispatchers.IO) { engine().call() }
+}

@@ -11,7 +11,6 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.FolderProgress
 import `in`.onpy.lightview.engine.pipeline.PipelineStatus
 import `in`.onpy.lightview.engine.pipeline.StageId
-import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.store.KeptStore
 import kotlinx.coroutines.Dispatchers
@@ -157,7 +156,7 @@ internal class StatusFeed(
         val status = status ?: return null
         val startedAt = started_at ?: return null
         return ScanSummary(
-            status = ScanStatus.fromDb(status),
+            status = status,
             cause = cause?.let(SourceError::of),
             startedAt = Instant.ofEpochMilli(startedAt),
             finishedAt = finished_at?.let(Instant::ofEpochMilli),

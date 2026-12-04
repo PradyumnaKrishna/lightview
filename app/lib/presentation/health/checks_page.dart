@@ -8,7 +8,6 @@ import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
-import '../common_text.dart';
 import 'health_text.dart';
 
 class ChecksPage extends ConsumerWidget {
@@ -23,8 +22,6 @@ class ChecksPage extends ConsumerWidget {
       title: 'Background checks',
       body: AsyncBody(
         values: [health],
-        errorTitle: loadFailed,
-        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(healthProvider),
         builder: (context) => ListView(
           children: [

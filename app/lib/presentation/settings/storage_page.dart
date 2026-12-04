@@ -42,8 +42,6 @@ class StoragePage extends ConsumerWidget {
       title: 'Storage',
       body: AsyncBody(
         values: [settings, storage, estimates],
-        errorTitle: loadFailed,
-        retryLabel: tryAgain,
         onRetry: () => ref
           ..invalidate(storageProvider)
           ..invalidate(previewEstimatesProvider),

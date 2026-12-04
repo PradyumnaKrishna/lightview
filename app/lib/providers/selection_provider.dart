@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../domain/library_index.dart';
+import '../domain/models/library_day.dart';
+import '../domain/models/media_item.dart';
 import '../domain/models/scope.dart';
 import '../domain/models/selection_summary.dart';
 import 'engine_providers.dart';
@@ -14,20 +19,59 @@ class Selection extends Notifier<Set<String>> {
 
   final Scope scope;
 
+  /// The selection before the drag under way, which each move recomputes its range on top of.
+  Set<String> _dragBase = const {};
+
   @override
-  Set<String> build() => const {};
+  Set<String> build() {
+    ref.listen(daysProvider(scope), (previous, next) {
+      if ((previous?.value, next.value) case (final before?, final after?) when !identical(before, after)) {
+        unawaited(_prune(before, after));
+      }
+    });
+    return const {};
+  }
 
   void toggle(String id) => state = state.contains(id) ? ({...state}..remove(id)) : {...state, id};
 
-  /// Selects [ids], or deselects them when [select] is false, on top of [base]: a drag
-  /// recomputes its whole range from the selection it started with.
-  void apply(Set<String> base, Iterable<String> ids, {required bool select}) =>
-      state = select ? {...base, ...ids} : ({...base}..removeAll(ids));
+  void startDrag() => _dragBase = state;
 
-  /// Drops [ids], which have left the grid: a selection holds only items it shows.
-  void drop(Set<String> ids) => state = state.difference(ids);
+  /// A drag recomputes its whole range each move, on top of what [startDrag] kept; an empty [ids]
+  /// puts the selection back.
+  void drag(Iterable<String> ids, {required bool select}) =>
+      state = select ? {..._dragBase, ...ids} : ({..._dragBase}..removeAll(ids));
 
-  void clear() => state = const {};
+  void clear() => state = _dragBase = const {};
+
+  /// An item archived or hidden elsewhere must not stay selected. Only loaded months that hold a
+  /// selected item and whose days moved are read again.
+  Future<void> _prune(List<LibraryDay> before, List<LibraryDay> after) async {
+    if (state.isEmpty) return;
+    final now = {for (final d in after) d.day: d.signature};
+    final changed = <DayChunk>{
+      for (final d in before)
+        if (now[d.day] != d.signature)
+          (from: DateTime.utc(d.day.year, d.day.month), until: DateTime.utc(d.day.year, d.day.month + 1)),
+    };
+    final library = ref.read(libraryClientProvider);
+    final gone = <String>{};
+    for (final month in changed) {
+      final chunk = chunkProvider((scope, month));
+      if (!ref.exists(chunk)) continue;
+      final were = {
+        for (final items in ref.read(chunk).value?.values ?? const <List<MediaItem>>[])
+          for (final item in items)
+            if (state.contains(item.id)) item.id,
+      };
+      if (were.isEmpty) continue;
+      final still = {for (final item in await library.itemsBetween(scope, month.from, month.until)) item.id};
+      if (!ref.mounted) return;
+      gone.addAll(were.difference(still));
+    }
+    if (gone.isEmpty) return;
+    state = state.difference(gone);
+    _dragBase = _dragBase.difference(gone);
+  }
 }
 
 /// Asked once the selection is still for [summaryAfter]: a drag changes it every frame.

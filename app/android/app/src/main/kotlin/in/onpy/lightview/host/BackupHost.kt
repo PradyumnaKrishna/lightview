@@ -6,7 +6,6 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import `in`.onpy.lightview.engine.android.BackupProgress
 import `in`.onpy.lightview.engine.android.BackupResult
-import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.PassphraseRead
 import `in`.onpy.lightview.engine.android.Refusal
 import `in`.onpy.lightview.engine.android.RestoreFile
@@ -48,37 +47,32 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
-/** Backups and restoring them over contract v2. */
 internal class BackupHost(
-    private val engine: () -> LightViewEngine,
+    private val engine: EngineCalls,
     private val requests: ActivityRequests,
     private val resolver: ContentResolver,
 ) : BackupApi {
-    override suspend fun hasPassphrase(): Boolean = withContext(Dispatchers.IO) { engine().backups.hasPassphrase() }
+    override suspend fun hasPassphrase(): Boolean = engine { backups.hasPassphrase() }
 
-    override suspend fun newPassphrase(): String = io { engine().backups.newPassphrase().text }
+    override suspend fun newPassphrase(): String = engine { backups.newPassphrase().text }
 
     override suspend fun setPassphrase(): Boolean =
-        io {
-            engine().backups.run {
-                setPassphrase()
-                passphraseKnown()
-            }
+        engine {
+            backups.setPassphrase()
+            backups.passphraseKnown()
         }
 
-    override suspend fun passphraseKnown(): Boolean = withContext(Dispatchers.IO) { engine().backups.passphraseKnown() }
+    override suspend fun passphraseKnown(): Boolean = engine { backups.passphraseKnown() }
 
     override suspend fun passphrase(): PassphraseReadMessage =
-        withContext(Dispatchers.IO) {
-            when (val read = engine().backups.passphrase()) {
-                is PassphraseRead.Known -> PassphraseShownMessage(read.passphrase.text)
-                PassphraseRead.Locked -> PassphraseLockedMessage()
-                PassphraseRead.Unknown -> PassphraseUnknownMessage()
-            }
+        when (val read = engine { backups.passphrase() }) {
+            is PassphraseRead.Known -> PassphraseShownMessage(read.passphrase.text)
+            PassphraseRead.Locked -> PassphraseLockedMessage()
+            PassphraseRead.Unknown -> PassphraseUnknownMessage()
         }
 
     override suspend fun backupSizes(): BackupSizesMessage =
-        io { engine().backups.sizes() }.let {
+        engine { backups.sizes() }.let {
             BackupSizesMessage(
                 it.getValue(BackupLevel.Data),
                 it.getValue(BackupLevel.Details),
@@ -87,7 +81,7 @@ internal class BackupHost(
         }
 
     override suspend fun backUp(level: BackupLevelMessage, encrypt: Boolean): BackupEndMessage =
-        when (val saved = io { engine().backups.export(level.toLevel(), encrypt) }) {
+        when (val saved = engine { backups.export(level.toLevel(), encrypt) }) {
             is BackupResult.Saved -> BackupSavedMessage(saved.path)
             BackupResult.NeedsPassphrase -> BackupNeedsPassphraseMessage()
             is BackupResult.Failed -> BackupFailedMessage(saved.cause.toMessage())
@@ -105,7 +99,7 @@ internal class BackupHost(
     }
 
     override suspend fun inspect(uri: String, passphrase: String?): RestoreFileMessage =
-        when (val file = typed(passphrase)?.let { io { engine().backups.inspect(Uri.parse(uri), it.passphrase) } }) {
+        when (val file = typed(passphrase)?.let { engine { backups.inspect(Uri.parse(uri), it.passphrase) } }) {
             null -> {
                 LockedFileMessage(wrong = true)
             }
@@ -136,10 +130,7 @@ internal class BackupHost(
 
     override suspend fun restore(uri: String, passphrase: String?): RestoreMessage =
         when (
-            val restored =
-                typed(
-                    passphrase,
-                )?.let { io { engine().backups.restore(Uri.parse(uri), it.passphrase) } }
+            val restored = typed(passphrase)?.let { engine { backups.restore(Uri.parse(uri), it.passphrase) } }
         ) {
             null -> {
                 RestoreRefusedMessage(LockedFileMessage(wrong = true))
@@ -207,28 +198,22 @@ internal class BackupHost(
         }
 }
 
-/** The backup being written, pushed as it moves; nothing while none is. */
-internal class BackupProgressHost(scope: CoroutineScope, private val engine: () -> LightViewEngine) :
+internal class BackupProgressHost(scope: CoroutineScope, private val engine: EngineCalls) :
     BackupProgressStreamHandler() {
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<BackupProgressMessage>) =
-        streaming.start({ engine().backups.progress.toMessages() }, sink::success) {
-            sink.error("engine", it.message, null)
-        }
+        streaming.start({ engine { backups.progress.toMessages() } }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }
 
-/** The restore being merged, pushed as the file is read; nothing while none is. */
-internal class RestoreProgressHost(scope: CoroutineScope, private val engine: () -> LightViewEngine) :
+internal class RestoreProgressHost(scope: CoroutineScope, private val engine: EngineCalls) :
     RestoreProgressStreamHandler() {
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<BackupProgressMessage>) =
-        streaming.start({ engine().backups.restoreProgress.toMessages() }, sink::success) {
-            sink.error("engine", it.message, null)
-        }
+        streaming.start({ engine { backups.restoreProgress.toMessages() } }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }

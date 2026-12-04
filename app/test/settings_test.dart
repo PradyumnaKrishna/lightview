@@ -2,7 +2,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/backup.dart';
 import 'package:light_view/domain/models/library_status.dart';
@@ -11,10 +10,11 @@ import 'package:light_view/domain/models/settings.dart';
 import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
-import 'package:light_view/main.dart';
 import 'package:light_view/presentation/settings/backup_page.dart';
 import 'package:light_view/ui/components/state_view.dart';
 import 'package:light_view/ui/format.dart';
+
+import 'pump_app.dart';
 
 void main() {
   late FakeEngine engine;
@@ -34,7 +34,7 @@ void main() {
 
   Future<void> openSettings(WidgetTester tester, List<String> pages, {SyncStatus sync = SyncStatus.off}) async {
     engine = FakeEngine(itemCount: 2000)..choiceSync = sync;
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.text('Settings'));

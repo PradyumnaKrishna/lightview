@@ -43,11 +43,12 @@ class OnnxModelTest {
     }
 
     @Test
-    fun aRunnerFailingItsContractReportsTheModelBrokenInsteadOfThrowing() {
+    fun aModelNotMatchingItsContractIsBrokenInsteadOfThrowing() {
         val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"), embedder, OnCpu)).value
         val arcFace = ArcFaceEmbedder(embedder, model)
+        val side = embedder.contract.width
 
-        val out = arcFace.use { it.embed(listOf(Pixels(8, 8, ByteArray(8 * 8 * 3)))) }
+        val out = arcFace.use { it.embed(listOf(Pixels(side, side, ByteArray(side * side * 3)))) }
 
         assertIs<Inferred.ModelBroken>(out)
     }

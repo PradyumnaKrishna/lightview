@@ -10,7 +10,6 @@ import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/tokens.dart';
-import '../common_text.dart';
 import 'faces.dart';
 import 'people_actions.dart';
 
@@ -35,8 +34,6 @@ class _CoverPageState extends ConsumerState<CoverPage> {
       appBar: AppBar(leading: const CloseButton(), title: const Text('Choose cover')),
       body: AsyncBody(
         values: [faces],
-        errorTitle: loadFailed,
-        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(personFacesProvider(widget.id)),
         builder: (context) => switch (faces.requireValue) {
           final faces when faces.isEmpty => const StateView.empty(

@@ -120,12 +120,14 @@ SELECT al.id, al.name, al.cover, al.updated_at,
 FROM user_album al
 ORDER BY al.updated_at DESC, al.name;
 
--- The album's cover: its chosen item if present, otherwise its newest.
-albumCover:
-SELECT b.* FROM browse_item b JOIN user_album_item ai ON ai.fingerprint = b.fingerprint
-WHERE ai.album_id = :albumId AND b.hidden = 0
-ORDER BY (b.fingerprint = (SELECT cover FROM user_album WHERE id = :albumId)) DESC, b.local_date_time DESC
-LIMIT 1;
+albumCovers:
+SELECT al.id AS album_id, b.* FROM user_album al, browse_item b
+WHERE b.id = (
+    SELECT c.id FROM browse_item c JOIN user_album_item ai ON ai.fingerprint = c.fingerprint
+    WHERE ai.album_id = al.id AND c.hidden = 0
+    ORDER BY (c.fingerprint = (SELECT cover FROM user_album WHERE id = ai.album_id)) DESC, c.local_date_time DESC
+    LIMIT 1
+);
 
 -- The caller checks words after :word on search_text. A place matches on city, region and country
 -- together, since town names repeat.

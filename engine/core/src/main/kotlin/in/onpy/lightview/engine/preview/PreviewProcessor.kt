@@ -2,6 +2,8 @@
 package `in`.onpy.lightview.engine.preview
 
 import `in`.onpy.lightview.engine.budget.DownloadBudget
+import `in`.onpy.lightview.engine.catalog.IN_CHUNK
+import `in`.onpy.lightview.engine.catalog.db.Asset_content
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.io.BlockFile
 import `in`.onpy.lightview.engine.io.CRYPT_BLOCK_SIZE
@@ -27,6 +29,7 @@ import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import java.io.File
@@ -34,7 +37,6 @@ import java.nio.ByteBuffer
 import java.time.Clock
 import java.util.TreeMap
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
 
 /**
@@ -72,11 +74,9 @@ class PreviewProcessor(
             require(maxPrefetchBytes <= prefetchMemoryBytes) { "A photo read whole must fit in the prefetch memory" }
         }
 
-    /** Each latch opens once its fetch is recorded or abandoned. */
-    private val inProgress = ConcurrentHashMap<String, CountDownLatch>()
+    private val inProgress = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
-    /** Stops early, with [ThumbnailReport.storageFull], while local storage is low. */
-    fun deriveThumbnails(sourceId: Long, shouldContinue: () -> Boolean = { true }): ThumbnailReport {
+    fun deriveThumbnails(sourceId: Long, keepGoing: () -> Boolean = { true }): ThumbnailReport {
         derivations.record(catalog)
         var report = ThumbnailReport()
         while (true) {
@@ -90,7 +90,7 @@ class PreviewProcessor(
             val plans = mutableListOf<ThumbnailPlan>()
             try {
                 for (item in batch) {
-                    if (!shouldContinue()) break
+                    if (!keepGoing()) break
                     storage.check()?.let { return report.copy(finished = false, storageFull = it) }
                     plans += planThumbnail(item.content_key, item.orientation)
                 }
@@ -105,12 +105,12 @@ class PreviewProcessor(
 
     /** Kept previews stay until a new one is written. */
     fun again(contentKeys: Collection<String>) {
-        contentKeys.chunked(CHUNK).forEach { catalog.previewQueries.masterAgain(it) }
+        contentKeys.chunked(IN_CHUNK).forEach { catalog.previewQueries.masterAgain(it) }
         retryMasters(contentKeys)
     }
 
     fun retryMasters(contentKeys: Collection<String>) {
-        for (chunk in contentKeys.chunked(CHUNK)) {
+        for (chunk in contentKeys.chunked(IN_CHUNK)) {
             // The catalog first: interrupted between the two, the item is as it was, since
             // a fetch mirrors a kept row back to the catalog.
             catalog.previewQueries.forgetMasters(chunk)
@@ -124,21 +124,17 @@ class PreviewProcessor(
         source: MediaSource,
         budget: DownloadBudget?,
         since: Long = Long.MIN_VALUE,
-        shouldContinue: suspend () -> Boolean = { true },
+        keepGoing: suspend () -> Boolean = { true },
     ): MasterReport =
-        fetch({ source }, budget, shouldContinue) { skipped ->
+        fetch({ source }, budget, keepGoing) { skipped ->
             catalog.previewQueries
                 .pendingMasters(sourceId, since, clock.millis(), batchSize + skipped.size, ::MasterItem)
                 .executeAsList()
                 .filterNot { it.assetId in skipped }
         }
 
-    /**
-     * A user read: no budget applies. A kept master is returned at once, without waiting for
-     * a background fetch in progress.
-     */
-    fun openMaster(assetId: String, sources: (sourceId: Long) -> MediaSource): OpenedMaster {
-        val content = catalog.previewQueries.contentOf(assetId).executeAsOneOrNull() ?: return OpenedMaster.Gone
+    /** No budget applies: a user read is counted by the caller's metered source, never blocked. */
+    suspend fun openMaster(content: Asset_content, source: MediaSource): OpenedMaster {
         keptMaster(content.content_key)?.let { return it }
         val item =
             MasterItem(
@@ -151,14 +147,11 @@ class PreviewProcessor(
                 content.orientation,
                 content.size,
             )
-        return fetchNow(item, sources(item.sourceId))?.let(OpenedMaster::SourceFailed) ?: keptMaster(item.contentKey)!!
+        return fetchNow(item, source)?.let(OpenedMaster::SourceFailed) ?: keptMaster(item.contentKey)!!
     }
 
-    /**
-     * Fetches [item] on this thread, or waits for a fetch of it already under way. Null once
-     * its master is kept (or found undecodable), otherwise why the read failed.
-     */
-    private fun fetchNow(item: MasterItem, source: MediaSource): SourceError? {
+    /** Null once its master is kept or found undecodable. */
+    private suspend fun fetchNow(item: MasterItem, source: MediaSource): SourceError? {
         while (true) {
             val claim = claim(item.contentKey)
             if (claim == null) {
@@ -188,15 +181,14 @@ class PreviewProcessor(
         }
     }
 
-    /** Null when another fetch holds [contentKey]. */
-    private fun claim(contentKey: String): CountDownLatch? {
-        val latch = CountDownLatch(1)
-        return if (inProgress.putIfAbsent(contentKey, latch) == null) latch else null
+    private fun claim(contentKey: String): CompletableDeferred<Unit>? {
+        val claim = CompletableDeferred<Unit>()
+        return if (inProgress.putIfAbsent(contentKey, claim) == null) claim else null
     }
 
-    private fun release(contentKey: String, claim: CountDownLatch) {
+    private fun release(contentKey: String, claim: CompletableDeferred<Unit>) {
         inProgress.remove(contentKey, claim)
-        claim.countDown()
+        claim.complete(Unit)
     }
 
     fun keptMaster(contentKey: String): OpenedMaster? {
@@ -209,7 +201,7 @@ class PreviewProcessor(
     // Constructor matches the columns of the pending-master queries, so it is their mapper.
     private class MasterItem(
         val assetId: String,
-        val kind: String,
+        val kind: MediaKind,
         val sourceId: Long,
         val locator: String,
         val name: String,
@@ -243,7 +235,7 @@ class PreviewProcessor(
 
             override fun release(item: MasterItem) {
                 // The runner releases each claim once, and only its own: the entry is this run's.
-                inProgress.remove(item.contentKey)?.countDown()
+                inProgress.remove(item.contentKey)?.complete(Unit)
             }
 
             override fun shown(result: Fetched) =
@@ -257,17 +249,22 @@ class PreviewProcessor(
     private suspend fun fetch(
         sources: (sourceId: Long) -> MediaSource,
         budget: DownloadBudget?,
-        shouldContinue: suspend () -> Boolean,
+        keepGoing: suspend () -> Boolean,
         pending: (skipped: Set<String>) -> List<MasterItem>,
     ): MasterReport {
         // Failures an older decoder recorded get one more try with this one, unless the
         // user ignores them.
         val outdated = kept.outdatedFailures(derivations.decoder)
-        val ignored = outdated.chunked(CHUNK).flatMap { catalog.workQueries.ignoredMasters(it).executeAsList() }.toSet()
+        val ignored =
+            outdated
+                .chunked(
+                    IN_CHUNK,
+                ).flatMap { catalog.workQueries.ignoredMasters(it).executeAsList() }
+                .toSet()
         retryMasters(outdated - ignored)
         var report = MasterReport()
         val run =
-            runner.run(stage, pending, { sources(it.sourceId) }, budget, shouldContinue) { fetched ->
+            runner.run(stage, pending, { sources(it.sourceId) }, budget, keepGoing) { fetched ->
                 report =
                     when (fetched) {
                         null -> {
@@ -313,7 +310,7 @@ class PreviewProcessor(
         // Header blocks metadata processing kept are not downloaded again; for a video
         // they often hold the index its frame is found through.
         val keptBlocks = TreeMap(kept.blocks(item.contentKey))
-        val read = MasterRead(item, MediaKind.fromDb(item.kind), keptBlocks)
+        val read = MasterRead(item, item.kind, keptBlocks)
         // A photo is read whole; a video as far as its frame needs, usually within the cap,
         // and a read past it grows the reservation while today has room.
         val unkept = (item.size - keptBlocks.values.sumOf { it.size.toLong() }).coerceAtLeast(0)
@@ -537,7 +534,6 @@ class PreviewProcessor(
         /** A 543 MB test video's frame took under 1 MB; a few times that covers an index at the far end. */
         const val VIDEO_RESERVATION_BYTES = 8L shl 20
 
-        const val CHUNK = 500
         const val MASTER_KEPT = "kept"
         const val MASTER_UNDECODABLE = "undecodable"
 
@@ -551,7 +547,6 @@ data class ThumbnailReport(
     val fromMasters: Int = 0,
     val fromEmbedded: Int = 0,
     val waitingForMaster: Int = 0,
-    /** False when stopped by `shouldContinue` or [storageFull] with thumbnails still pending. */
     val finished: Boolean = true,
     val storageFull: StorageFull? = null,
 )
@@ -571,9 +566,6 @@ sealed interface OpenedMaster {
     data class Undecodable(val reason: String) : OpenedMaster
 
     data class SourceFailed(val error: SourceError) : OpenedMaster
-
-    /** The asset no longer exists or its file is missing. */
-    data object Gone : OpenedMaster
 }
 
 private fun SourceFile.readWhole(): ByteArray {

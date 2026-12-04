@@ -52,6 +52,9 @@ SELECT * FROM asset_content WHERE asset_id = ?;
 stateOf:
 SELECT * FROM preview_state WHERE content_key = ?;
 
+masterAmong:
+SELECT content_key FROM preview_state WHERE content_key IN :keys AND master = :master;
+
 setThumbnail:
 INSERT INTO preview_state(content_key, thumb_version, thumb_tier)
 VALUES (:contentKey, :thumbVersion, :tier)

@@ -9,19 +9,6 @@ import android.content.Context
 import androidx.core.app.NotificationManagerCompat
 import `in`.onpy.lightview.engine.android.work.NotificationTap
 
-/**
- * What the engine's notifications share: their fixed IDs (one place, so none collide), their
- * channels but background work's, and the tap that opens the app at a page.
- *
- * Channels, each named for what the user gets in it:
- * - Library updates: background work's progress (WorkNotification);
- * - Backup and restore ([syncChannel]): backups to a file and restores;
- * - Transfers you start ([transfersChannel]): an original opened, shared or saved;
- * - Needs your attention ([problemsChannel]): what only the user can fix;
- * - Finished ([doneChannel]): a milestone, told once (Milestones).
- *
- * Every notification goes through [post], which posts nothing the user turned off.
- */
 internal object Notifications {
     const val WORK = 1
 
@@ -36,32 +23,40 @@ internal object Notifications {
 
     const val FIRST_DOWNLOAD = 100
 
-    /** Problems only the user can fix, from the library and from sync alike. */
-    fun problemsChannel(context: Context): String =
-        channel(context, PROBLEMS, "Needs your attention", NotificationManager.IMPORTANCE_DEFAULT)
+    const val WORK_CHANNEL = "lightview.work"
+    const val PROBLEMS_CHANNEL = "lightview.problems"
+    const val SYNC_CHANNEL = "lightview.sync"
+    const val TRANSFERS_CHANNEL = "lightview.downloads"
+    const val DONE_CHANNEL = "lightview.done"
 
-    /** Sync, its copies, and backups to a file and restores: quiet, as they run for minutes. */
-    fun syncChannel(context: Context): String {
-        // Backups to a file had a channel of their own, now merged into this one; deleted once
-        // a process (deleting a channel that is already gone does nothing).
-        if (!backupsMerged) {
-            context.getSystemService(NotificationManager::class.java).deleteNotificationChannel(OLD_BACKUPS)
-            backupsMerged = true
-        }
-        return channel(context, SYNC, "Backup and restore", NotificationManager.IMPORTANCE_LOW)
+    @Volatile private var created = false
+
+    // Before the first notification: Android refuses a foreground service's notification on a
+    // channel that doesn't exist.
+    fun createChannels(context: Context) {
+        if (created) return
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannels(
+            listOf(
+                // Default importance for the status bar icon, but silent: it updates for hours.
+                NotificationChannel(WORK_CHANNEL, "Library updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                },
+                NotificationChannel(PROBLEMS_CHANNEL, "Needs your attention", NotificationManager.IMPORTANCE_DEFAULT),
+                NotificationChannel(SYNC_CHANNEL, "Backup and restore", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(TRANSFERS_CHANNEL, "Transfers you start", NotificationManager.IMPORTANCE_LOW),
+                NotificationChannel(DONE_CHANNEL, "Finished", NotificationManager.IMPORTANCE_LOW),
+            ),
+        )
+        // Older builds' channel for backups to a file.
+        manager.deleteNotificationChannel(OLD_BACKUPS)
+        created = true
     }
-
-    @Volatile private var backupsMerged = false
-
-    /** Originals the user opens, shares or saves (OwnerDownloads). */
-    fun transfersChannel(context: Context): String =
-        channel(context, TRANSFERS, "Transfers you start", NotificationManager.IMPORTANCE_LOW)
-
-    /** Milestones, each told once (Milestones): quiet, and dismissible. */
-    fun doneChannel(context: Context): String = channel(context, DONE, "Finished", NotificationManager.IMPORTANCE_LOW)
 
     // False when not posted, so a poster that remembers what it posted doesn't remember this one.
     fun post(context: Context, id: Int, notification: Notification): Boolean {
+        createChannels(context)
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(notification.channelId)?.importance == NotificationManager.IMPORTANCE_NONE) {
@@ -76,14 +71,6 @@ internal object Notifications {
         }
     }
 
-    /** Creates or renames channel [id]; its ID stays, so the user's choices for it stay too. */
-    private fun channel(context: Context, id: String, name: String, importance: Int): String {
-        context
-            .getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(id, name, importance))
-        return id
-    }
-
     // Each destination has its own request code, so one notification's tap never replaces another's.
     fun open(context: Context, destination: String?): PendingIntent? =
         context.packageManager.getLaunchIntentForPackage(context.packageName)?.let {
@@ -96,9 +83,5 @@ internal object Notifications {
             )
         }
 
-    private const val PROBLEMS = "lightview.problems"
-    private const val SYNC = "lightview.sync"
-    private const val TRANSFERS = "lightview.downloads"
-    private const val DONE = "lightview.done"
     private const val OLD_BACKUPS = "lightview.backups"
 }

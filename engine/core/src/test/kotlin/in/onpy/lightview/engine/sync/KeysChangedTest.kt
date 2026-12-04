@@ -29,7 +29,7 @@ class KeysChangedTest {
             d.keys.run()
         }
         repeat(3) { all.forEach { it.keys.run().also { _ -> it.choices() } } }
-        phone.asked += KeyIntent.Remove(2, old.user.syncState().stream, recoveryKey(), phone.user.clockNow())
+        phone.asked += KeyIntent.Remove(2, old.store.stream(), recoveryKey(), phone.user.clockNow())
         phone.keys.run()
     }
 
@@ -99,7 +99,7 @@ class KeysChangedTest {
                 override fun list(prefix: String): List<AppDataFile> =
                     throw SourceException(SourceError.Offline, "offline")
             }
-        val keys = Keys(offline, tablet.user, tablet.store, { tablet.info }, clock, tablet.local, tablet.intents)
+        val keys = Keys(offline, tablet.store, { tablet.info }, clock, tablet.local, tablet.intents)
 
         assertFailsWith<SourceException> { keys.run() }
 

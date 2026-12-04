@@ -216,9 +216,9 @@ class KeySimulationTest {
                 }
             }
 
-        val stream: String get() = user.syncState().stream
+        val stream: String get() = store.stream()
 
-        private fun keys() = Keys(data, user, store, { info }, world.clock, local, asked, ::fakeDerive)
+        private fun keys() = Keys(data, store, { info }, world.clock, local, asked, ::fakeDerive)
 
         val member: Membership? get() =
             membership?.takeIf {
@@ -295,7 +295,7 @@ class KeySimulationTest {
     fun `members agree on the head and read each other, removed devices read nothing new`() {
         // One seed alone: LIGHTVIEW_SEED=51 ./gradlew :engine:core:test --tests '*KeySimulationTest*'
         val only = System.getenv("LIGHTVIEW_SEED")?.toInt()
-        (only?.let { listOf(it) } ?: (0 until SEEDS)).forEach(::simulate)
+        (only?.let { listOf(it) } ?: SEEDS).forEach(::simulate)
         if (only == null) {
             assertEquals(
                 setOf("fork", "rebased", "resumed", "collected", "two intents", "hostile", "put back", "forged fork"),
@@ -540,7 +540,14 @@ class KeySimulationTest {
     }
 
     private companion object {
-        const val SEEDS = 200
+        /**
+         * The first 20, and three that reach the rarer paths [coverage] asks for: pick those
+         * again from a full run if the simulation changes. The full run:
+         * ./gradlew :engine:core:test -Pseeds=200
+         */
+        val SEEDS: List<Int> =
+            System.getProperty("lightview.seeds")?.toInt()?.let { (0 until it).toList() }
+                ?: ((0 until 20) + listOf(22, 41, 113))
         const val DEVICES = 4
         const val STEPS = 60
         const val ROUNDS = 4

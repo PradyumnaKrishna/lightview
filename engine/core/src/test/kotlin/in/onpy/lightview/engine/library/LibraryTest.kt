@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.catalog.db.People_face
 import `in`.onpy.lightview.engine.catalog.db.People_person
 import `in`.onpy.lightview.engine.metadata.testJpeg
+import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +58,35 @@ class LibraryTest {
             withTimeout(5_000) { changes.receive() }
             changes.cancel()
         }
+
+    @Test
+    fun `an album's cover is its chosen item while shown, else its newest`() =
+        runBlocking {
+            pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
+            pipeline.source.put("b.jpg", testJpeg("2025:07:15 10:00:00"))
+            pipeline.list()
+            pipeline.readDetails()
+            val choices = pipeline.catalog.userData(pipeline.user)
+            val (a, b) = listOf("a.jpg", "b.jpg").map(::fingerprintOf)
+            val trip = choices.createAlbum(AlbumName.parse("Trip")!!)
+            choices.addToAlbum(trip, setOf(a, b))
+            choices.createAlbum(AlbumName.parse("Empty")!!)
+            val covers = suspend { library.albums().associate { it.name to it.cover?.name } }
+
+            assertEquals(mapOf("Trip" to "b.jpg", "Empty" to null), covers())
+            choices.setAlbumCover(trip, a)
+            assertEquals("a.jpg", covers()["Trip"])
+            choices.mark(setOf(a), Mark.Hidden, on = true)
+            assertEquals("b.jpg", covers()["Trip"])
+        }
+
+    private fun fingerprintOf(locator: String) =
+        Fingerprint(
+            pipeline.catalog.db.assetMetadataQueries
+                .fingerprintsOf(listOf(pipeline.catalog.assetAt(locator)!!.id))
+                .executeAsOne()
+                .fingerprint!!,
+        )
 
     @Test
     fun `the newest days are the timeline's first days, whole, back to the item asked for`() =

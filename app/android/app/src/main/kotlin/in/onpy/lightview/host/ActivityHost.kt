@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
-import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.host.device.ActivityMessage
@@ -15,18 +14,11 @@ import `in`.onpy.lightview.host.device.WorkWhyMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
 
-/**
- * What the engine is doing now and finished lately, over contract v2: pushed as it
- * changes ([Activity.changes]), for the Activity page and the viewer's download progress.
- */
-internal class ActivityHost(scope: CoroutineScope, private val engine: () -> LightViewEngine) :
-    ActivityStreamHandler() {
+internal class ActivityHost(scope: CoroutineScope, private val engine: EngineCalls) : ActivityStreamHandler() {
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<ActivityMessage>) =
-        streaming.start({
-            engine().activity.changes().map { it.toMessage() }
-        }, sink::success) { sink.error("engine", it.message, null) }
+        streaming.start({ engine { activity.changes().map { it.toMessage() } } }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }

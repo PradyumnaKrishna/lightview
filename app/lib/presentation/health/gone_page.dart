@@ -15,7 +15,6 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../common_text.dart';
 import 'health_text.dart';
 
 /// Hidden files are counted, never named.
@@ -81,8 +80,6 @@ class _GonePageState extends ConsumerState<GonePage> {
         ],
         body: AsyncBody(
           values: [gone],
-          errorTitle: loadFailed,
-          retryLabel: tryAgain,
           onRetry: () => ref.invalidate(goneProvider(folderId)),
           builder: (context) {
             final (:files, :hidden) = gone.requireValue;

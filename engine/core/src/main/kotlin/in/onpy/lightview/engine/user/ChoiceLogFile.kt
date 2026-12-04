@@ -3,8 +3,8 @@ package `in`.onpy.lightview.engine.user
 
 import `in`.onpy.lightview.engine.backup.BackupRefusal
 import `in`.onpy.lightview.engine.io.DocumentVersion
+import `in`.onpy.lightview.engine.io.parsedOrNull
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -83,12 +83,7 @@ object ChoiceLogFile {
 
     /** Checks only the envelope: merging validates each operation, whatever its file's version. */
     fun decode(text: String, oldest: Int = VERSION): Decoded {
-        val root =
-            try {
-                JSONObject(text)
-            } catch (_: JSONException) {
-                return Decoded.Invalid(BackupRefusal.Damaged)
-            }
+        val root = parsedOrNull { JSONObject(text) } ?: return Decoded.Invalid(BackupRefusal.Damaged)
         if (root.optString("format") != FORMAT) return Decoded.Invalid(BackupRefusal.Damaged)
         when (DocumentVersion.of(root, VERSION, oldest)) {
             DocumentVersion.Readable -> Unit

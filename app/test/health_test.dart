@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/health.dart';
 import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
-import 'package:light_view/main.dart';
 import 'package:light_view/presentation/health/health_text.dart';
 import 'package:light_view/presentation/settings/backup_page.dart';
 import 'package:light_view/presentation/settings/backup_text.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 import 'package:light_view/ui/components/list_row.dart';
 import 'package:light_view/ui/components/status_card.dart';
+
+import 'pump_app.dart';
 
 void main() {
   late FakeEngine engine;
@@ -25,7 +25,7 @@ void main() {
 
   Future<void> openHealth(WidgetTester tester, [FakeEngine? fake]) async {
     engine = fake ?? FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.text('Library health'));
@@ -83,7 +83,7 @@ void main() {
 
   testWidgets('a sync problem shows as a Library card that opens Backup', (tester) async {
     engine = FakeEngine(itemCount: 200)..choiceSync = const SyncStatus(on: true, problem: SyncProblem.noSpace);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.widgetWithText(StatusCard, syncProblemText(SyncProblem.noSpace)));

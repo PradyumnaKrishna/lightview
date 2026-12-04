@@ -12,11 +12,11 @@ import org.bouncycastle.crypto.params.X25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Base64
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlin.io.encoding.Base64
 
 /** Made on the phone and never sent anywhere. */
 class DeviceKeys private constructor(private val signing: ByteArray, private val boxing: ByteArray) {
@@ -150,6 +150,6 @@ class DeviceKeys private constructor(private val signing: ByteArray, private val
     }
 }
 
-internal fun b64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
+internal fun b64(bytes: ByteArray): String = Base64.encode(bytes)
 
-internal fun unb64(text: String): ByteArray = Base64.getDecoder().decode(text)
+internal fun unb64(text: String): ByteArray = Base64.decode(text)

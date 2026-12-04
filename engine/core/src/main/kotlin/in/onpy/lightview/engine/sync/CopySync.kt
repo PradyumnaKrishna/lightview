@@ -4,8 +4,6 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.budget.DownloadBudget
-import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.user.UserData
 import java.time.Clock
 import java.time.Duration
@@ -36,7 +34,7 @@ class CopySync(
     private val roster: Roster? = null,
     private val head: String? = null,
 ) {
-    private val entries = DeviceEntries(data, key, user, store, device, clock, signer, head)
+    private val entries = DeviceEntries(data, key, store, device, clock, signer, head)
 
     fun copies(): List<CopySummary> =
         store
@@ -65,7 +63,7 @@ class CopySync(
 
     /** Runs after [ChoiceSync.run] and [ContentSync.upload], so the copy lists what this device just sent. */
     fun commit(level: BackupLevel): Outcome {
-        val stream = user.syncState().stream
+        val stream = store.stream()
         check(stream.isNotEmpty()) { "Choices sync first, which starts this device's stream" }
         val now = clock.instant()
         if (store.writesStopped) return Outcome.Stopped
@@ -73,7 +71,7 @@ class CopySync(
         // a newer copy never has a lower number, and no two uploads share a name, even when
         // one failed after Drive made its file (swept by [expire] as unlisted).
         val logical = Logical.copy(stream, store.nextEntrySeq())
-        val opsNext = user.syncState().next_seq
+        val opsNext = store.nextSeq
         val items = itemsAt(level)
         val copy =
             CopyFile(
@@ -199,18 +197,13 @@ class CopySync(
     private fun readItems(logical: Logical): List<String>? {
         val fileId = store.fileNamed(key.nameOf(logical.name)) ?: return null
         val (file, bytes) =
-            try {
-                data.file(fileId)?.takeIf { it.size <= FileKind.Copy.most }?.let { file ->
-                    budget.reserving(file.size) { reservation ->
-                        data.read(fileId, FileKind.Copy.most)?.let {
-                            reservation.transferred(it.size.toLong())
-                            file to it
-                        }
+            data.file(fileId)?.takeIf { it.size <= FileKind.Copy.most }?.let { file ->
+                budget.reserving(file.size) { reservation ->
+                    data.read(fileId, FileKind.Copy.most)?.let {
+                        reservation.transferred(it.size.toLong())
+                        file to it
                     }
                 }
-            } catch (e: SourceException) {
-                if (e.error != SourceError.NotFound) throw e
-                null
             } ?: return null
         // One that waits for its writer's card is unreadable for now, as a damaged one is: nothing expires.
         val copy =
@@ -235,36 +228,29 @@ class CopySync(
      * looked for, so another device's file is never touched.
      */
     private fun expire(stream: String, entry: DeviceEntry, expired: List<CopySummary>, opsNext: Long) {
-        val state = user.syncState()
         val listed = entry.copies.mapTo(mutableSetOf()) { it.seq }
         val packs = store.packs().mapTo(mutableSetOf()) { it.name.name }
         val listing = data.list()
         val names = listing.mapTo(mutableSetOf()) { it.name }
         val unindexed =
-            (0 until state.pack_next)
+            (0 until store.packsNumbered)
                 .map { Logical.pack(stream, it) }
                 .filter { it.name !in packs && key.nameOf(Logical.index(stream, it.n).name) !in names }
         val gone =
             expired.map { key.nameOf(Logical.copy(stream, it.seq).name) }.toSet() +
                 (1..entry.seq).filter { it !in listed }.map { key.nameOf(Logical.copy(stream, it).name) } +
                 unindexed.map { key.nameOf(it.name) } +
-                (state.batches_from until opsNext).map { key.nameOf(Logical.ops(stream, it).name) }
+                (store.batchesFrom until opsNext).map { key.nameOf(Logical.ops(stream, it).name) }
         listing.filter { it.name in gone }.forEach { store.journal(it.id, it.name) }
         expired.forEach { store.forgetCopy(Logical.copy(stream, it.seq).name) }
-        user.batchesGoneBefore(opsNext)
+        store.batchesGoneBefore(opsNext)
     }
 
     fun read(logical: Logical): CopyFile? {
         val name = key.nameOf(logical.name)
         val fileId = store.fileNamed(name) ?: data.list().firstOrNull { it.name == name }?.id ?: return null
-        val (file, bytes) =
-            try {
-                val file = data.file(fileId) ?: return null
-                file to (data.read(fileId, FileKind.Copy.most)?.also { budget.record(it.size.toLong()) } ?: return null)
-            } catch (e: SourceException) {
-                if (e.error != SourceError.NotFound) throw e
-                return null
-            }
+        val file = data.file(fileId) ?: return null
+        val bytes = data.read(fileId, FileKind.Copy.most)?.also { budget.record(it.size.toLong()) } ?: return null
         return (
             key.read(
                 FileKind.Copy,
@@ -277,11 +263,7 @@ class CopySync(
 
     fun finishDeletes() {
         for ((fileId, _) in store.journaled()) {
-            try {
-                data.delete(fileId)
-            } catch (e: SourceException) {
-                if (e.error != SourceError.NotFound) throw e
-            }
+            data.delete(fileId)
             store.deleted(fileId)
         }
     }

@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.store
 
 import app.cash.sqldelight.Query
+import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.io.BlockFile
 import `in`.onpy.lightview.engine.io.writing
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
@@ -58,26 +59,26 @@ class KeptStore(private val database: KeptDatabase) {
     fun masterBytes(): Query<Long> = q.masterBytes()
 
     fun usage(keys: Collection<String>): KeptUsage =
-        keys.chunked(CHUNK).fold(KeptUsage(0, 0)) { total, chunk ->
+        keys.chunked(IN_CHUNK).fold(KeptUsage(0, 0)) { total, chunk ->
             val row = q.keptBytes(chunk).executeAsOne()
             KeptUsage(total.bytes + row.bytes, total.cost + row.cost)
         }
 
     fun masterUsage(keys: Collection<String>): KeptUsage =
-        keys.chunked(CHUNK).fold(KeptUsage(0, 0)) { total, chunk ->
+        keys.chunked(IN_CHUNK).fold(KeptUsage(0, 0)) { total, chunk ->
             val row = q.masterBytesOf(chunk).executeAsOne()
             KeptUsage(total.bytes + row.bytes, total.cost + row.cost)
         }
 
     /** On the user's word only. Rows go first, so a crash leaves only files no row names. */
     fun forget(keys: Collection<String>, masterFile: (String) -> File) {
-        keys.chunked(CHUNK).forEach { q.forgetContent(it) }
+        keys.chunked(IN_CHUNK).forEach { q.forgetContent(it) }
         keys.forEach { masterFile(it).delete() }
     }
 
     /** On the user's word only. */
     fun forgetMasters(keys: Collection<String>, masterFile: (String) -> File) {
-        keys.chunked(CHUNK).forEach { q.forgetMastersOf(it) }
+        keys.chunked(IN_CHUNK).forEach { q.forgetMastersOf(it) }
         keys.forEach { masterFile(it).delete() }
     }
 
@@ -92,7 +93,7 @@ class KeptStore(private val database: KeptDatabase) {
     fun backupBytes(): BackupBytes = q.backupBytes().executeAsOne().let { BackupBytes(it.details, it.previews) }
 
     fun madeMasters(ids: Collection<String>): Int =
-        ids.chunked(CHUNK).sumOf { q.madeMastersAmong(it).executeAsOne() }.toInt()
+        ids.chunked(IN_CHUNK).sumOf { q.madeMastersAmong(it).executeAsOne() }.toInt()
 
     fun madeMasterIds(): Set<String> = q.madeMasterIds().executeAsList().toSet()
 
@@ -135,13 +136,10 @@ class KeptStore(private val database: KeptDatabase) {
 
     fun restoredIds(): List<String> = q.restoredIds().executeAsList()
 
-    /** Restored data [ids] were taken by listed files: kept from now on like any other. */
-    fun settleRestored(ids: Collection<String>) = ids.chunked(CHUNK).forEach { q.forgetRestored(it) }
+    fun settleRestored(ids: Collection<String>) = ids.chunked(IN_CHUNK).forEach { q.forgetRestored(it) }
 
     companion object {
         const val BLOCK = BlockFile.BLOCK
-
-        private const val CHUNK = 500
     }
 }
 

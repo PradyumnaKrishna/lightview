@@ -15,7 +15,6 @@ import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
-import '../common_text.dart';
 import 'health_text.dart';
 
 /// Hidden files are counted, never named.
@@ -59,8 +58,6 @@ class ProblemGroupPage extends ConsumerWidget {
       ],
       body: AsyncBody(
         values: [files],
-        errorTitle: loadFailed,
-        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(problemsProvider(group)),
         builder: (context) {
           final list = files.requireValue;

@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.android.work
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -10,13 +9,11 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import `in`.onpy.lightview.engine.android.Notifications
+import `in`.onpy.lightview.engine.android.runAsync
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.pipeline.PipelineStatus
 import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.sync.IntentKind
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import java.text.NumberFormat
 
 /**
@@ -154,14 +151,11 @@ internal class WorkNotification(private val context: Context) {
     companion object {
         const val ID = Notifications.WORK
 
-        private const val CHANNEL = "lightview.work"
-
         private val open = LinkedHashSet<WorkNotification>()
         private var lastShown = 0L
 
         private var shown: PipelineStatus? = null
 
-        /** The tap and Pause intents, made with the channel on first use. */
         @Volatile private var intents: Pair<PendingIntent?, PendingIntent>? = null
 
         // Left by a process that died mid-run; nothing else would remove it until a later run ends.
@@ -177,7 +171,7 @@ internal class WorkNotification(private val context: Context) {
             val (open, pause) =
                 intents ?: synchronized(this) { intents ?: setUp(context.applicationContext).also { intents = it } }
             return Notification
-                .Builder(context.applicationContext, CHANNEL)
+                .Builder(context.applicationContext, Notifications.WORK_CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentIntent(open)
                 .setOngoing(true)
@@ -186,14 +180,8 @@ internal class WorkNotification(private val context: Context) {
         }
 
         private fun setUp(context: Context): Pair<PendingIntent?, PendingIntent> {
-            val manager = context.getSystemService(NotificationManager::class.java)
-            // Default importance for the status bar icon, but silent: it updates for hours.
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Library updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    setSound(null, null)
-                    enableVibration(false)
-                },
-            )
+            // A job or worker shows this as its foreground notification before anything is posted.
+            Notifications.createChannels(context)
             val pause =
                 PendingIntent.getBroadcast(
                     context,
@@ -220,15 +208,8 @@ object NotificationTap {
 // Off the main thread: building the engine opens the databases.
 class PauseDownloadsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val pending = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
-            try {
-                context.applicationContext.startedEngine().updateSettings {
-                    it.copy(downloadsPaused = true, pausedUntil = null)
-                }
-            } finally {
-                pending.finish()
-            }
+        runAsync {
+            context.startedEngine().updateSettings { it.copy(downloadsPaused = true, pausedUntil = null) }
         }
     }
 }

@@ -7,8 +7,7 @@ class SelectionSummary {
     required this.videos,
     required this.bytes,
     this.favorites = 0,
-    required this.first,
-    required this.last,
+    required this.days,
   });
 
   final int count;
@@ -19,7 +18,6 @@ class SelectionSummary {
   /// When all are, Favorite unfavorites.
   final int favorites;
 
-  /// The oldest and newest capture days, as wall-clock dates.
-  final DateTime first;
-  final DateTime last;
+  /// Wall-clock dates; null when the engine gave none.
+  final ({DateTime first, DateTime last})? days;
 }

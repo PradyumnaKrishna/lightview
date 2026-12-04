@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
-import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.library.LibraryStatus
 import `in`.onpy.lightview.engine.library.NetworkClass
 import `in`.onpy.lightview.engine.library.SyncState
@@ -20,15 +19,11 @@ import `in`.onpy.lightview.host.status.WaitReasonMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.map
 
-/** The library's state over contract v2, as the engine judges it. */
-internal class StatusHost(private val scope: CoroutineScope, private val engine: () -> LightViewEngine) :
-    StatusStreamHandler() {
+internal class StatusHost(scope: CoroutineScope, private val engine: EngineCalls) : StatusStreamHandler() {
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<StatusMessage>) =
-        streaming.start({
-            engine().libraryStatus().map { it.toMessage() }
-        }, sink::success) { sink.error("engine", it.message, null) }
+        streaming.start({ engine { libraryStatus().map { it.toMessage() } } }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }

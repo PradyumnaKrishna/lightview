@@ -54,7 +54,7 @@ fun fakeCatalog(
             fakePack(real.packFor(Component.People), baseUrl),
             fakePack(real.packs.single { it.id == FINDER_ADD_ON }, baseUrl),
             fakePack(real.packs.single { it.id == SECOND_COMPARER }, baseUrl),
-            fakePack(real.packFor(Component.PhotoSearch), baseUrl),
+            fakePack(ModelCatalog.PHOTO_SEARCH, baseUrl),
         )
     val people = packs.first()
     val finder = people.model(Role.FaceDetector)

@@ -14,6 +14,7 @@ import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import java.nio.ByteBuffer
 import java.time.Clock
@@ -381,11 +382,7 @@ class PreviewProcessorTest {
             val tuning = Tuning() // one processor for both, as in the engine
             val viewer =
                 Executors.newSingleThreadExecutor().submit<OpenedMaster> {
-                    pipeline.openPreview(
-                        "a.jpg",
-                        held,
-                        tuning,
-                    )
+                    runBlocking { pipeline.openPreview("a.jpg", held, tuning) }
                 }
             assertTrue(reading.await(5, TimeUnit.SECONDS))
 

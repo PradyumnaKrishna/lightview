@@ -153,8 +153,7 @@ class LibrarySync internal constructor(
             }
         }
 
-    /** The library's keys: the Keys stage's work. */
-    private val keyStage = Keys(recorded, user, known, device, clock, localKeys, intents)
+    private val keyStage = Keys(recorded, known, device, clock, localKeys, intents)
 
     /**
      * Asked at every step, and each verifies every epoch's signature, so it is memoised on the
@@ -522,7 +521,7 @@ class LibrarySync internal constructor(
                                 joining.signer,
                                 roster(joining),
                                 joining.head,
-                            ).run(stopped = { cancelledUpTo >= run || !keepGoing() })
+                            ).run(keepGoing = { cancelledUpTo < run && keepGoing() })
                                 .also { report = it }
                                 .let {
                                     it.stop
@@ -613,7 +612,7 @@ class LibrarySync internal constructor(
             override val id = stage
 
             override suspend fun pending(): Pipeline.Pending? {
-                if (user.syncState().stream.isEmpty() || stopped()) return null
+                if (known.stream().isEmpty() || stopped()) return null
                 val joining = joining() ?: return null
                 val contents = contentSync(joining)
                 val wanted = contents.wanted(previewsSince(), restoring(), kinds)
@@ -621,10 +620,10 @@ class LibrarySync internal constructor(
             }
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
-                copies(keepGoing) { library, contents, stopped ->
+                copies(keepGoing) { library, contents, keepCopying ->
                     // Counted by what is wanted: a preview merged into kept content restores no content.
                     val wanted = contents.wanted(previewsSince(), restoring()).size
-                    contents.fetch(previewsSince(), restoring(), kinds, stopped).also {
+                    contents.fetch(previewsSince(), restoring(), kinds, keepCopying).also {
                         restoreFetched(contents)
                         fetchEnded(library, contents, fetched = wanted > 0)
                     }
@@ -710,7 +709,7 @@ class LibrarySync internal constructor(
     }
 
     fun covered(): Set<String> {
-        if (user.syncState().stream.isEmpty()) return emptySet()
+        if (known.stream().isEmpty()) return emptySet()
         return joining()?.let { contentSync(it).covered() }.orEmpty()
     }
 
@@ -719,7 +718,7 @@ class LibrarySync internal constructor(
      * content. An ask Drive couldn't answer counts.
      */
     fun freshen(): Boolean {
-        if (joining() == null || user.syncState().stream.isEmpty() || stopped()) return false
+        if (joining() == null || known.stream().isEmpty() || stopped()) return false
         if (PackView.fresh(state.value.lastSynced, requests.get().choicesAt, clock.instant())) return false
         askChoices(Duration.ZERO)
         return true
@@ -731,7 +730,7 @@ class LibrarySync internal constructor(
 
             override suspend fun pending(): Pipeline.Pending? {
                 val level = settings().syncBackup
-                if (level == BackupLevel.Data || user.syncState().stream.isEmpty() || stopped()) return null
+                if (level == BackupLevel.Data || known.stream().isEmpty() || stopped()) return null
                 val joining = joining() ?: return null
                 return contentSync(joining).toUpload(level).takeIf { it > 0 }?.let { Pipeline.Pending(it) }
             }
@@ -739,12 +738,12 @@ class LibrarySync internal constructor(
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 // Packing by an old view may send what another device just sent.
                 if (freshen()) return Pipeline.Slice.More
-                return copies(keepGoing) { library, contents, stopped ->
+                return copies(keepGoing) { library, contents, keepCopying ->
                     val level = settings().syncBackup
                     if (level == BackupLevel.Data) {
                         ContentSync.Report()
                     } else {
-                        contents.upload(level, stopped).also {
+                        contents.upload(level, keepCopying).also {
                             if (it.sent > 0 && !it.stopped && contents.toUpload(level) == 0) {
                                 milestones.reached(library, Milestone.BackedUp)
                             }
@@ -758,7 +757,6 @@ class LibrarySync internal constructor(
         ContentSync(
             appData,
             joining.key,
-            user,
             known,
             backup,
             budget(),
@@ -790,7 +788,7 @@ class LibrarySync internal constructor(
             override val id = StageId.Copy
 
             override suspend fun pending(): Pipeline.Pending? {
-                if (user.syncState().stream.isEmpty() || stopped()) return null
+                if (known.stream().isEmpty() || stopped()) return null
                 val joining = joining() ?: return null
                 val due = copySync(joining).due(settings().backupEvery, requests.get().backupNow)
                 return Pipeline.Pending(null).takeIf { due || known.journaled().isNotEmpty() }
@@ -841,7 +839,7 @@ class LibrarySync internal constructor(
     }
 
     fun copies(): List<SyncCopy> {
-        val own = user.syncState().stream
+        val own = known.stream()
         return known
             .peers()
             .flatMap { peer ->
@@ -863,7 +861,7 @@ class LibrarySync internal constructor(
 
     private suspend fun copies(
         keepGoing: () -> Boolean,
-        copy: (library: String, ContentSync, stopped: () -> Boolean) -> ContentSync.Report,
+        copy: (library: String, ContentSync, keepGoing: () -> Boolean) -> ContentSync.Report,
     ): Pipeline.Slice =
         running.withLock {
             val joining = joining() ?: return@withLock Pipeline.Slice.Done
@@ -871,7 +869,7 @@ class LibrarySync internal constructor(
             var report: ContentSync.Report? = null
             val problem =
                 try {
-                    copy(joining.key.libraryId, contentSync(joining)) { cancelledUpTo >= run || !keepGoing() }
+                    copy(joining.key.libraryId, contentSync(joining)) { cancelledUpTo < run && keepGoing() }
                         .also { report = it }
                         .let { problemOf(0, it.damaged) }
                 } catch (e: SourceException) {
@@ -902,7 +900,7 @@ class LibrarySync internal constructor(
     suspend fun devices(): Devices =
         withContext(Dispatchers.IO) {
             if (joining() == null) return@withContext Devices.NeedsKey
-            val own = user.syncState().stream
+            val own = known.stream()
             val now = clock.instant()
             Devices.Listed(
                 known
@@ -926,7 +924,7 @@ class LibrarySync internal constructor(
     suspend fun removeDevice(stream: String): RemoveDevice =
         withContext(Dispatchers.IO) {
             joining() ?: return@withContext RemoveDevice.NotJoined
-            if (stream == user.syncState().stream) return@withContext RemoveDevice.ThisDevice
+            if (stream == known.stream()) return@withContext RemoveDevice.ThisDevice
             // The removed device holds the recovery key too: a new one, drawn here, goes with the new key.
             val drawn =
                 withContext(Dispatchers.Default) {
@@ -949,13 +947,13 @@ class LibrarySync internal constructor(
     private fun load() =
         SyncStatus(
             on = store.load() != null,
-            lastSynced = user.lastSynced,
+            lastSynced = known.lastSynced,
             problem = known.stop,
             keyReplaced = keys.replaced(),
         )
 
     private fun save() {
-        user.lastSynced = state.value.lastSynced
+        known.lastSynced = state.value.lastSynced
     }
 
     private companion object {

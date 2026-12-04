@@ -7,6 +7,7 @@ import '../domain/models/health.dart';
 import '../domain/models/scope.dart';
 import '../domain/models/smart_features.dart';
 
+/// `…Pattern` is relative to its parent route when nested.
 abstract final class Routes {
   static const photos = '/photos';
   static const library = '/library';
@@ -14,60 +15,80 @@ abstract final class Routes {
   static const search = '/search';
   static const activity = '/activity';
   static const cloudFolders = '/cloud-folders';
-  static const addFolder = '/cloud-folders/add';
+  static const addFolderPattern = 'add';
+  static const addFolder = '$cloudFolders/$addFolderPattern';
 
   static const firstRun = '/first-run';
 
-  /// Library folder [id]'s page: its subfolders, This folder, its own photos.
-  static String cloudFolder(int id) => '/cloud-folders/folder/$id';
+  static String cloudFolder(int id) => '$cloudFolders/folder/$id';
+  static const cloudFolderPattern = 'folder/:id';
 
   static String cloudSubfolder(int id, String path) =>
-      Uri(path: '/cloud-folders/folder/$id/sub', queryParameters: {'path': path}).toString();
+      Uri(path: '${cloudFolder(id)}/$cloudSubfolderPattern', queryParameters: {'path': path}).toString();
+  static const cloudSubfolderPattern = 'sub';
 
   static String reconnectFolder(int id, String name) =>
-      Uri(path: '/cloud-folders/reconnect/$id', queryParameters: {'name': name}).toString();
+      Uri(path: '$cloudFolders/reconnect/$id', queryParameters: {'name': name}).toString();
+  static const reconnectFolderPattern = 'reconnect/:id';
+
   static const health = '/health';
-  static const healthChecks = '/health/checks';
-  static String healthGroup(ProblemGroup group) => '/health/${group.name}';
+  static const healthChecksPattern = 'checks';
+  static const healthChecks = '$health/$healthChecksPattern';
+  static String healthGroup(ProblemGroup group) => '$health/${group.name}';
+  static const healthGroupPattern = ':group';
 
   static String gone({int? folderId}) =>
-      Uri(path: '/health/gone', queryParameters: {'folder': ?folderId?.toString()}).toString();
+      Uri(path: '$health/$gonePattern', queryParameters: {'folder': ?folderId?.toString()}).toString();
+  static const gonePattern = 'gone';
+
   static const settings = '/settings';
-  static const settingsBackup = '/settings/backup';
-  static const settingsData = '/settings/data';
-  static const settingsDevices = '/settings/devices';
-  static const settingsStorage = '/settings/storage';
-  static const settingsAbout = '/settings/about';
-  static const settingsSmartFeatures = '/settings/smart-features';
-  static String smartFeature(Feature feature) => '/settings/smart-features/${feature.name}';
+  static const settingsBackupPattern = 'backup';
+  static const settingsBackup = '$settings/$settingsBackupPattern';
+  static const settingsDataPattern = 'data';
+  static const settingsData = '$settings/$settingsDataPattern';
+  static const settingsDevicesPattern = 'devices';
+  static const settingsDevices = '$settings/$settingsDevicesPattern';
+  static const settingsStoragePattern = 'storage';
+  static const settingsStorage = '$settings/$settingsStoragePattern';
+  static const settingsAboutPattern = 'about';
+  static const settingsAbout = '$settings/$settingsAboutPattern';
+  static const settingsSmartFeaturesPattern = 'smart-features';
+  static const settingsSmartFeatures = '$settings/$settingsSmartFeaturesPattern';
+  static String smartFeature(Feature feature) => '$settingsSmartFeatures/${feature.name}';
+  static const smartFeaturePattern = ':feature';
 
   /// A person's ID can be a group's, `group:…`, which changes when the user changes the group.
   static const people = '/people';
-  static const hidePeople = '/people/hide';
+  static const hidePeoplePattern = 'hide';
+  static const hidePeople = '$people/$hidePeoplePattern';
 
-  /// Every group nobody named, from 2 photos: People's Show all.
-  static const allPeople = '/people/all';
+  static const allPeoplePattern = 'all';
+  static const allPeople = '$people/$allPeoplePattern';
 
-  /// Merged people go into the first picked.
-  static const mergePeople = '/people/merge';
+  /// Merged people go into the first picked; [mergeWith] into that person.
+  static const mergePattern = 'merge';
+  static const mergePeople = '$people/$mergePattern';
   static String person(String id) => '/person/${Uri.encodeComponent(id)}';
-  static String mergeWith(String id) => '${person(id)}/merge';
+  static const personPattern = '/person/:id';
+  static String mergeWith(String id) => '${person(id)}/$mergePattern';
 
-  static const reviewAll = '/people/review';
-  static String reviewPerson(String id) => '${person(id)}/review';
-  static String personCover(String id) => '${person(id)}/cover';
+  static const reviewPattern = 'review';
+  static const reviewAll = '$people/$reviewPattern';
+  static String reviewPerson(String id) => '${person(id)}/$reviewPattern';
+  static const personCoverPattern = 'cover';
+  static String personCover(String id) => '${person(id)}/$personCoverPattern';
 
   static const favorites = '/favorites';
   static const archive = '/archive';
   static const hidden = '/hidden';
   static const albums = '/albums';
-  static const albumPath = '/albums/:id';
-  static String album(String id) => '/albums/${Uri.encodeComponent(id)}';
+  static String album(String id) => '$albums/${Uri.encodeComponent(id)}';
+  static const albumPattern = '$albums/:id';
 
-  /// The viewer over `scope`'s list, on item `id`; `at` is where that list had it.
-  static const viewer = '/view/:id';
+  /// `at` is where that list had item `id`.
   static String viewerOf(String id, int at, Scope scope) =>
-      '/view/${Uri.encodeComponent(id)}?at=$at&scope=${Uri.encodeComponent(encodeScope(scope))}';
+      '${viewerOfItem(id)}?at=$at&scope=${Uri.encodeComponent(encodeScope(scope))}';
+  static const viewerPattern = '/view/:id';
 
   static String viewerOfItem(String id) => '/view/${Uri.encodeComponent(id)}';
 

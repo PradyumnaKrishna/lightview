@@ -24,7 +24,6 @@ class MediaTile extends StatelessWidget {
     this.onLongPress,
   });
 
-  /// What a screen reader says, such as "Photo, 31 October 2026, 09:14".
   final String label;
   final ImageProvider? image;
 

@@ -2,10 +2,10 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.backup.Passphrase
+import `in`.onpy.lightview.engine.io.parsedOrNull
 import `in`.onpy.lightview.engine.user.ClockTime
 import `in`.onpy.lightview.engine.user.db.Sync_intent
 import `in`.onpy.lightview.engine.user.db.UserDatabase
-import org.json.JSONException
 import org.json.JSONObject
 import java.time.Clock
 import java.time.Duration
@@ -240,12 +240,8 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
 
     private fun secretOf(name: String): NewPassphrase? =
         secrets.load(name)?.let {
-            try {
+            parsedOrNull {
                 NewPassphrase.fromJson(JSONObject(it))
-            } catch (_: JSONException) {
-                null
-            } catch (_: IllegalArgumentException) {
-                null
             }
         }
 

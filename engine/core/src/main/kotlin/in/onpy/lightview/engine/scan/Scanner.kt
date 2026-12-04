@@ -31,10 +31,11 @@ import kotlin.coroutines.cancellation.CancellationException
  * Brings the catalog in line with one source by mark and sweep. A walk lists one folder per
  * transaction and keeps its frontier in `walk_dir`, so a stopped or killed walk resumes.
  *
- * A walk lists one folder per transaction and keeps its frontier in `walk_dir`, so a
- * walk stopped by [scan]'s `shouldContinue`, cancelled, or killed with its process
- * resumes at its next folder on the next [scan], across as many passes as it needs.
- * Every file seen is stamped with the walk's generation (its run ID).
+ * Only a walk that listed every folder may treat unseen files as moved or missing: absence
+ * from a partial listing proves nothing. Missing files are hidden, never deleted, so user data
+ * survives until they return. The sweep is guarded twice: one larger than [sweepGuard] waits
+ * for the user, since an empty or truncated listing reported as success looks exactly like
+ * that; a smaller one hides only files the source confirms gone ([MediaSource.probe]).
  *
  * A [ChangeFeed] shows changes between walks but never hides a file; only a walk does.
  *
@@ -65,7 +66,7 @@ class Scanner(
         val last = db.scanRunQueries.latest(sourceId).executeAsOneOrNull() ?: return true
         if (db.librarySourceQueries.exclusionsUnplaced(sourceId).executeAsOne()) return true
         val now = clock.millis()
-        val status = ScanStatus.fromDb(last.status)
+        val status = last.status
         if (status == ScanStatus.Running) return true
         if (freshSince != null && (status != ScanStatus.Complete || last.started_at < freshSince)) return true
         val due =
@@ -99,34 +100,24 @@ class Scanner(
     }
 
     /**
-     * Walks [source], registered as library source [sourceId]: resumes its walk in
-     * progress, or starts one. Lists folders until the walk ends, [shouldContinue]
-     * returns false, or the source stops answering.
-     *
-     * @return the walk's state: [ScanStatus.Running] when it stopped part-way (its
-     *   `cause` says why when it waits for its source), otherwise how it ended. An
-     *   unexpected failure is recorded and returned as [ScanStatus.Failed]; work
-     *   already committed stands.
+     * @return [ScanStatus.Running] when the walk stopped part-way; an unexpected failure is
+     *   returned as [ScanStatus.Failed], and work already committed stands.
      * @throws CancellationException with the walk left to resume.
      */
-    suspend fun scan(
-        sourceId: Long,
-        source: MediaSource,
-        shouldContinue: suspend () -> Boolean = { true },
-    ): ScanReport {
+    suspend fun scan(sourceId: Long, source: MediaSource, keepGoing: suspend () -> Boolean = { true }): ScanReport {
         val resumes =
             db.scanRunQueries.running(sourceId).executeAsOneOrNull()?.let {
                 it.started_at >= clock.millis() - maxWalkAge.toMillis()
             } == true
         val runId = resumeOrStart(sourceId, source.root, if (resumes) null else cursorBefore(sourceId, source))
         return try {
-            walk(sourceId, runId, source, shouldContinue) ?: finishWalk(sourceId, runId, source, shouldContinue)
+            walk(sourceId, runId, source, keepGoing) ?: finishWalk(sourceId, runId, source, keepGoing)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             val error = "${e.javaClass.simpleName}: ${e.message}".take(500)
             db.transaction {
-                db.scanRunQueries.finish(ScanStatus.Failed.dbValue, clock.millis(), error, null, runId)
+                db.scanRunQueries.finish(ScanStatus.Failed, clock.millis(), error, null, runId)
                 db.walkQueries.finished(runId)
             }
             report(runId, failedDirs = emptyList())
@@ -172,7 +163,7 @@ class Scanner(
         sourceId: Long,
         runId: Long,
         source: MediaSource,
-        shouldContinue: suspend () -> Boolean,
+        keepGoing: suspend () -> Boolean,
     ): ScanReport? {
         // A file taken over by a new locator leaves it: its old locator listed later is another file.
         val known =
@@ -184,7 +175,7 @@ class Scanner(
         val recorded = HashSet<String>()
         while (true) {
             currentCoroutineContext().ensureActive()
-            if (!shouldContinue()) return report(runId, failedDirs = emptyList())
+            if (!keepGoing()) return report(runId, failedDirs = emptyList())
             val next = db.walkQueries.nextPending(runId).executeAsOneOrNull()
             if (next == null) {
                 if (db.walkQueries.retryFailed(runId).value == 0L) return null
@@ -284,18 +275,12 @@ class Scanner(
         }
     }
 
-    /**
-     * Ends a walk with no folder left. When every folder listed, relinks moves, then
-     * sweeps or holds the sweep; then records the outcome.
-     *
-     * If [shouldContinue] stops it while probing, the walk stays running and the next
-     * [scan] finishes it again: moves already relinked stay relinked, and probing restarts.
-     */
+    /** If [keepGoing] stops it while probing, the walk stays running and the next [scan] finishes it. */
     private suspend fun finishWalk(
         sourceId: Long,
         runId: Long,
         source: MediaSource,
-        shouldContinue: suspend () -> Boolean,
+        keepGoing: suspend () -> Boolean,
     ): ScanReport {
         val failed = db.walkQueries.failed(runId).executeAsList()
         val complete = failed.isEmpty() && db.walkQueries.doneCount(runId).executeAsOne() > 0
@@ -304,7 +289,7 @@ class Scanner(
                 retireStaleTwins(sourceId)
                 createAssets(sourceId)
                 db.scanRunQueries.finish(
-                    status = ScanStatus.Incomplete.dbValue,
+                    status = ScanStatus.Incomplete,
                     finishedAt = clock.millis(),
                     error = "${failed.size} folder(s) unreadable",
                     cause = failed.firstOrNull()?.error,
@@ -325,7 +310,7 @@ class Scanner(
         // A held sweep is not probed: hundreds of probes would only precede the user's
         // decision, and applying it needs none.
         if (!held &&
-            !confirmGone(runId, source, candidates, shouldContinue)
+            !confirmGone(runId, source, candidates, keepGoing)
         ) {
             return report(runId, failedDirs = emptyList())
         }
@@ -335,7 +320,7 @@ class Scanner(
             retireStaleTwins(sourceId)
             createAssets(sourceId)
             db.scanRunQueries.finish(
-                ScanStatus.Complete.dbValue,
+                ScanStatus.Complete,
                 clock.millis(),
                 error = null,
                 cause = null,
@@ -464,17 +449,17 @@ class Scanner(
      * again each time, a large sweep over a slow source might never finish. Stops at the first
      * probe the source cannot answer, since the rest would fail alike.
      *
-     * @return false when [shouldContinue] stopped it before every candidate was asked.
+     * @return false when [keepGoing] stopped it before every candidate was asked.
      */
     private suspend fun confirmGone(
         runId: Long,
         source: MediaSource,
         candidates: List<SweepCandidates>,
-        shouldContinue: suspend () -> Boolean,
+        keepGoing: suspend () -> Boolean,
     ): Boolean {
         for (candidate in candidates) {
             currentCoroutineContext().ensureActive()
-            if (!shouldContinue()) return false
+            if (!keepGoing()) return false
             when (withContext(Dispatchers.IO) { source.probe(candidate.locator) }) {
                 Presence.Gone -> {
                     db.transaction {
@@ -537,7 +522,7 @@ class Scanner(
         val run = db.scanRunQueries.byId(runId).executeAsOne()
         return ScanReport(
             runId = runId,
-            status = ScanStatus.fromDb(run.status),
+            status = run.status,
             seen = run.seen,
             added = run.added,
             changed = run.changed,
@@ -576,7 +561,7 @@ class Scanner(
         val samePlace =
             if (unique) {
                 db.sourceObjectQueries
-                    .samePlaceCandidates(sourceId, entry.parentPath, entry.name, kind.dbValue, entry.size, runId)
+                    .samePlaceCandidates(sourceId, entry.parentPath, entry.name, kind, entry.size, runId)
                     .executeAsList()
                     .singleOrNull()
                     ?.let { Taken(it.id, it.locator, it.missing_since) }
@@ -586,7 +571,7 @@ class Scanner(
         val sameTimes =
             if (samePlace == null && relocating) {
                 db.sourceObjectQueries
-                    .relocationCandidates(sourceId, kind.dbValue, entry.size, modifiedAt, runId)
+                    .relocationCandidates(sourceId, kind, entry.size, modifiedAt, runId)
                     .executeAsList()
                     .singleOrNull()
                     ?.let { Taken(it.id, it.locator, it.missing_since) }
@@ -638,7 +623,7 @@ class Scanner(
                     locator = entry.locator,
                     name = entry.name,
                     parent_path = entry.parentPath,
-                    kind = kind.dbValue,
+                    kind = kind,
                     size = entry.size,
                     modified_at = modifiedAt,
                     scan = runId,
@@ -763,9 +748,4 @@ enum class ScanStatus(val dbValue: String) {
     Incomplete("incomplete"),
     Failed("failed"),
     Interrupted("interrupted"),
-    ;
-
-    companion object {
-        fun fromDb(value: String): ScanStatus = entries.first { it.dbValue == value }
-    }
 }

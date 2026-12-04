@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v4: People. Regenerate: dart run pigeon --input pigeons/people.dart
+// Regenerate: dart run pigeon --input pigeons/people.dart
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(

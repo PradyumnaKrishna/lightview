@@ -1,13 +1,14 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- A media file as last listed by the source. Rewritten by every scan; holds no
--- user data, so scans may freely update or delete rows here.
+import in.onpy.lightview.engine.source.MediaKind;
+
+-- Holds no user data, so scans may freely update or delete rows here.
 CREATE TABLE source_object (
     id INTEGER PRIMARY KEY,
     source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
     locator TEXT NOT NULL,
     name TEXT NOT NULL,
     parent_path TEXT NOT NULL,
-    kind TEXT NOT NULL,              -- 'image' | 'video'
+    kind TEXT AS MediaKind NOT NULL,              -- 'image' | 'video'
     size INTEGER NOT NULL,
     modified_at INTEGER NOT NULL,    -- epoch millis
     first_seen_scan INTEGER NOT NULL,

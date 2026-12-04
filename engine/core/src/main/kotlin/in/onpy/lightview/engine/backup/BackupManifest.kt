@@ -2,11 +2,11 @@
 package `in`.onpy.lightview.engine.backup
 
 import `in`.onpy.lightview.engine.io.DocumentVersion
+import `in`.onpy.lightview.engine.io.objects
+import `in`.onpy.lightview.engine.io.parsedOrNull
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
-import java.time.format.DateTimeParseException
 import java.util.UUID
 
 /** How much a backup holds; each level holds the one before it. */
@@ -96,12 +96,9 @@ data class BackupManifest(
             bytes: Long,
         ) = BackupManifest(UUID.randomUUID().toString(), createdAt, appVersion, device, level, folders, counts, bytes)
 
-        /**
-         * Reads a manifest and checks by its versions that this app can restore the backup,
-         * reading versions [oldest] to [VERSION]. Fields this app doesn't know are ignored.
-         */
-        fun decode(text: String, oldest: Int = VERSION): Decoded {
-            try {
+        /** Unknown fields are ignored, so newer writers stay readable within [READ_VERSION]. */
+        fun decode(text: String, oldest: Int = VERSION): Decoded =
+            parsedOrNull {
                 val root = JSONObject(text)
                 if (root.optString("format") != FORMAT) return Decoded.Invalid(BackupRefusal.NotABackup)
                 when (DocumentVersion.of(root, VERSION, oldest)) {
@@ -115,7 +112,7 @@ data class BackupManifest(
                 val writer = root.optJSONObject("writer") ?: JSONObject()
                 val counts = root.optJSONObject("counts") ?: JSONObject()
                 val folders = root.optJSONArray("folders") ?: JSONArray()
-                return Decoded.Valid(
+                Decoded.Valid(
                     BackupManifest(
                         id = root.getString("id"),
                         createdAt = Instant.parse(root.getString("createdAt")),
@@ -123,8 +120,7 @@ data class BackupManifest(
                         device = writer.optString("device"),
                         level = level,
                         folders =
-                            (0 until folders.length()).map {
-                                val f = folders.getJSONObject(it)
+                            folders.objects().map { f ->
                                 BackupFolder(
                                     source = f.getString("source"),
                                     crypt = f.optBoolean("crypt"),
@@ -142,11 +138,6 @@ data class BackupManifest(
                         bytes = root.optLong("bytes"),
                     ),
                 )
-            } catch (_: JSONException) {
-                return Decoded.Invalid(BackupRefusal.Damaged)
-            } catch (_: DateTimeParseException) {
-                return Decoded.Invalid(BackupRefusal.Damaged)
-            }
-        }
+            } ?: Decoded.Invalid(BackupRefusal.Damaged)
     }
 }

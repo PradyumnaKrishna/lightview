@@ -1,22 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../domain/library_index.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/scope.dart';
 import '../../providers/engine_providers.dart';
-import '../../providers/selection_provider.dart';
-import '../../routing/routes.dart';
-import '../../ui/components/media_tile.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../viewer/viewer_page.dart';
+import 'item_tile.dart';
 import 'timeline_layout.dart';
-import 'timeline_moving.dart';
 import 'timeline_scrubber.dart';
-import 'timeline_text.dart';
 import 'timeline_thumbnails.dart';
 
 class TimelineRow extends StatelessWidget {
@@ -114,18 +108,12 @@ class _TileRow extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Not selecting, a row rebuilds only when selecting starts; while it is, on every change.
-    final selecting = ref.watch(selectionProvider(scope).select((s) => s.isNotEmpty));
-    final selection = selecting ? ref.watch(selectionProvider(scope)) : const <String>{};
-    final moving = TimelineMoving.of(context);
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
     final tiles = <Widget>[];
     // A row is within one segment, so its items walk forward through a few days at most.
     var (day, index) = layout.locate(first);
     DayChunk? chunk;
     Map<DateTime, List<MediaItem>>? loaded;
     for (var i = 0; i < count; i++, index++) {
-      final number = first + i;
       while (index >= layout.days[day].count) {
         day++;
         index = 0;
@@ -150,39 +138,13 @@ class _TileRow extends ConsumerWidget {
               : _FadeIn(
                   key: ValueKey(item.id),
                   fresh: arrivals.take(chunk!, item.id),
-                  child: Semantics(
-                    // A screen reader's long press starts selecting, as a finger's does.
-                    onLongPress: () => ref.read(selectionProvider(scope).notifier).toggle(item.id),
-                    child: QueuedThumbnail(
-                      queue: thumbnails,
-                      order: number,
-                      image: tileThumbnail(item, layout.tileExtent, pixelRatio),
-                      builder: (context, image, waiting) => MediaTile(
-                        image: image,
-                        waiting: waiting,
-                        badges: !moving,
-                        label: tileLabel(video: item.kind == MediaKind.video, at: item.capturedAt, thisYear: thisYear),
-                        video: item.kind == MediaKind.video,
-                        // A length not read yet (0) shows nothing rather than "0:00".
-                        duration: switch (item.duration) {
-                          final d? when d > Duration.zero => tileDuration(d),
-                          _ => null,
-                        },
-                        // A Live Photo's video is its own item, so only the still is badged.
-                        badge: item.isMotionPhoto
-                            ? Icons.motion_photos_on_outlined
-                            : item.isLivePhoto && item.kind != MediaKind.video
-                            ? Icons.motion_photos_auto_outlined
-                            : null,
-                        favorite: item.isFavorite,
-                        selecting: selecting,
-                        selected: selection.contains(item.id),
-                        heroTag: ViewerPage.heroTag(item.id),
-                        onTap: selecting
-                            ? () => ref.read(selectionProvider(scope).notifier).toggle(item.id)
-                            : () => context.push(Routes.viewerOf(item.id, number, scope)),
-                      ),
-                    ),
+                  child: ItemTile(
+                    scope: scope,
+                    item: item,
+                    number: first + i,
+                    extent: layout.tileExtent,
+                    thumbnails: thumbnails,
+                    thisYear: thisYear,
                   ),
                 ),
         ),

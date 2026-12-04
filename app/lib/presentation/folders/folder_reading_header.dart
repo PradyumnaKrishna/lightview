@@ -19,16 +19,12 @@ import '../ask_mobile_data.dart';
 import '../common_text.dart';
 import '../settings/settings_text.dart';
 
-/// How the library's reading of Drive goes, in one row from the status stream: a small
-/// state icon, the state and the last check, **Check now**, and **Activity**. The state
-/// reads in the danger colour when the user must act (signed out, storage low).
 class FolderReadingHeader extends ConsumerWidget {
-  const FolderReadingHeader({super.key, required this.status});
-
-  final LibraryStatus status;
+  const FolderReadingHeader({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final status = ref.watch(statusProvider).requireValue;
     final palette = context.palette;
     final checking = status.state == SyncState.checking;
     final busy = checking || status.state == SyncState.readingDetails || status.state == SyncState.downloadingPreviews;

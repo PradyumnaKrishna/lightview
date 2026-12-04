@@ -11,31 +11,39 @@ Future<bool> confirm(
   String? message,
   required String action,
   bool destructive = false,
-}) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: message == null ? null : Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-          ),
-          FilledButton(
-            style: destructive
-                ? FilledButton.styleFrom(
-                    backgroundColor: context.palette.danger,
-                    foregroundColor: Theme.of(context).colorScheme.onError,
-                  )
-                : null,
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
-          ),
-        ],
+}) async => await askEither(context, title: title, message: message, action: action, destructive: destructive) ?? false;
+
+/// Null when dismissed, unlike [confirm]: for a question whose two answers both go on.
+Future<bool?> askEither(
+  BuildContext context, {
+  required String title,
+  String? message,
+  required String action,
+  String? cancelLabel,
+  bool destructive = false,
+}) => showDialog<bool>(
+  context: context,
+  builder: (context) => AlertDialog(
+    title: Text(title),
+    content: message == null ? null : Text(message),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context, false),
+        child: Text(cancelLabel ?? MaterialLocalizations.of(context).cancelButtonLabel),
       ),
-    ) ??
-    false;
+      FilledButton(
+        style: destructive
+            ? FilledButton.styleFrom(
+                backgroundColor: context.palette.danger,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              )
+            : null,
+        onPressed: () => Navigator.pop(context, true),
+        child: Text(action),
+      ),
+    ],
+  ),
+);
 
 Future<void> tell(BuildContext context, {required String title, required String message}) => showDialog<void>(
   context: context,

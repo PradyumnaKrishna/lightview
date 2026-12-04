@@ -4,7 +4,6 @@ import '../../domain/models/mark.dart';
 import 'clients.dart';
 import 'pigeon/choices.g.dart' as pigeon;
 
-/// The user's albums over contract v2.
 class PigeonChoices implements ChoicesClient {
   PigeonChoices([pigeon.ChoicesApi? api]) : _choices = api ?? pigeon.ChoicesApi();
 

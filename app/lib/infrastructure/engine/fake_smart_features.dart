@@ -4,9 +4,6 @@ import 'dart:async';
 import '../../domain/models/smart_features.dart';
 import 'clients.dart';
 
-/// Smart features for tests and `ENGINE=fake`: both features Off, People needing its
-/// licence accepted, downloads moving in [steps] of [stepTime] each. Most accurate is offered
-/// unless [offered] is false; once its download ends, People stays switching with faces left.
 class FakeSmartFeatures implements SmartFeaturesClient {
   FakeSmartFeatures({this.steps = 5, this.stepTime = const Duration(milliseconds: 300), this.offered = true});
 
@@ -33,7 +30,7 @@ class FakeSmartFeatures implements SmartFeaturesClient {
   ModeChange? _modeChange;
   var _modeCancelled = false;
 
-  List<SmartFeature> get now => [for (final f in Feature.values) _feature(f)];
+  List<SmartFeature> get now => [_feature(Feature.people)];
 
   bool get peopleOn => _states[Feature.people] is FeatureOn;
 
@@ -184,7 +181,6 @@ const _addOnBytes = {Feature.people: 3051684};
 const _accurateBytes = 176100000;
 const _accurateInstalledBytes = 181400000;
 
-/// The engine's estimate for a library of about 15,700 photos.
 const _accurateSeconds = 40000;
 
 const _licences = {

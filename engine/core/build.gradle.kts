@@ -83,6 +83,8 @@ tasks.test {
     // The bundled place table, so fixture dates get time zones from their positions.
     systemProperty("lightview.places", rootProject.file("engine/android/src/main/assets/places.tsv.gzip").absolutePath)
     inputs.file(rootProject.file(".cache/fixtures/ground-truth.json")).optional().withPropertyName("groundTruth")
+    // The simulation tests run 20 seeds each; -Pseeds=200 runs more.
+    providers.gradleProperty("seeds").orNull?.let { systemProperty("lightview.seeds", it) }
     // SyncArchitectureTest reads the Android engine's sources too.
     inputs.dir(rootProject.file("engine/android/src/main/kotlin")).withPropertyName("androidSources")
 }

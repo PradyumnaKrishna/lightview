@@ -11,7 +11,6 @@ import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport.Companion.time
 import `in`.onpy.lightview.engine.library.CheckFacts
 import `in`.onpy.lightview.engine.library.Health
 import `in`.onpy.lightview.engine.sync.SyncStore
-import `in`.onpy.lightview.engine.user.UserData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Duration
@@ -27,7 +26,6 @@ internal suspend fun diagnosticsReport(
     storage: StorageUse,
     previewsSince: Long,
     syncStore: SyncStore,
-    userData: UserData,
     now: Instant,
 ): String {
     val checks = health.checks()
@@ -58,7 +56,7 @@ internal suspend fun diagnosticsReport(
                     "Original cache: ${bytes(settings.originalCacheBytes)}",
                 ),
             ).catalog(db, previewsSince)
-            .sync(syncStore, userData)
+            .sync(syncStore)
             .section(
                 "Storage",
                 listOf(

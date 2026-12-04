@@ -88,8 +88,8 @@ SELECT last_insert_rowid();
 hasDoneAnalysis:
 SELECT count(*) > 0 FROM analysis WHERE content_key = ? AND pass = ? AND outcome = 'done';
 
-foundOf:
-SELECT found FROM analysis WHERE content_key = ? AND pass = ?;
+foundAmong:
+SELECT content_key, pass, found FROM analysis WHERE content_key IN ?;
 
 dropAnalysis:
 DELETE FROM analysis WHERE content_key = ? AND pass = ?;
@@ -106,8 +106,8 @@ DELETE FROM face_near WHERE face_id = ?;
 dropFaceVector:
 DELETE FROM face_vector WHERE face_id = ? AND comparer = ?;
 
-comparersOf:
-SELECT comparer FROM face_vector WHERE face_id = :id UNION SELECT comparer FROM face_near WHERE face_id = :id;
+comparersOfFaces:
+SELECT comparer FROM face_vector WHERE face_id IN :ids UNION SELECT comparer FROM face_near WHERE face_id IN :ids;
 
 putFaceVector:
 INSERT OR REPLACE INTO face_vector(face_id, comparer, vector, scale, norm) VALUES (?, ?, ?, ?, ?);
@@ -207,6 +207,9 @@ SELECT id, x0, y0, x1, y1 FROM face WHERE content_key = ?;
 
 pointsOf:
 SELECT id, keypoints FROM face WHERE content_key = ? ORDER BY id;
+
+pointsAmong:
+SELECT content_key, id, keypoints FROM face WHERE content_key IN ?;
 
 imageVectorOf:
 SELECT vector, scale FROM image_vector WHERE content_key = ?;

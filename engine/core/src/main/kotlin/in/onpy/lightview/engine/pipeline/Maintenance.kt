@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.pipeline
 
+import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.RepairTargets
 import `in`.onpy.lightview.engine.io.BlockFile
@@ -116,7 +117,7 @@ class Maintenance(
                 // A photo is read whole; a video as far as its frame, usually its start.
                 downloadBytes =
                     items.sumOf {
-                        if (MediaKind.fromDb(it.kind) == MediaKind.Video) {
+                        if (it.kind == MediaKind.Video) {
                             minOf(it.size, PreviewProcessor.VIDEO_RESERVATION_BYTES)
                         } else {
                             it.size
@@ -145,8 +146,8 @@ class Maintenance(
         val keys = targets(assetIds).map { it.content_key }
         if (RepairKind.Rederive in kinds) {
             db.transaction {
-                assetIds.chunked(CHUNK).forEach { db.previewQueries.rederiveDetails(it) }
-                keys.chunked(CHUNK).forEach { db.previewQueries.rederiveThumbnails(it) }
+                assetIds.chunked(IN_CHUNK).forEach { db.previewQueries.rederiveDetails(it) }
+                keys.chunked(IN_CHUNK).forEach { db.previewQueries.rederiveThumbnails(it) }
             }
         }
         if (RepairKind.PreviewAgain in kinds) {
@@ -162,7 +163,7 @@ class Maintenance(
         val extra = if (RepairKind.ExtraPreviews in kinds) extraPreviews(window) else emptyList()
         // The catalog first: a crash after it leaves kept data a later offer finds again,
         // never a catalog naming kept data that is gone.
-        db.transaction { extra.chunked(CHUNK).forEach { db.previewQueries.forgetKeptMastersOf(it) } }
+        db.transaction { extra.chunked(IN_CHUNK).forEach { db.previewQueries.forgetKeptMastersOf(it) } }
         kept.forgetMasters(extra, files::master)
         return extra.size
     }
@@ -207,17 +208,17 @@ class Maintenance(
                 val hidden = hidesFolders()
                 val rows =
                     ids
-                        .chunked(CHUNK)
+                        .chunked(IN_CHUNK)
                         .flatMap { db.previewQueries.goneContent(it).executeAsList() }
                         .filterNot { waitForMaybe && (hidden || it.may_be_in_use) }
                 val freed =
                     rows.filterNot { hidden || it.in_use || it.may_be_in_use }.map { it.content_key }.distinct()
-                val thumbnails = freed.chunked(CHUNK).flatMap { db.previewQueries.thumbnailsOf(it).executeAsList() }
-                rows.map { it.id }.chunked(CHUNK).forEach {
+                val thumbnails = freed.chunked(IN_CHUNK).flatMap { db.previewQueries.thumbnailsOf(it).executeAsList() }
+                rows.map { it.id }.chunked(IN_CHUNK).forEach {
                     db.assetQueries.deleteOfObjects(it)
                     db.sourceObjectQueries.deleteAll(it)
                 }
-                freed.chunked(CHUNK).forEach {
+                freed.chunked(IN_CHUNK).forEach {
                     db.previewQueries.forgetPreviewState(it)
                     db.backupQueries.forgetIgnored(it)
                 }
@@ -235,13 +236,11 @@ class Maintenance(
     private fun targets(assetIds: Set<String>) =
         assetIds
             .chunked(
-                CHUNK,
+                IN_CHUNK,
             ).flatMap { db.previewQueries.repairTargets(it).executeAsList() }
             .distinctBy { it.content_key }
 
     companion object {
-        private const val CHUNK = 500
-
         /** Drive's trash keeps files 30 days, and most that return do so within them. */
         val GONE_FOR: Duration = Duration.ofDays(30)
     }

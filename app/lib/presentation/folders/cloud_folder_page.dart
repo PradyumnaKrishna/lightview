@@ -17,7 +17,6 @@ import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
-import '../common_text.dart';
 import 'own_photos_section.dart';
 import 'subfolder_tile.dart';
 
@@ -68,8 +67,6 @@ class CloudFolderPage extends ConsumerWidget {
       ],
       body: AsyncBody(
         values: [folders, subfolders],
-        errorTitle: loadFailed,
-        retryLabel: tryAgain,
         onRetry: () => ref
           ..invalidate(libraryFoldersProvider)
           ..invalidate(subfoldersProvider(at)),

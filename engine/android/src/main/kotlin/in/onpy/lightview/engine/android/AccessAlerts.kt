@@ -64,7 +64,7 @@ internal class AccessAlerts(
             }
         val open = Notifications.open(context, NotificationTap.HEALTH)
         return Notification
-            .Builder(context, Notifications.problemsChannel(context))
+            .Builder(context, Notifications.PROBLEMS_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle(title)
             .setContentText(text)

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v2: smart features. Regenerate: dart run pigeon --input pigeons/analysis.dart
+// Regenerate: dart run pigeon --input pigeons/analysis.dart
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(

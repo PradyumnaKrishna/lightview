@@ -127,7 +127,7 @@ class LibraryDeletedTest {
                 }
             }
         val keys =
-            Keys(watched, phone.user, phone.store, { phone.info }, clock, phone.local, phone.intents, ::fakeDerive)
+            Keys(watched, phone.store, { phone.info }, clock, phone.local, phone.intents, ::fakeDerive)
         askDeleteAll(phone)
         var asked = 0
 

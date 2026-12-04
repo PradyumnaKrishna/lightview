@@ -87,8 +87,8 @@ Future<void> notThisPerson(BuildContext context, String id, Set<String> itemIds)
   if (person == null) return;
   // Asked before they leave: afterwards they are no one's, or another group's.
   final faces = [
-    for (final item in itemIds)
-      for (final f in await people.facesIn(item))
+    for (final inItem in await Future.wait(itemIds.map(people.facesIn)))
+      for (final f in inItem)
         if (f.personId == person.id) f.face,
   ];
   if (!context.mounted) return;

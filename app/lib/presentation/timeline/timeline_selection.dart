@@ -127,7 +127,7 @@ class _SelectionSheet extends ConsumerWidget {
             onPressed: act((ids) => shareItems(context, ref, ids, originalBytes: summary?.bytes)),
           ),
           (icon: Icons.download_rounded, label: 'Save', onPressed: act((ids) => saveItems(context, ref, ids))),
-          // Sets, not toggles (features 3.13): all favorites already, it unfavorites them.
+          // Sets, not toggles: all favorites already, it unfavorites them.
           (
             icon: allFavorites ? Icons.favorite : Icons.favorite_border,
             label: allFavorites ? 'Unfavorite' : 'Favorite',
@@ -191,5 +191,10 @@ class _SlideIn extends StatelessWidget {
 String _summary(SelectionSummary s) {
   String plural(int n, String one) => '$n $one${n == 1 ? '' : 's'}';
   final kinds = [if (s.photos > 0) plural(s.photos, 'photo'), if (s.videos > 0) plural(s.videos, 'video')];
-  return [plural(s.count, 'item'), kinds.join(', '), formatBytes(s.bytes), formatDays(s.first, s.last)].join(' · ');
+  return [
+    plural(s.count, 'item'),
+    kinds.join(', '),
+    formatBytes(s.bytes),
+    if (s.days case (:final first, :final last)) formatDays(first, last),
+  ].join(' · ');
 }

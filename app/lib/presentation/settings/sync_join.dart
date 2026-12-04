@@ -17,19 +17,12 @@ enum Joined {
   forgot,
 }
 
-/// Turns sync on, joining the library's data in Drive or starting it: with this phone's
-/// passphrase, a new one made and shown when there is none, or the library's, asked until
-/// right or cancelled. Backup's switch and the first run on a new device both join with it.
-///
-/// [askFirst] asks for the library's passphrase before trying: it was changed on another
-/// device while sync is on, and joining with it makes it this phone's. [offerForgot] adds
-/// "Forgot recovery key?" under the field, which ends with [Joined.forgot]. A failure is
-/// told here before [Joined.stopped] returns.
+/// A failure is told here before [Joined.stopped] returns.
 ///
 /// Each try comes right after the credential ([unlockedToKeep]): the engine reads this
 /// phone's recovery key, or keeps the one typed, only shortly after an unlock. A failed
 /// credential stops, as cancelling does.
-Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askFirst, bool offerForgot = true}) async {
+Future<Joined> joinSync(BuildContext context, WidgetRef ref, {bool offerForgot = true}) async {
   // Read once: the page may go while a dialog is open.
   final sync = ref.read(syncClientProvider);
   final backup = ref.read(backupClientProvider);
@@ -37,7 +30,7 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
   Future<TurnOn> turnOn([String? passphrase]) async => await unlockedToKeep(device, 'Sync your collections')
       ? sync.turnOn(passphrase: passphrase)
       : const TurnOnCancelled();
-  var outcome = askFirst ? const TurnOnNeedsPassphrase(libraryExists: true) : await turnOn();
+  var outcome = await turnOn();
   var made = false;
   while (true) {
     // Joined holds with the page gone too: what the user chose with it still applies.
@@ -74,9 +67,7 @@ Future<Joined> joinSync(BuildContext context, WidgetRef ref, {required bool askF
         passphrase = await askPassphrase(
           context,
           device: device,
-          message: askFirst
-              ? 'It was changed on another device.'
-              : 'Find it on your other device, in Settings › Backup and sync.',
+          message: 'Find it on your other device, in Settings › Backup and sync.',
           error: outcome is TurnOnWrongPassphrase ? 'Incorrect recovery key' : null,
           action: 'Continue',
           onForgot: offerForgot ? () => forgot = true : null,

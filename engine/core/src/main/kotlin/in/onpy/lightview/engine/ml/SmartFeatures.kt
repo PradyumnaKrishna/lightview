@@ -94,13 +94,8 @@ class SmartFeatures(
 
     companion object {
         /**
-         * Most accurate's first full run over [photos], as busy seconds on a phone it is offered on:
-         * det_10g on the photos the gate lets through, then r50 on every face. What People's first
-         * pass found on the [photosDone] it has done is scaled to [photos]: [facesFound], and
-         * [gatedPhotos] it let through (null when the refining pass isn't counted, as its finder
-         * isn't installed). Before it has done any, and for the gate without a count, the bench's
-         * rates are used. The costs are the benches' (a mid-range phone and tablet, in the background, r50
-         * under XNNPACK) until real rates are measured.
+         * Busy seconds from benches on a low-end tablet and a mid-range phone (background, r50 under
+         * XNNPACK), scaled by what People's first pass found so far.
          */
         fun accurateSeconds(photos: Int, photosDone: Int, gatedPhotos: Int?, facesFound: Int): Long {
             val scale = if (photosDone > 0) photos.toDouble() / photosDone else 0.0
@@ -248,7 +243,7 @@ class SmartFeatures(
 
     /** Call when the engine opens, after [Models.cleanUp]. */
     fun tidy() {
-        val used = Component.entries.flatMap(::kept).toSet()
+        val used = catalog.components.flatMap(::kept).toSet()
         catalog.packs.filterNot { it in used }.forEach { pack ->
             models.remove(pack)
             unloadable -= pack.id
@@ -282,7 +277,7 @@ class SmartFeatures(
     }
 
     private fun read(): List<Feature> =
-        Component.entries.map { component ->
+        catalog.components.map { component ->
             val packs = catalog.packsFor(component, mode())
             val kept = kept(component)
             val state =

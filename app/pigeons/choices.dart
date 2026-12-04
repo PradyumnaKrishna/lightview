@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v2: the user's choices. Regenerate: dart run pigeon --input pigeons/choices.dart
+// Regenerate: dart run pigeon --input pigeons/choices.dart
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(

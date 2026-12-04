@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v2: Drive sign-in and the library's folders. Regenerate: dart run pigeon --input pigeons/sources.dart
+// Regenerate: dart run pigeon --input pigeons/sources.dart
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(

@@ -75,8 +75,6 @@ class HealthPage extends ConsumerWidget {
       ],
       body: AsyncBody(
         values: [health],
-        errorTitle: loadFailed,
-        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(healthProvider),
         builder: (context) {
           final report = health.requireValue;

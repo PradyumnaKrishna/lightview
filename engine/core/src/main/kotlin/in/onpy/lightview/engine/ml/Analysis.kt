@@ -256,7 +256,7 @@ class Analysis(
     private var comparersDropped = false
 
     private fun dropUnusedComparers() {
-        store.dropComparersBut(Component.entries.flatMapTo(HashSet()) { plans.plan(it, mode()).comparers })
+        store.dropComparersBut(plans.components.flatMapTo(HashSet()) { plans.plan(it, mode()).comparers })
         comparersDropped = true
     }
 
@@ -372,7 +372,7 @@ class Analysis(
 
     private fun recordTargetsNow(): Map<PassId, Target> {
         val targets =
-            Component.entries
+            plans.components
                 .flatMap { plans.plan(it, mode()).passes }
                 .mapNotNull(::target)
                 .associateBy { it.pass.id }

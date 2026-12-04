@@ -2,11 +2,12 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.io.DocumentVersion
+import `in`.onpy.lightview.engine.io.objects
+import `in`.onpy.lightview.engine.io.optText
+import `in`.onpy.lightview.engine.io.parsedOrNull
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
-import java.time.format.DateTimeParseException
 
 enum class ItemKind(val wire: String, val version: Long) {
     Details("details", 1),
@@ -69,7 +70,7 @@ data class PackIndex(
         const val VERSION = 2
 
         fun decode(logical: Logical, plain: ByteArray): PackIndex? =
-            try {
+            parsedOrNull {
                 val root = JSONObject(String(plain))
                 val pack = Logical.parse(root.getString("pack"))
                 if (root.optString("format") != FORMAT ||
@@ -85,8 +86,7 @@ data class PackIndex(
                         root.getString("md5"),
                         Instant.parse(root.getString("at")),
                         // An item of a kind this app doesn't know is left out: it can't use it.
-                        (0 until items.length()).mapNotNull { i ->
-                            val o = items.getJSONObject(i)
+                        items.objects().mapNotNull { o ->
                             ItemKind.entries.firstOrNull { it.wire == o.getString("kind") }?.let { kind ->
                                 IndexedItem(
                                     o.getString("id"),
@@ -96,16 +96,12 @@ data class PackIndex(
                                     o.getLong("offset"),
                                     o.getLong("length"),
                                     o.getString("month"),
-                                    o.optString("hint").ifEmpty { null },
+                                    o.optText("hint"),
                                 )
                             }
                         },
                     )
                 }
-            } catch (_: JSONException) {
-                null
-            } catch (_: DateTimeParseException) {
-                null
             }
     }
 }

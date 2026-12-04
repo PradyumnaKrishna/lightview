@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v2: the library's state, pushed at most once a second.
+// The library's state, pushed at most once a second.
 // Regenerate: dart run pigeon --input pigeons/status.dart
 import 'package:pigeon/pigeon.dart';
 

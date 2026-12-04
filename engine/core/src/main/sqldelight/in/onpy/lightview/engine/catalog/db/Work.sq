@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- What the pipeline's stages work towards, and what they tried and could not finish.
--- Rebuildable: dropping it only forgets failed attempts, so set-aside files are
--- tried again.
+import in.onpy.lightview.engine.work.WorkAttempts;
+
+-- Rebuildable: dropping it only forgets failed attempts, so set-aside files are tried again.
 
 -- Each stage records the versions it produces before it works, so the *_due views need no
 -- parameters and work queries and status counts share one definition of "needs work".
@@ -54,7 +54,7 @@ WHERE (p.master IS NULL OR d.content_key IN (SELECT content_key FROM master_agai
 -- An attempt counts when it starts, so content that kills the process still uses up its
 -- attempts; running still set when the engine opens means the attempt died with the process.
 CREATE TABLE work_attempt (
-    stage TEXT NOT NULL,              -- 'metadata' | 'master' | 'analysis'
+    stage TEXT AS WorkAttempts.Stage NOT NULL,              -- 'metadata' | 'master' | 'analysis'
     content_key TEXT NOT NULL,
     asset_id TEXT NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
     attempts INTEGER NOT NULL,
@@ -69,8 +69,8 @@ CREATE TABLE work_attempt (
 
 CREATE INDEX work_attempt_asset ON work_attempt(asset_id);
 
--- Problems the user chose to stop seeing. Keyed by content, so a changed file
--- (new content) is a new problem.
+-- Keyed by content, so a changed file is a new problem. stage is text, not a WorkAttempts.Stage:
+-- a backup restores whatever stages it names, a newer app's included.
 CREATE TABLE problem_ignored (
     stage TEXT NOT NULL,
     content_key TEXT NOT NULL,

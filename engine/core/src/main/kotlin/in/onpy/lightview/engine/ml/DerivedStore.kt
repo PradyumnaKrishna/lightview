@@ -103,29 +103,23 @@ class DerivedStore(
     fun record(all: List<Record>): Int {
         val targets = catalog.analysisQueries.analysisTargets().executeAsList()
         val current = targets.map { it.pass to it.derivation }.toSet()
+        val keys = all.map { it.contentKey }.distinct().chunked(CHUNK)
         // A preview being replaced (a repair) is analysed again once the new one is kept.
-        val replaced =
-            all
-                .map { it.contentKey }
-                .distinct()
-                .chunked(CHUNK)
-                .flatMap { catalog.analysisQueries.replacedAmong(it).executeAsList() }
-                .toSet()
+        val replaced = keys.flatMapTo(HashSet()) { catalog.analysisQueries.replacedAmong(it).executeAsList() }
+        val masters = keys.flatMapTo(HashSet()) { catalog.previewQueries.masterAmong(it, KEPT).executeAsList() }
+        val points = pointsOf(all.filter { it.result is Result.Vectors }.map { it.contentKey })
         val records =
             all.filter {
                 (it.pass.value to it.derivation) in current &&
                     it.contentKey !in replaced &&
-                    (it.result !is Result.Vectors || it.result.points == points(it.contentKey)) &&
-                    catalog.previewQueries
-                        .stateOf(it.contentKey)
-                        .executeAsOneOrNull()
-                        ?.master == KEPT
+                    it.contentKey in masters &&
+                    (it.result !is Result.Vectors || it.result.points == points[it.contentKey].orEmpty())
             }
         if (records.isEmpty()) return 0
         val now = clock.millis()
         val restated = HashMap<String, MutableList<Long>>()
         val restatedContent = mutableListOf<Pair<String, PassId>>()
-        val found = records.associateWith { found(it, targets) }
+        val found = found(records, targets)
         derived.transaction {
             for (record in records) {
                 val (key, pass, derivation, result) = record
@@ -197,16 +191,27 @@ class DerivedStore(
     }
 
     /**
-     * How many faces [record]'s pass leaves the photo with, for `analysis_due`: a find's own, and
-     * for a gated find that failed, what it held before, as its failure changed no faces and
-     * compare must still be due on them. Null for any other pass or failure.
+     * A gated find that failed keeps what it held before: its failure changed no faces, and compare must
+     * still be due on them.
      */
-    private fun found(record: Record, targets: List<Analysis_target>): Long? {
-        val result = record.result
-        if (result is Result.Faces) return result.faces.size.toLong()
-        val gated = targets.any { it.pass == record.pass.value && it.gate != null }
-        if (result !is Result.Failed || !gated) return null
-        return q.foundOf(record.contentKey, record.pass.value).executeAsOneOrNull()?.found
+    private fun found(records: List<Record>, targets: List<Analysis_target>): Map<Record, Long?> {
+        val gated = targets.filter { it.gate != null }.map { it.pass }.toSet()
+        val before =
+            records
+                .filter { it.result is Result.Failed && it.pass.value in gated }
+                .map { it.contentKey }
+                .distinct()
+                .chunked(CHUNK)
+                .flatMap { q.foundAmong(it).executeAsList() }
+                .associate { (it.content_key to it.pass) to it.found }
+        return records.associateWith { record ->
+            val result = record.result
+            when {
+                result is Result.Faces -> result.faces.size.toLong()
+                result is Result.Failed && record.pass.value in gated -> before[record.contentKey to record.pass.value]
+                else -> null
+            }
+        }
     }
 
     private fun deeperPasses(pass: PassId) = PassId.entries.filter { it.kind == AnalysisKind.Faces && it > pass }
@@ -257,12 +262,10 @@ class DerivedStore(
         }
         val kept = again.values.toSet()
         restated.getOrPut(found.comparer.value) { mutableListOf() } += kept
-        before.forEach {
-            if (it.id !in kept) {
-                q.comparersOf(it.id).executeAsList().forEach { c -> restated.getOrPut(c) { mutableListOf() } }
-                removeFace(it.id)
-            }
-        }
+        val gone = before.map { it.id }.filterNot { it in kept }
+        if (gone.isEmpty()) return
+        q.comparersOfFaces(gone).executeAsList().forEach { c -> restated.getOrPut(c) { mutableListOf() } }
+        gone.forEach(::removeFace)
     }
 
     private fun removeFace(id: Long) {
@@ -503,6 +506,14 @@ class DerivedStore(
     /** Keypoints in thousandths, x then y per point. */
     fun points(contentKey: String): Map<Long, List<Int>> =
         q.pointsOf(contentKey).executeAsList().associate { it.id to it.keypoints.split(',').map(String::toInt) }
+
+    private fun pointsOf(contentKeys: List<String>): Map<String, Map<Long, List<Int>>> =
+        contentKeys
+            .distinct()
+            .chunked(CHUNK)
+            .flatMap { q.pointsAmong(it).executeAsList() }
+            .groupBy({ it.content_key }, { it.id to it.keypoints.split(',').map(String::toInt) })
+            .mapValues { it.value.toMap() }
 
     fun imageVector(contentKey: String): FloatArray? =
         q.imageVectorOf(contentKey).executeAsOneOrNull()?.let { Int8Vector.decode(it.vector, it.scale.toFloat()) }

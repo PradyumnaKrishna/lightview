@@ -10,7 +10,6 @@ import '../../../ui/components/state_view.dart';
 import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
-import '../../common_text.dart';
 import '../../timeline/timeline_text.dart';
 import 'details_people.dart';
 import 'faces_sheet.dart';
@@ -142,7 +141,7 @@ class _DetailsBody extends ConsumerWidget {
         value: d.dateFromFile ? 'No date in the file; using the file\'s date' : null,
       ),
       if (d.duration case final duration?)
-        _Row(icon: Icons.timer_outlined, title: 'Duration', value: formatLength(duration)),
+        _Row(icon: Icons.timer_outlined, title: 'Duration', value: formatDuration(duration)),
       if (d.camera != null || d.lens != null)
         _Row(icon: Icons.photo_camera_outlined, title: d.camera ?? 'Camera', value: d.lens),
       if (exposure.isNotEmpty) _Row(icon: Icons.exposure, title: 'Exposure', value: exposure),

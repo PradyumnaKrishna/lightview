@@ -3,14 +3,11 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.Passphrase
-import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.user.ClockTime
-import `in`.onpy.lightview.engine.user.UserData
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.util.UUID
 
 interface LocalKeys {
     fun membership(): Membership?
@@ -59,7 +56,6 @@ interface LocalKeys {
  */
 class Keys(
     private val data: AppData,
-    private val user: UserData,
     private val store: SyncStore,
     private val device: () -> DeviceInfo,
     private val clock: Clock,
@@ -162,7 +158,7 @@ class Keys(
         (setOfNotNull(intent.libraryId) + listed - marked).forEach {
             Deletion.write(data, it, device().name, clock.instant())
         }
-        return Deletion.deleteAll(data, keepGoing).also { if (it == 0) user.startSyncStream("") }
+        return Deletion.deleteAll(data, keepGoing).also { if (it == 0) store.restartStream("") }
     }
 
     private class Joining(val membership: Membership?, val state: Unlock.State)
@@ -202,7 +198,7 @@ class Keys(
                 .filter { it.parent == null }
                 .minByOrNull { it.id }
         if (first != null && first.id != genesis.id) {
-            delete(fileId)
+            data.delete(fileId)
             store.forgetEpoch(genesis.id)
             return joinEpochs(m, refresh(null), recovery, tried, typed)
         }
@@ -273,7 +269,7 @@ class Keys(
                 ?: return Joining(null, Unlock.State.NeedsKey(libraryExists = true, wrong = typed))
         val joined = followed.copy(genesis = m?.genesis ?: tree.root.takeIf { it.parent == null }?.id)
         // The library this device's sync state was last tied to stays when sync is turned off.
-        val firstJoin = user.syncState().library != joined.key.libraryId
+        val firstJoin = store.library != joined.key.libraryId
         started(joined.key.libraryId)
         local.keep(joined)
         joined.recovery?.let { r -> if (kept == null || !kept.sameAs(r.key)) local.adopt(r) }
@@ -285,7 +281,7 @@ class Keys(
      * tidying: an entry left behind does no harm.
      */
     private fun started(libraryId: String) {
-        user.joinedLibrary(libraryId)?.let {
+        store.joinedLibrary(libraryId)?.let {
             try {
                 data.delete(it)
             } catch (_: SourceException) {
@@ -320,7 +316,7 @@ class Keys(
     private fun epochs(m0: Membership, wanted: List<KeyIntent>): Pair<Membership, SyncProblem?> {
         var view = refresh(m0.key, m0.head)
         if (vanished) return m0 to stopped(SyncProblem.LibraryDeleted(device = null), wanted)
-        val stream = ownStream()
+        val stream = store.ensureStream()
         // Gone though put back when deleted while the head: superseded and collected while
         // this device was away. Nothing in Drive can be checked against what it took, and a
         // removed device may know the recovery key kept here: the user gives it.
@@ -435,9 +431,8 @@ class Keys(
     }
 
     private fun signEarlier(key: DataKey, signer: DeviceKeys, stream: String, head: String?) {
-        val state = user.syncState()
         val own =
-            (state.batches_from until state.next_seq).associate {
+            (store.batchesFrom until store.nextSeq).associate {
                 key.nameOf(Logical.ops(stream, it).name) to
                     FileKind.Ops
             } +
@@ -457,7 +452,7 @@ class Keys(
             }
         }
         if (store.ownEntry().kept != null) {
-            DeviceEntries(data, key, user, store, device(), clock, signer, head).write(force = true)
+            DeviceEntries(data, key, store, device(), clock, signer, head).write(force = true)
         }
     }
 
@@ -591,8 +586,8 @@ class Keys(
     }
 
     private fun tidy(m: Membership, stream: String) {
-        if (stream == user.syncState().stream) return
-        DeviceEntries(data, m.key, user, store, device(), clock, m.signer, m.head).remove(stream)
+        if (stream == store.stream()) return
+        DeviceEntries(data, m.key, store, device(), clock, m.signer, m.head).remove(stream)
     }
 
     /**
@@ -626,7 +621,7 @@ class Keys(
                     view.firstSeen[epoch.id]
                 } ?: continue
             if (Duration.between(since, now) < GRACE) continue
-            (view.files[epoch.id].orEmpty() + view.cardFiles[epoch.id].orEmpty()).forEach(::delete)
+            (view.files[epoch.id].orEmpty() + view.cardFiles[epoch.id].orEmpty()).forEach(data::delete)
             store.forgetEpoch(epoch.id)
         }
     }
@@ -643,17 +638,6 @@ class Keys(
             }
         return if (kept.size == m.authored.size) m else m.copy(authored = kept).also(local::keep)
     }
-
-    private fun delete(fileId: String) {
-        try {
-            data.delete(fileId)
-        } catch (e: SourceException) {
-            if (e.error != SourceError.NotFound) throw e
-        }
-    }
-
-    private fun ownStream(): String =
-        user.syncState().stream.ifEmpty { UUID.randomUUID().toString().also(user::startSyncStream) }
 
     private data class View(
         val epochs: Map<String, Epoch>,

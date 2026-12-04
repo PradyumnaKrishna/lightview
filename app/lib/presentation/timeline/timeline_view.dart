@@ -7,8 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/library_index.dart';
-import '../../domain/models/library_day.dart';
-import '../../domain/models/media_item.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/settings.dart';
 import '../../providers/engine_providers.dart';
@@ -20,7 +18,6 @@ import '../../ui/components/state_view.dart';
 import '../../ui/first_frame.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
-import '../common_text.dart';
 import 'timeline_drag_select.dart';
 import 'timeline_layout.dart';
 import 'timeline_list.dart';
@@ -31,11 +28,8 @@ import 'timeline_scrubber.dart';
 import 'timeline_selection.dart';
 import 'timeline_thumbnails.dart';
 
-/// Every visible item by capture day, newest first.
-///
-/// Day counts load first and fix the whole layout ([TimelineLayout]), which one sliver
-/// renders ([SliverTimeline]); items then load a month at a time as their rows show, so
-/// 15,600 items cost only what is on screen.
+/// Day counts alone fix the whole layout; items load a month at a time as their rows show,
+/// so tens of thousands of items cost only what is on screen.
 class TimelineView extends ConsumerStatefulWidget {
   const TimelineView({
     super.key,
@@ -66,9 +60,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
 
   ScrollHoldController? _hold;
 
-  /// A drag selection: the item it started on, whether it selects or deselects, and the
-  /// selection before it, which each move recomputes the range on top of.
-  ({int anchor, bool select, Set<String> base})? _drag;
+  ({int anchor, bool select})? _drag;
 
   int _dragTo = 0;
 
@@ -91,12 +83,6 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    // Items that leave the scope leave the selection.
-    ref.listenManual(daysProvider(scope), (previous, next) {
-      if ((previous?.value, next.value) case (final before?, final after?) when !identical(before, after)) {
-        unawaited(_pruneSelection(before, after));
-      }
-    });
   }
 
   @override
@@ -139,21 +125,19 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     return (fewest, max(fewest, ((width + Space.gap) / (48 + Space.gap)).floor()));
   }
 
-  /// Made again only when something it depends on changes. Columns are those pinched this
-  /// session, else those kept in [settings], else as many as keep tiles at most
-  /// [TimelineView.defaultTile].
   TimelineLayout _layoutFor(
     LibraryIndex index,
     double width,
     double textScale,
-    (int, int) range,
-    AppSettings? settings,
-  ) {
+    (int, int) range, {
+    required int? kept,
+    required bool groupByDate,
+  }) {
     final layout = _layout;
-    final columns = (_columns ?? settings?.timelineColumns ?? (width / (TimelineView.defaultTile + Space.gap)).ceil())
-        .clamp(range.$1, range.$2);
-    // Only the timeline groups as the user chose; other grids always do.
-    final groupByDate = scope != timelineScope || (settings?.groupByDate ?? true);
+    final columns = (_columns ?? kept ?? (width / (TimelineView.defaultTile + Space.gap)).ceil()).clamp(
+      range.$1,
+      range.$2,
+    );
     if (layout != null &&
         identical(layout.index, index) &&
         layout.width == width &&
@@ -215,8 +199,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final item = _itemAt(layout, point);
     final id = _idOf(layout, item);
     if (id == null) return false;
-    final selection = ref.read(selectionProvider(scope));
-    _drag = (anchor: item, select: !selection.contains(id), base: selection);
+    final selection = ref.read(selectionProvider(scope).notifier);
+    _drag = (anchor: item, select: !ref.read(selectionProvider(scope)).contains(id));
+    selection.startDrag();
     _drags++;
     _dragMove(point);
     unawaited(HapticFeedback.selectionClick());
@@ -231,9 +216,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     _applyDrag(layout, drag);
   }
 
-  void _applyDrag(TimelineLayout layout, ({int anchor, bool select, Set<String> base}) drag) {
+  void _applyDrag(TimelineLayout layout, ({int anchor, bool select}) drag) {
     final ids = [for (var n = min(drag.anchor, _dragTo); n <= max(drag.anchor, _dragTo); n++) ?_idOf(layout, n)];
-    ref.read(selectionProvider(scope).notifier).apply(drag.base, ids, select: drag.select);
+    ref.read(selectionProvider(scope).notifier).drag(ids, select: drag.select);
   }
 
   /// While the finger moves, only items whose month has loaded join the range; at the end
@@ -258,48 +243,13 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     if (drag == null) return;
     // A range still loading from this drag must not land afterwards.
     _drags++;
-    ref.read(selectionProvider(scope).notifier).apply(drag.base, const [], select: drag.select);
+    ref.read(selectionProvider(scope).notifier).drag(const [], select: drag.select);
   }
 
   void _pinching(bool pinching) {
     if (pinching) _dragCancel();
     _hold?.cancel();
     _hold = pinching && _scroll.hasClients ? _scroll.position.hold(() => _hold = null) : null;
-  }
-
-  /// Drops selected items that left the scope when its days reload: an item archived or
-  /// hidden elsewhere must not stay selected.
-  ///
-  /// Only months holding a day whose signature moved or went are read again, and only
-  /// when their loaded chunk held a selected item; one dropped from the cache since is
-  /// not checked.
-  Future<void> _pruneSelection(List<LibraryDay> before, List<LibraryDay> after) async {
-    final selected = ref.read(selectionProvider(scope));
-    if (selected.isEmpty) return;
-    final now = {for (final d in after) d.day: d.signature};
-    final changed = <DayChunk>{
-      for (final d in before)
-        if (now[d.day] != d.signature)
-          (from: DateTime.utc(d.day.year, d.day.month), until: DateTime.utc(d.day.year, d.day.month + 1)),
-    };
-    final library = ref.read(libraryClientProvider);
-    final gone = <String>{};
-    for (final month in changed) {
-      final chunk = chunkProvider((scope, month));
-      if (!ref.exists(chunk)) continue;
-      final were = {
-        for (final items in ref.read(chunk).value?.values ?? const <List<MediaItem>>[])
-          for (final item in items)
-            if (selected.contains(item.id)) item.id,
-      };
-      if (were.isEmpty) continue;
-      final still = {for (final item in await library.itemsBetween(scope, month.from, month.until)) item.id};
-      gone.addAll(were.difference(still));
-    }
-    if (gone.isEmpty || !mounted) return;
-    ref.read(selectionProvider(scope).notifier).drop(gone);
-    // A drag under way recomputes from its base: the gone items must not come back.
-    if (_drag case final drag?) _drag = (anchor: drag.anchor, select: drag.select, base: drag.base.difference(gone));
   }
 
   // Once shown, the grid stays: a refresh (the library changed) or a failed one keeps the
@@ -314,13 +264,40 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       title: widget.emptyTitle,
       message: widget.emptyMessage,
     ),
-    AsyncValue(value: final index?) => LayoutBuilder(
+    AsyncValue(value: final index?) => _grid(index),
+    AsyncError(:final error) => StateView.error(
+      title: scope == timelineScope ? 'Could not load the timeline' : 'Could not load this page',
+      message: formatReason(error),
+      action: AppButton(
+        emphasis: ButtonEmphasis.plain,
+        onPressed: () => ref.invalidate(daysProvider(scope)),
+        label: tryAgain,
+      ),
+    ),
+    _ => _loading(),
+  };
+
+  /// Watches here, not in the [LayoutBuilder], whose builder runs after this build: only
+  /// the settings fields the layout uses, and only whether anything is selected, so a
+  /// drag-select doesn't rebuild the grid.
+  Widget _grid(LibraryIndex index) {
+    final kept = ref.watch(settingsProvider.select((s) => s.value?.timelineColumns));
+    // Only the timeline groups as the user chose; other grids always do.
+    final groupByDate =
+        scope != timelineScope || ref.watch(settingsProvider.select((s) => s.value?.groupByDate ?? true));
+    final selecting = ref.watch(selectionProvider(scope).select((s) => s.isNotEmpty));
+    return LayoutBuilder(
       builder: (context, constraints) {
         final media = MediaQuery.of(context);
         final range = _columnRange(constraints.maxWidth, media.devicePixelRatio);
-        final settings = ref.watch(settingsProvider).value;
-        final layout = _layoutFor(index, constraints.maxWidth, media.textScaler.scale(1), range, settings);
-        final selecting = ref.watch(selectionProvider(scope)).isNotEmpty;
+        final layout = _layoutFor(
+          index,
+          constraints.maxWidth,
+          media.textScaler.scale(1),
+          range,
+          kept: kept,
+          groupByDate: groupByDate,
+        );
         final sheet = selecting ? ActionSheet.heightFor(media.textScaler) : 0.0;
         return PopScope(
           canPop: !selecting,
@@ -378,18 +355,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           ),
         );
       },
-    ),
-    AsyncError(:final error) => StateView.error(
-      title: scope == timelineScope ? 'Could not load the timeline' : 'Could not load this page',
-      message: formatReason(error),
-      action: AppButton(
-        emphasis: ButtonEmphasis.plain,
-        onPressed: () => ref.invalidate(daysProvider(scope)),
-        label: tryAgain,
-      ),
-    ),
-    _ => _loading(),
-  };
+    );
+  }
 
   bool get _settingsKnown => ref.watch(settingsProvider.select((s) => s.hasValue || s.hasError));
 

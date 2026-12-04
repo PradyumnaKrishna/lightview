@@ -10,7 +10,6 @@ data class Memory(val low: Boolean, val headroomBytes: Long)
 interface PhoneLoad {
     fun memory(): Memory
 
-    /** Whether the phone is hot enough that heavy work should stop (thermal status severe or worse). */
     fun hot(): Boolean
 
     fun holds(model: Model): Boolean = false

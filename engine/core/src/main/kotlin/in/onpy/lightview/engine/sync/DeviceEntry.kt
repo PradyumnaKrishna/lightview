@@ -3,11 +3,12 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.io.DocumentVersion
+import `in`.onpy.lightview.engine.io.objects
+import `in`.onpy.lightview.engine.io.optText
+import `in`.onpy.lightview.engine.io.parsedOrNull
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 import java.time.Instant
-import java.time.format.DateTimeParseException
 
 data class DeviceInfo(val name: String, val model: String, val appVersion: String)
 
@@ -98,7 +99,7 @@ data class DeviceEntry(
          * another device's name is no entry.
          */
         fun decode(logical: Logical, plain: ByteArray): Decoded =
-            try {
+            parsedOrNull {
                 val root = JSONObject(String(plain))
                 when {
                     root.optString("format") != FORMAT -> {
@@ -121,11 +122,7 @@ data class DeviceEntry(
                         Decoded.Valid(fromJson(root))
                     }
                 }
-            } catch (_: JSONException) {
-                Decoded.Damaged
-            } catch (_: DateTimeParseException) {
-                Decoded.Damaged
-            }
+            } ?: Decoded.Damaged
 
         private fun fromJson(root: JSONObject): DeviceEntry {
             val copies = root.optJSONArray("copies") ?: JSONArray()
@@ -137,8 +134,7 @@ data class DeviceEntry(
                 seq = root.getLong("seq"),
                 opsNext = root.getLong("opsNext"),
                 copies =
-                    (0 until copies.length()).mapNotNull { i ->
-                        val c = copies.getJSONObject(i)
+                    copies.objects().mapNotNull { c ->
                         // A level this app doesn't know is a copy it can't restore at its level; left out.
                         BackupLevel.parse(c.getString("level"))?.let { level ->
                             CopySummary(
@@ -151,21 +147,16 @@ data class DeviceEntry(
                         }
                     },
                 condemned =
-                    (0 until condemned.length()).map { i ->
-                        val c = condemned.getJSONObject(i)
+                    condemned.objects().map { c ->
                         Condemned(c.getString("pack"), Instant.parse(c.getString("since")))
                     },
-                head = root.optString("head").ifEmpty { null },
+                head = root.optText("head"),
             )
         }
 
         fun ofKept(json: String): DeviceEntry? =
-            try {
+            parsedOrNull {
                 fromJson(JSONObject(json))
-            } catch (_: JSONException) {
-                null
-            } catch (_: DateTimeParseException) {
-                null
             }
     }
 }

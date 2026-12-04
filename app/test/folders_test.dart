@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/drive_folders.dart';
 import 'package:light_view/domain/models/outcome.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
-import 'package:light_view/main.dart';
 import 'package:light_view/presentation/folders/add_folder_page.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/format.dart';
+
+import 'pump_app.dart';
 
 void main() {
   late FakeEngine engine;
 
   Future<void> start(WidgetTester tester, FakeEngine fake) async {
     engine = fake;
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
   }
 

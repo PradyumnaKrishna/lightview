@@ -11,7 +11,6 @@ import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/first_frame.dart';
 import '../../ui/palette.dart';
-import '../common_text.dart';
 import '../folders/folders_text.dart';
 import '../folders/sign_in.dart';
 import '../timeline/timeline_view.dart';

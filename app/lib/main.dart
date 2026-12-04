@@ -35,7 +35,7 @@ void main() {
   );
   runApp(
     ProviderScope(
-      overrides: const String.fromEnvironment('ENGINE') == 'fake' ? FakeEngine().overrides : const [],
+      overrides: const String.fromEnvironment('ENGINE') == 'fake' ? fakeEngineOverrides(FakeEngine()) : const [],
       child: const LightViewApp(),
     ),
   );

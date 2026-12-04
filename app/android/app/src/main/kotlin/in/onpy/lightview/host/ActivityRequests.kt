@@ -9,13 +9,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
- * Screens the app shows for an answer: Google's consent, the system file picker and
- * Android's permission dialog, the one way it asks for a permission.
- * Registered while the activity is created, as the Activity Result API requires. A
- * screen asked for while one is open answers the earlier request with null, as
- * [close] does when the activity goes: its waiting call returns instead of hanging.
+ * Registered while the activity is created, as the Activity Result API requires. A screen asked for while one is
+ * open answers the earlier request with null, as [close] does, so waiting calls return instead of hanging.
  */
 internal class ActivityRequests(activity: ComponentActivity) {
     private var consentAnswer: CompletableDeferred<Intent?>? = null
@@ -33,29 +32,31 @@ internal class ActivityRequests(activity: ComponentActivity) {
             permissionAnswer?.complete(it)
         }
 
-    /** Shows [sender]'s screen; its result, or null when the user closed it. */
-    suspend fun consent(sender: IntentSender): Intent? {
-        consentAnswer?.complete(null)
-        val answer = CompletableDeferred<Intent?>().also { consentAnswer = it }
-        consents.launch(IntentSenderRequest.Builder(sender).build())
-        return answer.await()
-    }
+    /** Null when the user closed the screen. */
+    suspend fun consent(sender: IntentSender): Intent? =
+        withContext(Dispatchers.Main.immediate) {
+            consentAnswer?.complete(null)
+            val answer = CompletableDeferred<Intent?>().also { consentAnswer = it }
+            consents.launch(IntentSenderRequest.Builder(sender).build())
+            answer.await()
+        }
 
-    /** Asks for a file of [types] (MIME, `*` allowed) to read; null when none was picked. */
-    suspend fun document(vararg types: String): Uri? {
-        documentAnswer?.complete(null)
-        val answer = CompletableDeferred<Uri?>().also { documentAnswer = it }
-        documents.launch(arrayOf(*types))
-        return answer.await()
-    }
+    /** [types] are MIME types, `*` allowed. Null when none was picked. */
+    suspend fun document(vararg types: String): Uri? =
+        withContext(Dispatchers.Main.immediate) {
+            documentAnswer?.complete(null)
+            val answer = CompletableDeferred<Uri?>().also { documentAnswer = it }
+            documents.launch(arrayOf(*types))
+            answer.await()
+        }
 
-    /** Asks Android for [permission]; whether it was granted. */
-    suspend fun permission(permission: String): Boolean {
-        permissionAnswer?.complete(false)
-        val answer = CompletableDeferred<Boolean>().also { permissionAnswer = it }
-        permissions.launch(permission)
-        return answer.await()
-    }
+    suspend fun permission(permission: String): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+            permissionAnswer?.complete(false)
+            val answer = CompletableDeferred<Boolean>().also { permissionAnswer = it }
+            permissions.launch(permission)
+            answer.await()
+        }
 
     fun close() {
         consentAnswer?.complete(null)

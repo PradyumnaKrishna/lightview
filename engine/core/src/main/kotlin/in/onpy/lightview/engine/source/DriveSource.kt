@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.source
 
+import `in`.onpy.lightview.engine.io.optText
+import `in`.onpy.lightview.engine.io.parsedOrNull
 import okhttp3.Authenticator
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -102,20 +104,20 @@ class DriveSource(
                 }
                 val target = item.optJSONObject("shortcutDetails")
                 if (foldersOnly && mime == SHORTCUT && target?.optString("targetMimeType") == FOLDER) {
-                    target.optString("targetId").ifEmpty { null }?.let { dirs += SourceDir(it, path) }
+                    target.optText("targetId")?.let { dirs += SourceDir(it, path) }
                     continue
                 }
                 // Google Docs and shortcuts have no bytes of their own: not media.
                 if (!item.has("size")) continue
                 val size = item.optString("size").toLongOrNull()
-                val modified = runCatching { Instant.parse(item.optString("modifiedTime")) }.getOrNull()
+                val modified = parsedOrNull { Instant.parse(item.optString("modifiedTime")) }
                 if (size == null || modified == null) {
                     complete = false
                     continue
                 }
                 files += SourceEntry(id, id, name, dir.path, size, modified, mime.ifEmpty { null })
             }
-            page = json.optString("nextPageToken").ifEmpty { null }
+            page = json.optText("nextPageToken")
         } while (page != null)
         return Listing.Listed(files, dirs, complete)
     }
@@ -161,8 +163,7 @@ class DriveSource(
                 FeedCursor.NoFeed
             } else {
                 json("changes/startPageToken?supportsAllDrives=true")
-                    .optString("startPageToken")
-                    .ifEmpty { null }
+                    .optText("startPageToken")
                     ?.let(FeedCursor::At)
                     ?: FeedCursor.Failed(SourceError.Unknown)
             }
@@ -196,17 +197,17 @@ class DriveSource(
             } catch (e: SourceException) {
                 return Changes.Failed(e.error)
             }
-            json.optString("newStartPageToken").ifEmpty { null }?.let { return Changes.Read(changes, it) }
-            page = json.optString("nextPageToken").ifEmpty { null } ?: return Changes.Failed(SourceError.Unknown)
+            json.optText("newStartPageToken")?.let { return Changes.Read(changes, it) }
+            page = json.optText("nextPageToken") ?: return Changes.Failed(SourceError.Unknown)
         }
     }
 
     private fun change(item: JSONObject): Change? {
         if (item.optString("changeType") == "drive") return null
-        val id = item.optString("fileId").ifEmpty { null } ?: return null
+        val id = item.optText("fileId") ?: return null
         val file = item.optJSONObject("file")
         if (item.optBoolean("removed") || file == null || file.optBoolean("trashed")) return Change.Removed(id)
-        val name = file.optString("name").ifEmpty { null } ?: return null
+        val name = file.optText("name") ?: return null
         val parents =
             file.optJSONArray("parents")?.let { list ->
                 (0 until list.length()).map { list.optString(it) }.filter { it.isNotEmpty() }.map {
@@ -218,7 +219,7 @@ class DriveSource(
         if (mime == FOLDER) return Change.Folder(SourceDir(id, name), parents)
         if (!file.has("size")) return null
         val size = file.optString("size").toLongOrNull() ?: return null
-        val modified = runCatching { Instant.parse(file.optString("modifiedTime")) }.getOrNull() ?: return null
+        val modified = parsedOrNull { Instant.parse(file.optString("modifiedTime")) } ?: return null
         return Change.File(id, name, size, modified, mime.ifEmpty { null }, parents)
     }
 
@@ -232,7 +233,7 @@ class DriveSource(
     /** Null when Drive can't say now: it only labels the account. */
     fun accountEmail(): String? =
         try {
-            json("about?fields=user(emailAddress)").optJSONObject("user")?.optString("emailAddress")?.ifEmpty { null }
+            json("about?fields=user(emailAddress)").optJSONObject("user")?.optText("emailAddress")
         } catch (_: SourceException) {
             null
         }
@@ -284,17 +285,17 @@ class DriveSource(
         private fun fill(body: InputStream, dst: ByteBuffer, want: Int): Int {
             val bytes = ByteArray(want)
             var read = 0
-            try {
-                while (read < want) {
-                    val n = body.read(bytes, read, want - read)
-                    if (n < 0) break
-                    read += n
+            offlineOnDrop(DROPPED) {
+                try {
+                    while (read < want) {
+                        val n = body.read(bytes, read, want - read)
+                        if (n < 0) break
+                        read += n
+                    }
+                } catch (e: SocketTimeoutException) {
+                    // Nothing arrived for the read timeout: this file's read failed, as a stall.
+                    throw SourceException(SourceError.ReadFailed, STALLED, e)
                 }
-            } catch (e: SocketTimeoutException) {
-                // Nothing arrived for the read timeout: this file's read failed, as a stall.
-                throw SourceException(SourceError.ReadFailed, STALLED, e)
-            } catch (e: IOException) {
-                throw SourceException(SourceError.Offline, e.message ?: "The connection dropped", e)
             }
             received += read
             if (read == 0) throw SourceException(SourceError.Changed, "The file ended early")
@@ -310,12 +311,7 @@ class DriveSource(
     }
 
     private fun json(path: String, cursorAnswer: Boolean = false): JSONObject {
-        val body =
-            try {
-                get("$api/$path", cursorAnswer = cursorAnswer).use(InputStream::readBytes)
-            } catch (e: IOException) {
-                throw SourceException(SourceError.Offline, e.message ?: "The connection dropped", e)
-            }
+        val body = offlineOnDrop(DROPPED) { get("$api/$path", cursorAnswer = cursorAnswer).use(InputStream::readBytes) }
         return driveJson(body)
     }
 
@@ -335,12 +331,12 @@ class DriveSource(
                 .get()
                 .build()
         val response =
-            try {
-                http.newCall(request).execute()
-            } catch (e: SocketTimeoutException) {
-                throw SourceException(timedOut, STALLED, e)
-            } catch (e: IOException) {
-                throw SourceException(SourceError.Offline, e.message ?: "No connection", e)
+            offlineOnDrop {
+                try {
+                    http.newCall(request).execute()
+                } catch (e: SocketTimeoutException) {
+                    throw SourceException(timedOut, STALLED, e)
+                }
             }
         if (!response.isSuccessful) {
             if (cursorAnswer && refusesCursor(response)) {
@@ -356,7 +352,7 @@ class DriveSource(
             }
         } catch (e: IOException) {
             response.close()
-            throw SourceException(SourceError.Offline, e.message ?: "The connection dropped", e)
+            throw SourceException(SourceError.Offline, e.message ?: DROPPED, e)
         }
     }
 
@@ -399,6 +395,7 @@ class DriveSource(
 
         const val CHUNK = 8L shl 20
         val STALLED = "Received nothing for ${STALL_LIMIT.toSeconds()} s"
+        const val DROPPED = "The connection dropped"
 
         val SHARED: OkHttpClient =
             OkHttpClient

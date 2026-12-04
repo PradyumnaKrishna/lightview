@@ -39,7 +39,7 @@ class DeletionRaceTest {
             Deletion.write(drive, key.libraryId, "phone", clock.instant())
             Deletion.deleteAll(drive) { true }
 
-            ContentSync(drive, key, user, store, backup, budget, clock).upload(BackupLevel.Details)
+            ContentSync(drive, key, store, backup, budget, clock).upload(BackupLevel.Details)
             CopySync(drive, key, user, store, backup, budget, device, clock, ZoneOffset.UTC).commit(BackupLevel.Details)
 
             assertEquals(listOf(Deletion.PREFIX + key.libraryId), drive.list().map { it.name })

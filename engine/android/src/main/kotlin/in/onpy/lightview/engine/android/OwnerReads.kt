@@ -62,7 +62,7 @@ class OwnerReads internal constructor(
                     ?: return@withContext OpenResult.Gone
             // With opened photos not allowed on mobile data, playing would stream the original, and a
             // photo without a kept master would be downloaded now.
-            val video = MediaKind.fromDb(content.kind) == MediaKind.Video
+            val video = content.kind == MediaKind.Video
             if (!fetch && !video && !files.master(content.content_key).isFile) return@withContext OpenResult.NotKept
             val noMobileData = noMobileData()
             if (noMobileData && (video || !files.master(content.content_key).isFile)) {
@@ -78,7 +78,7 @@ class OwnerReads internal constructor(
             }
             val master =
                 if (fetch) {
-                    previews.openMaster(assetId, source)
+                    previews.openMaster(content, source(content.source_id))
                 } else {
                     previews.keptMaster(content.content_key) ?: return@withContext OpenResult.NotKept
                 }
@@ -99,10 +99,6 @@ class OwnerReads internal constructor(
 
                 is OpenedMaster.SourceFailed -> {
                     OpenResult.Unavailable(master.error)
-                }
-
-                OpenedMaster.Gone -> {
-                    OpenResult.Gone
                 }
             }
         }
@@ -195,7 +191,7 @@ class OwnerReads internal constructor(
                 val preview =
                     files
                         .master(content.content_key)
-                        .takeIf { MediaKind.fromDb(content.kind) == MediaKind.Image && it.isFile }
+                        .takeIf { content.kind == MediaKind.Image && it.isFile }
                         ?: return@map ItemExport.NoPreview
                 try {
                     ItemExport.Done(

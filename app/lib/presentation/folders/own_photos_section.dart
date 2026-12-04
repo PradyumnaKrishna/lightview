@@ -1,26 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
-import '../../domain/models/media_item.dart';
 import '../../domain/models/scope.dart';
 import '../../providers/engine_providers.dart';
-import '../../routing/routes.dart';
 import '../../ui/components/group_title.dart';
-import '../../ui/components/media_tile.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../timeline/timeline_text.dart';
+import '../timeline/item_tile.dart';
 import '../timeline/timeline_thumbnails.dart';
 import '../timeline/timeline_view.dart';
-import '../viewer/viewer_page.dart';
 
-/// The photos directly in a folder ([scope]), newest first, as a plain grid: a folder holds
-/// few enough that dates, the scrubber and selection would add nothing. A tile opens the
-/// viewer within them. Nothing while there are none, unless the folder is [hidden].
-class OwnPhotosSection extends ConsumerWidget {
+class OwnPhotosSection extends ConsumerStatefulWidget {
   const OwnPhotosSection({super.key, required this.scope, required this.hidden, required this.divider});
 
   final Scope scope;
@@ -31,16 +23,23 @@ class OwnPhotosSection extends ConsumerWidget {
   final bool divider;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final muted = context.textStyles.muted;
+  ConsumerState<OwnPhotosSection> createState() => _OwnPhotosSectionState();
+}
+
+class _OwnPhotosSectionState extends ConsumerState<OwnPhotosSection> {
+  final _thumbnails = ThumbnailQueue();
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = widget.scope;
     // A hidden folder's files are out of the library, so its scope is empty.
-    if (hidden case final hidden?) {
+    if (widget.hidden case final hidden?) {
       return SliverList.list(
         children: [
-          GroupTitle('Photos', divider: divider),
+          GroupTitle('Photos', divider: widget.divider),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.l),
-            child: Text(hidden, style: muted),
+            child: Text(hidden, style: context.textStyles.muted),
           ),
         ],
       );
@@ -50,7 +49,7 @@ class OwnPhotosSection extends ConsumerWidget {
     final thisYear = DateTime.now().year;
     return SliverMainAxisGroup(
       slivers: [
-        SliverToBoxAdapter(child: GroupTitle('Photos', divider: divider)),
+        SliverToBoxAdapter(child: GroupTitle('Photos', divider: widget.divider)),
         SliverGrid.builder(
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: TimelineView.defaultTile,
@@ -58,27 +57,26 @@ class OwnPhotosSection extends ConsumerWidget {
             crossAxisSpacing: Space.gap,
           ),
           itemCount: index.itemCount,
-          itemBuilder: (context, number) {
-            final (day, at) = index.locate(number);
-            final items = ref.watch(chunkProvider((scope, index.chunks[index.chunkOfDay[day]]))).value;
-            final item = items?[index.days[day].day]?.elementAtOrNull(at);
-            if (item == null) return ColoredBox(color: context.palette.placeholder);
-            return LayoutBuilder(
-              builder: (context, box) => MediaTile(
-                image: tileThumbnail(item, box.maxWidth, MediaQuery.devicePixelRatioOf(context)),
-                label: tileLabel(video: item.kind == MediaKind.video, at: item.capturedAt, thisYear: thisYear),
-                video: item.kind == MediaKind.video,
-                // A length not read yet (0) shows nothing rather than "0:00".
-                duration: switch (item.duration) {
-                  final d? when d > Duration.zero => tileDuration(d),
-                  _ => null,
-                },
-                favorite: item.isFavorite,
-                heroTag: ViewerPage.heroTag(item.id),
-                onTap: () => context.push(Routes.viewerOf(item.id, number, scope)),
-              ),
-            );
-          },
+          // Each tile watches its month: the builder runs after this build.
+          itemBuilder: (context, number) => Consumer(
+            builder: (context, ref, _) {
+              final (day, at) = index.locate(number);
+              final items = ref.watch(chunkProvider((scope, index.chunks[index.chunkOfDay[day]]))).value;
+              final item = items?[index.days[day].day]?.elementAtOrNull(at);
+              if (item == null) return ColoredBox(color: context.palette.placeholder);
+              return LayoutBuilder(
+                builder: (context, box) => ItemTile(
+                  scope: scope,
+                  item: item,
+                  number: number,
+                  extent: box.maxWidth,
+                  thumbnails: _thumbnails,
+                  thisYear: thisYear,
+                  selectable: false,
+                ),
+              );
+            },
+          ),
         ),
       ],
     );

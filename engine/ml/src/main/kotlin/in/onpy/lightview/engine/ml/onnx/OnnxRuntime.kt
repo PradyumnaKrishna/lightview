@@ -18,6 +18,8 @@ import `in`.onpy.lightview.engine.ml.Scrfd
 import `in`.onpy.lightview.engine.ml.map
 import `in`.onpy.lightview.engine.work.Placement
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
 // No image encoder yet: roles leaves it out, so the Analysis stage doesn't analyse for it.
@@ -78,7 +80,7 @@ internal class ArcFaceEmbedder(override val model: Model, private val session: O
 /**
  * How a model's sessions use the phone: their [threading], and whether they run under XNNPACK
  * and how that went. XNNPACK must never be given a detector: it was slower and aborted loading
- * SCRFD on a Pixel.
+ * SCRFD on a test phone.
  */
 interface Acceleration {
     /** The threads a session of [model] opening now runs with; asked once per session. */
@@ -99,8 +101,8 @@ interface Acceleration {
  */
 data class Threading(val threads: Int, val spin: Spin) {
     /**
-     * How long an idle pool thread spins before it sleeps. On a mid-range phone, on battery and on the
-     * charger: in a background job held to four little cores, [Off] was fastest and cheapest (any
+     * How long an idle pool thread spins before it sleeps. On a mid-range phone, on battery and on
+     * the charger: in a background job held to four little cores, [Off] was fastest and cheapest (any
      * spinning thread takes the time the others need: 35–50 % slower spinning without limit); in
      * front, [Short] kept spinning's speed with det_500m and beat it with det_10g, for 10–25 % less
      * CPU, while [Off] was 40 % slower with det_500m.
@@ -147,20 +149,31 @@ class OnnxModel private constructor(
             session?.close()
             // A reopen that fails must not leave a closed session for close() to close again.
             session = null
-            session = ENV.createSession(file.path, options(xnnpack = false, threading))
+            session = createSession(file, xnnpack = false, threading)
             infer(input, data, shape, outputs)
         }
     }
 
-    private fun infer(input: String, data: FloatArray, shape: LongArray, outputs: List<String>): List<FloatArray> =
-        OnnxTensor.createTensor(ENV, FloatBuffer.wrap(data), shape).use { tensor ->
+    private var held: FloatBuffer? = null
+
+    private fun infer(input: String, data: FloatArray, shape: LongArray, outputs: List<String>): List<FloatArray> {
+        // A heap buffer would make ONNX Runtime copy it into native memory on every run.
+        val buffer =
+            held?.takeIf { it.capacity() >= data.size }
+                ?: ByteBuffer
+                    .allocateDirect(data.size * Float.SIZE_BYTES)
+                    .order(ByteOrder.nativeOrder())
+                    .asFloatBuffer()
+                    .also { held = it }
+        buffer.clear()
+        buffer.put(data).flip()
+        return OnnxTensor.createTensor(ENV, buffer, shape).use { tensor ->
             checkNotNull(session) { "Closed" }.run(mapOf(input to tensor), outputs.toSet()).use { result ->
-                outputs.map { name ->
-                    val value = result.get(name).orElseThrow() as OnnxTensor
-                    FloatArray(value.floatBuffer.remaining()).also { value.floatBuffer.get(it) }
-                }
+                // floatBuffer copies the output into a new heap buffer on each call: read it once.
+                outputs.map { name -> (result.get(name).orElseThrow() as OnnxTensor).floatBuffer.array() }
             }
         }
+    }
 
     override fun close() {
         session?.close()
@@ -180,7 +193,7 @@ class OnnxModel private constructor(
             val heard = Heard(model, acceleration, acceleration.opening(model))
             if (heard.xnnpack) {
                 try {
-                    val session = ENV.createSession(file.path, options(xnnpack = true, threading))
+                    val session = createSession(file, xnnpack = true, threading)
                     return Inferred.Done(OnnxModel(file, session, heard, threading))
                 } catch (e: OrtException) {
                     heard.xnnpack = false
@@ -188,9 +201,12 @@ class OnnxModel private constructor(
                 }
             }
             return broken {
-                OnnxModel(file, ENV.createSession(file.path, options(xnnpack = false, threading)), heard, threading)
+                OnnxModel(file, createSession(file, xnnpack = false, threading), heard, threading)
             }.also { if (it !is Inferred.Done) acceleration.closed(model) }
         }
+
+        private fun createSession(file: File, xnnpack: Boolean, threading: Threading): OrtSession =
+            options(xnnpack, threading).use { ENV.createSession(file.path, it) }
 
         // XNNPACK runs its own thread pool; ORT's single thread has nothing to spin for, as its XNNPACK guide says.
         internal fun options(xnnpack: Boolean, threading: Threading) =
@@ -213,15 +229,12 @@ class OnnxModel private constructor(
 }
 
 /**
- * [block]'s value, or [Inferred.ModelBroken] when it throws: inputs are made to the contract's
- * fixed shape, so a failure to load or run is the model's or the contract's, never one photo's.
- * Errors (a native crash, memory) are left to end the process, so attempts count them.
+ * Inputs are made to the contract's fixed shape, so a load or run failure is the model's, never
+ * one photo's. Errors (a native crash, memory) are left to end the process, so attempts count them.
  */
 internal inline fun <T> broken(block: () -> T): Inferred<T> =
     try {
         Inferred.Done(block())
     } catch (e: OrtException) {
         Inferred.ModelBroken("${e.code}: ${e.message}")
-    } catch (e: RuntimeException) {
-        Inferred.ModelBroken(e.toString())
     }

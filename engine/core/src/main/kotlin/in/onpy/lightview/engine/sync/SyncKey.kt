@@ -57,9 +57,8 @@ class DataKey internal constructor(keys: List<Generation>, currentId: String = k
     private val itemKey = derive(root.bytes, "lightview-sync items")
 
     /**
-     * The opaque Drive file name for [logical] (`ops/<stream>/<seq>`, `snap/<stream>/<gen>`):
-     * HMAC-SHA256 under a key of its own, so names reveal nothing and only key holders can
-     * tell which file is which.
+     * HMAC-SHA256 under a key of its own, so names reveal nothing and only key holders can tell
+     * which file is which.
      */
     fun nameOf(logical: String): String = hmac(nameKey, logical.toByteArray()).toHex()
 

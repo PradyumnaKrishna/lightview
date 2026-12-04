@@ -54,7 +54,7 @@ class FakeAppData : AppData {
 
     @Synchronized
     override fun read(id: String, most: Long): ByteArray? {
-        val bytes = files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")
+        val bytes = files[id]?.second ?: return null
         if (bytes.size > most) return null
         bytesRead += bytes.size
         readCounts.merge(id, 1, Int::plus)
@@ -62,8 +62,8 @@ class FakeAppData : AppData {
     }
 
     @Synchronized
-    override fun open(id: String, range: LongRange): InputStream {
-        val bytes = files[id]?.second ?: throw SourceException(SourceError.NotFound, "No file $id")
+    override fun open(id: String, range: LongRange): InputStream? {
+        val bytes = files[id]?.second ?: return null
         val part = bytes.copyOfRange(range.first.toInt(), minOf(range.last.toInt() + 1, bytes.size))
         bytesRead += part.size
         return part.inputStream()
@@ -111,7 +111,7 @@ class FakeAppData : AppData {
 
     @Synchronized
     override fun delete(id: String) {
-        files.remove(id) ?: throw SourceException(SourceError.NotFound, "No file $id")
+        files.remove(id) ?: return
         log += id to true
     }
 
@@ -135,4 +135,4 @@ private fun md5(bytes: ByteArray): String =
     java.security.MessageDigest
         .getInstance("MD5")
         .digest(bytes)
-        .joinToString("") { "%02x".format(it) }
+        .toHexString()

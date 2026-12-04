@@ -17,7 +17,6 @@ import '../../ui/components/section_header.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../common_text.dart';
 import '../settings/backup_text.dart';
 import '../settings/settings_text.dart';
 
@@ -33,8 +32,6 @@ class ActivityPage extends ConsumerWidget {
       title: 'Activity',
       body: AsyncBody(
         values: [status, settings],
-        errorTitle: loadFailed,
-        retryLabel: tryAgain,
         onRetry: () => ref
           ..invalidate(statusProvider)
           ..invalidate(settingsProvider),

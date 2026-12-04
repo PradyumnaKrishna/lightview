@@ -5,18 +5,32 @@ import app.cash.sqldelight.TransacterImpl
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
+import `in`.onpy.lightview.engine.catalog.db.Asset
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.db.Scan_run
+import `in`.onpy.lightview.engine.catalog.db.Source_object
+import `in`.onpy.lightview.engine.catalog.db.Work_attempt
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
+import `in`.onpy.lightview.engine.scan.ScanStatus
+import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.db.UserDatabase
+import `in`.onpy.lightview.engine.work.WorkAttempts
 
-/**
- * Opens the catalog on [driver], creating its schema when there is none.
- * The engine is the catalog's only writer.
- */
-fun openCatalog(driver: SqlDriver): CatalogDatabase =
-    CatalogDatabase(driver).also { ensureSchema(driver, CatalogSchema) }
+/** Well under SQLite's limit on bound parameters. */
+const val IN_CHUNK = 500
+
+fun openCatalog(driver: SqlDriver): CatalogDatabase {
+    val kind = TextColumn(MediaKind.entries, MediaKind::dbValue)
+    return CatalogDatabase(
+        driver,
+        assetAdapter = Asset.Adapter(kind),
+        scan_runAdapter = Scan_run.Adapter(TextColumn(ScanStatus.entries, ScanStatus::dbValue)),
+        source_objectAdapter = Source_object.Adapter(kind),
+        work_attemptAdapter = Work_attempt.Adapter(TextColumn(WorkAttempts.Stage.entries, WorkAttempts.Stage::dbValue)),
+    ).also { ensureSchema(driver, CatalogSchema) }
+}
 
 fun openKept(driver: SqlDriver): KeptStore = KeptStore(KeptDatabase(driver).also { ensureSchema(driver, KeptSchema) })
 

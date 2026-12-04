@@ -40,23 +40,35 @@ class MediaItem {
 
   final String? thumbnailPath;
 
-  MediaItem copyWith({bool? isFavorite, bool? isMarkable}) => MediaItem(
-    id: id,
-    kind: kind,
-    capturedAt: capturedAt,
-    width: width,
-    height: height,
-    duration: duration,
-    isFavorite: isFavorite ?? this.isFavorite,
-    isMotionPhoto: isMotionPhoto,
-    isLivePhoto: isLivePhoto,
-    isMarkable: isMarkable ?? this.isMarkable,
-    thumbnailPath: thumbnailPath,
+  // Every field: providers notify only when a new value is unequal, so an item favorited
+  // or given a thumbnail must not equal what it was.
+  @override
+  bool operator ==(Object other) =>
+      other is MediaItem &&
+      other.id == id &&
+      other.kind == kind &&
+      other.capturedAt == capturedAt &&
+      other.width == width &&
+      other.height == height &&
+      other.duration == duration &&
+      other.isFavorite == isFavorite &&
+      other.isMotionPhoto == isMotionPhoto &&
+      other.isLivePhoto == isLivePhoto &&
+      other.isMarkable == isMarkable &&
+      other.thumbnailPath == thumbnailPath;
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    kind,
+    capturedAt,
+    width,
+    height,
+    duration,
+    isFavorite,
+    isMotionPhoto,
+    isLivePhoto,
+    isMarkable,
+    thumbnailPath,
   );
-
-  @override
-  bool operator ==(Object other) => other is MediaItem && other.id == id;
-
-  @override
-  int get hashCode => id.hashCode;
 }

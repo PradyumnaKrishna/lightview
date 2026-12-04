@@ -5,8 +5,6 @@ import 'cause.dart';
 import 'clients.dart';
 import 'pigeon/sources.g.dart' as pigeon;
 
-/// Drive sign-in and the library's folders over contract v2: the only code that imports
-/// the sources Pigeon file.
 class PigeonSources implements SourcesClient {
   PigeonSources([pigeon.SourcesApi? api]) : _api = api ?? pigeon.SourcesApi();
 

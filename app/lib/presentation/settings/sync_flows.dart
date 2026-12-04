@@ -34,7 +34,7 @@ Future<bool?> turnSyncOn(BuildContext context, WidgetRef ref) async {
   if (level == null || !context.mounted) return null;
   // Read now: the page that asked may be gone once joined.
   final settings = ref.read(settingsClientProvider);
-  final on = await joinLibrary(context, ref, askFirst: false);
+  final on = await joinLibrary(context, ref);
   if (on == true) await settings.updateSettings(SetSyncBackup(level));
   return on;
 }
@@ -53,17 +53,15 @@ Future<bool?> turnSyncOff(BuildContext context, WidgetRef ref) async {
   return false;
 }
 
-/// Joins the library's data in Drive, or starts it ([joinSync]); [askFirst] asks for the
-/// library's passphrase first, as it was changed on another device. A forgotten recovery
-/// key leads to [forgotRecoveryKey]. True once joined, even when the page that asked
-/// closed meanwhile, so the caller still applies what the user chose with it.
-Future<bool?> joinLibrary(BuildContext context, WidgetRef ref, {required bool askFirst}) async {
-  final joined = await joinSync(context, ref, askFirst: askFirst);
+/// True once joined, even when the page that asked closed meanwhile, so the caller still
+/// applies what the user chose with it.
+Future<bool?> joinLibrary(BuildContext context, WidgetRef ref) async {
+  final joined = await joinSync(context, ref);
   if (!context.mounted) return joined == Joined.on ? true : null;
   switch (joined) {
     case Joined.on:
-      showToast(context, askFirst ? 'Recovery key updated' : 'Sync is on');
-      if (!askFirst) await _offerKnownPassphrase(context, ref);
+      showToast(context, 'Sync is on');
+      await _offerKnownPassphrase(context, ref);
       return true;
     case Joined.forgot:
       return forgotRecoveryKey(context, ref);
@@ -95,8 +93,7 @@ Future<bool?> forgotRecoveryKey(BuildContext context, WidgetRef ref) async {
       !context.mounted) {
     return false;
   }
-  // With no library in Drive, turning on starts it with the passphrase just made.
-  return await joinLibrary(context, ref, askFirst: false) ?? false;
+  return await joinLibrary(context, ref) ?? false;
 }
 
 Future<bool> deleteDriveData(BuildContext context, WidgetRef ref) async {

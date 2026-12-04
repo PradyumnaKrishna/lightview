@@ -129,14 +129,14 @@ class ChoiceSyncTest {
         val phone = Device("phone")
         val tablet = Device("Galaxy Tab")
         val devices = { phone.store.peers().map { it.name } }
-        phone.choices.joinedLibrary(key.libraryId)
+        phone.store.joinedLibrary(key.libraryId)
         tablet.sync.run()
         phone.sync.run()
 
-        phone.choices.joinedLibrary(key.libraryId)
+        phone.store.joinedLibrary(key.libraryId)
         assertTrue("Galaxy Tab" in devices())
 
-        phone.choices.joinedLibrary("library-2")
+        phone.store.joinedLibrary("library-2")
         assertEquals(emptyList(), devices())
     }
 
@@ -148,7 +148,7 @@ class ChoiceSyncTest {
         phone.sync.run()
         tablet.choices.createAlbum(AlbumName.parse("Goa")!!)
 
-        val cancelled = tablet.sync.run(stopped = { true })
+        val cancelled = tablet.sync.run(keepGoing = { false })
         assertTrue(cancelled.stopped)
         assertEquals(0, cancelled.published)
 
@@ -170,7 +170,7 @@ class ChoiceSyncTest {
         var slices = 0
         do {
             val before = drive.reads.values.sum()
-            val slice = tablet.sync.run(stopped = { drive.reads.values.sum() - before >= 40 })
+            val slice = tablet.sync.run(keepGoing = { drive.reads.values.sum() - before < 40 })
         } while (slice.stopped && ++slices < 20)
 
         assertEquals(items, tablet.choices.marked(items, Mark.Favorite))
@@ -223,8 +223,8 @@ class ChoiceSyncTest {
 
                 override fun changes(token: String) = AppDataChanges(emptyList(), emptyList(), token, more = false)
             }
-        val phone = Device("phone").also { it.choices.startSyncStream("copied") }
-        val copy = Device("copy", blind).also { it.choices.startSyncStream("copied") }
+        val phone = Device("phone").also { it.store.restartStream("copied") }
+        val copy = Device("copy", blind).also { it.store.restartStream("copied") }
         val tablet = Device("tablet")
         phone.choices.mark(setOf(a), Mark.Favorite, on = true)
         phone.sync.run()

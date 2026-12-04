@@ -259,7 +259,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     _faces ? _closeFaces() : _closeDetails();
   }
 
-  MediaItem? _itemAt(int number) {
+  /// Watched through [watcher] when given: a page's builder runs after this build.
+  MediaItem? _itemAt(int number, [WidgetRef? watcher]) {
+    final ref = watcher ?? this.ref;
     final scope = widget.scope;
     if (scope == null) return ref.watch(singleItemProvider(widget.id)).value;
     if (_holding) return _listed[number];
@@ -371,23 +373,25 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
           allowImplicitScrolling: true,
           onPageChanged: (page) => setState(() => _heading = page),
           physics: _zoomed || swipe.holdPages ? const NeverScrollableScrollPhysics() : null,
-          itemBuilder: (context, n) {
-            final item = _itemAt(n);
-            if (item == null) return Semantics(label: 'Loading', child: const SizedBox.expand());
-            return AssetPage(
-              key: ValueKey(item.id),
-              item: item,
-              settled: n == _current,
-              prepared: (n - _current).abs() == 1 || (n - _heading).abs() == 1,
-              barsVisible: _bars && !swipe.dragging,
-              facesOpen: _faces,
-              onFace: _details ? _onFace : null,
-              onZoomChanged: (zoomed) {
-                if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
-              },
-              onInfo: _showDetails,
-            );
-          },
+          itemBuilder: (context, n) => Consumer(
+            builder: (context, ref, _) {
+              final item = _itemAt(n, ref);
+              if (item == null) return Semantics(label: 'Loading', child: const SizedBox.expand());
+              return AssetPage(
+                key: ValueKey(item.id),
+                item: item,
+                settled: n == _current,
+                prepared: (n - _current).abs() == 1 || (n - _heading).abs() == 1,
+                barsVisible: _bars && !swipe.dragging,
+                facesOpen: _faces,
+                onFace: _details ? _onFace : null,
+                onZoomChanged: (zoomed) {
+                  if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+                },
+                onInfo: _showDetails,
+              );
+            },
+          ),
         ),
       ),
       overlay: (context, swipe) => Stack(

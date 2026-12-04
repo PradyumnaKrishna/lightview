@@ -9,7 +9,6 @@ import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/format.dart';
-import '../common_text.dart';
 
 /// Once shown, a failed refresh keeps the people.
 class PeopleGate extends ConsumerWidget {

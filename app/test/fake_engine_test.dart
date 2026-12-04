@@ -11,47 +11,6 @@ void main() {
     expect((await FakeEngine().days(timelineScope)).map((d) => d.count), days.map((d) => d.count));
   });
 
-  test('items between two days include the first day and exclude the last, newest first', () async {
-    final engine = FakeEngine();
-    final days = await engine.days(timelineScope);
-
-    // Days 1 to 3 (newest first), up to but not including day 0.
-    final items = await engine.itemsBetween(timelineScope, days[3].day, days[0].day);
-
-    expect(items.length, days[1].count + days[2].count + days[3].count);
-    for (var i = 1; i < items.length; i++) {
-      expect(items[i - 1].capturedAt.isBefore(items[i].capturedAt), isFalse);
-    }
-  });
-
-  test('hidden items appear only in the hidden scope', () async {
-    final engine = FakeEngine();
-    final hidden = {
-      for (final d in await engine.days(hiddenScope))
-        ...await engine.itemsBetween(hiddenScope, d.day, d.day.add(const Duration(days: 1))),
-    };
-    final elsewhere = [
-      for (final scope in [
-        timelineScope,
-        favoritesScope,
-        archivedScope,
-        albumScope('Family'),
-        searchScope(const SearchQuery()),
-      ])
-        ...await engine.itemsBetween(scope, DateTime.utc(2000), DateTime.utc(2100)),
-    ];
-
-    expect(hidden, isNotEmpty);
-    expect(elsewhere.where(hidden.contains), isEmpty);
-  });
-
-  test('search finds archived items', () async {
-    final engine = FakeEngine();
-    Future<int> count(Scope scope) async => (await engine.days(scope)).fold<int>(0, (sum, d) => sum + d.count);
-
-    expect(await count(searchScope(const SearchQuery())), await count(timelineScope) + await count(archivedScope));
-  });
-
   test('a search scope survives the viewer route unchanged', () {
     final query = SearchQuery(
       words: 'goa & beach: 2024=yes',

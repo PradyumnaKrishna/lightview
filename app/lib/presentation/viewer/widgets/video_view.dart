@@ -125,19 +125,19 @@ class _VideoControls extends StatelessWidget {
             tooltip: value.isPlaying ? 'Pause' : 'Play',
             onPressed: value.isPlaying ? controller.pause : controller.play,
           ),
-          Text(formatLength(value.position), style: style),
+          Text(formatDuration(value.position), style: style),
           Expanded(
             child: Semantics(
               label: 'Seek',
               child: Slider(
                 value: value.position.inMilliseconds.clamp(0, length).toDouble(),
                 max: length > 0 ? length.toDouble() : 1,
-                semanticFormatterCallback: (_) => formatLength(value.position),
+                semanticFormatterCallback: (_) => formatDuration(value.position),
                 onChanged: length > 0 ? (ms) => controller.seekTo(Duration(milliseconds: ms.round())) : null,
               ),
             ),
           ),
-          Text(formatLength(value.duration), style: style),
+          Text(formatDuration(value.duration), style: style),
           IconButton(
             icon: Icon(value.volume == 0 ? Icons.volume_off : Icons.volume_up, color: palette.onMedia),
             tooltip: value.volume == 0 ? 'Unmute' : 'Mute',

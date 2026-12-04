@@ -37,14 +37,14 @@ class ContentSyncTest {
         val backup =
             LibraryBackup(library.catalog.db, library.kept, user, library.files, library.clock, library.store::forget)
         val contents =
-            ContentSync(data, key, user, store, backup, budget, library.clock, packBytes, spanBytes = spanBytes)
+            ContentSync(data, key, store, backup, budget, library.clock, packBytes, spanBytes = spanBytes)
 
         fun choices() = ChoiceSync(drive, key, user, store, DeviceInfo("phone", "phone", "test"), library.clock).run()
 
-        fun sync(level: BackupLevel = BackupLevel.Details, stopped: () -> Boolean = { false }): ContentSync.Report {
+        fun sync(level: BackupLevel = BackupLevel.Details, keepGoing: () -> Boolean = { true }): ContentSync.Report {
             choices()
-            val fetched = contents.fetch(Long.MIN_VALUE, stopped = stopped)
-            return if (level == BackupLevel.Data) fetched else contents.upload(level, stopped)
+            val fetched = contents.fetch(Long.MIN_VALUE, keepGoing = keepGoing)
+            return if (level == BackupLevel.Data) fetched else contents.upload(level, keepGoing)
         }
     }
 
@@ -150,7 +150,7 @@ class ContentSyncTest {
             // Asked before each pack: the second ask stops the run.
             var asked = 0
 
-            val cancelled = phone.sync(stopped = { asked++ >= 1 })
+            val cancelled = phone.sync(keepGoing = { asked++ < 1 })
 
             assertTrue(cancelled.stopped)
             assertEquals(1, cancelled.sent)
@@ -166,9 +166,9 @@ class ContentSyncTest {
             // Once the first pack is sent (asked before the second), today has no room left.
             var asked = 0
             val report =
-                phone.sync(stopped = {
+                phone.sync(keepGoing = {
                     if (asked++ == 1) phone.limit = phone.budget.usedToday()
-                    false
+                    true
                 })
 
             assertTrue(report.budgetSpent)
@@ -183,8 +183,8 @@ class ContentSyncTest {
             phone.sync()
             val cutOff =
                 object : AppData by drive {
-                    override fun open(id: String, range: LongRange): InputStream =
-                        cutAfter(drive.open(id, range), bytes = 100)
+                    override fun open(id: String, range: LongRange): InputStream? =
+                        drive.open(id, range)?.let { cutAfter(it, bytes = 100) }
                 }
 
             val tablet = Phone(data = cutOff)
@@ -225,7 +225,6 @@ class ContentSyncTest {
                 ContentSync(
                     drive,
                     phone.key,
-                    phone.user,
                     SyncStore(phone.library.user),
                     phone.backup,
                     phone.budget,
@@ -286,7 +285,7 @@ class ContentSyncTest {
             val ranges = mutableListOf<LongRange>()
             val watched =
                 object : AppData by drive {
-                    override fun open(id: String, range: LongRange): InputStream {
+                    override fun open(id: String, range: LongRange): InputStream? {
                         ranges += range
                         return drive.open(id, range)
                     }

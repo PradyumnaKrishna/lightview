@@ -92,11 +92,12 @@ internal class OwnerTasks(context: Context) {
         line: (P) -> String,
         block: suspend () -> T,
     ): T {
-        val channel = Notifications.syncChannel(app)
+        // Before the service shows it: posting would create the channels, but the service may show it first.
+        Notifications.createChannels(app)
 
         fun build(text: String?) =
             Notification
-                .Builder(app, channel)
+                .Builder(app, Notifications.SYNC_CHANNEL)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
                 .setContentTitle(title)
                 .setContentText(text)

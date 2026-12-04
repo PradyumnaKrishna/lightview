@@ -14,7 +14,6 @@ import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../common_text.dart';
 import 'faces.dart';
 import 'people_actions.dart';
 import 'people_text.dart';
@@ -67,8 +66,6 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         ),
         body: AsyncBody(
           values: [asked],
-          errorTitle: loadFailed,
-          retryLabel: tryAgain,
           onRetry: () => id == null ? ref.invalidate(questionsProvider) : ref.invalidate(suggestionsProvider(id)),
           builder: (context) => switch ((question, person)) {
             (null, _) => const StateView.empty(icon: Icons.check_circle_outline, title: 'Nothing more to review'),

@@ -77,7 +77,7 @@ internal class Milestones(private val context: Context, private val known: SyncS
 
     private fun builder(title: String, tap: PendingIntent?): Notification.Builder =
         Notification
-            .Builder(context, Notifications.doneChannel(context))
+            .Builder(context, Notifications.DONE_CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(title)
             .setContentIntent(tap)

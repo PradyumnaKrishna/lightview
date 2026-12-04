@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
-import 'package:light_view/main.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/components/state_view.dart';
 
+import 'pump_app.dart';
+
 void main() {
   Future<void> openSearch(WidgetTester tester) async {
-    await tester.pumpWidget(
-      ProviderScope(overrides: FakeEngine(itemCount: 2000).overrides, child: const LightViewApp()),
-    );
+    await pumpApp(tester, FakeEngine(itemCount: 2000));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Search'));
     await tester.pumpAndSettle();

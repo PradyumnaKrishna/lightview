@@ -16,7 +16,6 @@ import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../common_text.dart';
 import 'backup_text.dart';
 import 'passphrase_flow.dart';
 
@@ -45,8 +44,6 @@ class DevicesPage extends ConsumerWidget {
       title: 'Devices',
       body: AsyncBody(
         values: [devices],
-        errorTitle: loadFailed,
-        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(syncDevicesProvider),
         builder: (context) => switch (devices.requireValue) {
           DevicesListed(:final devices) => ListView(

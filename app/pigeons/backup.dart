@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v2: backups and restoring them. Regenerate: dart run pigeon --input pigeons/backup.dart
+// Regenerate: dart run pigeon --input pigeons/backup.dart
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(

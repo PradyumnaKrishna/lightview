@@ -13,7 +13,6 @@ import '../../ui/components/switch_row.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../common_text.dart';
 import 'settings_text.dart';
 
 /// Syncing collections has no switch: it is a few KB and runs on any network.
@@ -28,8 +27,6 @@ class DataBatteryPage extends ConsumerWidget {
       title: 'Data and battery',
       body: AsyncBody(
         values: [settings],
-        errorTitle: loadFailed,
-        retryLabel: tryAgain,
         onRetry: () => ref.invalidate(settingsProvider),
         builder: (context) {
           final s = settings.requireValue;

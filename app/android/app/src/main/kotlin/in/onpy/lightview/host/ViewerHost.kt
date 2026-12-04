@@ -6,7 +6,6 @@ import android.content.Intent
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import `in`.onpy.lightview.engine.android.ItemExport
-import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.OpenResult
 import `in`.onpy.lightview.engine.android.OriginalResult
 import `in`.onpy.lightview.engine.android.OwnerDownloads
@@ -33,36 +32,28 @@ import `in`.onpy.lightview.host.viewer.ViewerItemMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.io.File
 import java.time.ZoneOffset
 
-/**
- * The viewer over contract v2: opening items, their originals, saving and sharing, all
- * as the user's reads ([OwnerReads] runs on IO).
- *
- * Shared files reach other apps through [FileProvider], from `cache/shared`, where the
- * engine puts each share in a folder of its own.
- *
- * @param show starts the share sheet.
- */
+/** Every read here counts as the user's own. Shares reach other apps through [FileProvider], from `cache/shared`. */
 internal class ViewerHost(
-    private val engine: () -> LightViewEngine,
+    private val scope: CoroutineScope,
+    private val engine: EngineCalls,
     private val context: Context,
     private val show: (Intent) -> Boolean,
 ) : ViewerApi {
     override suspend fun open(itemId: String, fetch: Boolean): ViewerItemMessage =
-        io {
-            with(engine()) {
-                ViewerItemMessage(
-                    opened = reads.open(itemId, fetch).toMessage(),
-                    details = library.details(itemId)?.toMessage(),
-                    faces = facesShown(itemId)?.map { it.toMessage() },
-                )
-            }
+        engine {
+            ViewerItemMessage(
+                opened = reads.open(itemId, fetch).toMessage(),
+                details = library.details(itemId)?.toMessage(),
+                faces = facesShown(itemId)?.map { it.toMessage() },
+            )
         }
 
     override suspend fun viewOriginal(itemId: String): OpenedMessage =
-        when (val original = engine().reads.viewOriginal(itemId)) {
+        when (val original = engine { reads.viewOriginal(itemId) }) {
             is OriginalResult.Ready -> {
                 OpenedPhotoMessage(original.path, original.width.toLong(), original.height.toLong(), originalBytes = 0)
             }
@@ -89,23 +80,25 @@ internal class ViewerHost(
         }
 
     override suspend fun save(itemIds: List<String>): ExportMessage =
-        engine().reads.saveOriginals(itemIds).let { it.results.toMessage(cancelled = it.stopped) }
+        engine { reads.saveOriginals(itemIds) }.let { it.results.toMessage(cancelled = it.stopped) }
 
     override suspend fun share(itemIds: List<String>, originals: Boolean): ExportMessage {
         val results =
             if (originals) {
-                val run = engine().reads.shareOriginals(itemIds)
+                val run = engine { reads.shareOriginals(itemIds) }
                 if (run.stopped) return ExportMessage(done = 0, notDone = emptyList(), cancelled = true)
                 run.results
             } else {
-                engine().reads.sharePreviews(itemIds)
+                engine { reads.sharePreviews(itemIds) }
             }
         val files = results.mapNotNull { (it as? ItemExport.Done)?.path?.let(::File) }
         if (files.isNotEmpty()) show(shareIntent(files))
         return results.toMessage(cancelled = false)
     }
 
-    override fun cancelExport() = engine().downloads.stopExport()
+    override fun cancelExport() {
+        scope.launch { engine { downloads.stopExport() } }
+    }
 
     private fun List<ItemExport>.toMessage(cancelled: Boolean) =
         ExportMessage(
@@ -174,14 +167,13 @@ internal class ViewerHost(
     }
 }
 
-/** The share or save of originals under way, pushed as it moves, over contract v2. */
-internal class ExportProgressHost(scope: CoroutineScope, private val engine: () -> LightViewEngine) :
+internal class ExportProgressHost(scope: CoroutineScope, private val engine: EngineCalls) :
     ExportProgressStreamHandler() {
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<ExportProgressMessage>) =
         streaming.start({
-            engine().downloads.exports.filterNotNull().map {
+            engine { downloads.exports }.filterNotNull().map {
                 ExportProgressMessage(
                     saving = it.kind == OwnerDownloads.Kind.Save,
                     file = it.file.toLong(),
@@ -190,7 +182,7 @@ internal class ExportProgressHost(scope: CoroutineScope, private val engine: () 
                     totalBytes = it.totalBytes,
                 )
             }
-        }, sink::success) { sink.error("engine", it.message, null) }
+        }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }

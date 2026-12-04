@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library
 
+import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.source.Cause
+import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.work.WorkAttempts
@@ -41,11 +43,11 @@ class Issues(
                     Issue(
                         assetId = row.asset_id,
                         kind = kind,
-                        stage = WorkAttempts.Stage.fromDb(row.stage),
+                        stage = row.stage,
                         name = row.name,
                         folder = row.parent_path,
                         size = row.size,
-                        isVideo = row.kind == "video",
+                        isVideo = row.kind == MediaKind.Video,
                         thumbnailPath =
                             preview?.thumb_tier?.let {
                                 files
@@ -108,7 +110,7 @@ class Issues(
     suspend fun retry(assetIds: List<String>): Int {
         var retried = 0
         withContext(Dispatchers.IO) {
-            for (requested in assetIds.chunked(CHUNK)) {
+            for (requested in assetIds.chunked(IN_CHUNK)) {
                 val chunk =
                     requested -
                         db.workQueries
@@ -264,6 +266,3 @@ enum class IssueCause {
             }
     }
 }
-
-/** Asset IDs per `IN` list, well under SQLite's variable limit. */
-private const val CHUNK = 500

@@ -3,14 +3,12 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
-import `in`.onpy.lightview.engine.user.UserData
 import java.time.Clock
 import java.time.Duration
 
 class DeviceEntries(
     private val data: AppData,
     private val key: DataKey,
-    private val user: UserData,
     private val store: SyncStore,
     private val device: DeviceInfo,
     private val clock: Clock,
@@ -22,7 +20,7 @@ class DeviceEntries(
      * higher one knows the entry went back.
      */
     fun write(force: Boolean = false, change: (DeviceEntry) -> DeviceEntry = { it }): DeviceEntry {
-        val stream = user.syncState().stream
+        val stream = store.stream()
         check(stream.isNotEmpty()) { "Choices sync first, which starts this device's stream" }
         val own = store.ownEntry()
         val now = clock.instant()
@@ -34,7 +32,7 @@ class DeviceEntries(
                     info = device,
                     lastSeen = now,
                     seq = own.seq,
-                    opsNext = user.syncState().next_seq,
+                    opsNext = store.nextSeq,
                     copies = kept?.copies.orEmpty(),
                     condemned = kept?.condemned.orEmpty(),
                     head = head,
@@ -84,13 +82,7 @@ class DeviceEntries(
             )
         val sealed = key.seal(logical.name, entry.encode())
         val same = listing.filter { it.name == name }
-        same.drop(1).forEach { file ->
-            try {
-                data.delete(file.id)
-            } catch (e: SourceException) {
-                if (e.error != SourceError.NotFound) throw e
-            }
-        }
+        same.drop(1).forEach { data.delete(it.id) }
         val signature = signer?.signFile(name, sealed).orEmpty()
         val fileId =
             same.firstOrNull()?.id?.also { data.update(it, sealed, signature) }
@@ -99,7 +91,7 @@ class DeviceEntries(
     }
 
     fun remove(stream: String) {
-        require(stream != user.syncState().stream) { "This device is removed by turning sync off" }
+        require(stream != store.stream()) { "This device is removed by turning sync off" }
         val names =
             setOf(key.nameOf(Logical.device(stream).name)) +
                 store
@@ -109,13 +101,7 @@ class DeviceEntries(
                     ?.copies
                     .orEmpty()
                     .map { key.nameOf(Logical.copy(stream, it.seq).name) }
-        data.list().filter { it.name in names }.forEach { file ->
-            try {
-                data.delete(file.id)
-            } catch (e: SourceException) {
-                if (e.error != SourceError.NotFound) throw e
-            }
-        }
+        data.list().filter { it.name in names }.forEach { data.delete(it.id) }
         store.forgetPeer(stream)
     }
 

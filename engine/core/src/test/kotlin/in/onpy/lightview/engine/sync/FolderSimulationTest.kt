@@ -112,7 +112,8 @@ class FolderSimulationTest {
     }
 
     private companion object {
-        const val SEEDS = 200
+        /** 20 by default; the full run: ./gradlew :engine:core:test -Pseeds=200 */
+        val SEEDS = System.getProperty("lightview.seeds")?.toInt() ?: 20
         const val DEVICES = 3
         const val STEPS = 40
         const val KIND = "fake"

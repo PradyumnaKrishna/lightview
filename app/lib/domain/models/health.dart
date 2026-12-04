@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'outcome.dart';
 
-/// The background checks. A check this app version doesn't
-/// know arrives as [other], with the engine's label.
+/// A check this app version doesn't know arrives as [other], with the engine's label.
 enum CheckKind {
   listing,
   details,

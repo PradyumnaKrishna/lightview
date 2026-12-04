@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/people.dart';
 import 'package:light_view/domain/models/smart_features.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
-import 'package:light_view/main.dart';
 import 'package:light_view/presentation/people/faces.dart';
 import 'package:light_view/presentation/people/people_text.dart';
 import 'package:light_view/presentation/people/person_page.dart';
@@ -20,6 +18,8 @@ import 'package:light_view/presentation/viewer/widgets/face_menu.dart';
 import 'package:light_view/presentation/viewer/widgets/face_targets.dart';
 import 'package:light_view/providers/people_providers.dart';
 import 'package:light_view/ui/components/media_tile.dart';
+
+import 'pump_app.dart';
 
 void main() {
   late FakeEngine engine;
@@ -38,7 +38,7 @@ void main() {
     // Its steps wait on real timers, which the test's clock doesn't run.
     await tester.runAsync(() => features.download(Feature.people));
     engine = FakeEngine(itemCount: 400, smartFeatures: features, namedPeople: namedPeople);
-    await tester.pumpWidget(ProviderScope(overrides: [...engine.overrides, ...overrides], child: const LightViewApp()));
+    await pumpApp(tester, engine, overrides: overrides);
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.text('People'));

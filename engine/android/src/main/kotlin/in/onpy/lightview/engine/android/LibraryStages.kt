@@ -302,7 +302,7 @@ internal class LibraryStages(
                             budget(),
                             since = since,
                             // A narrower scope stops the slice at once; the next takes the new one.
-                            shouldContinue = {
+                            keepGoing = {
                                 reads.awaitIdle()
                                 keepGoing() && previewsSince() == since
                             },

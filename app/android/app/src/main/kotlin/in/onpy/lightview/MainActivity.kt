@@ -18,6 +18,7 @@ import `in`.onpy.lightview.host.BackupProgressHost
 import `in`.onpy.lightview.host.ChoicesHost
 import `in`.onpy.lightview.host.ContactsHost
 import `in`.onpy.lightview.host.DeviceHost
+import `in`.onpy.lightview.host.EngineCalls
 import `in`.onpy.lightview.host.ExportProgressHost
 import `in`.onpy.lightview.host.HealthHost
 import `in`.onpy.lightview.host.LibraryHost
@@ -59,10 +60,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/**
- * Hosts the Flutter UI and the contract v2 hosts, which only map messages
- * to the engine the application owns. A fragment activity, as the biometric prompt needs.
- */
+/** A fragment activity, as the biometric prompt needs. */
 class MainActivity : FlutterFragmentActivity() {
     // Registered as the activity is created, before Flutter asks for any of them.
     private val requests = ActivityRequests(this)
@@ -93,14 +91,14 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
-        val engine = { (application as EngineHost).engine }
+        val engine = EngineCalls { (application as EngineHost).engine }
         val settings = SettingsHost(lifecycleScope, engine)
         SettingsApi.setUp(messenger, settings)
         SettingsStreamHandler.register(messenger, settings)
         StatusStreamHandler.register(messenger, StatusHost(lifecycleScope, engine))
         LibraryApi.setUp(messenger, LibraryHost(engine))
         ChoicesApi.setUp(messenger, ChoicesHost(engine))
-        ViewerApi.setUp(messenger, ViewerHost(engine, this, ::show))
+        ViewerApi.setUp(messenger, ViewerHost(lifecycleScope, engine, this, ::show))
         SourcesApi.setUp(messenger, SourcesHost(engine, requests, contentResolver))
         HealthApi.setUp(messenger, HealthHost(engine, ::show, ::showAppSettings))
         DeviceApi.setUp(messenger, DeviceHost(this, engine))

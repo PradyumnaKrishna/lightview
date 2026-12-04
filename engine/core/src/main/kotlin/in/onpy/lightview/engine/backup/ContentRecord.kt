@@ -1,18 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup
 
+import `in`.onpy.lightview.engine.io.parsedOrNull
+import `in`.onpy.lightview.engine.io.strings
 import `in`.onpy.lightview.engine.user.Fingerprint
 import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 
 /**
  * @property file where the writer last listed the content: a hint for matching, never its identity.
  * @property blocks indexes of the header blocks in `header.bin`, in order.
- * @property tags the tag dump, when `tags.gz` is present.
- * @property thumbnail how `thumbnail.webp` was made, when present.
- * @property preview the preview (`preview.webp` when [Preview.width] is set) or why none could be made.
- * @property ignored problems the user ignores for this content: `metadata`, `master`.
  */
 data class ContentRecord(
     val fingerprint: Fingerprint,
@@ -76,7 +73,7 @@ data class ContentRecord(
     companion object {
         /** Null when damaged; unknown fields are ignored. */
         fun decode(text: String): ContentRecord? =
-            try {
+            parsedOrNull {
                 val root = JSONObject(text)
                 ContentRecord(
                     fingerprint = Fingerprint.parse(root.getString("fingerprint")) ?: return null,
@@ -93,7 +90,7 @@ data class ContentRecord(
                         },
                     blocks =
                         root.optJSONObject("header")?.optJSONArray("blocks")?.let { all ->
-                            (0 until all.length()).map { all.getLong(it) }
+                            List(all.length()) { all.getLong(it) }
                         } ?: emptyList(),
                     tags = root.optJSONObject("tags")?.let { Tags(it.getLong("extractor"), it.text("error")) },
                     thumbnail =
@@ -113,12 +110,10 @@ data class ContentRecord(
                         },
                     ignored =
                         root.optJSONArray("ignored")?.let { all ->
-                            (0 until all.length()).map { all.getString(it) }.toSet()
+                            all.strings().toSet()
                         }
                             ?: emptySet(),
                 )
-            } catch (_: JSONException) {
-                null
             }
 
         private fun JSONObject.text(name: String): String? = if (isNull(name)) null else getString(name)

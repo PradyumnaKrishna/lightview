@@ -3,6 +3,9 @@ package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.Passphrase
+import `in`.onpy.lightview.engine.io.objects
+import `in`.onpy.lightview.engine.io.optText
+import `in`.onpy.lightview.engine.io.strings
 import `in`.onpy.lightview.engine.user.ClockTime
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,7 +21,7 @@ class NewPassphrase(val key: BackupKey, val passphrase: Passphrase?) {
         fun fromJson(o: JSONObject): NewPassphrase =
             NewPassphrase(
                 BackupKey.decode(unb64(o.getString("passphraseKey"))),
-                o.optString("passphrase").ifEmpty { null }?.let(Passphrase::parse),
+                o.optText("passphrase")?.let(Passphrase::parse),
             )
     }
 }
@@ -47,7 +50,7 @@ class Authored(
             Authored(
                 o.getString("epoch"),
                 o.getString("keyId"),
-                o.getJSONArray("removed").let { a -> (0 until a.length()).mapTo(mutableSetOf()) { a.getString(it) } },
+                o.getJSONArray("removed").let { a -> a.strings().toSet() },
                 NewPassphrase.fromJson(o.getJSONObject("recovery")),
                 o.optJSONArray("at")?.let { ClockTime(it.getLong(0), it.getLong(1)) },
             )
@@ -96,21 +99,21 @@ data class Membership(
             JSONObject(text).let {
                 Membership(
                     key = DataKey.decode(it.getString("dataKey")),
-                    device = it.optString("device").ifEmpty { null }?.let(DeviceKeys::decode),
-                    signedIn = it.optString("signedIn").ifEmpty { null },
-                    genesis = it.optString("genesis").ifEmpty { null },
-                    head = it.optString("head").ifEmpty { null },
+                    device = it.optText("device")?.let(DeviceKeys::decode),
+                    signedIn = it.optText("signedIn"),
+                    genesis = it.optText("genesis"),
+                    head = it.optText("head"),
                     headAt = it.optLong("headAt", -1).takeIf { at -> at >= 0 }?.let(Instant::ofEpochMilli),
                     recovery = it.optJSONObject("recovery")?.let(NewPassphrase::fromJson),
-                    pending = it.optString("pending").ifEmpty { null }?.let(::unb64),
+                    pending = it.optText("pending")?.let(::unb64),
                     authored =
                         it
                             .optJSONArray("authored")
-                            ?.let { a ->
-                                (0 until a.length()).map { i -> Authored.fromJson(a.getJSONObject(i)) }
-                            }.orEmpty(),
-                    root = it.optString("root").ifEmpty { null },
-                    chosen = it.optString("chosen").ifEmpty { null },
+                            ?.objects()
+                            ?.map(Authored::fromJson)
+                            .orEmpty(),
+                    root = it.optText("root"),
+                    chosen = it.optText("chosen"),
                 )
             }
     }

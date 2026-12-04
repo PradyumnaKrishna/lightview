@@ -16,13 +16,12 @@ class PlaceProcessor(
             .executeAsList()
             .isNotEmpty()
 
-    /** Names everything pending and returns how many assets were named. */
-    fun process(shouldContinue: () -> Boolean = { true }): Int {
+    fun process(keepGoing: () -> Boolean = { true }): Int {
         val queries = catalog.placeQueries
         queries.removeStale()
         var places: Places? = null
         var named = 0
-        while (shouldContinue()) {
+        while (keepGoing()) {
             val batch = queries.pendingPlaces(Places.VERSION, batchSize).executeAsList()
             if (batch.isEmpty()) break
             val table = places ?: loadPlaces().also { places = it }

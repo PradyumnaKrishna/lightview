@@ -17,10 +17,25 @@ String formatBytes(int bytes) {
 /// A count with thousands separators: "15,702".
 String formatCount(int n) => n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => ',');
 
-const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/// Month names, January first; their first three letters are the short form.
+const monthNames = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 /// "30 Oct 2026", or "30 Oct" without [year].
-String formatDay(DateTime d, {bool year = true}) => '${d.day} ${_months[d.month - 1]}${year ? ' ${d.year}' : ''}';
+String formatDay(DateTime d, {bool year = true}) =>
+    '${d.day} ${monthNames[d.month - 1].substring(0, 3)}${year ? ' ${d.year}' : ''}';
 
 /// "30 Oct – 31 Oct 2026", one day alone, or both years when they differ.
 String formatDays(DateTime first, DateTime last) {
@@ -31,8 +46,13 @@ String formatDays(DateTime first, DateTime last) {
 /// "09:14".
 String formatTime(DateTime at) => '${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
 
-/// A video's length in minutes and seconds: "1:05".
-String formatLength(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+String formatDuration(Duration d) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final h = d.inHours;
+  final m = d.inMinutes % 60;
+  final s = d.inSeconds % 60;
+  return h > 0 ? '$h:${two(m)}:${two(s)}' : '$m:${two(s)}';
+}
 
 /// A moment near now: "today 09:12", "yesterday 18:40", "tomorrow 07:00", "3 Nov 18:40".
 String formatWhen(DateTime at) {

@@ -4,6 +4,10 @@ package `in`.onpy.lightview.engine.sync
 import `in`.onpy.lightview.engine.backup.BackupKey
 import `in`.onpy.lightview.engine.backup.Passphrase
 import `in`.onpy.lightview.engine.io.DocumentVersion
+import `in`.onpy.lightview.engine.io.objects
+import `in`.onpy.lightview.engine.io.optText
+import `in`.onpy.lightview.engine.io.parsedOrNull
+import `in`.onpy.lightview.engine.io.strings
 import `in`.onpy.lightview.engine.io.toHex
 import `in`.onpy.lightview.engine.user.ClockTime
 import org.json.JSONException
@@ -66,16 +70,12 @@ class Epoch private constructor(
         val associated = boxAssociated(keyId)
         for (box in boxes) {
             val plain = own.openBox(box, associated) ?: continue
-            return try {
+            return parsedOrNull {
                 val o = JSONObject(String(plain))
                 NewPassphrase(
                     BackupKey.decode(unb64(o.getString("passphraseKey"))),
-                    o.optString("passphrase").ifEmpty { null }?.let(Passphrase::parse),
+                    o.optText("passphrase")?.let(Passphrase::parse),
                 ).takeIf { wrappedWith(it.key) }
-            } catch (_: JSONException) {
-                null
-            } catch (_: IllegalArgumentException) {
-                null
             }
         }
         return null
@@ -176,10 +176,10 @@ class Epoch private constructor(
 
         fun parse(name: String, bytes: ByteArray): Epoch? {
             if (bytes.size > MOST || name != PREFIX + sha256(bytes)) return null
-            return try {
+            return parsedOrNull {
                 val file = JSONObject(String(bytes))
                 val bodyText = file.getString("body")
-                val signature = file.optString("sig").ifEmpty { null }?.let(::unb64)
+                val signature = file.optText("sig")?.let(::unb64)
                 val o = JSONObject(bodyText)
                 if (o.optString("format") != FORMAT ||
                     DocumentVersion.of(o, VERSION, oldest = VERSION) != DocumentVersion.Readable
@@ -201,9 +201,7 @@ class Epoch private constructor(
                     return null
                 }
                 val wraps =
-                    (0 until keys.length()).map {
-                        keys.getJSONObject(it).let { k -> k.getString("id") to unb64(k.getString("wrapped")) }
-                    }
+                    keys.objects().map { k -> k.getString("id") to unb64(k.getString("wrapped")) }
                 val keyId = o.getString("key")
                 val library = o.getString("library")
                 if (wraps.any { !KEY_ID.matches(it.first) || it.second.size != NONCE_BYTES + DataKey.KEY_BYTES + 16 } ||
@@ -212,8 +210,8 @@ class Epoch private constructor(
                 ) {
                     return null
                 }
-                val parent = o.optString("parent").ifEmpty { null }
-                val by = o.optString("by").ifEmpty { null }
+                val parent = o.optText("parent")
+                val by = o.optText("by")
                 // The genesis alone is unsigned, and has neither parent nor author.
                 if ((parent == null) != (signature == null) || (parent == null) != (by == null)) return null
                 Epoch(
@@ -224,27 +222,17 @@ class Epoch private constructor(
                     library = library,
                     parent = parent,
                     by = by,
-                    removed = (0 until removed.length()).mapTo(mutableSetOf()) { removed.getString(it) },
+                    removed = removed.strings().toSet(),
                     members =
-                        (0 until members.length()).map {
-                            members.getJSONObject(it).let { m ->
-                                Member(
-                                    m.getString("stream"),
-                                    unb64(m.getString("signKey")),
-                                    unb64(m.getString("boxKey")),
-                                )
-                            }
+                        members.objects().map { m ->
+                            Member(m.getString("stream"), unb64(m.getString("signKey")), unb64(m.getString("boxKey")))
                         },
                     keyId = keyId,
                     at = o.optJSONArray("at")?.let { ClockTime(it.getLong(0), it.getLong(1)) },
                     salt = salt,
                     wraps = wraps,
-                    boxes = (0 until boxes.length()).map { unb64(boxes.getString(it)) },
+                    boxes = boxes.strings().map(::unb64),
                 )
-            } catch (_: JSONException) {
-                null
-            } catch (_: IllegalArgumentException) {
-                null
             }
         }
 
@@ -386,7 +374,7 @@ object EpochCard {
         val hashed = file.name.substringAfterLast('-')
         val opened = key.open(hashed, bytes, MOST) as? DataKey.Opened.Open ?: return null
         if (opened.keyId != epoch.keyId) return null
-        return try {
+        return parsedOrNull {
             val o = JSONObject(String(opened.plain))
             val member = Member(o.getString("stream"), unb64(o.getString("signKey")), unb64(o.getString("boxKey")))
             member.takeIf {
@@ -396,10 +384,6 @@ object EpochCard {
                     opened.logical == logical(it.stream, epoch.id) &&
                     DeviceKeys.verifyFile(it.signKey, file, bytes)
             }
-        } catch (_: JSONException) {
-            null
-        } catch (_: IllegalArgumentException) {
-            null
         }
     }
 }

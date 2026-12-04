@@ -13,7 +13,6 @@ import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/toast.dart';
-import '../common_text.dart';
 import 'folder_entry.dart';
 import 'folder_reading_header.dart';
 import 'folders_text.dart';
@@ -27,7 +26,8 @@ class CloudFoldersPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sources = ref.read(sourcesClientProvider);
     final container = ProviderScope.containerOf(context);
-    final status = ref.watch(statusProvider);
+    // Only whether the status came: it changes up to once a second, which the header alone follows.
+    final status = ref.watch(statusProvider.select((s) => s.whenData((_) {})));
     final folders = ref.watch(libraryFoldersProvider);
     final account = ref.watch(accountProvider);
     final crypt = ref.watch(cryptRemoteProvider).value;
@@ -44,15 +44,13 @@ class CloudFoldersPage extends ConsumerWidget {
       ],
       body: AsyncBody(
         values: [status, folders, account],
-        errorTitle: loadFailed,
-        retryLabel: tryAgain,
         onRetry: () => ref
           ..invalidate(statusProvider)
           ..invalidate(libraryFoldersProvider)
           ..invalidate(accountProvider),
         builder: (context) => ListView(
           children: [
-            FolderReadingHeader(status: status.requireValue),
+            const FolderReadingHeader(),
             const GroupTitle('Folders'),
             if (folders.requireValue.isEmpty)
               ListRow(icon: Icons.add, title: 'Add a folder', onTap: () => context.push(Routes.addFolder)),

@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.source.DrivePacer
 import `in`.onpy.lightview.engine.source.DriveSource
 import `in`.onpy.lightview.engine.source.FakeDrive
+import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.Token
 import `in`.onpy.lightview.engine.source.TokenProvider
@@ -159,7 +160,7 @@ class ScannerTest {
             val queries = catalog.db.sourceObjectQueries
             val old = queries.knownForSource(catalog.sourceId).executeAsOne()
             queries.markMissingById(1, old.id)
-            queries.insert(catalog.sourceId, "new:2024/a.jpg", "a.jpg", "2024", "image", 100, 0, scan = 0)
+            queries.insert(catalog.sourceId, "new:2024/a.jpg", "a.jpg", "2024", MediaKind.Image, 100, 0, scan = 0)
             val reported = gone()
 
             scanner.scan(catalog.sourceId, FakeMediaSource(ids = "new:").apply { put("2024/a.jpg", size = 100) })
@@ -544,7 +545,7 @@ class ScannerTest {
                 catalog.db.scanRunQueries
                     .byId(report.runId)
                     .executeAsOne()
-            assertEquals(ScanStatus.Failed.dbValue, run.status)
+            assertEquals(ScanStatus.Failed, run.status)
             assertNotNull(run.error)
         }
 

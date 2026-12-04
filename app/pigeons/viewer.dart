@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v2: opening items in the viewer. Regenerate: dart run pigeon --input pigeons/viewer.dart
+// Regenerate: dart run pigeon --input pigeons/viewer.dart
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(

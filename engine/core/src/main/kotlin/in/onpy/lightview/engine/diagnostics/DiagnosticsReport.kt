@@ -4,7 +4,6 @@ package `in`.onpy.lightview.engine.diagnostics
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.sync.ItemKind
 import `in`.onpy.lightview.engine.sync.SyncStore
-import `in`.onpy.lightview.engine.user.UserData
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.Locale
@@ -84,13 +83,9 @@ class DiagnosticsReport(title: String, generatedAt: Instant) {
         return this
     }
 
-    /**
-     * Adds the sync section: whether a first sync finished, what stops writes, this device's
-     * entry and copies, the other devices by number (never by name: users name them), and
-     * the packs read from each, by kind.
-     */
-    fun sync(store: SyncStore, user: UserData): DiagnosticsReport {
-        val state = user.syncState()
+    // Other devices are numbered, never named: users name them.
+    fun sync(store: SyncStore): DiagnosticsReport {
+        val stream = store.stream()
         val own = store.ownEntry()
         val packs = store.packs().groupBy { it.name.stream }
 
@@ -102,14 +97,14 @@ class DiagnosticsReport(title: String, generatedAt: Instant) {
                 .joinToString { (kind, some) ->
                     "${some.size} ${kind.name.lowercase()} (${bytes(some.sumOf { it.bytes })})"
                 }.ifEmpty { "no packs" }
-        val peers = store.peers().filter { it.stream != state.stream }
+        val peers = store.peers().filter { it.stream != stream }
         section(
             "Sync",
             listOfNotNull(
-                "On this device: ${if (state.stream.isEmpty()) "no stream" else "stream started"}, " +
-                    "first sync ${if (state.page_token == null) "not finished" else "finished"}",
+                "On this device: ${if (stream.isEmpty()) "no stream" else "stream started"}, " +
+                    "first sync ${if (store.pageToken == null) "not finished" else "finished"}",
                 "Writes stopped: ${store.stop?.let { it::class.simpleName } ?: "no"}; keys due: ${store.keysDue}",
-                "Batches published: ${state.next_seq}; entry written ${own.at?.let(
+                "Batches published: ${store.nextSeq}; entry written ${own.at?.let(
                     ::time,
                 ) ?: "never"} (seq ${own.seq})",
                 "Copies here: " +
@@ -123,7 +118,7 @@ class DiagnosticsReport(title: String, generatedAt: Instant) {
                                 )} ${it.level} ${bytes(it.bytes)}"
                             }.ifEmpty { "none" }
                     ),
-                "Packs from here: ${packsOf(state.stream)}",
+                "Packs from here: ${packsOf(stream)}",
             ) +
                 peers.mapIndexed { i, peer ->
                     val copy = peer.entry?.copies?.maxByOrNull { it.seq }

@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.EngineSettings
-import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.PreviewScope
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.budget.DailyLimit
@@ -33,18 +32,15 @@ import `in`.onpy.lightview.host.settings.SettingsMessage
 import `in`.onpy.lightview.host.settings.SettingsStreamHandler
 import `in`.onpy.lightview.host.settings.SyncBackupMessage
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
 import java.time.Instant
 
-/** Settings over contract v2: maps messages only; the engine owns every rule. */
-internal class SettingsHost(private val scope: CoroutineScope, private val engine: () -> LightViewEngine) :
+internal class SettingsHost(private val scope: CoroutineScope, private val engine: EngineCalls) :
     SettingsStreamHandler(),
     SettingsApi {
     override suspend fun update(change: SettingChangeMessage) {
-        withContext(Dispatchers.IO) {
-            engine().updateSettings { s ->
+        engine {
+            updateSettings { s ->
                 when (change) {
                     is SetDailyLimitMessage -> {
                         s.copy(
@@ -117,22 +113,21 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
     }
 
     override suspend fun mobileConsentNeeded(action: NowActionMessage): List<DataKindMessage> =
-        engine()
-            .mobileConsentNeeded(
+        engine {
+            mobileConsentNeeded(
                 when (action) {
                     NowActionMessage.CHECK -> NowAction.Check
                     NowActionMessage.READ_DETAILS -> NowAction.ReadDetails
                     NowActionMessage.DOWNLOAD_PREVIEWS -> NowAction.DownloadPreviews
                     NowActionMessage.SYNC -> NowAction.Sync
                 },
-            ).map { it.toMessage() }
+            )
+        }.map { it.toMessage() }
 
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<SettingsMessage>) =
-        streaming.start({
-            engine().settingsChanges().map { it.toMessage() }
-        }, sink::success) { sink.error("engine", it.message, null) }
+        streaming.start({ engine { settingsChanges().map { it.toMessage() } } }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }

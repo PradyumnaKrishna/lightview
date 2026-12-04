@@ -61,7 +61,7 @@ class SyncDevice(name: String, private val drive: AppData, private val clock: Cl
             }
         }
 
-    val keys = Keys(drive, user, store, { info }, clock, local, intents, ::fakeDerive)
+    val keys = Keys(drive, store, { info }, clock, local, intents, ::fakeDerive)
 
     fun turnOn(): Keys.Report {
         asked += KeyIntent.TurnOn(asked.size + 1L, null)

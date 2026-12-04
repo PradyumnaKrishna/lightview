@@ -6,7 +6,6 @@ import `in`.onpy.lightview.engine.android.AddFolderResult
 import `in`.onpy.lightview.engine.android.Encryption
 import `in`.onpy.lightview.engine.android.FolderStatus
 import `in`.onpy.lightview.engine.android.Folders
-import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.RemoveFolderResult
 import `in`.onpy.lightview.engine.android.ShowFolderResult
 import `in`.onpy.lightview.engine.android.SignInResult
@@ -55,42 +54,45 @@ import `in`.onpy.lightview.host.sources.SignInOtherAccountMessage
 import `in`.onpy.lightview.host.sources.SignedInMessage
 import `in`.onpy.lightview.host.sources.SourcesApi
 import `in`.onpy.lightview.host.sources.SubfolderMessage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.IOException
 
-/** Drive sign-in and the library's folders over contract v2. */
 internal class SourcesHost(
-    private val engine: () -> LightViewEngine,
+    private val engine: EngineCalls,
     private val requests: ActivityRequests,
     private val resolver: ContentResolver,
 ) : SourcesApi {
-    override suspend fun account(): String? = io { engine().drive.account.value }
+    override suspend fun account(): String? = engine { drive.account.value }
 
     override suspend fun signIn(): SignInMessage =
-        when (val result = engine().signIn(requests::consent)) {
+        when (val result = engine { signIn(requests::consent) }) {
             is SignInResult.SignedIn -> SignedInMessage(result.email)
             SignInResult.Cancelled -> SignInCancelledMessage()
             is SignInResult.OtherAccount -> SignInOtherAccountMessage(result.expected)
             is SignInResult.Failed -> SignInFailedMessage(result.error.cause.toMessage())
         }
 
-    override suspend fun signOut() = engine().drive.signOut()
+    override suspend fun signOut() = engine { drive.signOut() }
 
-    override suspend fun cryptRemote(): String? = io { engine().folders.cryptRemote() }
+    override suspend fun cryptRemote(): String? = engine { folders.cryptRemote() }
 
     override suspend fun importCrypt(): CryptImportMessage {
         // rclone.conf has no MIME type of its own: pickers show it as text or as bytes.
         val uri = requests.document("text/*", "application/octet-stream") ?: return CryptImportCancelledMessage()
-        return io {
-            val text =
+        val text =
+            withContext(Dispatchers.IO) {
                 try {
                     resolver.openInputStream(uri)?.use { it.readBytesUpTo(MAX_CONFIG_BYTES) }?.decodeToString()
                 } catch (_: IOException) {
                     null
                 } catch (_: SecurityException) {
                     null
-                } ?: return@io CryptUnusableMessage(CryptProblemMessage.FILE_UNREADABLE)
-            when (val parsed = engine().folders.importCrypt(text)) {
-                is CryptConfig.Parsed.Valid -> CryptImportedMessage(engine().folders.cryptRemote().orEmpty())
+                }
+            } ?: return CryptUnusableMessage(CryptProblemMessage.FILE_UNREADABLE)
+        return engine {
+            when (val parsed = folders.importCrypt(text)) {
+                is CryptConfig.Parsed.Valid -> CryptImportedMessage(folders.cryptRemote().orEmpty())
                 is CryptConfig.Parsed.Invalid -> parsed.problem.toMessage()
             }
         }
@@ -140,16 +142,16 @@ internal class SourcesHost(
         }
 
     override suspend fun browseTop(encryption: EncryptionMessage): BrowseMessage =
-        io { engine().folders.browseTop(encryption.toEngine()).toMessage() }
+        engine { folders.browseTop(encryption.toEngine()) }.toMessage()
 
     override suspend fun browse(id: String, encryption: EncryptionMessage): BrowseMessage =
-        io { engine().folders.browse(id, encryption.toEngine()).toMessage() }
+        engine { folders.browse(id, encryption.toEngine()) }.toMessage()
 
     override suspend fun browseLink(link: String, encryption: EncryptionMessage): BrowseMessage =
-        io { engine().folders.browseLink(link, encryption.toEngine()).toMessage() }
+        engine { folders.browseLink(link, encryption.toEngine()) }.toMessage()
 
     override suspend fun addFolder(id: String, name: String, encryption: EncryptionMessage): AddFolderMessage =
-        engine().addDriveFolder(id, name, encryption.toEngine()).toMessage()
+        engine { addDriveFolder(id, name, encryption.toEngine()) }.toMessage()
 
     private fun AddFolderResult.toMessage(): AddFolderMessage =
         when (this) {
@@ -160,16 +162,16 @@ internal class SourcesHost(
         }
 
     override suspend fun reconnectFolder(sourceId: Long, id: String, encryption: EncryptionMessage): AddFolderMessage =
-        engine().reconnectFolder(sourceId, id, encryption.toEngine()).toMessage()
+        engine { reconnectFolder(sourceId, id, encryption.toEngine()) }.toMessage()
 
     override suspend fun libraryFolders(): List<LibraryFolderMessage> =
-        io { engine().libraryFolders() }.map { it.toMessage() }
+        engine { libraryFolders() }.map { it.toMessage() }
 
     override suspend fun removeFolder(id: Long, fromLibrary: Boolean): Boolean =
-        io { engine().folders.remove(id, fromLibrary) } == RemoveFolderResult.Removed
+        engine { folders.remove(id, fromLibrary) } == RemoveFolderResult.Removed
 
     override suspend fun notShownFolders(): List<LibraryOnlyFolderMessage> =
-        io { engine().folders.notShown() }.map {
+        engine { folders.notShown() }.map {
             LibraryOnlyFolderMessage(
                 it.key,
                 it.name,
@@ -178,7 +180,7 @@ internal class SourcesHost(
         }
 
     override suspend fun showFolder(key: String): ShowFolderMessage =
-        when (engine().showFolder(key)) {
+        when (engine { showFolder(key) }) {
             is ShowFolderResult.Shown -> ShowFolderMessage.SHOWN
             ShowFolderResult.NotFound -> ShowFolderMessage.NOT_FOUND
             ShowFolderResult.NeedsConfig -> ShowFolderMessage.NEEDS_CONFIG
@@ -188,21 +190,11 @@ internal class SourcesHost(
     override suspend fun renameFolder(id: Long, name: String): RenameFolderMessage {
         // Folder names follow album names' rule: trimmed, 1 to 100 characters.
         val valid = AlbumName.parse(name) ?: return RenameFolderMessage.INVALID_NAME
-        return if (io {
-                engine().folders.rename(
-                    id,
-                    valid,
-                )
-            }
-        ) {
-            RenameFolderMessage.RENAMED
-        } else {
-            RenameFolderMessage.NOT_FOUND
-        }
+        return if (engine { folders.rename(id, valid) }) RenameFolderMessage.RENAMED else RenameFolderMessage.NOT_FOUND
     }
 
     override suspend fun subfolders(folderId: Long, path: String): List<SubfolderMessage> =
-        io { engine().folders.subfolders(folderId, path) }.map {
+        engine { folders.subfolders(folderId, path) }.map {
             SubfolderMessage(
                 name = it.name,
                 path = it.path,
@@ -224,18 +216,17 @@ internal class SourcesHost(
         shown: Boolean,
         everywhere: Boolean,
     ): ShowSubfolderMessage =
-        io {
-            val engine = engine()
+        engine {
             when {
-                !engine.folders.exists(folderId) -> {
+                !folders.exists(folderId) -> {
                     ShowSubfolderMessage.NOT_FOUND
                 }
 
-                engine.folders.subfolders(folderId, path.substringBeforeLast('/', "")).none { it.path == path } -> {
+                folders.subfolders(folderId, path.substringBeforeLast('/', "")).none { it.path == path } -> {
                     ShowSubfolderMessage.NO_SUCH_SUBFOLDER
                 }
 
-                engine.folders.showSubfolder(folderId, path, shown, everywhere) -> {
+                folders.showSubfolder(folderId, path, shown, everywhere) -> {
                     ShowSubfolderMessage.DONE
                 }
 
@@ -246,13 +237,13 @@ internal class SourcesHost(
         }
 
     override suspend fun indexNow(onMobileData: Boolean): CauseMessage? =
-        when (engine().indexNow(onMobileData)) {
+        when (engine { indexNow(onMobileData) }) {
             Start.Started -> null
             Start.SignedOut -> CauseMessage.SIGNED_OUT
         }
 
     override suspend fun resolveHeldSweep(folderId: Long, hide: Boolean): Long =
-        engine().resolveHeldSweep(folderId, hide)
+        engine { resolveHeldSweep(folderId, hide) }
 
     private fun EncryptionMessage.toEngine() =
         when (this) {

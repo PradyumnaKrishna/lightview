@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v2: Library health and repairs. Regenerate: dart run pigeon --input pigeons/health.dart
+// Regenerate: dart run pigeon --input pigeons/health.dart
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(

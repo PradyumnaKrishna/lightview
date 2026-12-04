@@ -7,6 +7,7 @@ import android.os.Build
 import `in`.onpy.lightview.engine.android.EngineLog
 import `in`.onpy.lightview.engine.android.Reliability
 import `in`.onpy.lightview.engine.android.RunTrigger
+import `in`.onpy.lightview.engine.android.processScope
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.RunOutcome
@@ -115,7 +116,7 @@ abstract class PipelineJobService(
         execution.run.getAndSet(null)?.let { log ->
             val reason = Reliability.stopReason(params.stopReason)
             // Not in [scope]: onDestroy may cancel it before the write runs.
-            CoroutineScope(Dispatchers.IO).launch { log.finish(Reliability.Outcome.Stopped, reason) }
+            processScope.launch { log.finish(Reliability.Outcome.Stopped, reason) }
         }
         return true
     }

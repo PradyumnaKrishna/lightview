@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.user
 
+import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.User_album
 import `in`.onpy.lightview.engine.catalog.db.User_album_item
@@ -10,14 +11,12 @@ import `in`.onpy.lightview.engine.user.db.Choice_clock
 import `in`.onpy.lightview.engine.user.db.Choice_held
 import `in`.onpy.lightview.engine.user.db.Choice_op
 import `in`.onpy.lightview.engine.user.db.Library_folder
-import `in`.onpy.lightview.engine.user.db.Sync_state
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.time.Clock
 import java.time.Duration
-import java.time.Instant
 import java.util.UUID
 
 enum class Mark(val dbValue: String) {
@@ -127,7 +126,7 @@ class UserData(
         write(
             hexes.map { Op(it, mark.dbValue, value = if (on) ON else OFF) },
             copy = {
-                hexes.chunked(CHUNK).forEach { chunk ->
+                hexes.chunked(IN_CHUNK).forEach { chunk ->
                     mirror.removeMarksFor(chunk)
                     choices.marksFor(chunk).executeAsList().forEach { mirror.putMark(it.fingerprint, it.kind) }
                 }
@@ -138,7 +137,7 @@ class UserData(
     fun marked(fingerprints: Set<Fingerprint>, mark: Mark): Set<Fingerprint> =
         fingerprints
             .map { it.hex }
-            .chunked(CHUNK)
+            .chunked(IN_CHUNK)
             .flatMap { choices.marksFor(it).executeAsList() }
             .filter { it.kind == mark.dbValue }
             .mapTo(mutableSetOf()) { Fingerprint(it.fingerprint) }
@@ -190,7 +189,7 @@ class UserData(
             if (hexes.isEmpty() || hidesFolders()) return@synchronized 0
             val referenced =
                 hexes
-                    .chunked(CHUNK)
+                    .chunked(IN_CHUNK)
                     .flatMap {
                         catalog.assetMetadataQueries.referencedFingerprints(it).executeAsList().mapNotNull { r ->
                             r.fingerprint
@@ -218,7 +217,7 @@ class UserData(
             AlbumsOf(choices.albumsHolding(hex).executeAsList(), choices.albumsCovering(hex).executeAsList())
 
     private fun copyChoicesOf(fingerprints: Collection<String>, albums: Collection<String>) {
-        fingerprints.chunked(CHUNK).forEach { chunk ->
+        fingerprints.chunked(IN_CHUNK).forEach { chunk ->
             mirror.removeMarksFor(chunk)
             choices.marksFor(chunk).executeAsList().forEach { mirror.putMark(it.fingerprint, it.kind) }
         }
@@ -327,7 +326,7 @@ class UserData(
                 synced,
             )
         }
-        due.map { it.id }.chunked(CHUNK).forEach(choices::released)
+        due.map { it.id }.chunked(IN_CHUNK).forEach(choices::released)
         return due.size
     }
 
@@ -440,7 +439,7 @@ class UserData(
             write(ops, copy = { copyKeys(keys) }, synced = synced)
             val after = touchedState(keys)
             val matched =
-                fingerprints.chunked(CHUNK).sumOf {
+                fingerprints.chunked(IN_CHUNK).sumOf {
                     catalog.assetMetadataQueries
                         .referencedFingerprints(it)
                         .executeAsList()
@@ -470,7 +469,7 @@ class UserData(
                 marked
                     .map { it.first }
                     .distinct()
-                    .chunked(CHUNK)
+                    .chunked(IN_CHUNK)
                     .flatMap { choices.marksFor(it).executeAsList() }
                     .map { it.fingerprint to it.kind }
                     .filterTo(mutableSetOf()) { it in marked },
@@ -489,53 +488,6 @@ class UserData(
         )
         if (keys.any { it.second in FOLDER_FIELDS }) copyFolders()
     }
-
-    // Drive sync's view of the log (ChoiceSync); its state lives in user.db beside the log.
-
-    /** Where Drive sync is up to. */
-    fun syncState(): Sync_state = choices.syncState().executeAsOne()
-
-    /** Starts this device's stream of batches as [stream]: nothing published, everything read again. */
-    fun startSyncStream(stream: String) = choices.startStream(stream)
-
-    /**
-     * Ties the sync state to library [libraryId]. Joining another library than the one the
-     * state was built against starts afresh, since what it says was published, read or
-     * already in Drive was about the other library's folder.
-     *
-     * @return the Drive file of this device's entry in the state started afresh, for the
-     *   caller to delete so the library's devices don't list one that no longer syncs; null
-     *   when the state was kept or had no entry.
-     */
-    fun joinedLibrary(libraryId: String): String? =
-        choices.transactionWithResult {
-            val state = syncState()
-            if (state.library == libraryId) return@transactionWithResult null
-            choices.startStream("")
-            choices.setLibrary(libraryId)
-            state.entry_file
-        }
-
-    /** This device's operations not published yet, with the log position each is at, oldest first. */
-    fun unpublished(): List<Pair<Long, LoggedOp>> =
-        choices.unpublished(syncState().published).executeAsList().map {
-            it.row to LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
-        }
-
-    /** Batches up to [nextSeq] are published, covering the log up to position [upTo]. */
-    fun published(nextSeq: Long, upTo: Long) = choices.published(nextSeq, upTo)
-
-    fun setSyncPageToken(token: String) = choices.setPageToken(token)
-
-    /** This device's batches before [seq] are deleted, as a copy covers them. */
-    fun batchesGoneBefore(seq: Long) = choices.batchesGoneBefore(seq)
-
-    /** When a sync last finished here; null before the first, or after the user cleared it. */
-    var lastSynced: Instant?
-        get() = syncState().last_synced?.let(Instant::ofEpochMilli)
-        set(at) {
-            choices.setLastSynced(at?.toEpochMilli())
-        }
 
     /** Every key's winning operation, tombstones included, and each album's first. */
     fun snapshotOps(): List<LoggedOp> =
@@ -973,13 +925,7 @@ class UserData(
             .ifEmpty { root.take(AlbumName.MAX_LENGTH) }
 
     internal companion object {
-        /** Stays well under SQLite's bound-parameter limit. */
-        const val CHUNK = 500
-
-        /**
-         * What this build folds, as a number raised whenever [FIELDS] grows or the fold
-         * changes: a log last folded with a lower one is folded again ([foldNewFields]).
-         */
+        /** Raise whenever [FIELDS] grows or the fold changes: a log folded with a lower one is folded again. */
         const val FOLD_VERSION = 5L
 
         val AHEAD: Duration = Duration.ofDays(1)

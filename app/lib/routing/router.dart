@@ -81,13 +81,13 @@ GoRouter appRouter() => GoRouter(
       path: Routes.cloudFolders,
       builder: (_, _) => const CloudFoldersPage(),
       routes: [
-        GoRoute(path: 'add', builder: (_, _) => const AddFolderPage()),
+        GoRoute(path: Routes.addFolderPattern, builder: (_, _) => const AddFolderPage()),
         GoRoute(
-          path: 'folder/:id',
+          path: Routes.cloudFolderPattern,
           builder: (_, state) => CloudFolderPage(id: int.tryParse(state.pathParameters['id']!)),
           routes: [
             GoRoute(
-              path: 'sub',
+              path: Routes.cloudSubfolderPattern,
               builder: (_, state) => CloudFolderPage(
                 id: int.tryParse(state.pathParameters['id']!),
                 path: state.uri.queryParameters['path'] ?? '',
@@ -96,10 +96,12 @@ GoRouter appRouter() => GoRouter(
           ],
         ),
         GoRoute(
-          path: 'reconnect/:id',
-          builder: (_, state) => AddFolderPage(
-            reconnect: (id: int.parse(state.pathParameters['id']!), name: state.uri.queryParameters['name'] ?? ''),
-          ),
+          path: Routes.reconnectFolderPattern,
+          // A link naming no folder shows the folders, rather than reconnecting none.
+          builder: (_, state) => switch (int.tryParse(state.pathParameters['id']!)) {
+            final id? => AddFolderPage(reconnect: (id: id, name: state.uri.queryParameters['name'] ?? '')),
+            null => const CloudFoldersPage(),
+          },
         ),
       ],
     ),
@@ -107,15 +109,19 @@ GoRouter appRouter() => GoRouter(
       path: Routes.health,
       builder: (_, _) => const HealthPage(),
       routes: [
-        GoRoute(path: 'checks', builder: (_, _) => const ChecksPage()),
-        // Before ':group', which would take its name.
+        GoRoute(path: Routes.healthChecksPattern, builder: (_, _) => const ChecksPage()),
+        // Before the group's pattern, which would take its name.
         GoRoute(
-          path: 'gone',
+          path: Routes.gonePattern,
           builder: (_, state) => GonePage(folderId: int.tryParse(state.uri.queryParameters['folder'] ?? '')),
         ),
         GoRoute(
-          path: ':group',
-          builder: (_, state) => ProblemGroupPage(group: ProblemGroup.values.byName(state.pathParameters['group']!)),
+          path: Routes.healthGroupPattern,
+          // A group this build doesn't know (an old link) shows Library health.
+          builder: (_, state) => switch (ProblemGroup.values.asNameMap()[state.pathParameters['group']]) {
+            final group? => ProblemGroupPage(group: group),
+            null => const HealthPage(),
+          },
         ),
       ],
     ),
@@ -123,17 +129,17 @@ GoRouter appRouter() => GoRouter(
       path: Routes.settings,
       builder: (_, _) => const SettingsPage(),
       routes: [
-        GoRoute(path: 'backup', builder: (_, _) => const BackupPage()),
-        GoRoute(path: 'data', builder: (_, _) => const DataBatteryPage()),
-        GoRoute(path: 'devices', builder: (_, _) => const DevicesPage()),
-        GoRoute(path: 'storage', builder: (_, _) => const StoragePage()),
-        GoRoute(path: 'about', builder: (_, _) => const AboutPage()),
+        GoRoute(path: Routes.settingsBackupPattern, builder: (_, _) => const BackupPage()),
+        GoRoute(path: Routes.settingsDataPattern, builder: (_, _) => const DataBatteryPage()),
+        GoRoute(path: Routes.settingsDevicesPattern, builder: (_, _) => const DevicesPage()),
+        GoRoute(path: Routes.settingsStoragePattern, builder: (_, _) => const StoragePage()),
+        GoRoute(path: Routes.settingsAboutPattern, builder: (_, _) => const AboutPage()),
         GoRoute(
-          path: 'smart-features',
+          path: Routes.settingsSmartFeaturesPattern,
           builder: (_, _) => const SmartFeaturesPage(),
           routes: [
             GoRoute(
-              path: ':feature',
+              path: Routes.smartFeaturePattern,
               // A feature this build doesn't know (an old link) shows the list.
               builder: (_, state) => switch (Feature.values.asNameMap()[state.pathParameters['feature']]) {
                 final feature? => SmartFeaturePage(feature: feature),
@@ -149,41 +155,41 @@ GoRouter appRouter() => GoRouter(
       path: Routes.people,
       builder: (_, _) => const PeoplePage(),
       routes: [
-        GoRoute(path: 'hide', builder: (_, _) => const HidePeoplePage()),
-        GoRoute(path: 'all', builder: (_, _) => const PeoplePage(all: true)),
-        GoRoute(path: 'merge', builder: (_, _) => const MergePage()),
-        GoRoute(path: 'review', builder: (_, _) => const ReviewPage()),
+        GoRoute(path: Routes.hidePeoplePattern, builder: (_, _) => const HidePeoplePage()),
+        GoRoute(path: Routes.allPeoplePattern, builder: (_, _) => const PeoplePage(all: true)),
+        GoRoute(path: Routes.mergePattern, builder: (_, _) => const MergePage()),
+        GoRoute(path: Routes.reviewPattern, builder: (_, _) => const ReviewPage()),
       ],
     ),
     // Not under People: a person opens from Library, Search and the viewer too, and back
     // returns there.
     GoRoute(
-      path: '/person/:id',
+      path: Routes.personPattern,
       // Keyed by the person, so moving to a group's new ID builds the page afresh.
       builder: (_, state) => PersonPage(key: ValueKey(state.pathParameters['id']), id: state.pathParameters['id']!),
       routes: [
         GoRoute(
-          path: 'merge',
+          path: Routes.mergePattern,
           builder: (_, state) => MergePage(into: state.pathParameters['id']),
         ),
         GoRoute(
-          path: 'review',
+          path: Routes.reviewPattern,
           builder: (_, state) => ReviewPage(id: state.pathParameters['id']!),
         ),
         GoRoute(
-          path: 'cover',
+          path: Routes.personCoverPattern,
           builder: (_, state) => CoverPage(id: state.pathParameters['id']!),
         ),
       ],
     ),
     GoRoute(path: Routes.albums, builder: (_, _) => const AlbumsPage()),
     GoRoute(
-      path: Routes.albumPath,
+      path: Routes.albumPattern,
       builder: (_, state) => AlbumPage(id: state.pathParameters['id']!),
     ),
     // Over the shell, so the viewer is full screen; it fades in over the grid.
     GoRoute(
-      path: Routes.viewer,
+      path: Routes.viewerPattern,
       pageBuilder: (_, state) => CustomTransitionPage(
         opaque: false,
         // Without a position, the item alone; a position that is not a number opens

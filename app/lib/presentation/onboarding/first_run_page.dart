@@ -59,7 +59,7 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
       if (!await unlocked(ref.read(deviceClientProvider), 'Sync your collections') || !mounted) return;
       // No "Forgot recovery key?" here: its way out deletes the library's data, which
       // belongs in Backup, not in a first run.
-      if (await joinSync(context, ref, askFirst: false, offerForgot: false) != Joined.on || !mounted) return;
+      if (await joinSync(context, ref, offerForgot: false) != Joined.on || !mounted) return;
       await chooseBackupLevel(context, ref, firstTime: true);
       if (!mounted) return;
       showToast(context, 'Sync is on');

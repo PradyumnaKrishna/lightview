@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v2: the phone and the app's own state. Regenerate: dart run pigeon --input pigeons/device.dart
+// Regenerate: dart run pigeon --input pigeons/device.dart
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(

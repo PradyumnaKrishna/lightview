@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.ApplicationInfo
-import android.net.ConnectivityManager
 import android.os.Build
 import android.os.StatFs
 import android.os.storage.StorageManager
@@ -165,7 +164,7 @@ class LightViewEngine internal constructor(
 
     private val storage = LocalStorage({ StatFs(context.noBackupFilesDir.path).availableBytes })
 
-    val reliability = Reliability(context, database, clock)
+    val reliability = Reliability(context, database, clock) { signals.now.value.metered }
 
     val activity = Activity(clock)
 
@@ -210,7 +209,7 @@ class LightViewEngine internal constructor(
             downloads,
             ::ownerSource,
             openedOnMobile = { DataKind.Opened in live.value.onMobile },
-            isMetered = ::isMeteredNetwork,
+            isMetered = { signals.now.value.metered },
         )
 
     // Running work checks these before each file, so a pause or a switch to mobile data stops it at once.
@@ -335,6 +334,8 @@ class LightViewEngine internal constructor(
     private fun recover() {
         // A rebuild or a restore leaves the catalog's copy of the user's choices behind.
         userData.syncMirror()
+        // Older builds kept every sync intent's secret in this one file.
+        File(context.noBackupFilesDir, "sync.intents.enc").delete()
         // Checks for crypt folders kept before the library held them, for other devices' configs.
         onDemand.launch { folders.recordCryptChecks() }
         attempts.closeInterrupted()
@@ -1054,7 +1055,6 @@ class LightViewEngine internal constructor(
                 storage(),
                 previewsSince(settings),
                 syncStore,
-                userData,
                 clock.instant(),
             )
         return withContext(Dispatchers.IO) {
@@ -1079,8 +1079,6 @@ class LightViewEngine internal constructor(
     private val budget by lazy {
         DownloadBudget(database, { live.value.dailyLimit.bytes }, clock, zone = { ZoneId.systemDefault() })
     }
-
-    private fun isMeteredNetwork() = context.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
     fun status(): Flow<EngineStatus> = statusFlows.status
 
@@ -1166,8 +1164,6 @@ private fun deviceInfo(context: Context): DeviceInfo {
 // One file per intent under the Keystore, so one that can't be read never costs another.
 private fun intentSecrets(context: Context): IntentSecrets {
     val dir = File(context.noBackupFilesDir, "sync.intents")
-    // The one file every secret shared before; never released.
-    File(context.noBackupFilesDir, "sync.intents.enc").delete()
 
     fun store(name: String) = SecretStore(File(dir, "$name$SECRET"))
     return object : IntentSecrets {

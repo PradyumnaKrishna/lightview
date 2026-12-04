@@ -22,7 +22,6 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../common_text.dart';
 import '../folders/folders_text.dart';
 import '../people/faces.dart';
 import '../settings/backup_text.dart';
@@ -79,8 +78,7 @@ class LibraryPage extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: Space.s),
         children: [
-          if (_card(context, ref) case final card?)
-            Padding(padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.l), child: card),
+          const _Card(),
           TileGrid(items: tiles, top: ref.watch(peopleOnProvider) == true ? const _PeopleTile() : null),
           if (kDebugMode)
             ListRow(title: 'Components', icon: Icons.widgets_outlined, onTap: () => context.push(Routes.kit)),
@@ -88,8 +86,18 @@ class LibraryPage extends ConsumerWidget {
       ),
     );
   }
+}
 
-  /// The one card that applies now, the most pressing first.
+/// Its own widget, so a sync's progress rebuilds only the card.
+class _Card extends ConsumerWidget {
+  const _Card();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => switch (_card(context, ref)) {
+    final card? => Padding(padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.l), child: card),
+    null => const SizedBox.shrink(),
+  };
+
   static Widget? _card(BuildContext context, WidgetRef ref) {
     final state = ref.watch(statusProvider.select((s) => s.value?.state));
     final settings = ref.watch(settingsProvider).value;

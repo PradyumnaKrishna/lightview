@@ -34,7 +34,7 @@ class CopySyncTest {
         private val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, clock)
         private val backup =
             LibraryBackup(library.catalog.db, library.kept, user, library.files, clock, library.store::forget)
-        val contents = ContentSync(drive, key, user, store, backup, budget, clock)
+        val contents = ContentSync(drive, key, store, backup, budget, clock)
 
         var head: String? = null
         val copies get() = CopySync(drive, key, user, store, backup, budget, device, clock, ZoneOffset.UTC, head = head)
@@ -167,8 +167,8 @@ class CopySyncTest {
         phone.backUp()
         tablet.backUp()
         // Uploads Drive took whose next step never came: a copy no entry lists, packs with no index.
-        val phoneStream = phone.user.syncState().stream
-        val tabletStream = tablet.user.syncState().stream
+        val phoneStream = phone.store.stream()
+        val tabletStream = tablet.store.stream()
         val orphans =
             listOf(
                 drive.createSealed(phone.key, Logical.copy(phoneStream, phone.store.nextEntrySeq()), ByteArray(1)),
@@ -190,8 +190,8 @@ class CopySyncTest {
             val tablet = Phone("tablet")
             tablet.backUp()
             phone.choices()
-            DeviceEntries(drive, phone.key, phone.user, phone.store, DeviceInfo("phone", "phone", "test"), clock)
-                .remove(tablet.user.syncState().stream)
+            DeviceEntries(drive, phone.key, phone.store, DeviceInfo("phone", "phone", "test"), clock)
+                .remove(tablet.store.stream())
             // Still in use: its entry is written again, its copies gone.
             clock.advance(Duration.ofHours(7))
             tablet.choices()
@@ -225,7 +225,7 @@ class CopySyncTest {
             val (gone, phone) =
                 listOf(Phone("one"), Phone("two"))
                     .onEach { it.choices() }
-                    .sortedBy { it.user.syncState().stream }
+                    .sortedBy { it.store.stream() }
             val tablet = Phone("tablet")
             tablet.sendAndForget("a.jpg")
             phone.backUp()
@@ -236,14 +236,14 @@ class CopySyncTest {
         }
 
     private fun Phone.removes(tablet: Phone, members: List<Phone>) {
-        val tabletStream = tablet.user.syncState().stream
-        DeviceEntries(drive, key, user, store, DeviceInfo("phone", "phone", "test"), clock).remove(tabletStream)
+        val tabletStream = tablet.store.stream()
+        DeviceEntries(drive, key, store, DeviceInfo("phone", "phone", "test"), clock).remove(tabletStream)
         val recovery = recoveryKey()
         val genesis = Epoch.genesis(key, recovery.key)
         val removal =
             Epoch.make(
                 genesis,
-                user.syncState().stream,
+                store.stream(),
                 DeviceKeys.random(),
                 key,
                 recovery,
@@ -252,7 +252,7 @@ class CopySyncTest {
                 members =
                     members.map {
                         val signer = DeviceKeys.random()
-                        Member(it.user.syncState().stream, signer.signKey, signer.boxKey)
+                        Member(it.store.stream(), signer.signKey, signer.boxKey)
                     },
             )
         listOf(genesis, removal).forEach { store.sawEpoch(it, it.id, clock.instant()) }

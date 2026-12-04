@@ -200,9 +200,13 @@ class PipelineHarness(
             .contentKeysOf(listOf(catalog.assetAt(locator)!!.id))
             .executeAsOne()
 
-    /** Opens [locator]'s preview for the viewer: a user's read, never limited by the budget. */
-    fun openPreview(locator: String, from: MediaSource = source, tuning: Tuning = Tuning()): OpenedMaster =
-        previews(tuning).openMaster(catalog.assetAt(locator)!!.id) { from }
+    suspend fun openPreview(locator: String, from: MediaSource = source, tuning: Tuning = Tuning()): OpenedMaster =
+        previews(tuning).openMaster(
+            catalog.db.previewQueries
+                .contentOf(catalog.assetAt(locator)!!.id)
+                .executeAsOne(),
+            from,
+        )
 
     // One processor per tuning, as the engine keeps one: calls with the same tuning share its claims.
     private val previewsByTuning = mutableMapOf<Tuning, PreviewProcessor>()

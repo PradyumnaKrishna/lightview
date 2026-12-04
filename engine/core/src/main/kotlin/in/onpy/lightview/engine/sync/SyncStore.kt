@@ -2,20 +2,17 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.store.TableChanges
+import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.Sync_index
 import `in`.onpy.lightview.engine.user.db.Sync_item
 import `in`.onpy.lightview.engine.user.db.Sync_peer
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.Instant
+import java.util.UUID
 
 /**
- * What this device knows of Light View's app data in Drive, kept in `user.db` beside the
- * choices: a cache of Drive, filled as app data's changes come in ([ChoiceSync]), so each
- * stage asks it rather than Drive. Starting a stream afresh empties it, and the next sync
- * lists everything again.
- *
- * It owns the rollback rule: each device's highest entry values are kept and never
- * lowered, and an entry saying less is a rollback ([sawEntry]).
+ * A cache of Drive in `user.db`, so each stage asks it rather than Drive. It owns the rollback
+ * rule: each device's highest entry values are kept and never lowered.
  */
 class SyncStore(private val db: UserDatabase) {
     private val q = db.syncQueries
@@ -193,7 +190,7 @@ class SyncStore(private val db: UserDatabase) {
 
     fun copyItems(name: String): List<String>? =
         q.copyItems(name).executeAsOneOrNull()?.let { bytes ->
-            bytes.toList().chunked(ID_BYTES).map { id -> id.joinToString("") { "%02x".format(it) } }
+            bytes.toHexString().chunked(2 * ID_BYTES)
         }
 
     fun forgetCopy(name: String) = q.forgetCopy(name)
@@ -295,7 +292,7 @@ class SyncStore(private val db: UserDatabase) {
      * written under the key held.
      */
     var keysDue: Boolean
-        get() = state.syncState().executeAsOne().keys_due != 0L
+        get() = row().keys_due != 0L
         set(due) {
             state.setKeysDue(if (due) 1 else 0)
         }
@@ -303,9 +300,7 @@ class SyncStore(private val db: UserDatabase) {
     /** Kept, so after a restart nothing is written before the Keys stage runs again. */
     var stop: SyncProblem?
         get() =
-            state
-                .syncState()
-                .executeAsOne()
+            row()
                 .write_stop
                 ?.let(SyncProblem::ofWire)
         set(problem) {
@@ -315,12 +310,69 @@ class SyncStore(private val db: UserDatabase) {
 
     /** Every writer checks it before writing. */
     val writesStopped: Boolean
-        get() = state.syncState().executeAsOne().let { it.write_stop != null || it.keys_due != 0L }
+        get() = row().let { it.write_stop != null || it.keys_due != 0L }
+
+    private fun row() = state.syncState().executeAsOne()
+
+    /** Also its device ID; empty while none is started. */
+    fun stream(): String = row().stream
+
+    fun ensureStream(): String = stream().ifEmpty { UUID.randomUUID().toString().also(::restartStream) }
+
+    /** Everything held here of Drive is forgotten, to be learnt again from listing it. An empty [stream] ends it. */
+    fun restartStream(stream: String = UUID.randomUUID().toString()) = state.startStream(stream)
+
+    val library: String?
+        get() = row().library
+
+    /**
+     * Another library starts the state afresh, as what it says was about the other library's
+     * folder. Returns the old entry's Drive file for the caller to delete.
+     */
+    fun joinedLibrary(libraryId: String): String? =
+        db.transactionWithResult {
+            val before = row()
+            if (before.library == libraryId) return@transactionWithResult null
+            state.startStream("")
+            state.setLibrary(libraryId)
+            before.entry_file
+        }
+
+    /** Null until a first listing is taken whole. */
+    var pageToken: String?
+        get() = row().page_token
+        set(token) {
+            state.setPageToken(token)
+        }
+
+    val nextSeq: Long
+        get() = row().next_seq
+
+    val batchesFrom: Long
+        get() = row().batches_from
+
+    fun batchesGoneBefore(seq: Long) = state.batchesGoneBefore(seq)
+
+    val packsNumbered: Long
+        get() = row().pack_next
+
+    fun unpublished(): List<Pair<Long, UserData.LoggedOp>> =
+        state.unpublished(row().published).executeAsList().map {
+            it.row to UserData.LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
+        }
+
+    fun published(nextSeq: Long, upTo: Long) = state.published(nextSeq, upTo)
+
+    var lastSynced: Instant?
+        get() = row().last_synced?.let(Instant::ofEpochMilli)
+        set(at) {
+            state.setLastSynced(at?.toEpochMilli())
+        }
 
     data class OwnEntry(val seq: Long, val fileId: String?, val at: Instant?, val kept: DeviceEntry?)
 
     fun ownEntry(): OwnEntry =
-        state.syncState().executeAsOne().let { s ->
+        row().let { s ->
             OwnEntry(
                 s.entry_seq,
                 s.entry_file,
@@ -333,7 +385,7 @@ class SyncStore(private val db: UserDatabase) {
     fun nextEntrySeq(): Long =
         db.transactionWithResult {
             state.nextEntrySeq()
-            state.syncState().executeAsOne().entry_seq
+            row().entry_seq
         }
 
     fun entryWritten(fileId: String, entry: DeviceEntry) =

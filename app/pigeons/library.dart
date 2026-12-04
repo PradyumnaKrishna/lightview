@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v2: browsing the library. Every grid pages by day.
 // Regenerate: dart run pigeon --input pigeons/library.dart
 import 'package:pigeon/pigeon.dart';
 

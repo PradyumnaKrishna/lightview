@@ -58,7 +58,7 @@ class DiagnosticsReportTest {
         tablet.turnOn()
         repeat(2) { listOf(phone, tablet).forEach { it.sync() } }
 
-        val text = DiagnosticsReport("Light View test", clock.instant()).sync(tablet.store, tablet.user).toString()
+        val text = DiagnosticsReport("Light View test", clock.instant()).sync(tablet.store).toString()
 
         assertTrue("Device 1:" in text, text)
         assertTrue(listOf("Ana", "Bob", "Pixel", "tablet").none { it in text }, text)

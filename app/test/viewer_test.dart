@@ -2,12 +2,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/item_details.dart';
 import 'package:light_view/domain/models/opened.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
-import 'package:light_view/main.dart';
 import 'package:light_view/presentation/viewer/details/details_panel.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
@@ -17,11 +15,11 @@ import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/components/toast_box.dart';
 import 'package:light_view/ui/format.dart';
 
+import 'pump_app.dart';
+
 void main() {
   testWidgets('a tile opens the viewer there; it pages sideways and closes on a swipe down', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(overrides: FakeEngine(itemCount: 2000).overrides, child: const LightViewApp()),
-    );
+    await pumpApp(tester, FakeEngine(itemCount: 2000));
     await tester.pumpAndSettle();
     final id = _idAt(tester, 1);
 
@@ -40,7 +38,7 @@ void main() {
 
   testWidgets('the photos either side are readied without a download; only the one shown fetches', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     final (before, shown, after) = (_idAt(tester, 0), _idAt(tester, 1), _idAt(tester, 2));
 
@@ -52,9 +50,7 @@ void main() {
   });
 
   testWidgets('after a double-tap zoom, a drag pans instead of paging', (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(overrides: FakeEngine(itemCount: 2000).overrides, child: const LightViewApp()),
-    );
+    await pumpApp(tester, FakeEngine(itemCount: 2000));
     await tester.pumpAndSettle();
     final id = _idAt(tester, 1);
     await tester.tap(find.byType(MediaTile).at(1));
@@ -83,7 +79,7 @@ void main() {
 
   testWidgets('Repair runs the free repair, leaving the download to the user', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     await tester.tap(find.byType(MediaTile).first);
     await tester.pumpAndSettle();
@@ -99,7 +95,7 @@ void main() {
 
   testWidgets('a favorite set in the viewer is kept when it closes, unless Undo took it back', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     final id = _firstId(tester);
     Future<bool> favorite() async => (await engine.open(id, fetch: false)).details!.isFavorite;
@@ -130,7 +126,7 @@ void main() {
 
   testWidgets('a swipe up shows what is known about the item', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     final details = (await engine.open(_firstId(tester), fetch: false)).details!;
     await tester.tap(find.byType(MediaTile).first);
@@ -144,7 +140,7 @@ void main() {
 
   testWidgets('opening and closing the details keeps the photo swiped to', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     await tester.tap(find.byType(MediaTile).at(1));
     await tester.pumpAndSettle();
@@ -162,7 +158,7 @@ void main() {
 
   testWidgets('back closes the details panel first, and then the viewer', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     await tester.tap(find.byType(MediaTile).first);
     await tester.pumpAndSettle();
@@ -181,7 +177,7 @@ void main() {
 
   testWidgets('an item whose details couldn\'t be read says so in its details', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     engine.unreadable[_firstId(tester)] = UnreadableCause.unknownFormat;
     await tester.tap(find.byType(MediaTile).first);
@@ -202,7 +198,7 @@ void main() {
 
   testWidgets('zoomed in all the way, the original is offered with its size, and asking downloads it', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     final id = _firstId(tester);
     engine.opened[id] = const OpenedPhoto(path: '/none.jpg', width: 1440, height: 1080, originalBytes: 6200000);
@@ -224,12 +220,12 @@ void main() {
 
   testWidgets('an item still being indexed can\'t be marked yet, and says so', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     final id = _firstId(tester);
     engine.unread(id);
     // Afresh, so the timeline loads the item as it is now.
-    await tester.pumpWidget(ProviderScope(key: UniqueKey(), overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine, key: UniqueKey());
     await tester.pumpAndSettle();
     await tester.tap(find.byType(MediaTile).first);
     await tester.pumpAndSettle();
@@ -243,7 +239,7 @@ void main() {
 
   testWidgets('sharing an original from the viewer shows its download in one place, the pill', (tester) async {
     final engine = FakeEngine(itemCount: 2000)..holdExports = Completer();
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     await tester.tap(find.byType(MediaTile).first);
     await tester.pumpAndSettle();
@@ -265,7 +261,7 @@ void main() {
     final engine = FakeEngine(itemCount: 2000)
       ..holdExports = Completer()
       ..exporting = (saving: false, file: 1, files: 1, bytes: 1 << 20, totalBytes: 4 << 20);
-    await tester.pumpWidget(ProviderScope(overrides: engine.overrides, child: const LightViewApp()));
+    await pumpApp(tester, engine);
     await tester.pumpAndSettle();
     await tester.longPress(find.byType(MediaTile).first);
     await tester.pumpAndSettle();

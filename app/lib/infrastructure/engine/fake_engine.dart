@@ -3,7 +3,6 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:clock/clock.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../domain/models/activity.dart';
 import '../../domain/models/album.dart';
@@ -27,7 +26,6 @@ import '../../domain/models/smart_features.dart';
 import '../../domain/models/storage_use.dart';
 import '../../domain/models/sync.dart';
 import '../../domain/models/viewer_item.dart';
-import '../../providers/engine_providers.dart';
 import 'clients.dart';
 import 'fake_people.dart';
 import 'fake_smart_features.dart';
@@ -45,20 +43,6 @@ class FakeEngine
         DeviceClient,
         BackupClient,
         SyncClient {
-  List<Override> get overrides => [
-    libraryClientProvider.overrideWithValue(this),
-    viewerClientProvider.overrideWithValue(this),
-    choicesClientProvider.overrideWithValue(this),
-    settingsClientProvider.overrideWithValue(this),
-    sourcesClientProvider.overrideWithValue(this),
-    healthClientProvider.overrideWithValue(this),
-    deviceClientProvider.overrideWithValue(this),
-    backupClientProvider.overrideWithValue(this),
-    syncClientProvider.overrideWithValue(this),
-    smartFeaturesClientProvider.overrideWithValue(smartFeatures),
-    peopleClientProvider.overrideWithValue(people),
-  ];
-
   final FakeSmartFeatures smartFeatures;
 
   late final FakePeople people = FakePeople(
@@ -149,7 +133,7 @@ class FakeEngine
     ScopeKind.person => (f) => !f.hidden && people.holds(scope.key!, f.item.id),
   };
 
-  /// The search rules: every word somewhere in the name, folder,
+  /// The engine's search rules: every word somewhere in the name, folder,
   /// camera, place or album names; every filter; never hidden, archived included.
   bool Function(_Fake) _matcher(SearchQuery query) {
     final terms = query.words.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
@@ -1424,11 +1408,12 @@ class FakeEngine
 
   @override
   Future<SelectionSummary?> summary(Set<String> ids) async {
-    if (ids.isEmpty) return null;
     final items = [
       for (final f in _items)
         if (ids.contains(f.item.id)) f,
     ];
+    // As the engine: the items may have gone since they were selected.
+    if (items.isEmpty) return null;
     final videos = items.where((f) => f.item.kind == MediaKind.video).length;
     final days = items.map((f) => _dayOf(f.item)).toList()..sort();
     return SelectionSummary(
@@ -1437,8 +1422,7 @@ class FakeEngine
       videos: videos,
       bytes: items.fold(0, (sum, f) => sum + f.bytes),
       favorites: items.where((f) => f.item.isFavorite).length,
-      first: days.first,
-      last: days.last,
+      days: (first: days.first, last: days.last),
     );
   }
 
@@ -1531,4 +1515,21 @@ class _Fake {
   final String place;
   final String camera;
   final Set<SearchType> types;
+}
+
+/// The engine gives items as they are now; only the fake changes one in place.
+extension on MediaItem {
+  MediaItem copyWith({bool? isFavorite, bool? isMarkable}) => MediaItem(
+    id: id,
+    kind: kind,
+    capturedAt: capturedAt,
+    width: width,
+    height: height,
+    duration: duration,
+    isFavorite: isFavorite ?? this.isFavorite,
+    isMotionPhoto: isMotionPhoto,
+    isLivePhoto: isLivePhoto,
+    isMarkable: isMarkable ?? this.isMarkable,
+    thumbnailPath: thumbnailPath,
+  );
 }

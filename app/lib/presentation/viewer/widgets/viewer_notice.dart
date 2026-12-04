@@ -2,10 +2,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../ui/components/app_button.dart';
+import '../../../ui/components/state_view.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
-import '../../common_text.dart';
 
 class ViewerNotice extends StatelessWidget {
   const ViewerNotice(this.message, {super.key, this.retry, this.info});

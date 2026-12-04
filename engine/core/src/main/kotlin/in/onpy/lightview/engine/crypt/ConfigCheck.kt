@@ -65,7 +65,7 @@ sealed interface ConfigCheck {
                     config.directoryNames.toString(),
                     config.suffix,
                 ).joinToString("\u0000")
-            return mac.doFinal(input.toByteArray()).copyOf(CHECK_BYTES).joinToString("") { "%02x".format(it) }
+            return mac.doFinal(input.toByteArray()).copyOf(CHECK_BYTES).toHexString()
         }
 
         fun fits(config: CryptConfig, keys: CryptKeys, folderId: String, check: String): Boolean =

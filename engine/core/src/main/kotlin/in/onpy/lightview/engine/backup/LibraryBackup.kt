@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup
 
+import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.kept.db.Master
@@ -486,16 +487,16 @@ class LibraryBackup(
         if (user.hidesFolders()) return 0
         if (!catalog.backupQueries.settledSince(since).executeAsOne()) return 0
         val restored = kept.restoredIds()
-        val used = restored.chunked(CHUNK).flatMap { catalog.backupQueries.keysInUse(it).executeAsList() }.toSet()
+        val used = restored.chunked(IN_CHUNK).flatMap { catalog.backupQueries.keysInUse(it).executeAsList() }.toSet()
         val skippedSizes =
             catalog.backupQueries
                 .unreadSkippedSizes()
                 .executeAsList()
                 .toSet()
         val unmatched = restored.filter { it !in used && sizeOf(it) !in skippedSizes }
-        val states = unmatched.chunked(CHUNK).flatMap { catalog.previewQueries.thumbnailsOf(it).executeAsList() }
+        val states = unmatched.chunked(IN_CHUNK).flatMap { catalog.previewQueries.thumbnailsOf(it).executeAsList() }
         catalog.transaction {
-            unmatched.chunked(CHUNK).forEach {
+            unmatched.chunked(IN_CHUNK).forEach {
                 catalog.previewQueries.forgetPreviewState(it)
                 catalog.backupQueries.forgetIgnored(it)
             }
@@ -553,7 +554,6 @@ class LibraryBackup(
         const val BATCH_BYTES = 16L shl 20
 
         const val READ_BATCH = 64
-        const val CHUNK = 500
 
         const val OP_BYTES = 200L
 

@@ -12,7 +12,6 @@ import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../common_text.dart';
 
 class AlbumsPage extends ConsumerWidget {
   const AlbumsPage({super.key});

@@ -2,48 +2,22 @@
 package `in`.onpy.lightview.engine.sync
 
 import `in`.onpy.lightview.engine.io.DocumentVersion
-import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.io.parsedOrNull
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
 import `in`.onpy.lightview.engine.user.UserData
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
-import org.json.JSONException
 import org.json.JSONObject
 import java.time.Clock
-import java.util.UUID
 
 /**
- * Keeps the user's choices the same on every device of the library, through Drive's app
- * data.
- *
- * Each device writes only its own files: batches of its operations (`ops/<stream>/<seq>`),
- * deleted once one of its dated copies covers them ([CopySync]). It reads every other
- * device's batches and merges them, and a device's newest copy when batches it covers
- * were missed (gone before this device read them); merging is idempotent and the newest
- * operation per key wins, so files read twice or out of order change nothing. Nothing is
- * ever inferred from a missing file.
- *
- * A run reads what changed since the last, a page at a time, keeping its place after each
- * ([UserData.syncState]'s page token; a first run lists everything), classifying each file
- * by its tag ([DataKey.kindOf]): device entries are kept in [store] and checked for a
- * rollback, indexes kept, batches merged. Files are downloaded [PARALLEL] at a time and
- * taken in order, entries, then batches, then indexes, so the user's choices come in before
- * the packs' indexes on a first run. Once the library signs, a file whose writer is no
- * member waits, and one not signed by its writer is refused ([DataKey.read]). It then
- * publishes this device's unpublished operations as one batch, and writes this device's
- * entry when due ([DeviceEntries]).
- *
- * A mark that the library was deleted ([Deletion]) ends the run before anything is read or
- * published, stops writes ([SyncStore.stop]) and clears what is left of the library
- * ([Deletion.sweep]); while writes are stopped, a run does nothing. A change to the
- * library's keys the Keys stage hasn't read (an epoch or a card) is kept as due
- * ([SyncStore.keysDue]) and ends the run after its page, publishing nothing: another device
- * may have removed this one or rotated the key, and nothing is written under a key that may
- * be superseded until the Keys stage has run. Failures to reach Drive are
- * [in.onpy.lightview.engine.source.SourceException]s; what was done before one stays done.
+ * Each device writes only its own batches, deleted once one of its dated copies covers them; others
+ * merge them, and a device's newest copy when batches it covers were missed. Merging is idempotent
+ * and the newest operation per key wins, so files read twice or out of order change nothing;
+ * nothing is inferred from a missing file. A change to the keys the Keys stage hasn't read ends the
+ * run unpublished: nothing is written under a key that may be superseded.
  */
 class ChoiceSync(
     private val data: AppData,
@@ -56,7 +30,7 @@ class ChoiceSync(
     private val roster: Roster? = null,
     head: String? = null,
 ) {
-    private val entries = DeviceEntries(data, key, user, store, device, clock, signer, head)
+    private val entries = DeviceEntries(data, key, store, device, clock, signer, head)
 
     data class Report(
         val merged: Int,
@@ -76,21 +50,18 @@ class ChoiceSync(
     private var newerApp = false
 
     /**
-     * @param stopped asked before each [PARALLEL] files; true ends the run there, and nothing
-     *   is published. What was merged stays, and so does the position in Drive's changes after
-     *   each page taken whole: the next run reads on from the page in hand (merging twice
-     *   changes nothing).
+     * Stopped by [keepGoing], nothing is published; the position after each page taken whole stays,
+     * as merging twice changes nothing.
      */
-    fun run(stopped: () -> Boolean = { false }): Report {
+    fun run(keepGoing: () -> Boolean = { true }): Report {
         store.stop?.let { return Report(0, 0, 0, 0, stop = it) }
-        if (user.syncState().stream.isEmpty()) user.startSyncStream(UUID.randomUUID().toString())
-        val stream = user.syncState().stream
+        val stream = store.ensureStream()
         newerApp = false
         deleted = null
         // Choices held back as dated ahead whose time came, from earlier runs.
         user.releaseHeld()
         val tally = Tally()
-        val finished = pull(stream, tally, stopped)
+        val finished = pull(stream, tally, keepGoing)
         val rolledBack = store.rolledBack()?.name
         deleted?.let {
             val stop = SyncProblem.LibraryDeleted(it.device)
@@ -114,7 +85,7 @@ class ChoiceSync(
         }
         // A copy of this install elsewhere wrote this stream's entry past this phone's count:
         // this phone starts a stream of its own, so the two never write over each other.
-        if (user.syncState().stream != stream) return run(stopped)
+        if (store.stream() != stream) return run(keepGoing)
         val published = push(stream)
         entries.write()
         return Report(
@@ -128,35 +99,28 @@ class ChoiceSync(
         )
     }
 
-    /**
-     * Merges every file other devices wrote since the last run, a page of Drive's changes at
-     * a time, keeping the position after each page (a first run lists everything first), then
-     * what waited and the copies of devices whose batches were missed ([mergeMissed]). A page
-     * that brings a change to the library's keys ([SyncStore.keysDue]) is the last. False
-     * when [stopped] part-way.
-     */
-    private fun pull(stream: String, tally: Tally, stopped: () -> Boolean): Boolean {
+    private fun pull(stream: String, tally: Tally, keepGoing: () -> Boolean): Boolean {
         var token =
-            user.syncState().page_token
+            store.pageToken
                 // The token first: a file written while listing shows in the changes after it, never missed.
                 ?: data.startToken().also { start ->
-                    if (!take(data.list(), emptyList(), stream, tally, stopped)) return false
+                    if (!take(data.list(), emptyList(), stream, tally, keepGoing)) return false
                     // This stream was started afresh (its entry was ahead): the run starts over.
-                    if (user.syncState().stream != stream) return true
-                    user.setSyncPageToken(start)
+                    if (store.stream() != stream) return true
+                    store.pageToken = start
                 }
         do {
             val page = data.changes(token)
-            if (!take(page.changed, page.removed, stream, tally, stopped)) return false
-            if (user.syncState().stream != stream) return true
-            user.setSyncPageToken(page.next)
+            if (!take(page.changed, page.removed, stream, tally, keepGoing)) return false
+            if (store.stream() != stream) return true
+            store.pageToken = page.next
             token = page.next
         } while (page.more && !store.keysDue)
         // The keys changed: what waited, and missed copies, are read under the members and key the Keys stage takes.
         if (store.keysDue) return true
         if (roster != null) {
             for (id in store.waiting(stamp())) {
-                if (stopped()) return false
+                if (!keepGoing()) return false
                 val file = data.file(id)
                 val kind = file?.let(key::kindOf)
                 // Gone, or a copy, which [mergeMissed] reads again as its stamp changed.
@@ -172,20 +136,16 @@ class ChoiceSync(
     }
 
     /**
-     * Takes one page of changes, or a first run's listing: files [changed] read as their tag
-     * says ([DataKey.kindOf]) and files [removed] forgotten. Batches merged before and indexes
-     * read before, by their Drive file ([SyncStore.knowsFile]), aren't read again, so a page or
-     * listing taken again after a stop costs little. An epoch or card the Keys stage hasn't
-     * read is kept as due ([SyncStore.keysDue]) before the page's place is, so the change is
-     * never lost. False when [stopped] part-way, or the library's mark of deletion is among
-     * them ([deleted]), before anything is read.
+     * Files read before are known by their Drive file, so a page taken again after a stop costs
+     * little. An unread epoch or card is kept as due before the page's place is, so the change is
+     * never lost.
      */
     private fun take(
         changed: List<AppDataFile>,
         removed: List<String>,
         stream: String,
         tally: Tally,
-        stopped: () -> Boolean,
+        keepGoing: () -> Boolean,
     ): Boolean {
         val own = ownNames(stream)
         changed.firstOrNull { Deletion.libraryOf(it.name) == key.libraryId }?.let {
@@ -245,7 +205,7 @@ class ChoiceSync(
                 }
             }
         for (some in ordered.chunked(PARALLEL)) {
-            if (stopped()) return false
+            if (!keepGoing()) return false
             fetch(some).forEach { takeFile(it, stream, tally) }
         }
         return true
@@ -272,12 +232,10 @@ class ChoiceSync(
             files
                 .map { (file, kind) ->
                     async {
-                        try {
-                            Fetched(file, kind, data.read(file.id, kind.most), gone = false)
-                        } catch (e: SourceException) {
-                            if (e.error != SourceError.NotFound) throw e
-                            Fetched(file, kind, null, gone = true)
-                        }
+                        // A file larger than its kind may be isn't downloaded; one that reads as nothing is gone.
+                        val fits = file.size <= kind.most
+                        val bytes = if (fits) data.read(file.id, kind.most) else null
+                        Fetched(file, kind, bytes, gone = fits && bytes == null)
                     }
                 }.awaitAll()
         }
@@ -363,12 +321,10 @@ class ChoiceSync(
 
     private fun unreadable(plain: ByteArray, version: Int, tally: Tally) {
         val judged =
-            try {
+            parsedOrNull {
                 JSONObject(String(plain)).let { root ->
                     DocumentVersion.of(root, version, oldest = version).takeIf { root.has("version") }
                 }
-            } catch (_: JSONException) {
-                null
             }
         when (judged) {
             DocumentVersion.Newer -> newerApp = true
@@ -393,14 +349,12 @@ class ChoiceSync(
             val file =
                 store.fileNamed(name)?.let(data::file) ?: data.list(name).firstOrNull { it.name == name } ?: continue
             if (store.waitsUnder(file.id, stamp())) continue
-            val bytes =
-                try {
-                    data.read(file.id, FileKind.Copy.most)
-                } catch (e: SourceException) {
-                    if (e.error != SourceError.NotFound) throw e
-                    store.forgetFiles(listOf(file.id))
-                    continue
-                }
+            val fits = file.size <= FileKind.Copy.most
+            val bytes = if (fits) data.read(file.id, FileKind.Copy.most) else null
+            if (fits && bytes == null) {
+                store.forgetFiles(listOf(file.id))
+                continue
+            }
             val read = bytes?.let { key.read(FileKind.Copy, file, it, roster) }
             val copy = (read as? Read.Open)?.let { CopyFile.decode(it.logical, it.plain) }
             if (copy == null) {
@@ -458,7 +412,7 @@ class ChoiceSync(
         }
         store.read(file.id)
         if (entry.stream == stream && entry.seq > store.ownEntry().seq) {
-            user.startSyncStream(UUID.randomUUID().toString())
+            store.restartStream()
             return true
         }
         store.sawEntry(file.id, entry)
@@ -466,19 +420,16 @@ class ChoiceSync(
     }
 
     private fun push(stream: String): Int {
-        val pending = user.unpublished()
+        val pending = store.unpublished()
         if (pending.isEmpty()) return 0
-        val seq = user.syncState().next_seq
+        val seq = store.nextSeq
         data.createSealed(key, Logical.ops(stream, seq), Batch(stream, pending.map { it.second }).encode(), signer)
-        user.published(seq + 1, pending.last().first)
+        store.published(seq + 1, pending.last().first)
         return pending.size
     }
 
-    /** The Drive names of the batches this device wrote that are still there. */
-    private fun ownNames(stream: String): Set<String> {
-        val state = user.syncState()
-        return (state.batches_from..state.next_seq).mapTo(mutableSetOf()) { key.nameOf(Logical.ops(stream, it).name) }
-    }
+    private fun ownNames(stream: String): Set<String> =
+        (store.batchesFrom..store.nextSeq).mapTo(mutableSetOf()) { key.nameOf(Logical.ops(stream, it).name) }
 
     private class Batch(val stream: String, val ops: List<UserData.LoggedOp>) {
         fun encode(): ByteArray =
@@ -493,7 +444,7 @@ class ChoiceSync(
 
         companion object {
             fun decode(plain: ByteArray): Batch? =
-                try {
+                parsedOrNull {
                     val root = JSONObject(String(plain))
                     if (root.optString("format") != FORMAT ||
                         DocumentVersion.of(root, VERSION, oldest = VERSION) != DocumentVersion.Readable
@@ -502,8 +453,6 @@ class ChoiceSync(
                     } else {
                         Batch(root.getString("stream"), ChoiceLogFile.opsFromJson(root.getJSONArray("ops")).first)
                     }
-                } catch (_: JSONException) {
-                    null
                 }
         }
     }

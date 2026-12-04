@@ -31,10 +31,6 @@ private fun isBatteryLow(batteryChanged: Intent?): Boolean =
 
 // Kept current by Android's callbacks, so the gate before each file reads a field.
 internal class PhoneSignals(context: Context) {
-    /**
-     * Whether there is a default network and whether it is [metered]; whether the phone is
-     * [onCharger] ([isOnPower]) and its battery low off the charger ([batteryLow]).
-     */
     data class State(val online: Boolean, val metered: Boolean, val onCharger: Boolean, val batteryLow: Boolean) {
         val network: NetworkClass
             get() =
@@ -53,11 +49,12 @@ internal class PhoneSignals(context: Context) {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
         val current = context.registerReceiver(null, filter)
+        val network = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
         state =
             MutableStateFlow(
                 State(
-                    online = connectivity.activeNetwork != null,
-                    metered = connectivity.isActiveNetworkMetered,
+                    online = network?.validated() == true,
+                    metered = network?.metered() ?: true,
                     onCharger = isOnPower(current),
                     batteryLow = isBatteryLow(current),
                 ),
@@ -74,8 +71,7 @@ internal class PhoneSignals(context: Context) {
         connectivity.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                    val metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                    state.update { it.copy(online = true, metered = metered) }
+                    state.update { it.copy(online = capabilities.validated(), metered = capabilities.metered()) }
                 }
 
                 override fun onLost(network: Network) {
@@ -85,3 +81,7 @@ internal class PhoneSignals(context: Context) {
         )
     }
 }
+
+private fun NetworkCapabilities.validated() = hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+
+private fun NetworkCapabilities.metered() = !hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)

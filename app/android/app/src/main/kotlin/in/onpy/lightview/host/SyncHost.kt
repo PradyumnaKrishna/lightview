@@ -4,7 +4,6 @@ package `in`.onpy.lightview.host
 import `in`.onpy.lightview.engine.android.CopyAction
 import `in`.onpy.lightview.engine.android.Devices
 import `in`.onpy.lightview.engine.android.DriveData
-import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.RemoveDevice
 import `in`.onpy.lightview.engine.android.SignInResult
 import `in`.onpy.lightview.engine.android.SyncStatus
@@ -53,10 +52,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-/** Drive sync of choices over contract v2. */
-internal class SyncHost(private val engine: () -> LightViewEngine, private val requests: ActivityRequests) : SyncApi {
+internal class SyncHost(private val engine: EngineCalls, private val requests: ActivityRequests) : SyncApi {
     override suspend fun turnOn(passphrase: String?): TurnOnMessage {
-        when (val allowed = engine().drive.allowAppData(requests::consent)) {
+        when (val allowed = engine { drive.allowAppData(requests::consent) }) {
             is SignInResult.SignedIn -> Unit
             SignInResult.Cancelled -> return TurnOnCancelledMessage()
             is SignInResult.Failed -> return TurnOnFailedMessage(allowed.error.toMessage())
@@ -64,10 +62,10 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
         }
         // Only the form is checked here; whether it opens the library is the engine's, later.
         val given = typed(passphrase) ?: return TurnOnWrongPassphraseMessage()
-        return io { engine().sync.turnOn(given.passphrase) }.toMessage()
+        return engine { sync.turnOn(given.passphrase) }.toMessage()
     }
 
-    override suspend fun turnOnOutcome(): TurnOnMessage = io { engine().sync.turnOnOutcome() }.toMessage()
+    override suspend fun turnOnOutcome(): TurnOnMessage = engine { sync.turnOnOutcome() }.toMessage()
 
     private fun TurnOn.toMessage() =
         when (this) {
@@ -105,23 +103,23 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             }
         }
 
-    override suspend fun turnOff() = io { engine().sync.turnOff() }
+    override suspend fun turnOff() = engine { sync.turnOff() }
 
     override suspend fun driveData(): DriveDataMessage =
-        when (io { engine().sync.driveData() }) {
+        when (engine { sync.driveData() }) {
             DriveData.Exists -> DriveDataMessage.EXISTS
             DriveData.None -> DriveDataMessage.NONE
             DriveData.Unknown -> DriveDataMessage.UNKNOWN
         }
 
     override suspend fun driveSpace(): DriveSpaceMessage? =
-        io { engine().driveSpace() }?.let {
+        engine { driveSpace() }?.let {
             DriveSpaceMessage(it.total, it.choices, it.details, it.previews, it.copies, it.free)
         }
 
     override suspend fun findDriveData(): DriveDataMessage =
         // No consent screen: a consent that would be needed reads as cancelled.
-        when (engine().drive.allowAppData { null }) {
+        when (engine { drive.allowAppData { null } }) {
             is SignInResult.SignedIn -> driveData()
 
             // Never given on this account: no device of it ever synced.
@@ -131,32 +129,29 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
         }
 
     override suspend fun deleteDriveData(): DeleteDriveDataMessage {
-        when (val allowed = engine().drive.allowAppData(requests::consent)) {
+        when (val allowed = engine { drive.allowAppData(requests::consent) }) {
             is SignInResult.SignedIn -> Unit
             SignInResult.Cancelled -> return DeleteDriveDataCancelledMessage()
             is SignInResult.Failed -> return DeleteDriveDataFailedMessage(allowed.error.toMessage())
             is SignInResult.OtherAccount -> return DeleteDriveDataFailedMessage(SyncProblemMessage.SIGNED_OUT)
         }
-        io { engine().sync.deleteDriveData() }
+        engine { sync.deleteDriveData() }
         return DeleteDriveDataStartedMessage()
     }
 
     override suspend fun syncNow(onMobileData: Boolean): SyncStatusMessage =
-        engine().syncNow(onMobileData).toMessage(
-            engine()
-                .pipeline.status.value.intents,
-        )
+        engine { syncNow(onMobileData).toMessage(pipeline.status.value.intents) }
 
     override suspend fun cancelIntent(id: Long) {
-        io { engine().sync.cancelIntent(id) }
+        engine { sync.cancelIntent(id) }
     }
 
-    override suspend fun cancelSync() = io { engine().sync.cancel() }
+    override suspend fun cancelSync() = engine { sync.cancel() }
 
-    override suspend fun backUpNow() = io { engine().sync.backUpNow() }
+    override suspend fun backUpNow() = engine { sync.backUpNow() }
 
     override suspend fun devices(): DevicesMessage =
-        when (val devices = io { engine().sync.devices() }) {
+        when (val devices = engine { sync.devices() }) {
             is Devices.Listed -> {
                 DevicesListedMessage(
                     devices.devices.map {
@@ -177,7 +172,7 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
         }
 
     override suspend fun copies(): List<SyncCopyMessage> =
-        io { engine().sync.copies() }.map {
+        engine { sync.copies() }.map {
             SyncCopyMessage(
                 it.id,
                 it.at.toEpochMilli(),
@@ -192,10 +187,9 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
             )
         }
 
-    override suspend fun restoreCopy(id: String): SyncProblemMessage? = io { engine().sync.restoreCopy(id) }.toMessage()
+    override suspend fun restoreCopy(id: String): SyncProblemMessage? = engine { sync.restoreCopy(id) }.toMessage()
 
-    override suspend fun revertChoices(id: String): SyncProblemMessage? =
-        io { engine().sync.revertChoices(id) }.toMessage()
+    override suspend fun revertChoices(id: String): SyncProblemMessage? = engine { sync.revertChoices(id) }.toMessage()
 
     private fun CopyAction.toMessage() =
         when (this) {
@@ -206,31 +200,28 @@ internal class SyncHost(private val engine: () -> LightViewEngine, private val r
         }
 
     override suspend fun removeDevice(stream: String): RemoveDeviceMessage =
-        when (val removed = io { engine().sync.removeDevice(stream) }) {
+        when (val removed = engine { sync.removeDevice(stream) }) {
             is RemoveDevice.Removed -> DeviceRemovedMessage(removed.newKey != null, removed.newKey?.text)
             RemoveDevice.NotJoined, RemoveDevice.ThisDevice -> RemoveDeviceFailedMessage(SyncProblemMessage.UNKNOWN)
         }
 }
 
-/** The sync status, pushed as it changes (progress as a run reads files), over contract v2. */
-internal class SyncStatusHost(scope: CoroutineScope, private val engine: () -> LightViewEngine) :
-    SyncStatusStreamHandler() {
+internal class SyncStatusHost(scope: CoroutineScope, private val engine: EngineCalls) : SyncStatusStreamHandler() {
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<SyncStatusMessage>) =
         // Paced: a run reports each file it reads, faster than a page needs to redraw. The
         // user's asks come from the pipeline's status, which updates at each of its steps.
         streaming.start({
-            val engine = engine()
-            combine(
-                engine.sync.status,
-                engine.pipeline.status
-                    .map { it.intents }
-                    .distinctUntilChanged(),
-            ) { status, intents -> status.toMessage(intents) }.paced()
-        }, sink::success) {
-            sink.error("engine", it.message, null)
-        }
+            engine {
+                combine(
+                    sync.status,
+                    pipeline.status
+                        .map { it.intents }
+                        .distinctUntilChanged(),
+                ) { status, intents -> status.toMessage(intents) }.paced()
+            }
+        }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }

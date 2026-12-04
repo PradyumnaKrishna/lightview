@@ -19,6 +19,8 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
         }
     }
 
+    val components: List<Component> = plans.map { it.component }.distinct()
+
     fun packFor(component: Component): ModelPack {
         val first = plan(component, PeopleMode.Standard).passes.first()
         return packs.single { pack -> pack.models.containsAll(first.models) }
@@ -51,10 +53,10 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
     companion object {
         /**
          * `w600k_mbf`'s thresholds, measured with `det_500m` on public portraits and made-up group
-         * photos. Bars: Good is where faces are told
-         * apart 95% of the time, Poor under 60%; a yaw of 1 keeps profiles Fair. Rules: no setting
-         * grouped two unrelated people; join decides how often look-alike relatives share a group
-         * (twins in 10 of 49 test libraries, none from join 0.63), the user's middle way.
+         * photos. Bars: Good is where faces are told apart 95% of the time, Poor under 60%; a yaw
+         * of 1 keeps profiles Fair. Rules: no setting grouped two unrelated people; join decides
+         * how often look-alike relatives share a group (twins in 10 of 49 test libraries at 0.50,
+         * a middle way).
          */
         private val MOBILEFACENET =
             FaceProfile(
@@ -111,10 +113,9 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
 
         private const val MB = 1L shl 20
 
-        // PSS a session adds, measured on a mid-range tablet: det_500m 58, det_2.5g 47, mbf 41 with up to 4
-        // faces and 93 with a batch of 16 (PassRunner's EMBED_BATCH). r50: about 460 MB on CPU, the
-        // Most accurate level's. Photo search's has no
-        // measure: twice its file.
+        // PSS a session adds, measured on a low-end tablet: det_500m 58, det_2.5g 47, mbf 41 with up
+        // to 4 faces and 93 with a batch of 16 (PassRunner's EMBED_BATCH); r50 about 460 MB on the
+        // CPU. Photo search's has no measure: twice its file.
         private const val SCRFD_500M_BYTES = 70 * MB
         private const val SCRFD_2_5G_BYTES = 60 * MB
         private const val SCRFD_10G_BYTES = 125 * MB
@@ -125,7 +126,7 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
         const val REFINE_GATE = 0.3f
 
         private fun release(): ModelCatalog {
-            val packs = listOf(people(), scrfd25g(), scrfd10g(), arcfaceR50(), photoSearch())
+            val packs = listOf(people(), scrfd25g(), scrfd10g(), arcfaceR50())
             val models = packs.flatMap { it.models }.associateBy { it.name }
             val find = models.getValue("scrfd-500m")
             val mbf = models.getValue("arcface-mbf")
@@ -147,14 +148,6 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
                             Pass.Compare(PassId.Compare, 30, Analysis.FACES_VERSION, r50),
                         ),
                         r50,
-                    ),
-                    Plan(
-                        Component.PhotoSearch,
-                        null,
-                        listOf(
-                            Pass.Encode(PassId.Image, 40, Analysis.IMAGE_VERSION, models.getValue("siglip-b16-image")),
-                        ),
-                        null,
                     ),
                 )
             return ModelCatalog(packs, plans)
@@ -312,9 +305,11 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
             )
 
         /**
-         * Google's SigLIP B/16-224 image half, as Xenova's int8 ONNX file on Hugging Face at a
-         * pinned revision. The text half joins as a new pack version with free-text search.
+         * Not in [RELEASE] until the runtime can run an image encoder: offered now, it would
+         * download 94 MB that nothing uses.
          */
+        val PHOTO_SEARCH = photoSearch()
+
         private fun photoSearch() =
             ModelPack(
                 id = "xenova-siglip-b16-224",

@@ -36,7 +36,7 @@ internal class SyncNotifications(private val context: Context) {
                 context,
                 Notifications.SYNC_PROBLEM,
                 Notification
-                    .Builder(context, Notifications.problemsChannel(context))
+                    .Builder(context, Notifications.PROBLEMS_CHANNEL)
                     .setSmallIcon(android.R.drawable.stat_notify_error)
                     .setContentTitle(text.first)
                     .setContentText(text.second)

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Contract v2: keeping choices in step across the library's devices through Drive's
-// hidden app-data folder. Regenerate: dart run pigeon --input pigeons/sync.dart
+// Regenerate: dart run pigeon --input pigeons/sync.dart
 import 'package:pigeon/pigeon.dart';
 
 @ConfigurePigeon(

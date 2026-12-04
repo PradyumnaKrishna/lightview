@@ -30,11 +30,6 @@ class WorkAttempts(
         Metadata("metadata"),
         Master("master"),
         Analysis("analysis"),
-        ;
-
-        companion object {
-            fun fromDb(value: String): Stage = entries.first { it.dbValue == value }
-        }
     }
 
     /** False, counting nothing, when [assetId] is gone (its folder was removed since it was found due). */
@@ -42,25 +37,25 @@ class WorkAttempts(
         val now = clock.millis()
         return db.writing {
             if (!db.workQueries.assetExists(assetId).executeAsOne()) return@writing false
-            val attempts = (db.workQueries.attemptOf(stage.dbValue, contentKey).executeAsOneOrNull() ?: 0) + 1
-            db.workQueries.beginAttempt(stage.dbValue, contentKey, assetId, attempts, now, now + backoff(attempts))
+            val attempts = (db.workQueries.attemptOf(stage, contentKey).executeAsOneOrNull() ?: 0) + 1
+            db.workQueries.beginAttempt(stage, contentKey, assetId, attempts, now, now + backoff(attempts))
             true
         }
     }
 
     fun finish(stage: Stage, contentKey: String, assetId: String) {
-        db.workQueries.finishAttempt(stage.dbValue, contentKey, assetId)
+        db.workQueries.finishAttempt(stage, contentKey, assetId)
     }
 
     fun fail(stage: Stage, contentKey: String, error: SourceError, detail: String?) {
         db.writing<Unit> {
             val attempts =
-                db.workQueries.attemptOf(stage.dbValue, contentKey).executeAsOneOrNull() ?: return@writing
+                db.workQueries.attemptOf(stage, contentKey).executeAsOneOrNull() ?: return@writing
             db.workQueries.failAttempt(
                 error = error.name,
                 detail = detail?.take(MAX_DETAIL),
                 parked = if (attempts >= maxAttempts) 1 else 0,
-                stage = stage.dbValue,
+                stage = stage,
                 contentKey = contentKey,
             )
         }
@@ -68,8 +63,8 @@ class WorkAttempts(
 
     fun refund(stage: Stage, contentKey: String) {
         db.writing {
-            db.workQueries.refundAttempt(clock.millis(), stage.dbValue, contentKey)
-            db.workQueries.dropSpentAttempt(stage.dbValue, contentKey)
+            db.workQueries.refundAttempt(clock.millis(), stage, contentKey)
+            db.workQueries.dropSpentAttempt(stage, contentKey)
         }
     }
 

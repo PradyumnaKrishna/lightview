@@ -40,10 +40,8 @@ class LightViewApplication :
         if (level >= TRIM_MEMORY_BACKGROUND && opened.isInitialized()) engine.smartFeatures.trimMemory()
     }
 
-    // Every worker runs under its JobScheduler job. The greedy scheduler would run it
-    // in-process instead and cancel the job, so once the app leaves the screen the
-    // process is an idle cached one: Samsung's memory manager killed it mid-pass on
-    // a Samsung tablet, and with the job cancelled nothing restarted the pass.
+    // Workers run under their JobScheduler job. The greedy scheduler would run them in-process and cancel the job,
+    // so a cached process killed mid-pass (as Samsung's memory manager does) never restarted the pass.
     @OptIn(ExperimentalConfigurationApi::class)
     override val workManagerConfiguration: Configuration
         get() =

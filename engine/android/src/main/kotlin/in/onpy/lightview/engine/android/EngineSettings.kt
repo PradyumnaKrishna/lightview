@@ -3,9 +3,11 @@ package `in`.onpy.lightview.engine.android
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -28,35 +30,14 @@ import java.time.ZoneOffset
  * Kept outside the catalog, which is rebuildable and must never hold the only copy
  * of something the user chose.
  *
- * @property dailyLimit limit on data background work uses per local day (reading originals,
- *   copies of kept data to and from Drive), or none; opening an item is never limited.
- * @property onMobile the kinds of work that may use a metered network (mobile data, a
- *   hotspot); the rest waits for Wi-Fi. Syncing choices has no kind and always may.
- * @property mastersWhileChargingOnly download master previews in the background only
- *   while charging. Opened items are not affected.
- * @property backupsWhileChargingOnly copy kept data to and from Drive's app data (sync's
- *   copies) only while charging. Choices sync, a few kilobytes, is not affected.
- * @property downloadsPaused the user paused background downloads, metadata and master
- *   previews alike (from a notification or the app). Opening an item still reads it.
- * @property pausedUntil when a timed pause ends by itself; null while not paused, or
- *   paused until the user resumes.
- * @property workInForeground when the app is exempt from battery optimisation, background
- *   passes run as a foreground service with their notification: longer than a job's
- *   ten minutes, and not stopped by OEM battery managers.
- * @property originalCacheBytes space for originals viewed or zoomed into; 0 keeps only
- *   the one being viewed.
- * @property groupByDate the timeline groups photos under day and month headings (by
- *   day while tiles are large, by month as they shrink); off, one unbroken grid.
- * @property timelineColumns the timeline's columns as last pinched; null for the
- *   default at the screen's width.
- * @property ignoredHealth checks the user chose not to be alerted about; the Background
- *   page still lists them.
- * @property syncBackup what this device copies to Drive's app data beside its choices while
- *   sync is on: nothing more ([BackupLevel.Data]), photo details, or details and previews.
- * @property licencesAccepted the smart features whose model licence the user accepted on
- *   this phone (`Component.id`); per device, never synced or backed up.
- * @property peopleMode People's committed mode on this phone; per device, never synced or
- *   backed up. Only `SmartFeatures` changes it.
+ * @property dailyLimit per local day, for background work only; opening an item is never limited.
+ * @property pausedUntil null while not paused, or paused until the user resumes.
+ * @property workInForeground a foreground service outlives a job's ten minutes and OEM battery
+ *   managers; used only when the app is exempt from battery optimisation.
+ * @property originalCacheBytes 0 keeps only the original being viewed.
+ * @property timelineColumns null for the default at the screen's width.
+ * @property licencesAccepted per device, never synced or backed up.
+ * @property peopleMode per device, never synced or backed up.
  */
 data class EngineSettings(
     val dailyLimit: DailyLimit = DailyLimit.OneGb,
@@ -101,7 +82,16 @@ enum class PreviewScope {
         }
 }
 
-private val Context.settingsDataStore by preferencesDataStore(name = "engine_settings")
+// A damaged file would fail every read, and so every start: the user's choices go back to
+// the defaults instead, which work follows until they choose again.
+private val Context.settingsDataStore by preferencesDataStore(
+    name = "engine_settings",
+    corruptionHandler =
+        ReplaceFileCorruptionHandler {
+            EngineLog.error("settings unreadable; replaced with the defaults", it)
+            emptyPreferences()
+        },
+)
 
 internal class SettingsStore(private val store: DataStore<Preferences>) {
     constructor(context: Context) : this(context.settingsDataStore)
