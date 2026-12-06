@@ -1,0 +1,87 @@
+# AGENTS.md
+
+Guidance for coding agents working on Light View. People should start with [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## What this is
+
+An Android gallery that builds previews of a remote photo and video library on the phone, with smart features that run there too. It indexes a library kept in cloud storage (Google Drive folders today, plain or encrypted with rclone crypt) and keeps everything it shows on the phone: the catalog, metadata, previews, albums, faces and search. A library, once indexed, works without a connection.
+
+## Contributions
+
+Only **bug fixes** and **performance improvements** are accepted for now. Don't propose or implement new features, redesigns, broad refactors or wording changes unless the maintainer asks for them. Keep a fix to the bug in hand, with a test that fails without it; back a performance change with measurements.
+
+## Rules every change keeps
+
+1. **The user's media is never modified.** No upload, write, rename, move, delete or mkdir path in any layer. `MediaSource` has no write operations by design, files open in mode `"r"`, and the media token has read-only scope.
+   - The one place the app writes is the storage service's hidden app folder (Drive's `appDataFolder`), from `engine/core/.../sync/` only, with a token of its own limited to that folder. Everything written there is sealed with the library's key first. `ReadOnlyArchitectureTest` enforces both.
+2. **No personal data.** Never ask for anyone's photos, account, `rclone.conf` or phone. Use public samples and generated fixtures (`tools/fixtures/build.sh`, `tools/fixtures/crypt.sh`), the emulator and the fake Drive in the core's test fixtures (`FakeDrive`). Reproduce a real-world bug with a new generated fixture.
+3. **Download once, rebuild locally.** Anything that cost bandwidth lives in the kept stores (header blocks, tag dumps, master previews), keyed by the file rather than by catalog IDs. Schema, rule, thumbnail and model changes must re-derive from kept data with no downloads. A change that needs a re-download must be explicit and stay within the daily data limit.
+4. **Never infer deletion from one listing.** Only a complete walk can mark files missing. Missing files are hidden, never deleted by inference: they leave the phone, with kept data no present file uses, only when the user deletes them or 30 days after a complete walk found them gone. The user's choices always stay.
+
+## Code design
+
+- **Contracts first.** Define each component's inputs, outputs, failure cases and side effects before implementing it.
+- **Validate at boundaries, trust inside.** The boundaries are cloud listing and reads (`MediaSource`), media bytes (`TagReader`), Android APIs (picker, grants, WorkManager) and the Pigeon bridge. Classify failures there once, into typed results; inner code works on known-valid values, without scattered `runCatching` or defensive checks.
+- **Outcomes, not exceptions, for expected cases:** a cancelled picker, an offline source, an unreadable file. Exceptions are for bugs.
+- **Put behaviour with the owner of the invariant.** No service layers or `.call()` objects without a clear responsibility.
+- **Comments say why.** Only for a cause, a workaround, a non-obvious invariant or genuinely complex logic. KDoc or dartdoc only where a public contract isn't clear from the signature. Never restate a name or narrate what the code does.
+- **Wording lives in `app/lib/l10n/app_en.arb`,** read through the generated `AppLocalizations` (`context.l10n`). Keys are lowerCamel with the area first (`people…`, `backup…`, `common…`), with an `@description` where the meaning isn't obvious. Counts are ICU plurals, variants ICU selects, with placeholders instead of concatenation. No string constants in Dart. `flutter pub get` regenerates the localisation classes; they are not committed.
+- **Test behaviour, not structure.** One focused test per rule, asserting the smallest outcome that proves it. Tests must survive valid refactors.
+
+## Components
+
+| Path | Role | Depends on |
+|---|---|---|
+| `engine/core` | Plain Kotlin on the JVM: the source contract, Drive client, rclone crypt, catalog (SQLDelight), scanner, download budget, metadata extraction (`TagReader`, `IsoBoxes`) and rules (`MediaRules`), kept stores, browsing (`Library`), folders, the pipeline's stages, sync (`LibrarySync`), settings, status and model downloads; Android sits behind small ports | nothing Android |
+| `engine/ml` | Inference with ONNX Runtime behind the core's model ports; the only native code in the engine | `engine/core` |
+| `engine/android` | `LightViewEngine` (composition), Android databases, the Keystore, background work (`work/` owns WorkManager and JobScheduler), notifications, settings storage, foreground services | `engine/core`, `engine/ml` |
+| `app/android` | Hosts Flutter and the Pigeon hosts (`host/`); the application owns the engine for background work | `engine/android` |
+| `app/lib` | The Flutter UI: `domain`, `infrastructure` (the Pigeon engine client, and a fake engine for tests and `--dart-define=ENGINE=fake`), `providers` (per-area notifiers that own state and commands), `presentation`, `ui` (design system), `routing` | the engine client |
+| `tools/` | `check.sh`, fixtures with ExifTool ground truth, rclone crypt fixtures, a fake Drive server, the GeoNames place table | — |
+
+The catalog (`catalog.db`) and what smart features found (`derived.db`) are rebuildable. The kept stores (`kept.db`) and the user's choices (`user.db`) are not, although a `user.db` from before the schema squash point is recreated like the others; only `kept.db` is never replaced. All live in no-backup storage, as do downloaded models (`models/`). See [docs/architecture/databases.md](docs/architecture/databases.md).
+
+## Versions that trigger re-derivation
+
+Bump these after changing their output; re-derivation then needs no downloads:
+
+- `TagReader.EXTRACTOR_VERSION` when extraction output changes;
+- `MediaRules.RULES_VERSION` when rule output changes;
+- `Analysis.FACES_VERSION` and `Analysis.IMAGE_VERSION` when pre-processing for faces or image vectors changes (a new model pack version re-derives by itself).
+
+`Previews.DECODER_VERSION` is the exception: bump it when the preview codec can decode more. Only originals that failed under an older version are downloaded again, within the daily limit.
+
+## Databases
+
+Open every database through `CatalogSchema`, `KeptSchema`, `UserSchema` or `DerivedSchema`. A catalog or kept-store change needs a new `.sqm` migration beside the `.sq` files, numbered on from the last, then a new snapshot (`./gradlew :engine:core:generateMain<Catalog|Kept>DatabaseSchema`, run on its own); `:engine:core:check` verifies that migrating every snapshot gives the current schema. `user.db` and `derived.db` are single starting schemas with no snapshots yet: their first change sets them up the same way. Steps: [docs/developer/database-migrations.md](docs/developer/database-migrations.md).
+
+## Commands
+
+```
+tools/check.sh                                            # every check that needs no device; run before calling work done
+ANDROID_SERIAL=emulator-5554 tools/check.sh --device      # also the instrumented engine tests, on an emulator
+./gradlew :engine:core:test                               # fast; GroundTruthTest needs the fixtures
+./gradlew spotlessApply                                   # format Kotlin
+tools/fixtures/build.sh                                   # public samples, generated fixtures and ExifTool ground truth
+```
+
+There is no CI: run `tools/check.sh` before calling work done, and report failures with their output.
+
+- Flutter is expected on the `PATH`. Inside a sandboxed shell, `flutter` and `dart` may hang; run them unsandboxed.
+- Run automated device tests on an emulator, never on a personal phone.
+
+## Git
+
+- Keep history linear: no merge commits.
+- One focused commit per fix or improvement, passing `tools/check.sh`. Subject: one short, lowercase, imperative line; body: why.
+- Version bumps are their own commits (`bump version to 0.6.8+45`).
+- Never commit `.cache/`, build output, `local.properties`, keys or generated localisation files.
+- No AI attribution in commits or pull requests.
+
+## Licence
+
+GPL-3.0-or-later. Every source file starts with `SPDX-License-Identifier: GPL-3.0-or-later` (Spotless adds it to Kotlin).
+
+- Check the licence of any code or model weights before adding them, and keep their notices. Only GPL-3.0-compatible code may be added.
+- InsightFace's models (People) are for non-commercial research only: they are downloaded only after the user accepts that licence on each phone, from InsightFace's own release, never bundled or re-hosted.
+- GeoNames data is CC BY 4.0: keep its attribution on the licences page.

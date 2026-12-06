@@ -1,0 +1,82 @@
+# Smart features
+
+This page explains how Light View analyses photos on the phone: the Analysis stage, how People finds, groups and names faces, and how models are downloaded and run.
+
+People is the one smart feature offered. Photo search (SigLIP image vectors) has a pass and a model pack in the code but is not offered: `ModelCatalog.RELEASE` leaves it out and `OnnxRuntime` has no image encoder. The code lives in `engine/core/.../ml/` (People in `ml/people/`), with inference in `engine/ml`.
+
+## The Analysis stage
+
+`Analysis` is a pipeline stage that **reads only kept master previews and never downloads**. A photo is analysed once its master is on the phone, and everything analysis produces can be rebuilt from kept masters.
+
+`ModelCatalog.RELEASE` holds one `Plan` per component and mode, each an ordered list of passes:
+
+| Pass (`PassId`) | Rank | Runs on | Models |
+|---|---|---|---|
+| `faces` | 10 | every photo | SCRFD 500M detector, MobileFaceNet embedder |
+| `faces.refine` | 20 | photos where the first pass found a face or came close (`REFINE_GATE`) | a larger SCRFD, MobileFaceNet |
+| `faces.compare` | 30 | faces already found (Most accurate only) | ArcFace R50 embedder |
+
+The cheap first pass covers the library quickly; the refine pass spends a larger detector only where a face is likely. The lowest-ranked pass with photos due runs first, so a new photo gets its first pass before an old photo gets a deeper one.
+
+A photo is due for a pass when its result is missing or was made under another **derivation**: the pass ID, each model's key (name plus the start of its SHA-256) and the pass version. A new model file or a version bump makes every photo due again. Faces found again (boxes overlapping by at least `Faces.SAME_FACE`) keep their IDs, so their groups survive a new model.
+
+**Robustness.** Each attempt is counted in `WorkAttempts` before models run, so a photo that keeps killing the process is set aside. Before each photo the stage checks memory headroom against the models still to open and the thermal forecast; under strain it ends the slice and rests. Results are written to `derived.db` first, then mirrored into the catalog, so a process dying in between leaves those photos due, never claimed.
+
+**When it runs.** By default only on the charger with a battery that is not low. Away from the app it runs only inside a job the system starts (`AnalysisJobs`), and its threads run at background priority.
+
+## Finding and describing faces
+
+`PassRunner` turns one decoded master into results deterministically.
+
+1. **Detection.** SCRFD (`ScrfdDetector`) gives boxes, a score and five keypoints per face on a 640 px input.
+2. **Alignment.** Keypoints are mapped back to the whole master and each face is warped onto ArcFace's five-point template (`Align` in `Faces.kt`). Cropping from the whole photo keeps detail in small faces.
+3. **Embedding.** Aligned 112 px chips go to the embedder (`ArcFaceEmbedder`); vectors are normalised, and the raw length is kept as a quality signal.
+4. **Quality.** `FaceQuality` keeps size, score, sharpness, pose and vector length. Tiers (Good, Fair, Poor) are computed from these against the comparer's `FaceProfile`, so bars can change without analysing again.
+
+| | Standard | Most accurate |
+|---|---|---|
+| Refine detector | SCRFD 2.5G | SCRFD 10G |
+| Comparer (groups with) | MobileFaceNet | ArcFace R50 |
+| Offered | every phone | phones in Android's 6 GB memory tier or above |
+
+R50 tells faces apart better but needs far more memory and time, so it is opt-in. `DerivedStore.switchComparer` makes R50 active all or nothing, once every face has its vector, so People never goes empty during the switch.
+
+## Grouping faces
+
+`People.refresh` regroups from stored faces whenever faces or the user's choices change.
+
+**Neighbour lists.** Each face keeps its `FaceGraph.K` nearest faces with their cosines (`face_near`), updated incrementally, so grouping never compares every face with every other. Vectors are stored as int8 with a scale (`Int8Vector`).
+
+**Groups.** `FaceGroups.group` is strict, because a group holding two people costs the user a split, while two groups of one person cost only a "Same person?" answer. Good faces link only to mutual near neighbours above the profile's `link` threshold; tight groups join by average linkage above `join`; Fair faces join only a clearly best group; Poor faces are never grouped. A group keeps an earlier group's ID when it holds more than half of its faces.
+
+**Cannot-links** block every join: two faces from one photo, faces the user confirmed for different persons, and a face the user rejected for a person whose faces are in the other group.
+
+**Determinism.** The same faces and choices always give the same groups: faces are processed in ID order and every tie breaks by ID. `PeopleGoldenTest` pins the result on a generated library; a deliberate change rewrites its golden file.
+
+## The user's choices always win
+
+`People` owns the invariant that **a person is what the user said, and grouping only adds to it**. Choices are stored in `user.db` through `PersonChoices`, as operations in the choice log, so they sync and are backed up like albums. A choice names a `FaceKey`, never a detector row: the photo's `Fingerprint` and a `FaceBox` in thousandths of the upright photo, so the same key means the same face on any device and under any model.
+
+`persons()` in `Persons.kt` places faces: confirmed faces are their person's and rejected faces never are; a group holding a person's confirmed faces becomes theirs; a lone face joins a person only when most of its nearest neighbours are theirs. The result is mirrored into the catalog's `people_person` and `people_face`, which pages read. `Likeness.kt` suggests who else a person might be, comparing with the clearest faces from each year they appear in.
+
+## Model downloads
+
+`ModelCatalog` lists every model file Light View can fetch, each pinned by URL, size and SHA-256. `ModelFetcher` is the only code that fetches them:
+
+- Requests and redirects go only to `ModelCatalog.HOSTS`, over HTTPS, by GET.
+- `Models.install` verifies every file in a staging folder and moves the pack into place with one rename.
+- When a pack needs one file from a large archive, only that entry is read with range requests.
+- Downloads are started by the user, who sees the size first, so they don't count against the daily limit.
+- InsightFace's packs are downloaded only after the user accepts their licence on that phone.
+
+Removing People deletes its packs and its analysis (`SmartFeatures.remove`); the user's choices stay. Which constants to bump after changing analysis is in [re-derivation.md](../developer/re-derivation.md).
+
+## Runtime and licences
+
+`OnnxRuntime` runs models on ONNX Runtime for Android. In a background job it uses the cores the background cpuset allows. XNNPACK is used only for ArcFace R50, on capable phones with enough memory headroom; a session XNNPACK refuses reopens on the CPU.
+
+| Model or library | Source | Licence |
+|---|---|---|
+| SCRFD, MobileFaceNet, ArcFace R50 | InsightFace's GitHub release | non-commercial research only; accepted by the user on each phone, never bundled or re-hosted |
+| SigLIP (not offered) | Hugging Face, converted to ONNX by Xenova | Apache 2.0 |
+| ONNX Runtime | Maven Central | MIT |

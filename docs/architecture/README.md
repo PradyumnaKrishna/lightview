@@ -1,0 +1,91 @@
+# Architecture
+
+This page explains how Light View fits together: its components, how a file in the cloud becomes a tile on screen, how background work runs, and which code enforces each rule.
+
+Light View is a Flutter UI over a Kotlin engine. The engine indexes a library kept in cloud storage (Google Drive folders today, read plain or through rclone crypt), downloads what it needs once, and builds everything the app shows on the phone.
+
+## Components
+
+| Path | Role | Depends on |
+|---|---|---|
+| `engine/core` | Plain Kotlin on the JVM: every rule, store and pipeline stage | nothing Android |
+| `engine/ml` | ONNX Runtime behind the core's model ports; the only native code | `engine/core` |
+| `engine/android` | `LightViewEngine` (the composition root), Android databases, the Keystore, sign-in, notifications, background work | `engine/core`, `engine/ml` |
+| `app/android` | `LightViewApplication`, which owns the engine, and the Pigeon hosts in `host/` | `engine/android` |
+| `app/lib` | The Flutter UI | the engine, only through Pigeon |
+
+Everything that can be plain Kotlin lives in `engine/core`, so most behaviour is tested on the JVM against `FakeDrive`. Android sits behind small ports that `engine/android` implements. There is one engine per process because the catalog has a single writer; Android components that start themselves (workers, job services, the content provider) reach it through `EngineHost`. [engine.md](engine.md) goes package by package.
+
+## From a file in the cloud to a tile on screen
+
+```
+Drive ──list──▶ Scanner ──▶ catalog.db (source_object, asset)
+  ├──read ranges──▶ TagReader ──▶ kept.db (blocks, tag dump) ──MediaRules──▶ metadata, places, search
+  │                               └─ embedded preview ──▶ thumbnail
+  └──read original──▶ PreviewProcessor ──▶ master (kept) ──▶ thumbnail ──▶ Analysis ──▶ derived.db
+```
+
+**Listing.** `Scanner` brings the catalog in line with one library folder by mark and sweep. A walk lists one folder per transaction and keeps its frontier in `walk_dir`, so a killed walk resumes where it stopped. Only a walk that listed every folder may treat unseen files as missing, because absence from a partial listing proves nothing. Even then, a large sweep waits for the user (`SweepGuard`), since a truncated listing reported as success looks exactly like mass deletion, and a small one hides only files the source confirms gone (`MediaSource.probe`). Missing files are hidden, not deleted; `Maintenance` removes them when the user deletes them or 30 days after a complete walk found them gone.
+
+**The change feed.** Walks are costly, so they run about daily. Between walks, a source that implements `ChangeFeed` is read at most every 15 minutes, and `Scanner.follow` records new, changed and moved files. A removal in the feed only makes a file a suspect; only a walk hides it.
+
+**Details.** `MetadataProcessor` prefers a kept tag dump, then kept header blocks, and reads the original only when neither will do. Everything `TagReader` reads goes into `kept.db`: the 64 KiB blocks, a dump of every tag, and the embedded preview, so a grid thumbnail needs no further download. `MediaRules` turns raw tags into dates, sizes and places, following Immich's server rules, with place names from the bundled GeoNames table (`Places`).
+
+**Previews.** `PreviewProcessor` makes a *master* (a large preview) from the original, or from only the byte range of a full-size JPEG the camera embedded (`LargePreview`). Masters are kept; thumbnails derive from them. Analysis reads kept masters only and never downloads ([smart-features.md](smart-features.md)).
+
+**Browsing.** `Library` answers every scope (timeline, albums, folders, search, people) from the catalog alone. Each day carries a signature that changes when anything its tiles show changes, so the app reloads only the months that moved.
+
+Kept data is always written before catalog data, so a crash between the two costs no download. Kept data is keyed by the file as first kept (`locator|size|modified_at`), and content found again under another key is matched by `Fingerprint` (SHA-256 of the size and the first 64 KiB of plaintext), so a moved or renamed file is never downloaded twice. [databases.md](databases.md) describes each store.
+
+## Background work
+
+All background work is one `Pipeline` of stages, run one at a time in `StageId` order. A run takes the first stage with work that the `Gate` allows, runs it for a slice of up to a minute, then looks again from the first stage, so work the user asked for overtakes a long backfill within one file.
+
+| Stage | Does | Owner |
+|---|---|---|
+| `Keys`, `Choices` | sync's key epochs and choice log | `LibrarySync` |
+| `Walk` | walks and change feeds | `LibraryStages`, `Scanner` |
+| `FetchDetails`, `FetchPreviews` | takes what another device uploaded | `LibrarySync` |
+| `Details` | header reads and metadata | `MetadataProcessor` |
+| `Local` | places, thumbnails, removing long-gone files; no network | `LibraryStages` |
+| `Previews` | masters | `PreviewProcessor` |
+| `Upload`, `Copy` | sync's packs and dated copies | `LibrarySync` |
+| `Analysis` | smart features; last, so its hours never delay the rest | `Analysis` |
+
+Work lives in the stores, not in a queue: each stage computes what is due from the databases, so a paused or killed run leaves its work for the next. `StageRunner` owns what every downloading stage must get right. Each read reserves its bytes in `DownloadBudget` first, so parallel reads never overshoot the daily limit. Each attempt ends in exactly one of finish, fail or refund (`WorkAttempts`), so an outage costs no file anything, while content that crashes the process still uses up its attempts.
+
+**The gate.** Before each slice and each file, `Gate.waitFor` checks the user's pause, low storage, low battery, sign-in, network, metered networks (each `DataKind` has its own mobile-data switch), the charger rules and the daily limit (`DailyLimit`). The user's own reads are counted but never refused, and background work yields to them, since every read shares one Drive rate limit (`DrivePacer`).
+
+**Scheduling.** Only `engine/android/.../work/` names WorkManager or JobScheduler. `Schedule` keeps two periodic runs (every six hours, and one on the charger) and queues one-time runs named by their constraints, so a run never waits behind a stricter one. `AnalysisJobs` runs analysis only in a job the system starts, because some OEM process freezers stop long work inside an already running process. While the app is open, `WorkLoop` runs the pipeline in-process.
+
+## The Pigeon boundary
+
+The contracts are in `app/pigeons/`, one file per area. Commands and queries are `@HostApi` classes implemented in `app/android/.../host/`; pushed state uses `@EventChannelApi` streams. The status stream carries a `libraryGeneration` that moves when what the library shows may have changed, at most once a second; providers refetch on it instead of polling.
+
+Failures are classified once, where they enter the engine, into typed outcomes: a `SourceError` maps to a `Cause` grouped by what the user can do about it, and each command returns an outcome with a payload per case. Expected cases (a cancelled picker, an offline source, an unreadable file) are outcomes; exceptions are bugs. The hosts only map types. Photos cross as file paths, videos as `content://` URIs from `MediaContentProvider`.
+
+## The Flutter app
+
+| Layer | Holds |
+|---|---|
+| `domain/` | models and pure logic; no Flutter, no I/O |
+| `infrastructure/engine/` | one client interface per area (`clients.dart`), each implemented by a `Pigeon*` class; `FakeEngine` implements them all |
+| `providers/` | Riverpod notifiers, one file per area, owning that area's state and commands |
+| `presentation/` | pages and their private widgets, one folder per area |
+| `ui/` | the design system |
+| `routing/` | routes and the `GoRouter` |
+
+A command runs through `Ref.command` (`providers/command.dart`), which invalidates what it changed through the container, so it still lands after its page has closed. Pages watch providers and never refetch by themselves. The engine sends reasons as enums and the app owns their words ([strings.md](../developer/strings.md)).
+
+## Rules and who enforces them
+
+| Rule | Enforced by |
+|---|---|
+| The user's media is never modified | `MediaSource` has no write operation; the media token is `drive.readonly`; `ReadOnlyArchitectureTest` |
+| The only write outside the phone is to the app folder, sealed with the library's key | `sync/AppData` with a `drive.appdata` token; `ReadOnlyArchitectureTest` |
+| Models come only from their publishers' pinned hosts, by GET | `ModelFetcher`, `ModelCatalog.HOSTS`; `ReadOnlyArchitectureTest` |
+| Background downloads never pass the daily limit | `DownloadBudget`, reserved only in `budget/` and `StageRunner`; `SyncArchitectureTest` |
+| Only the scheduler names WorkManager or JobScheduler | `work/Schedule`; `SchedulingArchitectureTest` |
+| Only a complete walk hides files | `Scanner`, `SweepGuard`, `Maintenance` |
+| Kept data is written before catalog data | `StageRunner`, `MetadataProcessor`, `PreviewProcessor`, `DerivedStore` |
+| Re-derivation needs no downloads | `Derivations` and the stages ([re-derivation.md](../developer/re-derivation.md)) |

@@ -1,0 +1,85 @@
+# The engine
+
+This page explains the engine's three Gradle modules package by package: what each owns and the invariant it keeps. Read the [architecture overview](README.md) first.
+
+Failures are classified once, where they enter (a cloud call, media bytes, an Android API), and travel inward as typed results such as `Listing.Failed`, `TagReadResult.SourceFailed` or `Inferred`, not as exceptions.
+
+## `engine/core`
+
+All packages live under `in.onpy.lightview.engine`.
+
+### Reading the cloud
+
+**`source`** owns the only contract that touches cloud data. `MediaSource` has `list`, `open` and `probe`, and nothing else. `SourceFile` reads by position, because metadata often sits at both ends of a file and crypt decrypts independent blocks. `DriveSource` implements it, and `ChangeFeed`, over the Drive v3 API, with Drive file IDs as locators so moves and renames keep them.
+
+- `DriveSource.classify` turns an HTTP status and reason into a `SourceError`. `SourceError.perFile` separates a bad file from a bad source; `cause` groups errors by what the user can do.
+- A read that receives nothing for the stall limit fails, so one stuck file never holds up a pass.
+- `Listing.Listed.complete` is false when some entries could not be described; nothing in that folder may then be marked missing.
+
+**`crypt`** reads rclone crypt remotes. `CryptConfig.parse` imports only the crypt section of an `rclone.conf`, and `CryptSource` wraps any `MediaSource`. Entries that don't decrypt are skipped, as rclone does, but a listing where nothing decrypts fails as `KeyMismatch`: with wrong keys, an empty listing would otherwise hide the whole library. `ConfigCheck` proves a config by decrypting a real block, since names decode under any password.
+
+**`budget`** holds `DownloadBudget`, the daily data limit for background work. Each background read reserves its expected bytes first and settles for what it received. The user's own reads go through `MeteredMediaSource`: counted, never limited.
+
+**`io`** is the plumbing. `BlockFile` reads originals in 64 KiB blocks and batches missing runs into one range request; `LocalStorage` pauses work when free space runs low; `LocalFiles` names every on-phone directory.
+
+### Indexing
+
+**`scan`** is `Scanner`, described in the [overview](README.md#from-a-file-in-the-cloud-to-a-tile-on-screen).
+
+**`metadata`** turns header bytes into catalog facts. `TagReader` extracts raw tags with metadata-extractor, plus `IsoBoxes` for HEIF and ISO media facts it doesn't expose. `MediaTags` is the only place that tolerates malformed tag text. `MediaRules` turns tags into dates, sizes, offsets and places.
+
+**`preview`** makes masters (one large preview per item, kept) and thumbnails (rebuilt from masters). `PreviewProcessor` keeps a master's file and `kept.db` row before the catalog records it, and claims each original while fetching so the worker and the viewer never download it twice. `LargePreview` and `EmbeddedPreview` find previews inside RAW and JPEG files so only a byte range is read.
+
+**`places`**: `Places` is the GeoNames table in 1° cells, loaded only for a naming pass; `PlaceProcessor` names places and reads no files.
+
+### Stores
+
+| Package | Owns | Invariant |
+|---|---|---|
+| `catalog` | opening every database | see [databases.md](databases.md) |
+| `store` | `kept.db` through `KeptStore` | kept data is never rebuilt, only dropped on the user's word |
+| `user` | `user.db` through `UserData` | `UserData` is the only writer; every change is an operation in a log, keyed by `Fingerprint` or `FaceKey`, never by catalog IDs |
+| `settings` | `EngineSettings` | never in the catalog, which is rebuildable |
+
+### Running work
+
+**`pipeline`** is all background work as one loop ([overview](README.md#background-work)). A stage that throws becomes `Slice.Problem` and is held back with a doubling backoff, so one bug neither crashes the app nor eats every run. `LibraryStages` provides Walk, Details, Local and Previews; `Maintenance` does repairs through the stages that own the data; `nextRequest` in `FollowUp.kt` decides the follow-up run.
+
+**`work`**: `WorkAttempts` counts an attempt before any read, so content that kills the process still uses up its attempts. `Derivations` records which version made each derived row.
+
+### Browsing and status
+
+**`library`** answers the UI from the catalog alone. `Library` serves the timeline, search, albums, places and people as queries; `Folders` adds, shows and hides folders; `Issues` reads the same rows that decide what the pipeline works on, so the two never disagree.
+
+**`diagnostics`**: `DiagnosticsReport` and `LogFile` name no file, folder or device, so the user can share them; a failure is logged by class and stack frames, never its message.
+
+### Sync, backup and smart features
+
+**`sync`** and **`backup`** keep the user's choices and kept data beyond the phone: [sync-and-backup.md](sync-and-backup.md).
+
+**`ml`** and **`ml/people`** run on-device analysis over kept masters only: [smart-features.md](smart-features.md). `ml/Ports.kt` defines the ports `engine/ml` and `engine/android` implement.
+
+## `engine/ml`
+
+`OnnxRuntime` implements `ModelRuntime`; `ScrfdDetector` and `ArcFaceEmbedder` implement the face ports. It has no runner for the image encoder role. Inputs are shaped to each model's fixed contract, so a load or run failure is the model's, not a photo's. Native crashes are left to end the process, so `WorkAttempts` counts them.
+
+## `engine/android`
+
+**`LightViewEngine`** is the composition root, owned by the app's `Application` through `EngineHost`. `create` opens the databases off the main thread and wires every core object; `start` loads saved settings before any work runs; `recover` closes anything a dead process left open.
+
+**`WorkLoop`** runs the pipeline while the app is open, where there is no job quota, and for workers in the background. **`NowActions`** handles "index now" and the like: it asks for mobile-data consent where needed and starts a user-initiated job, which Android allows only from the visible app.
+
+**`work/`** owns WorkManager and JobScheduler. `PipelineWorker` runs the pipeline under WorkManager; `PipelineJobService`, `TransferJobs` and `AnalysisJobs` run it as scheduler jobs.
+
+| Port (core) | Android implementation |
+|---|---|
+| `MediaSource`, `ChangeFeed`, `TokenProvider` | `DriveSource` (core), with tokens from `DriveAccess` |
+| `AppData` | `DriveAppData` (core), with the app-data token |
+| `PreviewCodec` | `AndroidPreviewCodec` |
+| `SecretStore`, `UnlockedSecretStore` | `KeystoreSecretStore`, `KeystoreUnlockedSecretStore` |
+| `OwnerTasks` | `ForegroundOwnerTasks` |
+| `ModelRuntime`, `PixelDecoder` | `OnnxRuntime` (`engine/ml`), `AndroidPixels` |
+| `PhoneLoad` | `AndroidPhoneLoad` |
+| `Logger` | `EngineLog` |
+
+`DriveAuth` holds two separate grants: `drive.readonly` for media and `drive.appdata` for sync. `KeystoreSecretStore` is readable while the phone is locked, for background work; `KeystoreUnlockedSecretStore` is bound to user authentication and holds the recovery key.

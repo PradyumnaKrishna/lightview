@@ -1,0 +1,46 @@
+# Databases
+
+This page explains the four databases the engine keeps, what each holds, what losing it costs, and how they are opened and migrated.
+
+## What lives on the phone
+
+All of it is in no-backup storage, so Android's own backup never copies it.
+
+| Store | Schema | Holds | If lost |
+|---|---|---|---|
+| `catalog.db` | `CatalogSchema` | listings, metadata, preview and work state, a mirror of the user's choices for queries | rebuilt from one listing plus kept data, with no content downloads |
+| `kept.db` | `KeptSchema` | what cost bandwidth: header blocks, tag dumps, master records | downloaded again within the daily limit, unless a backup or sync has it |
+| `user.db` | `UserSchema` | the user's choices, library folders, sync state | gone, unless a backup or sync has it |
+| `derived.db` | `DerivedSchema` | what analysis found: faces, vectors, groups | re-analysed from kept masters; no downloads, but hours of work |
+
+Files beside the databases follow the same split: master previews are kept, thumbnails are rebuilt, and cached originals are downloaded again when viewed. Downloaded models live in `models/` and are downloaded again on demand.
+
+The catalog and `derived.db` hold only what can be rebuilt, so they can change shape freely. `kept.db` and `user.db` hold what can't, so writes go there first: kept data before the catalog rows that point at it, and each choice into `user.db` before its mirror in the catalog (`UserMirror.sq`), which `UserData.syncMirror` refills after a crash.
+
+## Opening a database
+
+Open each database only through `openCatalog`, `openKept`, `openUser` or `openDerived` in `Catalog.kt`, with its schema object, never SQLDelight's generated `Schema`. On Android, `EngineDatabases` opens each file with WAL and the right foreign-key setting.
+
+`ensureSchema` reads SQLite's `user_version`, creates or migrates the schema inside one transaction, and refuses a file newer than the app.
+
+## Squash points
+
+`SquashedSchema` numbers each schema's versions from a squash point plus SQLDelight's own version, so a file from before the squash point is never mistaken for a later one. Such a file is never migrated:
+
+- `catalog.db`, `user.db` and `derived.db` replace an older file: `discardIfOlder` deletes it before opening, and the engine starts that database afresh.
+- `kept.db` is never replaced. It migrates from its squash point, and refuses an older file.
+
+A `user.db` lost this way takes the user's choices with it, unless a backup or sync has them.
+
+## Where the schemas live
+
+Each database has its own SQLDelight source set under `engine/core/src/main/`:
+
+| Database | Source set | Migrations and snapshots |
+|---|---|---|
+| `CatalogDatabase` | `sqldelight/` | `.sqm` migrations and snapshots in `databases/`, verified |
+| `KeptDatabase` | `sqldelight-kept/` | a snapshot in `databases/`, verified |
+| `UserDatabase` | `sqldelight-user/` | a single starting schema |
+| `DerivedDatabase` | `sqldelight-derived/` | a single starting schema |
+
+To change a schema, follow [database-migrations.md](../developer/database-migrations.md).
