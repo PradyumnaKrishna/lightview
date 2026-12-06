@@ -44,8 +44,12 @@ class AboutPage extends ConsumerWidget {
           ListRow(
             title: context.l10n.settingsAboutLicence,
             subtitle: context.l10n.settingsAboutLicenceName,
-            onTap: () =>
-                showLicensePage(context: context, applicationName: context.l10n.appTitle, applicationVersion: version),
+            onTap: () => showLicensePage(
+              context: context,
+              applicationName: context.l10n.appTitle,
+              applicationVersion: version,
+              applicationLegalese: context.l10n.settingsAboutLegalese,
+            ),
           ),
         ],
       ),

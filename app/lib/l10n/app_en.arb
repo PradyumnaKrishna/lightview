@@ -866,6 +866,10 @@
   "@settingsAboutLicenceName": {
     "description": "The app's licence's name; not translated."
   },
+  "settingsAboutLegalese": "Light View is free software: you can redistribute it and modify it under the terms of the GNU General Public License, version 3 or later. It comes with no warranty.",
+  "@settingsAboutLegalese": {
+    "description": "Shown at the top of the licences page; a summary of the GPL notice."
+  },
   "settingsDataLimit": "Data limit",
   "settingsDataNoLimit": "No limit",
   "settingsDataPerDay": "{limit} a day",
