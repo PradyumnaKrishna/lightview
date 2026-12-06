@@ -33,8 +33,8 @@ import kotlin.test.assertTrue
  * - nothing a member wrote is deleted by another device, but epochs superseded.
  *
  * A removed device may turn hostile: it deletes epochs, forges cards and forks where it kept the
- * key. Members never take an epoch it wrote. A fork at the genesis, where cards may author, is a
- * residual risk and left out.
+ * key, with IDs that sort before their siblings'. Members never take an epoch it wrote. A fork at the
+ * genesis, where cards may author, is a residual risk and left out.
  */
 class KeySimulationTest {
     private class Crash : RuntimeException()
@@ -397,20 +397,24 @@ class KeySimulationTest {
                 .map { it.stream }
                 .filter { it != stream && random.nextBoolean() }
                 .toSet()
+        val first = epochs.filter { it.parent == held.id }.minOfOrNull { it.id }
+        val recovery = world.draw()
+        // Epoch IDs hash random nonces, so no seed fixes their order: the attacker draws until its
+        // fork sorts before every sibling, as a real one would, taking nothing more from the seed.
         val fork =
-            List(4) {
+            generateSequence {
                 Epoch.make(
                     held,
                     stream,
                     signer,
                     m.key.current(held.keyId).rotated(),
-                    world.draw(),
+                    recovery,
                     ClockTime(Long.MAX_VALUE / 2, 0),
                     removed,
                     members,
                 )
-            }.minBy { it.id }
-        if (way == 2 && epochs.any { it.parent == held.id && it.id > fork.id }) coverage.add("forged fork")
+            }.take(DRAWS).firstOrNull { first == null || it.id < first } ?: return
+        if (way == 2 && first != null) coverage.add("forged fork")
         world.forged += fork.id
         world.drive.create(fork.name, fork.bytes)
     }
@@ -464,7 +468,8 @@ class KeySimulationTest {
                     )
                 }.associateBy { it.id }
         val cards = any.store.epochCards().groupBy({ it.epoch }, { it.member })
-        val tree = EpochTree(epochs, cards, EpochTree.rootOf(epochs, heads.single()!!))
+        // Where a hostile fork contested the library, the user's recovery key chose the branch.
+        val tree = EpochTree(epochs, cards, EpochTree.rootOf(epochs, heads.single()!!), any.member!!.chosen)
         val head = tree.head
         assertEquals(head.id, heads.single(), "seed $seed: the head isn't the tree's")
         val roster = tree.roster(head).keys
@@ -553,6 +558,9 @@ class KeySimulationTest {
         const val ROUNDS = 4
 
         const val ATTACKS = 6
+
+        /** Forks a hostile device draws at most to sort before its siblings: it gives up about once in thousands. */
+        const val DRAWS = 1 shl 14
 
         /** Epochs in Drive before the turning device may be removed. */
         const val TURNS_AFTER = 4

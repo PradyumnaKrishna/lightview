@@ -262,6 +262,7 @@ class Keys(
                 head = epoch.id,
                 headAt = clock.instant(),
                 recovery = recovery,
+                authored = same?.authored.orEmpty(),
                 chosen = if (typed) epoch.id else m?.chosen,
             )
         val (followed, tree) =
@@ -314,7 +315,7 @@ class Keys(
     private class Plan(val removed: Set<String>, val recovery: NewPassphrase, val at: ClockTime?)
 
     private fun epochs(m0: Membership, wanted: List<KeyIntent>): Pair<Membership, SyncProblem?> {
-        var view = refresh(m0.key, m0.head)
+        var view = refresh(m0)
         if (vanished) return m0 to stopped(SyncProblem.LibraryDeleted(device = null), wanted)
         val stream = store.ensureStream()
         // Gone though put back when deleted while the head: superseded and collected while
@@ -380,7 +381,7 @@ class Keys(
     private fun follow(m: Membership, wanted: List<KeyIntent>, passphrase: Passphrase?): Pair<Membership, EpochTree>? {
         var at = m
         repeat(MOST_TRIES) {
-            val tree = tree(refresh(at.key, at.head), at)
+            val tree = tree(refresh(at), at)
             if (tree.contested) return null
             val taken = (take(at, tree, wanted, passphrase) ?: return null).copy(root = tree.root.id)
             if (taken.head == at.head && taken.key.id == at.key.id && taken.root == at.root) {
@@ -648,11 +649,13 @@ class Keys(
     )
 
     /**
-     * What nothing may collect yet goes back up (an epoch's file is its bytes, so the same file).
-     * With none of [key]'s library's epochs listed, the library is gone ([vanished]) and nothing is
-     * forgotten.
+     * What nothing may collect yet goes back up (an epoch's file is its bytes, so the same file);
+     * [putBack] says whether [m]'s head did. With none of [m]'s library's epochs listed, the library is
+     * gone ([vanished]) and nothing is forgotten.
      */
-    private fun refresh(key: DataKey?, head: String? = null): View {
+    private fun refresh(m: Membership?): View {
+        val key = m?.key
+        val head = m?.head
         listed = data.list(Epoch.PREFIX)
         vanished = false
         val now = clock.instant()
@@ -688,7 +691,8 @@ class Keys(
             vanished = true
             return view()
         }
-        val kept = head?.takeIf { gone.isNotEmpty() }?.let { kept(it, before, now) }.orEmpty()
+        val own = m?.authored.orEmpty().mapTo(mutableSetOf()) { it.epoch }
+        val kept = head?.takeIf { gone.isNotEmpty() }?.let { kept(it, before, own, now) }.orEmpty()
         putBack = head in gone && head in kept
         for (id in gone) {
             if (id in kept) data.create(Epoch.PREFIX + id, known.getValue(id).bytes) else store.forgetEpoch(id)
@@ -725,12 +729,19 @@ class Keys(
 
     /**
      * From the head up, each epoch with nothing built on it first seen less than [GRACE] ago, as a
-     * device may still be at it.
+     * device may still be at it. An epoch this device published ([own]) but never read back counts as
+     * new: it crashed after the upload, and a removed device that deletes its parent mustn't undo its
+     * removal.
      */
-    private fun kept(head: String, known: Map<String, SyncStore.EpochFile>, now: Instant): Set<String> {
+    private fun kept(
+        head: String,
+        known: Map<String, SyncStore.EpochFile>,
+        own: Set<String>,
+        now: Instant,
+    ): Set<String> {
         val epochs = parsed()
 
-        fun recent(id: String) = known[id]?.let { Duration.between(it.firstSeen, now) < GRACE } == true
+        fun recent(id: String) = known[id]?.let { Duration.between(it.firstSeen, now) < GRACE } ?: (id in own)
         return buildSet {
             var at: String? = head
             while (at != null && at in epochs) {
