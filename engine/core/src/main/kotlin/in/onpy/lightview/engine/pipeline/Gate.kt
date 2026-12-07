@@ -31,13 +31,14 @@ enum class StageId(val needs: Needs) {
     Copy(Needs(setOf(DataKind.Backup), Charger.Backups, budgeted = true)),
 
     /** Last, so its hours of work on a first pass never delay the rest. */
-    Analysis(Needs(charger = Charger.Analysis, network = false, systemJob = true)),
+    Analysis(Needs(charger = Charger.Analysis, network = false, systemJob = true, restsOnSaver = true)),
 }
 
 /**
  * [mobile] empty means a few KB, fine on any network. A [systemJob] stage runs only in a scheduler
  * job or while the app is in front: Samsung's process freezer stops long work in an in-process
- * WorkManager worker but leaves scheduler jobs and the app on screen alone.
+ * WorkManager worker but leaves scheduler jobs and the app on screen alone. A [restsOnSaver] stage is
+ * heavy enough that Battery Saver holds it at any battery level.
  */
 data class Needs(
     val mobile: Set<DataKind> = emptySet(),
@@ -45,6 +46,7 @@ data class Needs(
     val budgeted: Boolean = false,
     val network: Boolean = true,
     val systemJob: Boolean = false,
+    val restsOnSaver: Boolean = false,
 ) {
     init {
         require(network || mobile.isEmpty()) { "Work on the phone uses no mobile data" }
@@ -93,6 +95,7 @@ data class Conditions(
     val onCharger: Boolean,
     val storageLow: Boolean,
     val batteryLow: Boolean,
+    val batterySaver: Boolean = false,
     val budgetLeft: Long,
     val budgetResetsAt: Instant,
     val systemJob: Boolean = false,
@@ -107,6 +110,12 @@ sealed interface Wait {
     data object StorageLow : Wait
 
     data object BatteryLow : Wait
+
+    /**
+     * Battery Saver is on. It holds [Needs.restsOnSaver] stages at any level, and every stage once the
+     * battery is low, as it raises Android's low-battery level to its own trigger, often well above 15%.
+     */
+    data object BatterySaver : Wait
 
     data object Offline : Wait
 
@@ -143,6 +152,7 @@ object Gate {
         return when {
             rules.paused -> Wait.Paused(rules.pausedUntil)
             conditions.storageLow -> Wait.StorageLow
+            conditions.batterySaver && (conditions.batteryLow || needs.restsOnSaver) -> Wait.BatterySaver
             conditions.batteryLow -> Wait.BatteryLow
             needs.network && !conditions.signedIn -> Wait.SignedOut
             needs.network && !conditions.online -> Wait.Offline

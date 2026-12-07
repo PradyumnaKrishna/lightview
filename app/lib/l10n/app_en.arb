@@ -1054,7 +1054,7 @@
       }
     }
   },
-  "syncStageWait": "{wait, select, paused{Paused} signedOut{Signed out of Google} storageLow{Waiting for storage space} batteryLow{Waiting for the battery to charge} offline{Waiting for a connection} wifi{Waiting for Wi-Fi} charger{Waiting for the charger} dailyLimit{Today's data limit reached} needsPassphrase{Needs your recovery key} systemJob{Starts when Android runs it} memory{Waiting for memory} hot{Waiting for the phone to cool} other{}}",
+  "syncStageWait": "{wait, select, paused{Paused} signedOut{Signed out of Google} storageLow{Waiting for storage space} batteryLow{Paused: the battery is low} batterySaver{Paused: Battery Saver is on} offline{Waiting for a connection} wifi{Waiting for Wi-Fi} charger{Waiting for the charger} dailyLimit{Today's data limit reached} needsPassphrase{Needs your recovery key} systemJob{Starts when Android runs it} memory{Waiting for memory} hot{Waiting for the phone to cool} other{}}",
   "@syncStageWait": {
     "description": "Why background work waits.",
     "placeholders": {

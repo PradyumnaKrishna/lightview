@@ -103,6 +103,7 @@ enum WaitMessage {
   systemJob,
   memory,
   hot,
+  batterySaver,
 }
 
 /// [left] null when uncounted.

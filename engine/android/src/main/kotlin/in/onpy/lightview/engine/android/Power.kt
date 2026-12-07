@@ -9,6 +9,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
+import android.os.PowerManager
 import `in`.onpy.lightview.engine.library.NetworkClass
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,7 +32,13 @@ private fun isBatteryLow(batteryChanged: Intent?): Boolean =
 
 // Kept current by Android's callbacks, so the gate before each file reads a field.
 internal class PhoneSignals(context: Context) {
-    data class State(val online: Boolean, val metered: Boolean, val onCharger: Boolean, val batteryLow: Boolean) {
+    data class State(
+        val online: Boolean,
+        val metered: Boolean,
+        val onCharger: Boolean,
+        val batteryLow: Boolean,
+        val batterySaver: Boolean,
+    ) {
         val network: NetworkClass
             get() =
                 when {
@@ -47,6 +54,7 @@ internal class PhoneSignals(context: Context) {
 
     init {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val power = context.getSystemService(PowerManager::class.java)
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
         val current = context.registerReceiver(null, filter)
         val network = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
@@ -57,6 +65,7 @@ internal class PhoneSignals(context: Context) {
                     metered = network?.metered() ?: true,
                     onCharger = isOnPower(current),
                     batteryLow = isBatteryLow(current),
+                    batterySaver = power.isPowerSaveMode,
                 ),
             )
         now = state.asStateFlow()
@@ -67,6 +76,14 @@ internal class PhoneSignals(context: Context) {
                 }
             },
             filter,
+        )
+        context.registerReceiver(
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    state.update { it.copy(batterySaver = power.isPowerSaveMode) }
+                }
+            },
+            IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
         )
         connectivity.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {

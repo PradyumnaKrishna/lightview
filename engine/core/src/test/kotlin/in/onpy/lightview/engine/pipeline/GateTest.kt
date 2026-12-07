@@ -51,6 +51,21 @@ class GateTest {
     }
 
     @Test
+    fun `a low battery with Battery Saver on waits for Battery Saver`() {
+        val saverLow = ready.copy(batteryLow = true, batterySaver = true)
+
+        assertEquals(Wait.BatterySaver, Gate.waitFor(StageId.Previews.needs, saverLow, rules))
+    }
+
+    @Test
+    fun `Battery Saver holds analysis at any battery level and nothing else`() {
+        val saver = ready.copy(batterySaver = true, onCharger = true, systemJob = true)
+        val waits = StageId.entries.associateWith { Gate.waitFor(it.needs, saver, rules) }
+
+        assertEquals(mapOf(StageId.Analysis to Wait.BatterySaver), waits.filterValues { it != null })
+    }
+
+    @Test
     fun `on a hotspot, listing runs by default while previews wait for Wi-Fi`() {
         val hotspot = ready.copy(metered = true)
 

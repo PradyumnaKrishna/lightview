@@ -88,6 +88,7 @@ enum StageWait {
   signedOut,
   storageLow,
   batteryLow,
+  batterySaver,
   offline,
   wifi,
   charger,

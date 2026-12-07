@@ -76,6 +76,7 @@ class PigeonLibrary implements LibraryClient {
     pigeon.WaitMessage.signedOut => StageWait.signedOut,
     pigeon.WaitMessage.storageLow => StageWait.storageLow,
     pigeon.WaitMessage.batteryLow => StageWait.batteryLow,
+    pigeon.WaitMessage.batterySaver => StageWait.batterySaver,
     pigeon.WaitMessage.offline => StageWait.offline,
     pigeon.WaitMessage.wifi => StageWait.wifi,
     pigeon.WaitMessage.charger => StageWait.charger,

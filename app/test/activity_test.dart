@@ -24,4 +24,21 @@ void main() {
 
     expect(find.text('Backing up details and previews · 9,736 left'), findsOneWidget);
   });
+
+  testWidgets('a wait for a low battery says when Battery Saver set the level', (tester) async {
+    final engine = FakeEngine(itemCount: 200);
+    await pumpApp(tester, engine);
+    await tester.pumpAndSettle();
+    engine
+      ..setStatus(
+        const LibraryStatus(
+          state: SyncState.upToDate,
+          stages: [(stage: Stage.upload, left: 9736, waiting: StageWait.batterySaver)],
+        ),
+      )
+      ..tapNotification(Destination.activity);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Paused: Battery Saver is on'), findsOneWidget);
+  });
 }

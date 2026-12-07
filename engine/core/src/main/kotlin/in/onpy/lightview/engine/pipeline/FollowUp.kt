@@ -41,7 +41,7 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
                     .mapNotNull { (stage, wait) ->
                         when (wait) {
                             // Follow-ups also wait for the battery not to be low (Scheduler).
-                            Wait.Wifi, Wait.Charger, Wait.Offline, Wait.BatteryLow -> {
+                            Wait.Wifi, Wait.Charger, Wait.Offline, Wait.BatteryLow, Wait.BatterySaver -> {
                                 followUp(stage, rules, Duration.ZERO)
                             }
 
@@ -86,6 +86,8 @@ val RETRY_AFTER: Duration = Duration.ofMinutes(5)
 
 val BUSY_AGAIN: Duration = Duration.ofMinutes(5)
 
+val SAVER_RECHECK: Duration = Duration.ofMinutes(15)
+
 private fun followUp(stage: StageId, rules: Rules, delay: Duration): FollowUp {
     val needs = stage.needs
     val network =
@@ -115,6 +117,11 @@ fun jobDelay(stage: StageId, outcome: RunOutcome, now: Instant): Duration? =
             when (outcome.waits[stage]) {
                 Wait.SystemJob, Wait.Charger, Wait.BatteryLow -> {
                     Duration.ZERO
+                }
+
+                // No job constraint waits for Battery Saver to turn off, so the job looks again later.
+                Wait.BatterySaver -> {
+                    SAVER_RECHECK
                 }
 
                 null, Wait.Memory, Wait.Hot -> {

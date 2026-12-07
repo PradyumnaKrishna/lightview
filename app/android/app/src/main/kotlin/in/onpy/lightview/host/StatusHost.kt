@@ -89,6 +89,7 @@ private fun Wait.toMessage() =
         Wait.SignedOut -> WaitMessage.SIGNED_OUT
         Wait.StorageLow -> WaitMessage.STORAGE_LOW
         Wait.BatteryLow -> WaitMessage.BATTERY_LOW
+        Wait.BatterySaver -> WaitMessage.BATTERY_SAVER
         Wait.Offline -> WaitMessage.OFFLINE
         Wait.Wifi -> WaitMessage.WIFI
         Wait.Charger -> WaitMessage.CHARGER

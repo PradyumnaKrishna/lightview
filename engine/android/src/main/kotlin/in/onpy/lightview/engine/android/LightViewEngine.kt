@@ -528,6 +528,7 @@ class LightViewEngine internal constructor(
             onCharger = phone.onCharger,
             storageLow = low != null,
             batteryLow = phone.batteryLow,
+            batterySaver = phone.batterySaver,
             budgetLeft = budget.roomToday(),
             budgetResetsAt = dailyLimit().resetsAt,
         )
