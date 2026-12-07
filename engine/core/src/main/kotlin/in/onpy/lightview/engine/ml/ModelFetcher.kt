@@ -17,8 +17,8 @@ import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import java.io.EOFException
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -35,9 +35,13 @@ import kotlin.coroutines.cancellation.CancellationException
  * The one place Light View fetches model files.
  * - Pinned hosts only: every request and redirect must go to a host in [hosts] over [schemes], or it is
  *   refused before it is sent. Only GET is ever sent.
- * - Nothing unchecked is used: bytes are hashed as they arrive, and checked again on install.
- * - A large zip's one entry is read by ranges, never the whole archive: no 206 is a failure. Breaks
- *   resume from the bytes received; three fruitless in a row, or twenty in all, fail.
+ * - Nothing unchecked is used: each file is hashed once complete, and checked again on install.
+ * - What arrived stays in the pack's staging folder until the pack installs, so a fetch resumes from
+ *   it by range, in this process or a later one. A break, a full phone or a cancellation keeps it;
+ *   bytes that fail their pin, or a host that refuses or answers unusably, discard it.
+ * - A pack is installed only through the caller's [CommitGate], so a cancelled download installs nothing.
+ * - A large zip's one entry is read by ranges, never the whole archive: no 206 is a failure.
+ * - Breaks resume from the bytes received; three fruitless in a row, or twenty in all, fail.
  * - Not counted against the daily limit: the user starts it, seeing its size.
  */
 class ModelFetcher(
@@ -57,7 +61,8 @@ class ModelFetcher(
 
         data object HashMismatch : Failure
 
-        data class Unreachable(val detail: String) : Failure
+        /** [resumable]: a break, after which what arrived is kept and the next fetch resumes from it. */
+        data class Unreachable(val detail: String, val resumable: Boolean) : Failure
 
         data class HostRefused(val host: String) : Failure
     }
@@ -83,68 +88,156 @@ class ModelFetcher(
         return chain.proceed(chain.request())
     }
 
-    suspend fun fetch(pack: ModelPack, progress: (Progress) -> Unit = {}): Outcome {
-        // Staging holds the zips and files downloaded whole, and the inflated entries.
-        val needed =
-            pack.downloads.sumOf { if (it is ModelPack.Download.ZipEntry) 0 else it.bytes } + pack.installedBytes
-        if (freeBytes() - needed < floorBytes) return Outcome.NoSpace(needed)
+    suspend fun fetch(pack: ModelPack, gate: CommitGate = CommitGate.Open, progress: (Progress) -> Unit = {}): Outcome {
         val staged = models.staging(pack)
-        var installed = false
+        // Staging holds each download whole (a zip entry's compressed bytes too) and the files taken from it.
+        val needed =
+            pack.downloads.sumOf { it.fetchedBytes } + pack.installedBytes -
+                staged.walk().filter { it.isFile }.sumOf { it.length() }
+        if (freeBytes() - needed < floorBytes) return Outcome.NoSpace(needed)
         try {
             var done = 0L
             for ((i, download) in pack.downloads.withIndex()) {
-                val onRead = { n: Long -> progress(Progress(done + n, pack.downloadBytes)) }
-                when (download) {
-                    is ModelPack.Download.File -> {
-                        getChecked(download, File(staged, download.file), onRead)?.let { return it }
-                    }
+                val onDisk = { n: Long -> progress(Progress(done + n, pack.downloadBytes)) }
+                val whole = File(staged, "$DOWNLOAD$i")
+                val failure =
+                    when (download) {
+                        is ModelPack.Download.File -> {
+                            getWhole(download, File(staged, download.file), onDisk)
+                        }
 
-                    is ModelPack.Download.Zip -> {
-                        val target = File(staged, "$DOWNLOAD$i")
-                        getChecked(download, target, onRead)?.let { return it }
-                        unzip(target, staged, download.holds)
-                        target.delete()
-                    }
+                        is ModelPack.Download.Zip -> {
+                            if (whole.isFile || download.holds.any { !File(staged, it).isFile }) {
+                                getWhole(download, whole, onDisk) ?: run {
+                                    unzip(whole, staged, download.holds)
+                                    whole.delete()
+                                    null
+                                }
+                            } else {
+                                null
+                            }
+                        }
 
-                    is ModelPack.Download.ZipEntry -> {
-                        fetchEntry(download, File(staged, download.file), onRead)?.let { return it }
+                        is ModelPack.Download.ZipEntry -> {
+                            val target = File(staged, download.file)
+                            if (whole.isFile || !target.isFile) fetchEntry(download, whole, target, onDisk) else null
+                        }
                     }
-                }
+                if (failure != null) return discarded(pack, failure)
                 done += download.fetchedBytes
+                progress(Progress(done, pack.downloadBytes))
             }
-            return when (models.install(pack, staged)) {
-                Models.Install.Installed -> Outcome.Installed.also { installed = true }
+            var installed: Models.Install = Models.Install.Missing("")
+            gate.enter(final = false) { installed = models.install(pack, staged) }
+            return when (installed) {
+                Models.Install.Installed -> Outcome.Installed
                 is Models.Install.HashMismatch, is Models.Install.Missing -> Outcome.HashMismatch
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Refused) {
-            return Outcome.HostRefused(e.host)
+            return discarded(pack, Outcome.HostRefused(e.host))
         } catch (e: Unusable) {
-            return Outcome.Unreachable(e.detail)
+            return if (e.transient) {
+                Outcome.Unreachable(e.detail, resumable = true)
+            } else {
+                discarded(pack, Outcome.Unreachable(e.detail, resumable = false))
+            }
         } catch (e: IOException) {
             // A call cancelled with the caller is the caller's cancellation, not the host's failure.
             currentCoroutineContext().ensureActive()
             LocalStorage.fullIn(e)?.let { return Outcome.NoSpace(needed) }
-            return Outcome.Unreachable(e.javaClass.simpleName)
-        } finally {
-            if (!installed) staged.deleteRecursively()
+            return Outcome.Unreachable(e.javaClass.simpleName, resumable = true)
         }
     }
 
-    private suspend fun getChecked(download: ModelPack.Download, target: File, read: (Long) -> Unit): Outcome.Failure? {
-        val got = execute(request(download.url.toHttpUrl())) { receive(it, target, read) }
-        return when {
-            got is Got.Failed -> got.outcome
-            got is Got.Hashed && got.sha256 != download.sha256 -> Outcome.HashMismatch
-            else -> null
+    private fun discarded(pack: ModelPack, failure: Outcome.Failure): Outcome.Failure =
+        failure.also { models.discard(pack) }
+
+    /** A whole file by GET, resumed from what [target] holds. */
+    private suspend fun getWhole(download: ModelPack.Download, target: File, onDisk: (Long) -> Unit): Outcome.Failure? {
+        val url = download.url.toHttpUrl()
+        resume(target, download.bytes, onDisk) { from, take ->
+            execute(request(url, from)) { r ->
+                when {
+                    from > 0 && r.code == PARTIAL && r.header("Content-Range")?.startsWith("bytes $from-") == true -> {
+                        take(r.body.byteStream(), from)
+                    }
+
+                    r.code == OK -> {
+                        take(r.body.byteStream(), 0)
+                    }
+
+                    r.code >= 500 || r.code == TOO_MANY -> {
+                        throw Unusable("HTTP ${r.code}", transient = true)
+                    }
+
+                    else -> {
+                        throw Unusable("HTTP ${r.code}")
+                    }
+                }
+            }
         }
+        return if (Models.sha256(target) == download.sha256) null else Outcome.HashMismatch
     }
 
-    private sealed interface Got {
-        data class Hashed(val sha256: String) : Got
-
-        data class Failed(val outcome: Outcome.Failure) : Got
+    /**
+     * Appends to [target] until it holds [length] bytes, or the host's file ends short of them (a
+     * break throws instead). [open] asks for the bytes from an offset and hands its callback the
+     * stream with the offset it starts at: 0 when the host sent the whole file.
+     */
+    private suspend fun resume(
+        target: File,
+        length: Long,
+        onDisk: (Long) -> Unit,
+        open: suspend (from: Long, take: suspend (InputStream, Long) -> Unit) -> Unit,
+    ) {
+        if (target.length() > length) target.delete()
+        val buffer = ByteArray(1 shl 16)
+        var fruitless = 0
+        var breaks = 0
+        var ended = false
+        while (!ended && target.length() < length) {
+            val before = target.length()
+            // Counted here, not from the file's length: a host that sent the whole file again truncated it.
+            var received = 0L
+            onDisk(before)
+            try {
+                open(before) { input, from ->
+                    var held = from
+                    val out =
+                        try {
+                            FileOutputStream(target, from > 0)
+                        } catch (e: IOException) {
+                            throw LocalWrite(e)
+                        }
+                    out.use {
+                        while (held < length) {
+                            currentCoroutineContext().ensureActive()
+                            val n = input.read(buffer, 0, minOf(buffer.size.toLong(), length - held).toInt())
+                            if (n < 0) {
+                                ended = true
+                                break
+                            }
+                            try {
+                                out.write(buffer, 0, n)
+                            } catch (e: IOException) {
+                                throw LocalWrite(e)
+                            }
+                            held += n
+                            received += n
+                            onDisk(held)
+                        }
+                    }
+                }
+            } catch (e: IOException) {
+                currentCoroutineContext().ensureActive()
+                if (e is Refused || e is LocalWrite || (e is Unusable && !e.transient)) throw e
+                fruitless = if (received > 0) 0 else fruitless + 1
+                if (fruitless >= MAX_FRUITLESS || ++breaks >= MAX_BREAKS) throw e
+                delay(RESUME_PAUSE_MS * fruitless)
+            }
+        }
     }
 
     private suspend fun <T> execute(request: Request, handle: suspend (Response) -> T): T {
@@ -168,29 +261,6 @@ class ModelFetcher(
         }
     }
 
-    private suspend fun receive(response: Response, target: File, read: (Long) -> Unit): Got {
-        if (!response.isSuccessful) return Got.Failed(Outcome.Unreachable("HTTP ${response.code}"))
-        val digest = MessageDigest.getInstance("SHA-256")
-        response.body.byteStream().use { input ->
-            target.outputStream().use { out -> copy(input, out, digest, read) }
-        }
-        return Got.Hashed(digest.digest().toHex())
-    }
-
-    private suspend fun copy(input: InputStream, out: OutputStream, digest: MessageDigest, read: (Long) -> Unit) {
-        val buffer = ByteArray(1 shl 16)
-        var total = 0L
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            val n = input.read(buffer)
-            if (n < 0) break
-            digest.update(buffer, 0, n)
-            out.write(buffer, 0, n)
-            total += n
-            read(total)
-        }
-    }
-
     private class Unusable(val detail: String, val transient: Boolean = false) : IOException(detail)
 
     /** Writing what arrived failed: the phone's fault, never retried as a network break. */
@@ -198,12 +268,14 @@ class ModelFetcher(
 
     /**
      * In four requests when the central directory is in the zip's last 64 KB: a probe resolving the
-     * redirect and size, that tail, the entry's local header, and its bytes.
+     * redirect and size, that tail, the entry's local header, and its bytes. The compressed bytes are
+     * kept in [compressed] until whole, then inflated into [target].
      */
     private suspend fun fetchEntry(
         download: ModelPack.Download.ZipEntry,
+        compressed: File,
         target: File,
-        read: (Long) -> Unit,
+        onDisk: (Long) -> Unit,
     ): Outcome.Failure? {
         val zip = Ranged(download.url.toHttpUrl()).apply { resolve() }
         val tailStart = maxOf(0L, zip.total - TAIL)
@@ -218,46 +290,24 @@ class ModelFetcher(
             throw Unusable("compression method ${located.method}")
         }
         val data = located.offset + LOCAL_HEADER + u16(header, 26) + u16(header, 28)
+        resume(compressed, located.compressed, onDisk) { from, take ->
+            zip.read(data + from, located.compressed - from, "entry") { take(it.body.byteStream(), from) }
+        }
         val digest = MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(1 shl 16)
-        var received = 0L
         val sink = Inflating(located.method == DEFLATED, target.outputStream(), digest, download.bytes)
         sink.use {
-            var fruitless = 0
-            var breaks = 0
-            while (received < located.compressed && sink.intact) {
-                val before = received
-                try {
-                    zip.read(data + received, located.compressed - received, "entry") { r ->
-                        val input = r.body.byteStream()
-                        while (received < located.compressed && sink.intact) {
-                            currentCoroutineContext().ensureActive()
-                            val n =
-                                input.read(
-                                    buffer,
-                                    0,
-                                    minOf(buffer.size.toLong(), located.compressed - received).toInt(),
-                                )
-                            if (n < 0) throw EOFException("entry ended at $received")
-                            try {
-                                sink.take(buffer, n)
-                            } catch (e: IOException) {
-                                throw LocalWrite(e)
-                            }
-                            received += n
-                            read(received)
-                        }
-                    }
-                } catch (e: IOException) {
+            compressed.inputStream().use { input ->
+                while (sink.intact) {
                     currentCoroutineContext().ensureActive()
-                    if (e is Refused || e is LocalWrite || (e is Unusable && !e.transient)) throw e
-                    fruitless = if (received > before) 0 else fruitless + 1
-                    if (fruitless >= MAX_FRUITLESS || ++breaks >= MAX_BREAKS) throw e
-                    delay(RESUME_PAUSE_MS * fruitless)
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    sink.take(buffer, n)
                 }
             }
             sink.finish()
         }
+        compressed.delete()
         return if (sink.intact && sink.written == download.bytes && digest.digest().toHex() == download.sha256) {
             null
         } else {
@@ -412,20 +462,24 @@ class ModelFetcher(
         }
     }
 
-    /** With [ifRange], a changed file answers 200 instead of the range. */
+    /** With [ifRange], a changed file answers 200 instead of the range; with no [length], to its end. */
     private fun request(url: HttpUrl, start: Long = 0, length: Long = 0, ifRange: String? = null): Request =
         Request
             .Builder()
             .url(url)
             .get()
-            .apply { if (length > 0) header("Range", "bytes=$start-${start + length - 1}") }
-            .apply { if (ifRange != null) header("If-Range", ifRange) }
+            .apply {
+                when {
+                    length > 0 -> header("Range", "bytes=$start-${start + length - 1}")
+                    start > 0 -> header("Range", "bytes=$start-")
+                }
+            }.apply { if (ifRange != null) header("If-Range", ifRange) }
             .build()
 
     /** A 200 with the whole archive is not a ranged read. */
     private fun checkRange(r: Response, start: Long, length: Long, what: String) {
         if (r.code >= 500 || r.code == TOO_MANY) throw Unusable("$what: HTTP ${r.code}", transient = true)
-        if (r.code != 206 || r.header("Content-Range")?.startsWith("bytes $start-${start + length - 1}/") != true) {
+        if (r.code != PARTIAL || r.header("Content-Range")?.startsWith("bytes $start-${start + length - 1}/") != true) {
             throw Unusable("$what: HTTP ${r.code}, not the range asked")
         }
     }
@@ -465,6 +519,8 @@ class ModelFetcher(
         const val LOCAL_HEADER = 30L
         const val STORED = 0
         const val DEFLATED = 8
+        const val OK = 200
+        const val PARTIAL = 206
         const val FORBIDDEN = 403
         const val TOO_MANY = 429
         const val MAX_FRUITLESS = 3

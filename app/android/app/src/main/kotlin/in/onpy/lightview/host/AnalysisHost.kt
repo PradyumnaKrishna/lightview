@@ -62,7 +62,7 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
 
             SmartFeatures.Download.Busy -> throw FlutterError("busy", "A download or removal is under way")
 
-            else -> Unit
+            else -> if (outcome is ModelDownloads.Outcome.Failed) throw FlutterError("failed", "The download failed")
         }
     }
 
@@ -77,6 +77,10 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
         when (val outcome = engine { smartFeatures.downloads.setMode(mode.toEngine()) }) {
             ModelDownloads.Outcome.Cancelled -> {
                 ModeOutcomeMessage.CANCELLED
+            }
+
+            is ModelDownloads.Outcome.Failed -> {
+                ModeOutcomeMessage.FAILED
             }
 
             is ModelDownloads.Outcome.Ended -> {

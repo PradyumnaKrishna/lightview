@@ -3,10 +3,6 @@ package `in`.onpy.lightview.engine.ml
 
 import com.sun.net.httpserver.HttpServer
 import `in`.onpy.lightview.engine.PipelineHarness
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -22,8 +18,6 @@ class SmartFeaturesTest {
     private val requested = mutableListOf<String>()
     private val refused = mutableSetOf<String>()
 
-    @Volatile private var asked: (String) -> Unit = {}
-
     @Volatile private var mode = PeopleMode.Standard
 
     private val server =
@@ -31,9 +25,8 @@ class SmartFeaturesTest {
             createContext("/") { ex ->
                 val file = ex.requestURI.path.removePrefix("/")
                 requested += file
-                asked(file)
                 if (file in refused) {
-                    ex.sendResponseHeaders(500, -1)
+                    ex.sendResponseHeaders(404, -1)
                 } else {
                     val bytes = fakeModelBytes(file)
                     ex.sendResponseHeaders(200, bytes.size.toLong())
@@ -104,22 +97,6 @@ class SmartFeaturesTest {
             assertIs<SmartFeatures.ModeChange.Failed>(features.setMode(PeopleMode.MostAccurate))
             assertEquals(PeopleMode.Standard, mode)
             assertIs<SmartFeatures.Changing.Failed>(features.people().modeChange)
-        }
-
-    @Test
-    fun `cancelling Most accurate's download keeps nothing of it`() =
-        runBlocking<Unit> {
-            val h = PipelineHarness().apply { peopleOn() }
-            val features = h.downloading()
-            lateinit var change: Deferred<SmartFeatures.ModeChange>
-            asked = { if (it == secondComparer) change.cancel() }
-            change = async(Dispatchers.IO, CoroutineStart.LAZY) { features.setMode(PeopleMode.MostAccurate) }
-
-            change.join()
-
-            assertEquals(PeopleMode.Standard, mode)
-            assertEquals(Models.State.Off, h.models.state(fakeCatalog().comparerAddOn))
-            assertNull(features.people().modeChange)
         }
 
     @Test

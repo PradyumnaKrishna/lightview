@@ -6,6 +6,7 @@ import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class ModelsTest {
     private val root = Files.createTempDirectory("models").toFile()
@@ -32,13 +33,14 @@ class ModelsTest {
     }
 
     @Test
-    fun `an install a dead process left is cleaned away`() {
+    fun `a download a dead process left is kept to resume, unless its pack is no longer offered`() {
         staged()
 
         Models(root, catalog).cleanUp()
+        assertTrue(models.staged(pack).isDirectory)
 
+        Models(root, ModelCatalog(listOf(pack.copy(version = pack.version + 1)), emptyList())).cleanUp()
         assertEquals(emptyList(), root.list()!!.toList())
-        assertEquals(Models.State.Off, models.state(Component.People))
     }
 
     @Test

@@ -66,8 +66,13 @@ R50 tells faces apart better but needs far more memory and time, so it is opt-in
 - Requests and redirects go only to `ModelCatalog.HOSTS`, over HTTPS, by GET.
 - `Models.install` verifies every file in a staging folder and moves the pack into place with one rename.
 - When a pack needs one file from a large archive, only that entry is read with range requests.
-- Downloads are started by the user, who sees the size first, so they don't count against the daily limit.
+- What arrived stays in the staging folder, so a download resumes from it by range after a break or a dead process, until the pack installs, the user cancels or removes the component, or the pack is no longer offered. A file that fails its pin is discarded.
+- Downloads are started by the user, who sees the size first, so they don't count against the daily limit or follow the mobile-data switches.
 - InsightFace's packs are downloaded only after the user accepts their licence on that phone.
+
+`ModelDownloads` keeps each download the user asked for in `ModelWants`, a file in no-backup storage, until it ends or they cancel it. It runs in the engine's `dataSync` foreground service on every Android version, as AI Edge Gallery, Organic Maps and Ente run theirs. A download the network breaks off waits in the service until the phone is online again, then resumes; one that breaks off while the phone stays online ends failed, and Try again resumes it. After a reboot or a dead process, a download resumes from its bytes when the app next comes to the front, never from the background. Stopping the app from Task Manager calls no code of the app's, so the engine reads the last exit when it next opens: a stop by the user (`ApplicationExitInfo.REASON_USER_REQUESTED`) cancels the downloads it stopped. Only one download of a component is wanted at a time.
+
+Most accurate is committed only once every pack it needs is installed and verified. A cancel and a commit (a pack's install, or the mode's) are decided under one lock: cancelling removes what the download fetched and leaves the mode as it was, unless the commit came first, when the caller learns it was done.
 
 Removing People deletes its packs and its analysis (`SmartFeatures.remove`); the user's choices stay. Which constants to bump after changing analysis is in [re-derivation.md](../developer/re-derivation.md).
 

@@ -7,8 +7,9 @@ import java.security.MessageDigest
 
 /**
  * Owns the invariant **a pack is installed only when every file is present and matches its pinned hash**:
- * files are checked in a staging folder and moved into place with one rename; a staging folder a dead
- * process left is removed by [cleanUp]. Not thread-safe: the fetcher installs one at a time.
+ * files are checked in a staging folder and moved into place with one rename. A staging folder outlives
+ * the process, so a download resumes from what it holds, until the pack installs, [discard] drops it, or
+ * the pack is no longer offered. Not thread-safe: one install at a time.
  */
 class Models(private val root: File, private val catalog: ModelCatalog) {
     sealed interface State {
@@ -47,11 +48,14 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
     }
 
     /** On the same volume as the installed packs, so [install] can move it with one rename. */
-    fun staging(pack: ModelPack): File =
-        File(root, "$STAGING${pack.id}-v${pack.version}").apply {
-            deleteRecursively()
-            check(mkdirs()) { "Cannot create $this" }
-        }
+    fun staging(pack: ModelPack): File = staged(pack).apply { check(isDirectory || mkdirs()) { "Cannot create $this" } }
+
+    /** [staging]'s folder, which may not exist. */
+    fun staged(pack: ModelPack): File = File(root, STAGING + folderOf(pack).name)
+
+    fun discard(pack: ModelPack) {
+        staged(pack).deleteRecursively()
+    }
 
     fun install(pack: ModelPack, staged: File): Install {
         val outcome =
@@ -115,9 +119,12 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
     fun intact(pack: ModelPack): Boolean =
         pack.models.all { File(folderOf(pack), it.file).let { f -> f.isFile && sha256(f) == it.sha256 } }
 
-    /** Call when the engine opens, before any install. What was found with a superseded pack stays. */
+    /**
+     * Call once when the engine opens, before any install: an install's set-aside copy is removed too.
+     * What was found with a superseded pack stays.
+     */
     fun cleanUp() {
-        val current = catalog.packs.map { folderOf(it).name }.toSet()
+        val current = catalog.packs.flatMap { listOf(folderOf(it).name, staged(it).name) }.toSet()
         root
             .listFiles()
             .orEmpty()

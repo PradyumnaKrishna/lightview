@@ -2,6 +2,8 @@
 package `in`.onpy.lightview.engine.ml
 
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -9,7 +11,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 
-/** The one place a component changes, so what the user sees ([features]) and what analysis uses never disagree. */
+/**
+ * The one place a component changes, so what the user sees ([features]) and what analysis uses never disagree.
+ *
+ * @param wanted downloads the user asked for that have not ended: what they fetched is kept for them.
+ */
 class SmartFeatures(
     private val catalog: ModelCatalog,
     private val models: Models,
@@ -20,6 +26,7 @@ class SmartFeatures(
     private val mode: () -> PeopleMode,
     private val commit: suspend (PeopleMode) -> Unit,
     private val capable: () -> Boolean,
+    private val wanted: () -> Collection<ModelWant<*>> = { emptyList() },
 ) {
     /** [missing] are kept add-ons not usable now: the component works without them. */
     data class Feature(
@@ -138,14 +145,23 @@ class SmartFeatures(
     private fun kept(component: Component): List<ModelPack> =
         (catalog.packsFor(component) + catalog.packsFor(component, mode())).distinct()
 
-    suspend fun download(component: Component): Download {
+    /** Why [download] would not start now, if it wouldn't. */
+    fun downloadRefusal(component: Component): Download? =
+        when {
+            kept(component).any { it.licence.needsConsent } && !consented(component) -> Download.NeedsConsent
+            component in busy -> Download.Busy
+            else -> null
+        }
+
+    /** Each pack installs only through [gate]. */
+    suspend fun download(component: Component, gate: CommitGate = CommitGate.Open): Download {
         val packs = kept(component)
-        if (packs.any { it.licence.needsConsent } && !consented(component)) return Download.NeedsConsent
+        downloadRefusal(component)?.let { return it }
         if (!busy.add(component)) return Download.Busy
         try {
             failures -= component
             val failure =
-                fetch(packs.filterNot(::usable).ifEmpty { packs.take(1) }) { progress[component] = it }
+                fetch(packs.filterNot(::usable).ifEmpty { packs.take(1) }, gate) { progress[component] = it }
             return failure?.let { Download.Failed(it).also { failed -> failures[component] = failed } }
                 ?: Download.Installed
         } finally {
@@ -157,6 +173,7 @@ class SmartFeatures(
 
     private suspend fun fetch(
         packs: List<ModelPack>,
+        gate: CommitGate,
         shown: (ModelFetcher.Progress) -> Unit,
     ): ModelFetcher.Outcome.Failure? {
         val total = packs.sumOf { it.downloadBytes }
@@ -165,7 +182,7 @@ class SmartFeatures(
         var before = 0L
         for (pack in packs) {
             val outcome =
-                fetcher.fetch(pack) {
+                fetcher.fetch(pack, gate) {
                     // Each whole percent, not each buffer: the user sees no finer, and a
                     // refresh reads every component's files.
                     val now = ModelFetcher.Progress(before + it.done, total)
@@ -181,48 +198,56 @@ class SmartFeatures(
         return null
     }
 
+    /** Why [setMode] would not start now, if it wouldn't. */
+    fun modeRefusal(to: PeopleMode): ModeChange? {
+        val packs = catalog.packsFor(Component.People, to)
+        return when {
+            to == PeopleMode.MostAccurate && !capable() -> ModeChange.NotOffered
+            packs.any { it.licence.needsConsent } && !consented(Component.People) -> ModeChange.NeedsConsent
+            Component.People in busy -> ModeChange.Busy
+            to == PeopleMode.MostAccurate && !usable(packs.first()) -> ModeChange.NotOn
+            else -> null
+        }
+    }
+
     /**
-     * Most accurate is committed only once every pack is on, so a failed or cancelled download leaves
-     * the mode as it was. Standard is committed at once: its comparer is one every face has.
+     * In two steps: fetching the packs [to] lacks, which a later call resumes while it is [wanted], then
+     * committing it, through [gate], once every pack is on. A failed or cancelled fetch leaves the mode
+     * as it was. Standard is committed at once: its comparer is one every face has.
      */
-    suspend fun setMode(
-        to: PeopleMode,
-        fetching: (suspend (suspend () -> ModelFetcher.Outcome.Failure?) -> ModelFetcher.Outcome.Failure?)? = null,
-    ): ModeChange {
+    suspend fun setMode(to: PeopleMode, gate: CommitGate = CommitGate.Open): ModeChange {
         val people = Component.People
-        if (to == PeopleMode.MostAccurate && !capable()) return ModeChange.NotOffered
+        modeRefusal(to)?.let { return it }
         val packs = catalog.packsFor(people, to)
-        if (packs.any { it.licence.needsConsent } && !consented(people)) return ModeChange.NeedsConsent
         if (!busy.add(people)) return ModeChange.Busy
         try {
+            // Again once busy: a removal may have ended in between.
             if (to == PeopleMode.MostAccurate && !usable(packs.first())) return ModeChange.NotOn
             modeFailure = null
-            val wanted = if (to == PeopleMode.Standard || to == mode()) emptyList() else packs.filterNot(::usable)
-            val shown = { progress: ModelFetcher.Progress -> modeDownload = Changing.Downloading(to, progress) }
-            val download: suspend () -> ModelFetcher.Outcome.Failure? = { fetch(wanted, shown) }
+            val missing = if (to == PeopleMode.Standard || to == mode()) emptyList() else packs.filterNot(::usable)
             val failure =
-                when {
-                    wanted.isEmpty() -> null
-                    fetching == null -> download()
-                    else -> fetching(download)
-                }
+                if (missing.isEmpty()) null else fetch(missing, gate) { modeDownload = Changing.Downloading(to, it) }
             modeDownload = null
             if (failure != null) {
                 modeFailure = Changing.Failed(to, failure)
                 return ModeChange.Failed(failure)
             }
             if (to != mode()) {
+                // The last hashes can't be interrupted, so a cancel that came during them ends it here.
+                currentCoroutineContext().ensureActive()
                 // Not cancellable: a cancel after the commit would leave the mode without its packs once
                 // tidy ran. Committed before the store changes, so a process ending in between leaves
                 // the Analysis stage to switch and drop under the committed mode.
-                withContext(NonCancellable) {
-                    commit(to)
-                    val plan = catalog.plan(people, to)
-                    store.locked {
-                        plan.comparer?.let { store.switchComparer(it.key) }
-                        store.dropComparersBut(plan.comparers)
+                gate.enter(final = true) {
+                    withContext(NonCancellable) {
+                        commit(to)
+                        val plan = catalog.plan(people, to)
+                        store.locked {
+                            plan.comparer?.let { store.switchComparer(it.key) }
+                            store.dropComparersBut(plan.comparers)
+                        }
+                        changed()
                     }
-                    changed()
                 }
             }
             return ModeChange.Done
@@ -241,12 +266,22 @@ class SmartFeatures(
 
     /** Call when the engine opens, after [Models.cleanUp]. */
     fun tidy() {
-        val used = catalog.components.flatMap(::kept).toSet()
+        val used = (catalog.components.flatMap(::kept) + wanted().flatMap(::packs)).toSet()
         catalog.packs.filterNot { it in used }.forEach { pack ->
             models.remove(pack)
             unloadable -= pack.id
         }
     }
+
+    /** The packs [want] fetches, if they aren't on yet. */
+    fun packs(want: ModelWant<*>): List<ModelPack> =
+        when (want) {
+            is ModelWant.Turn -> kept(want.component)
+            is ModelWant.Mode -> catalog.packsFor(Component.People, want.to) - kept(Component.People).toSet()
+        }
+
+    /** Call only while nothing fetches [want]. */
+    fun discardPartial(want: ModelWant<*>) = packs(want).forEach(models::discard)
 
     /** @return false while a download or mode change of it is under way. */
     suspend fun remove(component: Component): Boolean {
@@ -264,6 +299,7 @@ class SmartFeatures(
                 models.remove(component)
                 store.forget(catalog.kindOf(component))
             }
+            catalog.packs.filter { it.component == component }.forEach(models::discard)
             failures -= component
             forgetUnloadable(component)
         } finally {

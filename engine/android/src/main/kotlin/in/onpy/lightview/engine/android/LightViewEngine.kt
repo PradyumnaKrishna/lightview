@@ -259,7 +259,7 @@ class LightViewEngine internal constructor(
 
     val choices = Choices(database, userData, sync::requestSoon)
 
-    val smartFeatures =
+    val smartFeatures: SmartFeaturesOnPhone =
         SmartFeaturesOnPhone(
             context,
             database,
@@ -282,6 +282,7 @@ class LightViewEngine internal constructor(
             askAnalysis = { work.ask(StageId.Analysis) },
             peopleChanged = sync::requestSoon,
             inFront = { work.inFront },
+            online = { signals.now.map { it.online } },
             scope = onDemand,
         )
 
@@ -327,7 +328,7 @@ class LightViewEngine internal constructor(
     }
 
     // Anything open when a process dies is closed here, before any work runs.
-    private fun recover() {
+    private suspend fun recover() {
         // A rebuild or a restore leaves the catalog's copy of the user's choices behind.
         userData.syncMirror()
         // Older builds kept every sync intent's secret in this one file.
@@ -339,8 +340,9 @@ class LightViewEngine internal constructor(
         WorkNotification.clearLeftOver(context)
         // So status counts are right before any run.
         Derivations().record(database)
-        smartFeatures.recover()
-        onDemand.launch { device.started(reliability.recordExits()) }
+        val exit = reliability.recordExits()
+        smartFeatures.recover(exit.stoppedByUser)
+        onDemand.launch { device.started(exit.device) }
         onDemand.launch { alerts.check() }
         // The schedule follows the settings even if a process died between a change and
         // its effects: periodic runs with the current rules, and a timed pause's resume.
@@ -543,7 +545,10 @@ class LightViewEngine internal constructor(
             network = { signals.now.map { it.network } },
             clock,
             start = ::start,
-            opened = sync::opened,
+            opened = {
+                sync.opened()
+                smartFeatures.downloads.resume()
+            },
             scope = onDemand,
         )
 

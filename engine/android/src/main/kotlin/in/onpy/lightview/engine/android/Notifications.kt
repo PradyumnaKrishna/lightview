@@ -14,7 +14,7 @@ internal object Notifications {
 
     const val ACCESS_ALERT = 2
 
-    // 3 and 6 were used by older builds.
+    // 3, 6 and 7 were used by older builds.
     const val SYNC_PROBLEM = 4
 
     const val OWNER_TASK = 5

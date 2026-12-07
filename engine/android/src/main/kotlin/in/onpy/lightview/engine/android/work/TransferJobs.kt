@@ -30,17 +30,16 @@ object TransferJobs {
             NetworkRequest
                 .Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                .apply {
-                    if (unmetered) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                }.build()
-        val job =
+                .apply { if (unmetered) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
+                .build()
+        val info =
             JobInfo
                 .Builder(JOB_ID, ComponentName(context, TransferJobService::class.java))
                 .setUserInitiated(true)
                 .setRequiredNetwork(network)
                 .setEstimatedNetworkBytes(estimatedBytes.coerceAtLeast(1), 0)
                 .build()
-        return context.getSystemService(JobScheduler::class.java).schedule(job) == JobScheduler.RESULT_SUCCESS
+        return context.getSystemService(JobScheduler::class.java).schedule(info) == JobScheduler.RESULT_SUCCESS
     }
 }
 

@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -192,6 +193,45 @@ class ModelFetcherTest {
         }
 
     @Test
+    fun `a zip entry resumes from its bytes on disk in a later fetch`() =
+        runBlocking<Unit> {
+            val file =
+                catalog
+                    .packFor(Component.PhotoSearch)
+                    .models
+                    .single()
+                    .file
+            val content = java.util.Random(3).let { r -> ByteArray(200_000).also(r::nextBytes) }
+            val zip = releaseZip(file, content)
+            val pack = entryPack(file, zip, content)
+            serveRanged("release.zip", zip, cutAt = listOf(50_000, 0, 0, 0))
+            assertIs<ModelFetcher.Outcome.Unreachable>(fetcher().fetch(pack))
+            val entryEnd =
+                asked
+                    .groupBy { it.last }
+                    .filterValues { it.size > 1 }
+                    .keys
+                    .single()
+            val entryStart = asked.first { it.last == entryEnd }.first
+
+            asked.clear()
+            serveRanged("release.zip", zip)
+
+            assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(pack))
+            assertEquals(entryStart + 50_000, asked.single { it.last == entryEnd }.first)
+        }
+
+    @Test
+    fun `a host that answers a resumed request with the whole file starts it again`() =
+        runBlocking<Unit> {
+            val pack = catalog.packFor(Component.PhotoSearch)
+            File(models.staging(pack), pack.models.single().file).writeBytes("XXXX".toByteArray())
+            serveAll(pack)
+
+            assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(pack))
+        }
+
+    @Test
     fun `a signed URL that expires mid-download is resolved again, each time it expires`() =
         runBlocking<Unit> {
             val file =
@@ -324,26 +364,37 @@ class ModelFetcherTest {
         }
 
     @Test
-    fun `cancelling leaves nothing behind`() =
+    fun `a fetch ended partway, as by the process dying, resumes from the bytes on disk`() =
         runBlocking<Unit> {
             val pack = catalog.packFor(Component.PhotoSearch)
+            val bytes = fakeModelBytes(pack.models.single().file)
             val release = CountDownLatch(1)
+            val ranges = mutableListOf<String?>()
             routes["/${pack.models.single().file}"] = { ex ->
-                ex.sendResponseHeaders(200, pack.downloadBytes)
-                ex.responseBody.write(fakeModelBytes(pack.models.single().file).copyOf(4))
-                ex.responseBody.flush()
-                release.await()
+                val range = ex.requestHeaders.getFirst("Range").also { ranges += it }
+                if (range == null) {
+                    ex.sendResponseHeaders(200, bytes.size.toLong())
+                    ex.responseBody.write(bytes, 0, 4)
+                    ex.responseBody.flush()
+                    release.await()
+                } else {
+                    val from = range.removePrefix("bytes=").removeSuffix("-").toInt()
+                    ex.responseHeaders.add("Content-Range", "bytes $from-${bytes.size - 1}/${bytes.size}")
+                    ex.sendResponseHeaders(206, (bytes.size - from).toLong())
+                    ex.responseBody.write(bytes, from, bytes.size - from)
+                }
             }
-            val started = CompletableDeferred<Unit>()
-            val fetch = async(Dispatchers.IO) { fetcher().fetch(pack) { started.complete(Unit) } }
-
-            started.await()
-            fetch.cancel()
-            assertFailsWith<CancellationException> { fetch.await() }
+            val received = CompletableDeferred<Unit>()
+            val first = async(Dispatchers.IO) { fetcher().fetch(pack) { if (it.done == 4L) received.complete(Unit) } }
+            received.await()
+            first.cancel()
+            assertFailsWith<CancellationException> { first.await() }
             release.countDown()
 
-            assertEquals(Models.State.Off, models.state(Component.PhotoSearch))
-            assertTrue(root.walk().none { it.isFile })
+            assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(pack))
+
+            assertEquals(listOf(null, "bytes=4-"), ranges)
+            assertIs<Models.State.On>(models.state(Component.PhotoSearch))
         }
 
     @Test

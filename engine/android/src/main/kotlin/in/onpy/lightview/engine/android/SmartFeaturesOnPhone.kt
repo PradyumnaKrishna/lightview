@@ -14,6 +14,7 @@ import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.ModelDownloads
 import `in`.onpy.lightview.engine.ml.ModelFetcher
 import `in`.onpy.lightview.engine.ml.ModelRuntime
+import `in`.onpy.lightview.engine.ml.ModelWants
 import `in`.onpy.lightview.engine.ml.Models
 import `in`.onpy.lightview.engine.ml.PassCount
 import `in`.onpy.lightview.engine.ml.PassId
@@ -44,6 +45,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Clock
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -70,9 +72,12 @@ class SmartFeaturesOnPhone internal constructor(
     askAnalysis: () -> Unit,
     peopleChanged: () -> Unit,
     private val inFront: () -> Boolean,
+    online: () -> Flow<Boolean>,
     private val scope: CoroutineScope,
 ) {
     private val models = Models(File(context.noBackupFilesDir, MODELS), catalog)
+
+    private val wants = ModelWants(File(context.noBackupFilesDir, WANTED_MODELS))
 
     val features =
         SmartFeatures(
@@ -90,9 +95,12 @@ class SmartFeaturesOnPhone internal constructor(
             mode = { settings().peopleMode },
             commit = { mode -> updateSettings { it.copy(peopleMode = mode) } },
             capable = capable,
+            wanted = wants::all,
         )
 
-    val downloads = ModelDownloads(features, ForegroundOwnerTasks(context), scope)
+    val downloads = ModelDownloads(features, wants, ForegroundOwnerTasks(context), online, scope, EngineLog)
+
+    private val modelsRecovered = AtomicBoolean()
 
     val people =
         People(
@@ -142,7 +150,9 @@ class SmartFeaturesOnPhone internal constructor(
         derivedStore.dropCaches()
     }
 
-    suspend fun remove(component: Component): Boolean = withContext(Dispatchers.IO) { features.remove(component) }
+    // A download asked for but not yet running would otherwise bring the component back.
+    suspend fun remove(component: Component): Boolean =
+        withContext(Dispatchers.IO) { features.remove(component).also { if (it) downloads.cancel(component) } }
 
     suspend fun acceptLicence(component: Component) {
         updateSettings { it.copy(licencesAccepted = it.licencesAccepted + component.id) }
@@ -155,11 +165,15 @@ class SmartFeaturesOnPhone internal constructor(
         withContext(Dispatchers.IO) { people.contentOf(face.toString())?.let { crops.crop(face, it) } }
 
     @OptIn(FlowPreview::class)
-    internal fun recover() {
+    internal suspend fun recover(stoppedByUser: Boolean) {
         // What models no longer offered found stays; a new pack version re-derives once downloaded.
-        models.cleanUp()
-        features.tidy()
-        scope.launch { features.leaveUnofferedMode() }
+        // Once: a start tried again must not clean up under a download the first one resumed.
+        if (modelsRecovered.compareAndSet(false, true)) {
+            models.cleanUp()
+            features.tidy()
+            scope.launch { features.leaveUnofferedMode() }
+            downloads.opened(stoppedByUser)
+        }
         // A catalog rebuild leaves its copy of what analysis did empty.
         derivedStore.mirror()
         // Regrouping is paced so it takes a tenth of the time at most while analysis adds faces.
@@ -218,6 +232,7 @@ class SmartFeaturesOnPhone internal constructor(
     }
 
     private companion object {
+        const val WANTED_MODELS = "model-downloads"
         val CHOICES_SETTLE = 2.seconds
         val REGROUP_EVERY = 1.minutes
         val REGROUP_AWAY = 5.minutes

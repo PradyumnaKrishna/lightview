@@ -78,7 +78,13 @@ class Reliability internal constructor(
 
     private fun placement(): String = "${Placement.current()}, thermal ${thermalName(power.currentThermalStatus)}"
 
-    fun recordExits(): Device.Exit {
+    /**
+     * How the last process ended: [stoppedByUser] when the user stopped the app (Task Manager), which
+     * calls no code of ours and must not be undone by resuming what it stopped.
+     */
+    data class LastExit(val device: Device.Exit, val stoppedByUser: Boolean)
+
+    fun recordExits(): LastExit {
         val since =
             db.runLogQueries
                 .lastExitAt()
@@ -95,11 +101,14 @@ class Reliability internal constructor(
             }
             db.runLogQueries.prune(EXIT, KEEP_RUNS)
         }
-        return when (exits.maxByOrNull { it.timestamp }?.let(::exitReason)) {
-            NATIVE_CRASH -> Device.Exit.NativeCrash
-            LOW_MEMORY, MEMORY_LIMIT -> Device.Exit.Memory
-            else -> Device.Exit.Other
-        }
+        val last = exits.maxByOrNull { it.timestamp }
+        val device =
+            when (last?.let(::exitReason)) {
+                NATIVE_CRASH -> Device.Exit.NativeCrash
+                LOW_MEMORY, MEMORY_LIMIT -> Device.Exit.Memory
+                else -> Device.Exit.Other
+            }
+        return LastExit(device, last?.reason == ApplicationExitInfo.REASON_USER_REQUESTED)
     }
 
     suspend fun recentRuns(limit: Long = 60): List<Run_log> =
