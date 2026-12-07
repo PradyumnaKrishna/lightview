@@ -16,8 +16,8 @@ class LibraryDeletedTest {
     private val clock = MutableClock()
 
     private val key = recoveryKey()
-    private val phone = SyncDevice("phone", drive, clock, key)
-    private val tablet = SyncDevice("tablet", drive, clock, key)
+    private val phone = TestSyncDevice("phone", drive, clock, key)
+    private val tablet = TestSyncDevice("tablet", drive, clock, key)
 
     private fun library(): String {
         phone.turnOn()
@@ -107,7 +107,7 @@ class LibraryDeletedTest {
         }
     }
 
-    private fun askDeleteAll(device: SyncDevice, id: Long = 100): KeyIntent.DeleteAll {
+    private fun askDeleteAll(device: TestSyncDevice, id: Long = 100): KeyIntent.DeleteAll {
         val library = device.membership?.key?.libraryId
         device.membership = null
         return KeyIntent.DeleteAll(id, library).also { device.asked += it }

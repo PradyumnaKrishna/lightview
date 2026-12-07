@@ -10,7 +10,7 @@ import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.sync.FakeAppData
-import `in`.onpy.lightview.engine.sync.SyncDevice
+import `in`.onpy.lightview.engine.sync.TestSyncDevice
 import `in`.onpy.lightview.engine.sync.recoveryKey
 import kotlinx.coroutines.test.runTest
 import kotlin.io.path.createTempDirectory
@@ -52,8 +52,8 @@ class DiagnosticsReportTest {
     fun `the sync section numbers devices, never naming them`() {
         val drive = FakeAppData()
         val clock = MutableClock()
-        val phone = SyncDevice("Ana's Pixel", drive, clock, recoveryKey())
-        val tablet = SyncDevice("Bob's tablet", drive, clock, phone.recovery)
+        val phone = TestSyncDevice("Ana's Pixel", drive, clock, recoveryKey())
+        val tablet = TestSyncDevice("Bob's tablet", drive, clock, phone.recovery)
         phone.turnOn()
         tablet.turnOn()
         repeat(2) { listOf(phone, tablet).forEach { it.sync() } }

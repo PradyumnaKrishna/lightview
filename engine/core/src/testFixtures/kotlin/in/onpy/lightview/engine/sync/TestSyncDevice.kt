@@ -21,7 +21,7 @@ fun fakeDerive(passphrase: Passphrase, salt: ByteArray): BackupKey =
 fun recoveryKey(): NewPassphrase =
     Passphrase.random().let { NewPassphrase(fakeDerive(it, ByteArray(16).also(Random()::nextBytes)), it) }
 
-class SyncDevice(name: String, private val drive: AppData, private val clock: Clock, var recovery: NewPassphrase) {
+class TestSyncDevice(name: String, private val drive: AppData, private val clock: Clock, var recovery: NewPassphrase) {
     val db = testUser()
     val user = UserData(db, TestCatalog().db, clock).also { it.syncMirror() }
     val store = SyncStore(db)
@@ -47,7 +47,7 @@ class SyncDevice(name: String, private val drive: AppData, private val clock: Cl
             override fun membership() = membership
 
             override fun keep(membership: Membership) {
-                this@SyncDevice.membership = membership
+                this@TestSyncDevice.membership = membership
             }
 
             override fun passphraseKey() = recovery.key
@@ -57,7 +57,7 @@ class SyncDevice(name: String, private val drive: AppData, private val clock: Cl
             override fun passphraseKnown() = passphraseKnown
 
             override fun adopt(recovery: NewPassphrase) {
-                this@SyncDevice.recovery = recovery
+                this@TestSyncDevice.recovery = recovery
             }
         }
 

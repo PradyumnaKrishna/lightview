@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 class KeysStartTest {
     private val drive = FakeAppData()
     private val clock = MutableClock()
-    private val phone = SyncDevice("phone", drive, clock, recoveryKey())
+    private val phone = TestSyncDevice("phone", drive, clock, recoveryKey())
 
     @Test
     fun `a library is never started with a key whose passphrase the user wasn't shown`() {
@@ -24,7 +24,7 @@ class KeysStartTest {
     @Test
     fun `only a device never part of the library joins it as new, not its starter coming back`() {
         phone.turnOn()
-        val tablet = SyncDevice("tablet", drive, clock, phone.recovery)
+        val tablet = TestSyncDevice("tablet", drive, clock, phone.recovery)
         phone.membership = null
 
         assertEquals(Unlock.State.On(created = false, firstJoin = false), phone.turnOn().turnOn)
@@ -33,7 +33,7 @@ class KeysStartTest {
 
     @Test
     fun `no library is started beside one a newer app made`() {
-        val made = SyncDevice("tablet", FakeAppData(), clock, recoveryKey()).also { it.turnOn() }
+        val made = TestSyncDevice("tablet", FakeAppData(), clock, recoveryKey()).also { it.turnOn() }
         val genesis =
             made.store
                 .epochs()
@@ -49,7 +49,7 @@ class KeysStartTest {
 
     @Test
     fun `a library an earlier app made is passed over, and a new one starts beside it`() {
-        val made = SyncDevice("tablet", FakeAppData(), clock, recoveryKey()).also { it.turnOn() }
+        val made = TestSyncDevice("tablet", FakeAppData(), clock, recoveryKey()).also { it.turnOn() }
         val body =
             org.json
                 .JSONObject(
@@ -80,7 +80,7 @@ class KeysStartTest {
             }
         phone.turnOn()
         hidden = drive.names.toSet()
-        val tablet = SyncDevice("tablet", blind, clock, phone.recovery)
+        val tablet = TestSyncDevice("tablet", blind, clock, phone.recovery)
         tablet.turnOn()
         hidden = emptySet()
         assertNotEquals(phone.membership!!.key.libraryId, tablet.membership!!.key.libraryId)

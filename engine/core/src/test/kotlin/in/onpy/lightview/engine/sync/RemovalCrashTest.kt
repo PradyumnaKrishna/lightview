@@ -18,8 +18,8 @@ class RemovalCrashTest {
     private val drive = FakeAppData()
     private val clock = MutableClock()
     private val key = recoveryKey()
-    private val phone = SyncDevice("phone", drive, clock, key)
-    private val old = SyncDevice("old", drive, clock, key)
+    private val phone = TestSyncDevice("phone", drive, clock, key)
+    private val old = TestSyncDevice("old", drive, clock, key)
 
     @BeforeTest
     fun bothNamed() {

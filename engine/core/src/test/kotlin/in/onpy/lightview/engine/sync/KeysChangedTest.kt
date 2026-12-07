@@ -18,9 +18,9 @@ class KeysChangedTest {
     private val clock = MutableClock()
     private val key = recoveryKey()
 
-    private val phone = SyncDevice("phone", drive, clock, key)
-    private val tablet = SyncDevice("tablet", drive, clock, key)
-    private val old = SyncDevice("old", drive, clock, key)
+    private val phone = TestSyncDevice("phone", drive, clock, key)
+    private val tablet = TestSyncDevice("tablet", drive, clock, key)
+    private val old = TestSyncDevice("old", drive, clock, key)
 
     private fun oldRemoved() {
         val all = listOf(phone, tablet, old)

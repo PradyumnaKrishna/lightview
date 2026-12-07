@@ -48,7 +48,7 @@ class DeletionRaceTest {
 
     @Test
     fun `a batch and entry published as the library was deleted go at the next run`() {
-        val tablet = SyncDevice("tablet", drive, clock, recoveryKey())
+        val tablet = TestSyncDevice("tablet", drive, clock, recoveryKey())
         tablet.turnOn()
         tablet.choices()
         val libraryId = tablet.membership!!.key.libraryId

@@ -11,12 +11,12 @@ class KeyReplacedTest {
     private val drive = FakeAppData()
     private val clock = MutableClock()
     private val key = recoveryKey()
-    private val phone = SyncDevice("phone", drive, clock, key)
-    private val tablet = SyncDevice("tablet", drive, clock, key)
+    private val phone = TestSyncDevice("phone", drive, clock, key)
+    private val tablet = TestSyncDevice("tablet", drive, clock, key)
 
-    private val replaced = mutableSetOf<SyncDevice>()
+    private val replaced = mutableSetOf<TestSyncDevice>()
 
-    private fun sync(device: SyncDevice) {
+    private fun sync(device: TestSyncDevice) {
         val report = device.keys.run()
         if (report.keyReplaced) replaced += device
         if (report.problem == null) device.choices()
