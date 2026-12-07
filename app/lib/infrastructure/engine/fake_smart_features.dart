@@ -30,7 +30,7 @@ class FakeSmartFeatures implements SmartFeaturesClient {
   ModeChange? _modeChange;
   var _modeCancelled = false;
 
-  List<SmartFeature> get now => [_feature(Feature.people)];
+  List<SmartFeature> get now => [for (final f in Feature.values) _feature(f)];
 
   bool get peopleOn => _states[Feature.people] is FeatureOn;
 
@@ -173,7 +173,7 @@ class FakeSmartFeatures implements SmartFeaturesClient {
 
 const _sizes = {
   Feature.people: (download: 18021066, installed: 19432925),
-  Feature.photoSearch: (download: 94098316, installed: 94098316),
+  Feature.photoSearch: (download: 185437744, installed: 185437744),
 };
 
 const _addOnBytes = {Feature.people: 3051684};
@@ -193,7 +193,9 @@ const _licences = {
   ),
   Feature.photoSearch: (
     name: 'Apache License 2.0',
-    text: 'SigLIP by Google, converted to ONNX by Xenova. Licensed under the Apache License, Version 2.0.',
+    text:
+        'SigLIP 2 by Google, converted to LiteRT by litert-community. Licensed under the Apache License, '
+        'Version 2.0.',
     needsConsent: false,
   ),
 };

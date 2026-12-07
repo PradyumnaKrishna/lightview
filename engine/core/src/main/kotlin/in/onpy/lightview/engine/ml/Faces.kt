@@ -42,7 +42,7 @@ val FaceBox.edges: FloatArray get() = floatArrayOf(x0.toFloat(), y0.toFloat(), x
  * InsightFace's SCRFD layout: strides 8, 16 and 32, two anchors per cell, each with a score, four box
  * distances and five keypoints in stride units.
  */
-class Scrfd(private val contract: ModelPack.Contract) {
+class Scrfd(private val contract: ModelPack.Contract.Image) {
     private val side = contract.width
 
     /** At the top left of a black square, channels first. */

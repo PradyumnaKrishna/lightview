@@ -47,7 +47,7 @@ class OnnxModelTest {
     fun aModelNotMatchingItsContractIsBrokenInsteadOfThrowing() {
         val model = assertIs<Inferred.Done<OnnxModel>>(OnnxModel.open(asset("double.onnx"), embedder, OnCpu)).value
         val arcFace = ArcFaceEmbedder(embedder, model)
-        val side = embedder.contract.width
+        val side = embedder.image.width
 
         val out = arcFace.use { it.embed(listOf(Pixels(side, side, ByteArray(side * side * 3)))) }
 
@@ -55,7 +55,7 @@ class OnnxModelTest {
     }
 
     private object OnCpu : Acceleration {
-        override fun opening(model: Model) = false
+        override fun accelerates(model: Model) = false
 
         override fun refused(model: Model, why: String) = Unit
 

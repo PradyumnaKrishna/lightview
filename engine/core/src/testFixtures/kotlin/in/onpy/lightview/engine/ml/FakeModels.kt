@@ -47,6 +47,7 @@ fun fakeCatalog(
     baseUrl: String = "https://huggingface.co/fake/",
     facesVersion: Long = Analysis.FACES_VERSION,
     refineVersion: Long = facesVersion,
+    imageVersion: Long = Analysis.IMAGE_VERSION,
 ): ModelCatalog {
     val real = ModelCatalog.RELEASE
     val packs =
@@ -54,13 +55,13 @@ fun fakeCatalog(
             fakePack(real.packFor(Component.People), baseUrl),
             fakePack(real.packs.single { it.id == FINDER_ADD_ON }, baseUrl),
             fakePack(real.packs.single { it.id == SECOND_COMPARER }, baseUrl),
-            fakePack(ModelCatalog.PHOTO_SEARCH, baseUrl),
+            fakePack(real.packFor(Component.PhotoSearch), baseUrl),
         )
     val people = packs.first()
     val finder = people.model(Role.FaceDetector)
     val comparer = people.model(Role.FaceEmbedder)
     val second = packs[2].models.single()
-    val encoder = packs.last().model(Role.ImageEncoder)
+    val encoder = packs[3].model(Role.ImageEncoder)
     val finds =
         listOf(
             Pass.Find(PassId.Faces, 10, facesVersion, finder, comparer, Select.Every),
@@ -86,7 +87,7 @@ fun fakeCatalog(
             Plan(
                 Component.PhotoSearch,
                 null,
-                listOf(Pass.Encode(PassId.Image, 40, Analysis.IMAGE_VERSION, encoder)),
+                listOf(Pass.Encode(PassId.Image, 15, imageVersion, encoder)),
                 null,
             ),
         ),
@@ -115,6 +116,7 @@ class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelR
     var faceIn: ((Pixels) -> FloatArray?)? = null
     var sees: ((Model, Pixels) -> Detection?)? = null
     var embeds: ((Model, Pixels) -> FloatArray?)? = null
+    var encodes: ((Pixels) -> FloatArray)? = null
 
     // The embedder sees only chips; it embeds the face the detector last found.
     private var scripted: FloatArray? = null
@@ -176,7 +178,7 @@ class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelR
                 override fun encode(image: Pixels): Inferred<FloatArray> {
                     if (crashOn(image)) throw SimulatedModelCrash()
                     encoded++
-                    return Inferred.Done(vectorOf(image, 768))
+                    return Inferred.Done(encodes?.invoke(image) ?: vectorOf(image, 768))
                 }
             }
         }

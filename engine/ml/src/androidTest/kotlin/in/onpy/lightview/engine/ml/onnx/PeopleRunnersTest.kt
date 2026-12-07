@@ -127,7 +127,7 @@ class PeopleRunnersTest {
         val heard = mutableListOf<String>()
         val xnnpack =
             object : Acceleration {
-                override fun opening(model: Model) = true
+                override fun accelerates(model: Model) = true
 
                 override fun refused(model: Model, why: String) {
                     heard += "refused: $why"
@@ -161,7 +161,7 @@ class PeopleRunnersTest {
             ModelCatalog.RELEASE.packs
                 .flatMap { it.models }
                 .single { it.name == "arcface-r50" }
-                .contract
+                .image
         val profiles = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         val env = OrtEnvironment.getEnvironment()
         val options = OnnxModel.options(xnnpack = true, Threading.Default)
@@ -191,7 +191,7 @@ class PeopleRunnersTest {
     }
 
     private object OnCpu : Acceleration {
-        override fun opening(model: Model) = false
+        override fun accelerates(model: Model) = false
 
         override fun refused(model: Model, why: String) = Unit
 

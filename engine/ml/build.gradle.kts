@@ -17,6 +17,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
+    testOptions {
+        unitTests.all { it.useJUnitPlatform() }
+    }
 }
 
 kotlin {
@@ -26,6 +30,14 @@ kotlin {
 dependencies {
     api(project(":engine:core"))
     implementation(libs.onnxruntime.android)
+    // litert-api's manifest declares the vendor OpenCL libraries the GPU needs as optional.
+    implementation(libs.litert)
+    implementation(libs.litert.gpu)
+
+    testImplementation(kotlin("test-junit5"))
+    testImplementation(platform(libs.junit.bom))
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.launcher)
 
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)

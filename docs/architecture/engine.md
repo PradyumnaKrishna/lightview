@@ -61,7 +61,7 @@ All packages live under `in.onpy.lightview.engine`.
 
 ## `engine/ml`
 
-`OnnxRuntime` implements `ModelRuntime`; `ScrfdDetector` and `ArcFaceEmbedder` implement the face ports. It has no runner for the image encoder role. Inputs are shaped to each model's fixed contract, so a load or run failure is the model's, not a photo's. Native crashes are left to end the process, so `WorkAttempts` counts them.
+`OnnxRuntime` implements `ModelRuntime` for the face roles (`ScrfdDetector`, `ArcFaceEmbedder`), and `LiteRtRuntime` for the image encoder (`LiteRtImageEncoder`); the composition root joins them with `+`, each role going to the runtime that has it. Only `engine/ml` names either runtime (`RuntimeArchitectureTest`). Inputs are shaped to each model's fixed contract, so a load or run failure is the model's, not a photo's. Native crashes are left to end the process, so `WorkAttempts` counts them.
 
 ## `engine/android`
 
@@ -78,7 +78,7 @@ All packages live under `in.onpy.lightview.engine`.
 | `PreviewCodec` | `AndroidPreviewCodec` |
 | `SecretStore`, `UnlockedSecretStore` | `KeystoreSecretStore`, `KeystoreUnlockedSecretStore` |
 | `OwnerTasks` | `ForegroundOwnerTasks` |
-| `ModelRuntime`, `PixelDecoder` | `OnnxRuntime` (`engine/ml`), `AndroidPixels` |
+| `ModelRuntime`, `PixelDecoder` | `OnnxRuntime` + `LiteRtRuntime` (`engine/ml`), `AndroidPixels` |
 | `PhoneLoad` | `AndroidPhoneLoad` |
 | `Logger` | `EngineLog` |
 

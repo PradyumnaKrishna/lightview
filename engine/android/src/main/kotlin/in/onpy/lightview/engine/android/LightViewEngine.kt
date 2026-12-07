@@ -49,6 +49,7 @@ import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.PixelDecoder
+import `in`.onpy.lightview.engine.ml.litert.LiteRtRuntime
 import `in`.onpy.lightview.engine.ml.onnx.OnnxRuntime
 import `in`.onpy.lightview.engine.pipeline.Conditions
 import `in`.onpy.lightview.engine.pipeline.DataKind
@@ -141,10 +142,11 @@ class LightViewEngine internal constructor(
             File(context.noBackupFilesDir, "xnnpack"),
             AndroidPhoneLoad(context),
             context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode,
+            Build.FINGERPRINT,
             capable,
             EngineLog,
         ),
-    modelRuntime: ModelRuntime = OnnxRuntime(device),
+    modelRuntime: ModelRuntime = OnnxRuntime(device) + LiteRtRuntime(device),
     pixels: PixelDecoder = AndroidPixels,
     phone: PhoneLoad = device,
 ) {
@@ -342,7 +344,7 @@ class LightViewEngine internal constructor(
         Derivations().record(database)
         val exit = reliability.recordExits()
         smartFeatures.recover(exit.stoppedByUser)
-        onDemand.launch { device.started(exit.device) }
+        onDemand.launch { device.lastExit(exit.device) }
         onDemand.launch { alerts.check() }
         // The schedule follows the settings even if a process died between a change and
         // its effects: periodic runs with the current rules, and a timed pause's resume.

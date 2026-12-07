@@ -13,5 +13,5 @@ Please report security issues privately, through GitHub's **Report a vulnerabili
 
 ## Out of scope
 
-- Vulnerabilities in rclone, ONNX Runtime or Android itself; please report those upstream.
+- Vulnerabilities in rclone, ONNX Runtime, LiteRT or Android itself; please report those upstream.
 - Test fixtures and the fake storage server, which hold only generated data and random test credentials.

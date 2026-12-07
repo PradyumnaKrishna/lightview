@@ -100,6 +100,26 @@ void main() {
     expect(stateOf(Feature.people), isA<FeatureOff>());
   });
 
+  testWidgets('Photo search downloads without a licence to accept, shows its progress, and Remove turns it off', (
+    tester,
+  ) async {
+    await openSmartFeatures(tester, stepTime: const Duration(seconds: 1));
+
+    await tap(tester, row('Photo search'));
+    await tester.tap(inDialog('Download'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Downloading Photo search'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(stateOf(Feature.photoSearch), isA<FeatureOn>());
+
+    await tap(tester, row('Photo search'));
+    await tap(tester, row('Remove Photo search'));
+    await tap(tester, inDialog('Remove'));
+
+    expect(stateOf(Feature.photoSearch), isA<FeatureOff>());
+  });
+
   testWidgets('a failed download says why and offers Try again', (tester) async {
     await openSmartFeatures(tester);
     features.failNext = DownloadFailure.noSpace;

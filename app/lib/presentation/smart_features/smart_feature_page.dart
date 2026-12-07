@@ -66,7 +66,7 @@ class SmartFeaturePage extends ConsumerWidget {
       title: l10n.smartFeaturesRemoveTitle(title),
       message: switch (feature) {
         Feature.people => l10n.smartFeaturesRemovePeopleMessage(formatBytes(l10n, f.installedBytes)),
-        Feature.photoSearch => l10n.smartFeaturesRemoveSearchMessage,
+        Feature.photoSearch => l10n.smartFeaturesRemoveSearchMessage(formatBytes(l10n, f.installedBytes)),
       },
       action: l10n.commonRemove,
       destructive: true,

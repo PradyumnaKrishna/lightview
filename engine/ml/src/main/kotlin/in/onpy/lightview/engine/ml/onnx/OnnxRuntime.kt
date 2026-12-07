@@ -23,7 +23,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
-// No image encoder yet: roles leaves it out, so the Analysis stage doesn't analyse for it.
+/** People's models; Photo search's image encoder runs on LiteRT. */
 class OnnxRuntime(private val acceleration: Acceleration) : ModelRuntime {
     override val roles: Set<Role> = setOf(Role.FaceDetector, Role.FaceEmbedder)
 
@@ -34,11 +34,11 @@ class OnnxRuntime(private val acceleration: Acceleration) : ModelRuntime {
         OnnxModel.open(file, model, acceleration).map { ArcFaceEmbedder(model, it) }
 
     override fun imageEncoder(model: Model, file: File): Inferred<ImageEncoder> =
-        Inferred.ModelBroken("No runner for ${Role.ImageEncoder} in this build")
+        Inferred.ModelBroken("ONNX Runtime has no runner for ${Role.ImageEncoder}")
 }
 
 internal class ScrfdDetector(override val model: Model, private val session: OnnxModel) : FaceDetector {
-    private val contract = model.contract
+    private val contract = model.image
     private val scrfd = Scrfd(contract)
 
     override fun detect(image: Pixels): Inferred<Detection> =
@@ -52,7 +52,7 @@ internal class ScrfdDetector(override val model: Model, private val session: Onn
 
 // Vectors come out as the model gives them, not unit length.
 internal class ArcFaceEmbedder(override val model: Model, private val session: OnnxModel) : FaceEmbedder {
-    private val contract = model.contract
+    private val contract = model.image
 
     override fun embed(chips: List<Pixels>): Inferred<List<FloatArray>> =
         broken {
@@ -142,7 +142,7 @@ class OnnxModel private constructor(
 
         internal fun open(file: File, model: Model, acceleration: Acceleration): Inferred<OnnxModel> {
             val threading = acceleration.threading(model)
-            val heard = Heard(model, acceleration, acceleration.opening(model))
+            val heard = Heard(model, acceleration, acceleration.accelerates(model))
             if (heard.xnnpack) {
                 try {
                     val session = createSession(file, xnnpack = true, threading)

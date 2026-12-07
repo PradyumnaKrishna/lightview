@@ -17,7 +17,7 @@ class FacesTest {
             ModelCatalog.RELEASE
                 .packFor(Component.People)
                 .model(Role.FaceDetector)
-                .contract,
+                .image,
         )
 
     private fun outputs(hit: (List<FloatArray>) -> Unit): List<FloatArray> {
@@ -120,6 +120,21 @@ class FacesTest {
         assertEquals(0, one.rgb[1].toInt())
         assertSame(block, block.scaledTo(10))
     }
+
+    @Test
+    fun `stretching matches OpenCV at a ratio that isn't whole, and clamps at the edges`() {
+        // Expected values from cv2.resize(..., interpolation=cv2.INTER_LINEAR) on the same rows.
+        val wide = Pixels(360, 1, ByteArray(360 * 3) { if (it % 3 == 0) ((it / 3 * 37) % 256).toByte() else 0 })
+        val narrow = wide.stretchedTo(224, 1).reds()
+        assertEquals(listOf(11, 71, 130, 190, 62, 53, 112, 171), narrow.take(8))
+        assertEquals(listOf(37, 97, 156, 216), narrow.takeLast(4))
+        assertEquals(28427, narrow.sum())
+
+        val three = Pixels(3, 1, byteArrayOf(0, 0, 0, 100, 0, 0, -56, 0, 0))
+        assertEquals(List(3) { listOf(0, 40, 100, 160, 200) }.flatten(), three.stretchedTo(5, 3).reds())
+    }
+
+    private fun Pixels.reds() = rgb.filterIndexed { i, _ -> i % 3 == 0 }.map { it.toInt() and 0xFF }
 
     @Test
     fun `scaling gives the same bytes as the plain area average, as the Python side computes it`() {

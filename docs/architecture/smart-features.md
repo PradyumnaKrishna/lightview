@@ -2,7 +2,7 @@
 
 This page explains how Light View analyses photos on the phone: the Analysis stage, how People finds, groups and names faces, and how models are downloaded and run.
 
-People is the one smart feature offered. Photo search (SigLIP image vectors) has a pass and a model pack in the code but is not offered: `ModelCatalog.RELEASE` leaves it out and `OnnxRuntime` has no image encoder. The code lives in `engine/core/.../ml/` (People in `ml/people/`), with inference in `engine/ml`.
+Two smart features are offered: People, and Photo search, which makes an image vector for each photo (SigLIP 2) for words to be compared with. The code lives in `engine/core/.../ml/` (People in `ml/people/`), with inference in `engine/ml`.
 
 ## The Analysis stage
 
@@ -13,10 +13,11 @@ People is the one smart feature offered. Photo search (SigLIP image vectors) has
 | Pass (`PassId`) | Rank | Runs on | Models |
 |---|---|---|---|
 | `faces` | 10 | every photo | SCRFD 500M detector, MobileFaceNet embedder |
+| `image` | 15 | every photo (Photo search) | SigLIP 2 B/16-224 image tower |
 | `faces.refine` | 20 | photos where the first pass found a face or came close (`REFINE_GATE`) | a larger SCRFD, MobileFaceNet |
 | `faces.compare` | 30 | faces already found (Most accurate only) | ArcFace R50 embedder |
 
-The cheap first pass covers the library quickly; the refine pass spends a larger detector only where a face is likely. The lowest-ranked pass with photos due runs first, so a new photo gets its first pass before an old photo gets a deeper one.
+The cheap first pass covers the library quickly; the refine pass spends a larger detector only where a face is likely. The lowest-ranked pass with photos due runs first, so a new photo gets its first pass before an old photo gets a deeper one. Within a pass, the newest photos come first.
 
 A photo is due for a pass when its result is missing or was made under another **derivation**: the pass ID, each model's key (name plus the start of its SHA-256) and the pass version. A new model file or a version bump makes every photo due again. Faces found again (boxes overlapping by at least `Faces.SAME_FACE`) keep their IDs, so their groups survive a new model.
 
@@ -40,6 +41,12 @@ A photo is due for a pass when its result is missing or was made under another *
 | Offered | every phone | phones in Android's 6 GB memory tier or above |
 
 R50 tells faces apart better but needs far more memory and time, so it is opt-in. `DerivedStore.switchComparer` makes R50 active all or nothing, once every face has its vector, so People never goes empty during the switch.
+
+## Image vectors
+
+The `image` pass decodes the master subsampled by a power of two (a quarter, for a 1440 px master), squeezes it to the encoder's 224 px square with plain bilinear (`Pixels.stretchedTo`), and stores the encoder's 768 values, unit length, as int8. This is the path the model's quality was measured on.
+
+Each vector records its `ImageSet`: the encoder's model key and `Analysis.IMAGE_VERSION`. Vectors of two sets are never compared. The first set written is the one in use; a new model file or a version bump encodes every photo again into a new set, and `DerivedStore.switchImageSet` moves to it all at once when every photo has its vector or is finished for it, then drops the old set, as `switchComparer` does for faces.
 
 ## Grouping faces
 
@@ -69,19 +76,23 @@ R50 tells faces apart better but needs far more memory and time, so it is opt-in
 - What arrived stays in the staging folder, so a download resumes from it by range after a break or a dead process, until the pack installs, the user cancels or removes the component, or the pack is no longer offered. A file that fails its pin is discarded.
 - Downloads are started by the user, who sees the size first, so they don't count against the daily limit or follow the mobile-data switches.
 - InsightFace's packs are downloaded only after the user accepts their licence on that phone.
+- A pack replaced by a new model's is deleted.
 
 `ModelDownloads` keeps each download the user asked for in `ModelWants`, a file in no-backup storage, until it ends or they cancel it. It runs in the engine's `dataSync` foreground service on every Android version, as AI Edge Gallery, Organic Maps and Ente run theirs. A download the network breaks off waits in the service until the phone is online again, then resumes; one that breaks off while the phone stays online ends failed, and Try again resumes it. After a reboot or a dead process, a download resumes from its bytes when the app next comes to the front, never from the background. Stopping the app from Task Manager calls no code of the app's, so the engine reads the last exit when it next opens: a stop by the user (`ApplicationExitInfo.REASON_USER_REQUESTED`) cancels the downloads it stopped. Only one download of a component is wanted at a time.
 
 Most accurate is committed only once every pack it needs is installed and verified. A cancel and a commit (a pack's install, or the mode's) are decided under one lock: cancelling removes what the download fetched and leaves the mode as it was, unless the commit came first, when the caller learns it was done.
 
-Removing People deletes its packs and its analysis (`SmartFeatures.remove`); the user's choices stay. Which constants to bump after changing analysis is in [re-derivation.md](../developer/re-derivation.md).
+Removing a feature deletes its packs and its analysis (`SmartFeatures.remove`): People's faces and groups, or Photo search's vectors. The user's choices stay. Which constants to bump after changing analysis is in [re-derivation.md](../developer/re-derivation.md).
 
 ## Runtime and licences
 
-`OnnxRuntime` runs models on ONNX Runtime for Android. In a background job it uses the cores the background cpuset allows. XNNPACK is used only for ArcFace R50, on capable phones with enough memory headroom; a session XNNPACK refuses reopens on the CPU.
+`OnnxRuntime` runs People's models on ONNX Runtime for Android. In a background job it uses the cores the background cpuset allows. XNNPACK is used only for ArcFace R50, on capable phones with enough memory headroom; a session XNNPACK refuses reopens on the CPU.
+
+`LiteRtRuntime` runs Photo search's image encoder on LiteRT's `CompiledModel`, on the GPU at fp16 precision. The GPU session is compiled and run once on a blank image when it opens. If either fails, or a later run fails or gives values that aren't numbers, the GPU is refused: the same file runs on LiteRT's CPU for the rest of the session, that photo again included (`LiteRtModel`). `Device` gives the GPU up for good at its third refusal, or at a native crash inside a GPU call (a marker brackets each one); both last until the OS build changes, as GPU drivers come with OS updates. Like r50, the encoder is held until `Device` has read what the last process died with, and after two memory exits in a row with it open. The GPU needs the vendor OpenCL libraries, which LiteRT's own manifest declares as optional.
 
 | Model or library | Source | Licence |
 |---|---|---|
 | SCRFD, MobileFaceNet, ArcFace R50 | InsightFace's GitHub release | non-commercial research only; accepted by the user on each phone, never bundled or re-hosted |
-| SigLIP (not offered) | Hugging Face, converted to ONNX by Xenova | Apache 2.0 |
+| SigLIP 2 B/16-224 image tower | Hugging Face, converted to LiteRT by litert-community | Apache 2.0 |
 | ONNX Runtime | Maven Central | MIT |
+| LiteRT | Google Maven | Apache 2.0 |

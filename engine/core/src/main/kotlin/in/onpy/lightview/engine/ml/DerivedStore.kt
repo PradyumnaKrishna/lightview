@@ -25,6 +25,8 @@ import kotlin.math.roundToInt
  * - A photo's faces are one find pass's whole set ([deeperOwns]). Faces found again keep their IDs; a
  *   compare pass's vectors are kept only while the faces it was given stand.
  * - Every face's neighbour lists match the faces kept, per comparer ([FaceGraph]).
+ * - Image vectors are read from one [ImageSet] at a time; another becomes active only once complete
+ *   ([switchImageSet]).
  *
  * Rows are keyed by the kept content key, which outlives catalog rebuilds.
  */
@@ -62,11 +64,12 @@ class DerivedStore(
             override val kind = AnalysisKind.Faces
         }
 
-        data class Image(val vector: FloatArray) : Result {
+        data class Image(val vector: UnitVector, val set: ImageSet) : Result {
             override val kind = AnalysisKind.Image
         }
 
-        data class Failed(override val kind: AnalysisKind, val detail: String) : Result
+        /** [set] is the image set a failed image pass leaves without the photo. */
+        data class Failed(override val kind: AnalysisKind, val detail: String, val set: ImageSet? = null) : Result
     }
 
     /**
@@ -151,12 +154,14 @@ class DerivedStore(
                     }
 
                     is Result.Image -> {
-                        val (bytes, scale) = Int8Vector.encode(result.vector)
-                        q.putImageVector(key, bytes, scale.toDouble())
+                        val (encoder, version) = result.set
+                        q.startImageSet(encoder.value, version)
+                        val (bytes, scale) = Int8Vector.encode(result.vector.values)
+                        q.putImageVector(key, encoder.value, version, bytes, scale.toDouble())
                     }
 
                     is Result.Failed -> {
-                        if (result.kind == AnalysisKind.Image) q.dropImageVector(key)
+                        result.set?.let { q.dropImageVector(key, it.encoder.value, it.version) }
                     }
                 }
                 q.putAnalysis(
@@ -515,8 +520,48 @@ class DerivedStore(
             .groupBy({ it.content_key }, { it.id to it.keypoints.split(',').map(String::toInt) })
             .mapValues { it.value.toMap() }
 
-    fun imageVector(contentKey: String): FloatArray? =
-        q.imageVectorOf(contentKey).executeAsOneOrNull()?.let { Int8Vector.decode(it.vector, it.scale.toFloat()) }
+    /** The set search reads; null until any photo was encoded. */
+    fun activeImageSet(): ImageSet? =
+        q.activeImageSet().executeAsOneOrNull()?.let {
+            ImageSet(ModelKey(it.encoder), it.version)
+        }
+
+    /**
+     * Makes [pass]'s set active once it is complete, as [switchComparer] does for faces, and drops sets
+     * neither active nor [pass]'s. Complete: [pass] is the image target, no photo is open for it, and
+     * every photo with another set's vector has [pass]'s or is finished for it, so an empty catalog
+     * being rebuilt isn't taken for a finished one.
+     */
+    @Synchronized
+    fun switchImageSet(pass: Pass.Encode) {
+        val target = pass.set
+        val active = activeImageSet() ?: return
+        if (active != target && completeImageSet(pass)) {
+            q.switchImageSet(target.encoder.value, target.version)
+        }
+        val kept = setOf(activeImageSet(), target)
+        q
+            .imageSets()
+            .executeAsList()
+            .map { ImageSet(ModelKey(it.encoder), it.version) }
+            .filter { it !in kept }
+            .forEach { q.dropImageSet(it.encoder.value, it.version) }
+    }
+
+    private fun completeImageSet(pass: Pass.Encode): Boolean {
+        val analysis = catalog.analysisQueries
+        val (encoder, version) = pass.set
+        val current =
+            analysis.analysisTargets().executeAsList().any {
+                it.pass == pass.id.value &&
+                    it.derivation == pass.derivation
+            }
+        if (!current || analysis.openOfKindWith(encoder.value).executeAsList().isNotEmpty()) return false
+        val lacking = q.imageContentLacking(encoder.value, version).executeAsList()
+        val finished =
+            lacking.chunked(CHUNK).flatMapTo(HashSet()) { analysis.finishedWith(encoder.value, it).executeAsList() }
+        return lacking.all(finished::contains)
+    }
 
     /** Drops every analysis attempt, of any kind: attempts are per photo. */
     @Synchronized
@@ -540,6 +585,7 @@ class DerivedStore(
 
                 AnalysisKind.Image -> {
                     q.forgetImageVectors()
+                    q.forgetImageState()
                 }
             }
         }

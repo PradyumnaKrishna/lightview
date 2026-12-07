@@ -5,7 +5,9 @@ import `in`.onpy.lightview.engine.ml.ModelPack.Contract
 import `in`.onpy.lightview.engine.ml.ModelPack.Download
 import `in`.onpy.lightview.engine.ml.ModelPack.Licence
 
-/** The only model files Light View ever downloads, each from its publisher's own host at a pinned URL and SHA-256. */
+/**
+ * The only model files Light View ever downloads, each from its publisher's own host at a pinned URL and SHA-256.
+ */
 class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
     init {
         require(packs.map { it.id }.toSet().size == packs.size) { "A pack id is used once" }
@@ -115,22 +117,24 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
 
         // PSS a session adds, measured on a low-end tablet: det_500m 58, det_2.5g 47, mbf 41 with up
         // to 4 faces and 93 with a batch of 16 (PassRunner's EMBED_BATCH); r50 about 460 MB on the
-        // CPU. Photo search's has no measure: twice its file.
+        // CPU. SigLIP 2's image tower, on a mid-range phone: 485 MB resident on LiteRT's GPU, 563 on
+        // its CPU, the fallback; which one opens isn't known until it does.
         private const val SCRFD_500M_BYTES = 70 * MB
         private const val SCRFD_2_5G_BYTES = 60 * MB
         private const val SCRFD_10G_BYTES = 125 * MB
         private const val MBF_BYTES = 100 * MB
         private const val R50_BYTES = 460 * MB
-        private const val SIGLIP_BYTES = 190 * MB
+        private const val SIGLIP2_BYTES = 565 * MB
 
         const val REFINE_GATE = 0.3f
 
         private fun release(): ModelCatalog {
-            val packs = listOf(people(), scrfd25g(), scrfd10g(), arcfaceR50())
+            val packs = listOf(people(), scrfd25g(), scrfd10g(), arcfaceR50(), photoSearch())
             val models = packs.flatMap { it.models }.associateBy { it.name }
             val find = models.getValue("scrfd-500m")
             val mbf = models.getValue("arcface-mbf")
             val r50 = models.getValue("arcface-r50")
+            val encoder = models.getValue(SIGLIP2_IMAGE)
             val first = Pass.Find(PassId.Faces, 10, Analysis.FACES_VERSION, find, mbf, Select.Every)
             val gate = Select.Gated(PassId.Faces, REFINE_GATE)
 
@@ -149,6 +153,13 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
                         ),
                         r50,
                     ),
+                    // After People's first pass, before its deeper ones.
+                    Plan(
+                        Component.PhotoSearch,
+                        null,
+                        listOf(Pass.Encode(PassId.Image, 15, Analysis.IMAGE_VERSION, encoder)),
+                        null,
+                    ),
                 )
             return ModelCatalog(packs, plans)
         }
@@ -165,7 +176,8 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
                 needsConsent = true,
             )
 
-        private fun scrfd(vararg outputs: String) = Contract("input.1", 640, 640, 127.5f, 128f, outputs.toList(), 0)
+        private fun scrfd(vararg outputs: String) =
+            Contract.Image("input.1", 640, 640, 127.5f, 128f, outputs.toList(), 0)
 
         private val BUFFALO_M =
             Download.Zip(
@@ -253,9 +265,10 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
                             "w600k_r50.onnx",
                             sha,
                             174_383_860,
-                            Contract("input.1", 112, 112, 127.5f, 127.5f, listOf("683"), 512),
+                            Contract.Image("input.1", 112, 112, 127.5f, 127.5f, listOf("683"), 512),
                             ARCFACE_R50,
                             R50_BYTES,
+                            Accelerator.Xnnpack,
                         ),
                     ),
                 licence = INSIGHTFACE,
@@ -296,7 +309,7 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
                             "w600k_mbf.onnx",
                             "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
                             13_616_099,
-                            Contract("input.1", 112, 112, 127.5f, 127.5f, listOf("516"), 512),
+                            Contract.Image("input.1", 112, 112, 127.5f, 127.5f, listOf("516"), 512),
                             MOBILEFACENET,
                             MBF_BYTES,
                         ),
@@ -305,37 +318,36 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
             )
 
         /**
-         * Not in [RELEASE] until the runtime can run an image encoder: offered now, it would
-         * download 94 MB that nothing uses.
+         * SigLIP 2 B/16-224's image tower as litert-community publishes it (fp16 weights): scored as
+         * PyTorch fp32 on COCO through the app's decode path. Its output is unit length.
          */
-        val PHOTO_SEARCH = photoSearch()
-
         private fun photoSearch() =
             ModelPack(
-                id = "xenova-siglip-b16-224",
+                id = "litert-community-siglip2-b16-224",
                 version = 1,
                 component = Component.PhotoSearch,
                 downloads =
                     listOf(
                         Download.File(
                             url =
-                                "https://huggingface.co/Xenova/siglip-base-patch16-224/resolve/" +
-                                    "4649052661e53c7000355844105f8a1792088239/onnx/vision_model_int8.onnx",
-                            sha256 = SIGLIP_IMAGE_SHA256,
-                            bytes = 94_098_316,
-                            file = "vision_model_int8.onnx",
+                                "https://huggingface.co/litert-community/SigLIP2-base-patch16-224/resolve/" +
+                                    "509b5cbcf1a849f37696be08f8297c6cd3050bf4/siglip2_base_224_fp16.tflite",
+                            sha256 = SIGLIP2_IMAGE_SHA256,
+                            bytes = SIGLIP2_IMAGE_BYTES,
+                            file = "siglip2_base_224_fp16.tflite",
                         ),
                     ),
                 models =
                     listOf(
                         Model(
                             Role.ImageEncoder,
-                            "siglip-b16-image",
-                            "vision_model_int8.onnx",
-                            SIGLIP_IMAGE_SHA256,
-                            94_098_316,
-                            Contract("pixel_values", 224, 224, 127.5f, 127.5f, listOf("pooler_output"), 768),
-                            sessionBytes = SIGLIP_BYTES,
+                            SIGLIP2_IMAGE,
+                            "siglip2_base_224_fp16.tflite",
+                            SIGLIP2_IMAGE_SHA256,
+                            SIGLIP2_IMAGE_BYTES,
+                            Contract.Image("args_0", 224, 224, 127.5f, 127.5f, listOf("output_0"), 768),
+                            sessionBytes = SIGLIP2_BYTES,
+                            accelerator = Accelerator.Gpu,
                         ),
                     ),
                 licence =
@@ -343,13 +355,15 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
                         name = "Apache License 2.0",
                         url = "https://www.apache.org/licenses/LICENSE-2.0",
                         text =
-                            "SigLIP by Google, converted to ONNX by Xenova. Licensed under the Apache License, " +
-                                "Version 2.0.",
+                            "SigLIP 2 by Google, converted to LiteRT by litert-community. Licensed under the " +
+                                "Apache License, Version 2.0.",
                         needsConsent = false,
                     ),
             )
 
-        private const val SIGLIP_IMAGE_SHA256 = "6d00762fcb4aef9bdee1b886fcccc7df466f9eae321e180f97d88e24fa13ac72"
+        private const val SIGLIP2_IMAGE = "siglip2-b16-image"
+        private const val SIGLIP2_IMAGE_SHA256 = "a30ebb7b3ee15eaa68a18f9ab6a2ed740c15c343d25d898dc482317473320854"
+        private const val SIGLIP2_IMAGE_BYTES = 185_437_744L
 
         /** Last, as it reads the values above. */
         val RELEASE = release()

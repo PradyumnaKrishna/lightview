@@ -67,10 +67,24 @@ CREATE TABLE grouping_state (
     comparer TEXT NOT NULL
 );
 
+-- Unit length as int8 with its scale. One set per encoder file and pre-processing version
+-- (ImageSet): vectors of two sets are never compared.
 CREATE TABLE image_vector (
-    content_key TEXT NOT NULL PRIMARY KEY,
+    content_key TEXT NOT NULL,
+    encoder TEXT NOT NULL,
+    version INTEGER NOT NULL,
     vector BLOB NOT NULL,
-    scale REAL NOT NULL
+    scale REAL NOT NULL,
+    PRIMARY KEY (content_key, encoder, version)
+);
+
+CREATE INDEX image_vector_set ON image_vector(encoder, version);
+
+-- The set in use: the first one written, until another is complete.
+CREATE TABLE image_state (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    encoder TEXT NOT NULL,
+    version INTEGER NOT NULL
 );
 
 putAnalysis:
@@ -192,10 +206,33 @@ forgetPassWith:
 DELETE FROM analysis WHERE pass = :pass AND instr(derivation, :model) > 0;
 
 putImageVector:
-INSERT OR REPLACE INTO image_vector(content_key, vector, scale) VALUES (?, ?, ?);
+INSERT OR REPLACE INTO image_vector(content_key, encoder, version, vector, scale) VALUES (?, ?, ?, ?, ?);
 
 dropImageVector:
-DELETE FROM image_vector WHERE content_key = ?;
+DELETE FROM image_vector WHERE content_key = ? AND encoder = ? AND version = ?;
+
+startImageSet:
+INSERT OR IGNORE INTO image_state(id, encoder, version) VALUES (1, ?, ?);
+
+activeImageSet:
+SELECT encoder, version FROM image_state WHERE id = 1;
+
+switchImageSet:
+UPDATE image_state SET encoder = ?, version = ? WHERE id = 1;
+
+imageSets:
+SELECT DISTINCT encoder, version FROM image_vector;
+
+dropImageSet:
+DELETE FROM image_vector WHERE encoder = ? AND version = ?;
+
+-- Photos with another set's vector but not this one's.
+imageContentLacking:
+SELECT DISTINCT v.content_key FROM image_vector v
+WHERE NOT EXISTS (
+    SELECT 1 FROM image_vector w
+    WHERE w.content_key = v.content_key AND w.encoder = :encoder AND w.version = :version
+);
 
 facesOf:
 SELECT f.x0, f.y0, f.x1, f.y1, f.keypoints, f.score, f.size, f.sharpness, f.yaw, f.pitch, v.vector, v.scale, v.norm
@@ -211,8 +248,8 @@ SELECT id, keypoints FROM face WHERE content_key = ? ORDER BY id;
 pointsAmong:
 SELECT content_key, id, keypoints FROM face WHERE content_key IN ?;
 
-imageVectorOf:
-SELECT vector, scale FROM image_vector WHERE content_key = ?;
+imageVectorsOfSet:
+SELECT content_key, vector, scale FROM image_vector WHERE encoder = ? AND version = ?;
 
 analyses:
 SELECT content_key, pass, derivation, best, found FROM analysis;
@@ -237,6 +274,9 @@ DELETE FROM face_group;
 
 forgetImageVectors:
 DELETE FROM image_vector;
+
+forgetImageState:
+DELETE FROM image_state;
 
 forgetContentAnalysis:
 DELETE FROM analysis WHERE content_key IN ?;

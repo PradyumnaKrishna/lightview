@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.ml
 
 import com.sun.net.httpserver.HttpServer
 import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.imageVector
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
@@ -143,7 +144,7 @@ class SmartFeaturesTest {
         }
 
     @Test
-    fun `removing a component forgets what it found`() =
+    fun `removing Photo search deletes its model and the vectors it made`() =
         runTest {
             val h = PipelineHarness().apply { indexed("a.jpg") }
             h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
@@ -151,7 +152,9 @@ class SmartFeaturesTest {
 
             h.features().remove(Component.PhotoSearch)
 
-            assertNull(h.store.imageVector(h.contentKey("a.jpg")))
+            assertEquals(Models.State.Off, h.models.state(Component.PhotoSearch))
+            assertNull(h.store.activeImageSet())
+            assertNull(h.imageVector(h.contentKey("a.jpg")))
             assertNull(h.analysis().pending())
         }
 
@@ -163,19 +166,19 @@ class SmartFeaturesTest {
             h.models.installFake(plans.packFor(Component.PhotoSearch))
             h.analysis().pending()
             val key = h.contentKey("a.jpg")
-            val pass = plans.plan(Component.PhotoSearch, PeopleMode.Standard).passes.single()
+            val pass = plans.plan(Component.PhotoSearch, PeopleMode.Standard).passes.single() as Pass.Encode
             val late =
                 DerivedStore.Record(
                     key,
                     pass.id,
                     pass.derivation,
-                    DerivedStore.Result.Image(FloatArray(4) { 1f }),
+                    DerivedStore.Result.Image(UnitVector.of(FloatArray(4) { 1f })!!.first, pass.set),
                 )
 
             h.features().remove(Component.PhotoSearch)
             h.store.record(listOf(late))
 
-            assertNull(h.store.imageVector(key))
+            assertNull(h.imageVector(key))
         }
 
     @Test

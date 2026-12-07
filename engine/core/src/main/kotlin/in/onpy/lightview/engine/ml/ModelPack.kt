@@ -91,19 +91,21 @@ data class ModelPack(
         }
     }
 
-    /**
-     * Each channel is fed as (value − [mean]) / [std] from 0–255 RGB, channels first; [dimension] is 0
-     * for a detector.
-     */
-    data class Contract(
-        val input: String,
-        val width: Int,
-        val height: Int,
-        val mean: Float,
-        val std: Float,
-        val outputs: List<String>,
-        val dimension: Int,
-    )
+    sealed interface Contract {
+        /**
+         * Each channel is fed as (value − [mean]) / [std] from 0–255 RGB, channels first; [dimension] is 0
+         * for a detector.
+         */
+        data class Image(
+            val input: String,
+            val width: Int,
+            val height: Int,
+            val mean: Float,
+            val std: Float,
+            val outputs: List<String>,
+            val dimension: Int,
+        ) : Contract
+    }
 
     /** Its terms bind whoever fetches the files, so with [needsConsent] the user accepts it on each phone first. */
     data class Licence(val name: String, val url: String, val text: String, val needsConsent: Boolean)
@@ -118,7 +120,16 @@ value class ModelKey(val value: String) {
     val model: String get() = value.substringBefore(':')
 }
 
-/** [name] is the logical model, which no pack or version changes; [sessionBytes] is what an open session needs. */
+/**
+ * XNNPACK only for a model measured faster with it (never a detector: it was slower and aborted loading
+ * SCRFD on a test phone); the GPU only through LiteRT.
+ */
+enum class Accelerator { Xnnpack, Gpu }
+
+/**
+ * [name] is the logical model, which no pack or version changes; [sessionBytes] is what an open session needs.
+ * [accelerator] is what it may run on besides the CPU ([Device] decides whether it does).
+ */
 data class Model(
     val role: Role,
     val name: String,
@@ -128,6 +139,7 @@ data class Model(
     val contract: ModelPack.Contract,
     val profile: FaceProfile? = null,
     val sessionBytes: Long = 0,
+    val accelerator: Accelerator? = null,
 ) {
     init {
         require(name.matches(SAFE_NAME)) { "Model name $name is not a safe name" }
@@ -139,4 +151,6 @@ data class Model(
     }
 
     val key: ModelKey get() = ModelKey("$name:${sha256.take(8)}")
+
+    val image: ModelPack.Contract.Image get() = contract as ModelPack.Contract.Image
 }

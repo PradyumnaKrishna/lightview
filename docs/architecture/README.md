@@ -9,7 +9,7 @@ Light View is a Flutter UI over a Kotlin engine. The engine indexes a library ke
 | Path | Role | Depends on |
 |---|---|---|
 | `engine/core` | Plain Kotlin on the JVM: every rule, store and pipeline stage | nothing Android |
-| `engine/ml` | ONNX Runtime behind the core's model ports; the only native code | `engine/core` |
+| `engine/ml` | ONNX Runtime and LiteRT behind the core's model ports; the only native code | `engine/core` |
 | `engine/android` | `LightViewEngine` (the composition root), Android databases, the Keystore, sign-in, notifications, background work | `engine/core`, `engine/ml` |
 | `app/android` | `LightViewApplication`, which owns the engine, and the Pigeon hosts in `host/` | `engine/android` |
 | `app/lib` | The Flutter UI | the engine, only through Pigeon |

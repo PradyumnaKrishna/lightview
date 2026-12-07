@@ -116,13 +116,13 @@ class Analysis(
     override suspend fun pending(): Pipeline.Pending? {
         if (recordTargets().isEmpty()) return null
         if (!catalog.analysisQueries.anyDueForAnalysis(clock.millis()).executeAsOne()) {
-            switchComparer()
+            switchSets()
             return null
         }
         val counts = counts()
         val photos = AnalysisKind.entries.sumOf { progress(counts, it).left }
         if (photos > 0) return Pipeline.Pending(photos)
-        switchComparer()
+        switchSets()
         return null
     }
 
@@ -164,7 +164,7 @@ class Analysis(
         resting()?.let { return Pipeline.Slice.Waiting(it.why) }
         val started = mode()
         val targets = recordTargets().toMutableMap()
-        switchComparer()
+        switchSets()
         released = false
         var kept = idle.getAndSet(null)
         var stopped = false
@@ -213,7 +213,7 @@ class Analysis(
                                 }
                             }
                     }
-                    switchComparer()
+                    switchSets()
                 } finally {
                     log.debug(report.line(open.ports))
                 }
@@ -236,9 +236,17 @@ class Analysis(
     }
 
     private fun settled(): Pipeline.Slice {
-        switchComparer()
+        switchSets()
         savedNow.update { it.copy(settled = true) }
         return Pipeline.Slice.Done
+    }
+
+    private fun switchSets() {
+        switchComparer()
+        plans.components
+            .flatMap { plans.plan(it, mode()).passes }
+            .filterIsInstance<Pass.Encode>()
+            .forEach { store.switchImageSet(it) }
     }
 
     private fun switchComparer() {
@@ -307,7 +315,11 @@ class Analysis(
 
                         is PassResult.PhotoFailed -> {
                             report.failed++
-                            DerivedStore.Result.Failed(target.pass.kind, outcome.detail)
+                            DerivedStore.Result.Failed(
+                                target.pass.kind,
+                                outcome.detail,
+                                (target.pass as? Pass.Encode)?.set,
+                            )
                         }
 
                         is PassResult.Unloadable -> {
@@ -461,7 +473,7 @@ class Analysis(
         /** Bump when our face pre-processing (decoding, cropping, alignment, what is kept) changes. */
         const val FACES_VERSION = 3L
 
-        /** Bump when our image-vector pre-processing changes. */
+        /** Bump when our image-vector pre-processing changes: photos are encoded again into a new [ImageSet]. */
         const val IMAGE_VERSION = 1L
 
         const val MEMORY_MARGIN = 64L shl 20

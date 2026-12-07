@@ -54,6 +54,54 @@ class Pixels(val width: Int, val height: Int, val rgb: ByteArray) {
     }
 
     /**
+     * Plain bilinear from pixel centres, as OpenCV's `INTER_LINEAR`, without keeping the aspect ratio:
+     * how Photo search's encoder quality was measured.
+     */
+    fun stretchedTo(w: Int, h: Int): Pixels {
+        require(w > 0 && h > 0) { "Empty size: ${w}x$h" }
+        val xs = Taps(width, w)
+        val ys = Taps(height, h)
+        val out = ByteArray(w * h * 3)
+        for (y in 0 until h) {
+            val top = ys.low[y] * width
+            val bottom = ys.high[y] * width
+            val fy = ys.weight[y]
+            for (x in 0 until w) {
+                val fx = xs.weight[x]
+                val tl = (top + xs.low[x]) * 3
+                val tr = (top + xs.high[x]) * 3
+                val bl = (bottom + xs.low[x]) * 3
+                val br = (bottom + xs.high[x]) * 3
+                for (c in 0 until 3) {
+                    val upper = value(tl + c) * (1 - fx) + value(tr + c) * fx
+                    val lower = value(bl + c) * (1 - fx) + value(br + c) * fx
+                    out[(y * w + x) * 3 + c] = (upper * (1 - fy) + lower * fy + 0.5f).toInt().coerceIn(0, 255).toByte()
+                }
+            }
+        }
+        return Pixels(w, h, out)
+    }
+
+    private fun value(at: Int) = (rgb[at].toInt() and 0xFF).toFloat()
+
+    /** The two source indices either side of each of [to] destination centres, and the far one's weight. */
+    private class Taps(from: Int, to: Int) {
+        val low = IntArray(to)
+        val high = IntArray(to)
+        val weight = FloatArray(to)
+
+        init {
+            val scale = from.toDouble() / to
+            for (d in 0 until to) {
+                val at = ((d + 0.5) * scale - 0.5).coerceIn(0.0, from - 1.0)
+                low[d] = at.toInt()
+                high[d] = minOf(low[d] + 1, from - 1)
+                weight[d] = (at - low[d]).toFloat()
+            }
+        }
+    }
+
+    /**
      * The source indices under each of [to] destinations along an axis of [from] pixels: destination
      * `d` covers `first[d]` onward, one index for each entry of `share` from `offset[d]` to
      * `offset[d + 1]`, the entry being that index's share of `d` (summing to 1).
@@ -149,6 +197,7 @@ interface FaceEmbedder : ModelPort {
     fun embed(chips: List<Pixels>): Inferred<List<FloatArray>>
 }
 
+/** The vector as the model gives it; the caller scales it to unit length. */
 interface ImageEncoder : ModelPort {
     fun encode(image: Pixels): Inferred<FloatArray>
 }
@@ -162,9 +211,28 @@ interface ModelRuntime {
     fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder>
 
     fun imageEncoder(model: Model, file: File): Inferred<ImageEncoder>
+
+    /** Each role runs on the first of the two that has it. */
+    operator fun plus(other: ModelRuntime): ModelRuntime {
+        val first = this
+        return object : ModelRuntime {
+            override val roles = first.roles + other.roles
+
+            private fun of(role: Role) = if (role in first.roles) first else other
+
+            override fun faceDetector(model: Model, file: File) = of(Role.FaceDetector).faceDetector(model, file)
+
+            override fun faceEmbedder(model: Model, file: File) = of(Role.FaceEmbedder).faceEmbedder(model, file)
+
+            override fun imageEncoder(model: Model, file: File) = of(Role.ImageEncoder).imageEncoder(model, file)
+        }
+    }
 }
 
 fun interface PixelDecoder {
-    /** Null when undecodable; never enlarges. */
+    /**
+     * Subsampled by the largest power of two that keeps the long side at least [longSide], and no
+     * further: callers scale it themselves, the same on every platform. Null when undecodable.
+     */
     fun decode(master: File, longSide: Int): Pixels?
 }

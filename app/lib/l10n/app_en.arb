@@ -2735,7 +2735,14 @@
       }
     }
   },
-  "smartFeaturesRemoveSearchMessage": "This removes the model and what it found in your photos. Names you gave stay.",
+  "smartFeaturesRemoveSearchMessage": "This removes its model ({size}) and what it found in your photos.",
+  "@smartFeaturesRemoveSearchMessage": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      }
+    }
+  },
   "smartFeaturesStillDownloading": "{feature} is downloading: cancel it first",
   "@smartFeaturesStillDownloading": {
     "placeholders": {
@@ -2835,7 +2842,7 @@
     }
   },
   "smartFeaturesPeopleLicence": "InsightFace · non-commercial research only",
-  "smartFeaturesSearchLicence": "SigLIP · {licence}",
+  "smartFeaturesSearchLicence": "SigLIP 2 · {licence}",
   "@smartFeaturesSearchLicence": {
     "placeholders": {
       "licence": {

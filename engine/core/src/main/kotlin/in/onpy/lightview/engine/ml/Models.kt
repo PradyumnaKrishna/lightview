@@ -88,7 +88,7 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
             error("Cannot move $staged into place")
         }
         previous.deleteRecursively()
-        removeFolders(setOf(pack.id), except = target)
+        removeFolders(setOf(pack.id), except = setOf(target))
         return Install.Installed
     }
 
@@ -114,7 +114,10 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
                 .toSet(),
         )
 
-    fun remove(pack: ModelPack) = removeFolders(setOf(pack.id))
+    /** That version only: [cleanUp] removes the others. */
+    fun remove(pack: ModelPack) {
+        folderOf(pack).deleteRecursively()
+    }
 
     fun intact(pack: ModelPack): Boolean =
         pack.models.all { File(folderOf(pack), it.file).let { f -> f.isFile && sha256(f) == it.sha256 } }
@@ -132,11 +135,11 @@ class Models(private val root: File, private val catalog: ModelCatalog) {
             .forEach { it.deleteRecursively() }
     }
 
-    private fun removeFolders(ids: Set<String>, except: File? = null) {
+    private fun removeFolders(ids: Set<String>, except: Set<File> = emptySet()) {
         root
             .listFiles()
             .orEmpty()
-            .filter { f -> f != except && idOf(f) in ids }
+            .filter { f -> f !in except && idOf(f) in ids }
             .forEach { it.deleteRecursively() }
     }
 

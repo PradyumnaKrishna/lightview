@@ -12,7 +12,7 @@ The catalog records which version produced each derived row (`Derivations`), and
 | how `MediaRules` reads tags into dates, sizes or places | `MediaRules.RULES_VERSION` | metadata, from kept tag dumps |
 | how thumbnails are made | `Previews.THUMB_VERSION` | thumbnails, from masters and kept embedded previews |
 | face pre-processing (decoding, cropping, alignment, what is kept), or `FaceGraph.K` | `Analysis.FACES_VERSION` | faces, from kept masters |
-| image-vector pre-processing | `Analysis.IMAGE_VERSION` | image vectors, from kept masters |
+| image-vector pre-processing | `Analysis.IMAGE_VERSION` | image vectors, from kept masters, into a new set that replaces the old once complete |
 
 A new model file changes its key and re-derives every pass that uses it by itself. A change to a `FaceProfile` or `FaceQuality` bar needs no bump: it applies at the next regroup.
 

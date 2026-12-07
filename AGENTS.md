@@ -33,7 +33,7 @@ Only **bug fixes** and **performance improvements** are accepted for now. Don't 
 | Path | Role | Depends on |
 |---|---|---|
 | `engine/core` | Plain Kotlin on the JVM: the source contract, Drive client, rclone crypt, catalog (SQLDelight), scanner, download budget, metadata extraction (`TagReader`, `IsoBoxes`) and rules (`MediaRules`), kept stores, browsing (`Library`), folders, the pipeline's stages, sync (`LibrarySync`), settings, status and model downloads; Android sits behind small ports | nothing Android |
-| `engine/ml` | Inference with ONNX Runtime behind the core's model ports; the only native code in the engine | `engine/core` |
+| `engine/ml` | Inference with ONNX Runtime (People) and LiteRT (Photo search's image tower) behind the core's model ports; the only native code in the engine | `engine/core` |
 | `engine/android` | `LightViewEngine` (composition), Android databases, the Keystore, background work (`work/` owns WorkManager and JobScheduler), notifications, settings storage, foreground services | `engine/core`, `engine/ml` |
 | `app/android` | Hosts Flutter and the Pigeon hosts (`host/`); the application owns the engine for background work | `engine/android` |
 | `app/lib` | The Flutter UI: `domain`, `infrastructure` (the Pigeon engine client, and a fake engine for tests and `--dart-define=ENGINE=fake`), `providers` (per-area notifiers that own state and commands), `presentation`, `ui` (design system), `routing` | the engine client |
@@ -53,7 +53,7 @@ Bump these after changing their output; re-derivation then needs no downloads:
 
 ## Databases
 
-Open every database through `CatalogSchema`, `KeptSchema`, `UserSchema` or `DerivedSchema`. A catalog or kept-store change needs a new `.sqm` migration beside the `.sq` files, numbered on from the last, then a new snapshot (`./gradlew :engine:core:generateMain<Catalog|Kept>DatabaseSchema`, run on its own); `:engine:core:check` verifies that migrating every snapshot gives the current schema. `user.db` and `derived.db` are single starting schemas with no snapshots yet: their first change sets them up the same way. Steps: [docs/developer/database-migrations.md](docs/developer/database-migrations.md).
+Open every database through `CatalogSchema`, `KeptSchema`, `UserSchema` or `DerivedSchema`. A catalog, kept-store or derived change needs a new `.sqm` migration beside the `.sq` files, numbered on from the last, then a new snapshot (`./gradlew :engine:core:generateMain<Catalog|Kept|Derived>DatabaseSchema`, run on its own); `:engine:core:check` verifies that migrating every snapshot gives the current schema. `user.db` is a single starting schema with no snapshots yet: its first change sets it up the same way. Steps: [docs/developer/database-migrations.md](docs/developer/database-migrations.md).
 
 ## Commands
 

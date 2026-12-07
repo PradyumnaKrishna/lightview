@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.ml
 
 import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.imageVector
 import `in`.onpy.lightview.engine.library.IssueKind
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.pipeline.Pipeline
@@ -19,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -45,8 +47,51 @@ class AnalysisTest {
 
             assertEquals(Pipeline.Slice.Done, h.analysis().slice { true })
 
-            assertTrue(h.keys().all { h.store.faces(it).size == 1 && h.store.imageVector(it) != null })
+            assertTrue(h.keys().all { h.store.faces(it).size == 1 && h.imageVector(it) != null })
             assertNull(h.analysis().pending())
+        }
+
+    private suspend fun searching(): PipelineHarness =
+        PipelineHarness().apply {
+            indexed(*photos)
+            models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+        }
+
+    private fun imagePass(plans: ModelCatalog = fakeCatalog()) =
+        plans.plan(Component.PhotoSearch, PeopleMode.Standard).passes.single() as Pass.Encode
+
+    @Test
+    fun `a stopped image pass goes on with the photos it hasn't encoded`() =
+        runTest {
+            val h = searching()
+            var asked = 0
+            h.analysis().slice { asked++ < 1 }
+            val runtime = FakeRuntime()
+
+            h.analysis(runtime).slice { true }
+
+            assertEquals(photos.size - 1, runtime.encoded)
+        }
+
+    @Test
+    fun `a new image set is read only once every photo has it`() =
+        runTest {
+            val h = searching()
+            h.analysis().slice { true }
+            val bumped = fakeCatalog(imageVersion = Analysis.IMAGE_VERSION + 1)
+            val even = FakeRuntime().apply { encodes = { FloatArray(768) { 0.5f } } }
+
+            fun evens() = h.keys().count { key -> h.imageVector(key)!!.let { v -> v.all { abs(it - v[0]) < 0.001f } } }
+            var asked = 0
+            h.analysis(even, plans = bumped).slice { asked++ < 1 }
+
+            assertEquals(imagePass().set, h.store.activeImageSet())
+            assertEquals(0, evens())
+
+            h.analysis(even, plans = bumped).slice { true }
+
+            assertEquals(imagePass(bumped).set, h.store.activeImageSet())
+            assertEquals(photos.size, evens())
         }
 
     @Test
@@ -138,7 +183,7 @@ class AnalysisTest {
 
             analysis.slice { true }
 
-            assertTrue(h.keys().all { h.store.imageVector(it) != null && h.store.faces(it).isEmpty() })
+            assertTrue(h.keys().all { h.imageVector(it) != null && h.store.faces(it).isEmpty() })
             assertNull(analysis.pending())
         }
 
@@ -188,7 +233,7 @@ class AnalysisTest {
             )
 
             assertEquals(emptyList(), h.store.faces(key))
-            assertNull(h.store.imageVector(key))
+            assertNull(h.imageVector(key))
         }
 
     @Test
@@ -237,7 +282,8 @@ class AnalysisTest {
         runTest {
             val h = PipelineHarness().apply { indexed(*photos) }
             h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
-            val crashing = h.pixelsOf("c.jpg")
+            val side = imagePass().encoder.image.width
+            val crashing = Pixels(8, 8, h.pixelsOf("c.jpg")).stretchedTo(side, side).rgb
             val runtime = FakeRuntime().apply { crashOn = { it.rgb.contentEquals(crashing) } }
 
             assertFailsWith<SimulatedModelCrash> { h.analysis(runtime).slice { true } }

@@ -48,7 +48,9 @@ sqldelight {
         create("DerivedDatabase") {
             packageName.set("in.onpy.lightview.engine.derived.db")
             srcDirs("src/main/sqldelight-derived")
-            verifyMigrations.set(false)
+            // A file at or below SquashedSchema.SQUASHED is replaced at open; later ones migrate.
+            schemaOutputDirectory.set(file("src/main/sqldelight-derived/databases"))
+            verifyMigrations.set(true)
             dialect(libs.sqldelight.dialect.sqlite324)
         }
     }

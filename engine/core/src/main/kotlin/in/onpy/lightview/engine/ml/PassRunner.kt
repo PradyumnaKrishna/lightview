@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.ml
 
 import java.io.File
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 internal sealed interface PassResult {
     data class Kept(val result: DerivedStore.Result) : PassResult
@@ -54,7 +53,7 @@ internal class PassPorts(private val runtime: ModelRuntime, private val files: M
 internal object PassRunner {
     fun decodeSide(pass: Pass): Int =
         when (pass) {
-            is Pass.Encode -> pass.encoder.contract.width
+            is Pass.Encode -> pass.encoder.image.width
             else -> WHOLE
         }
 
@@ -79,25 +78,25 @@ internal object PassRunner {
     private fun faces(pass: Pass.Find, ports: PassPorts, whole: Pixels, report: PassReport): PassResult {
         val detector = ports.detector(pass.finder).orElse { return failure(pass.finder, it) }
         val embedder = ports.embedder(pass.comparer).orElse { return failure(pass.comparer, it) }
-        val input = report.time(Step.Input) { whole.scaledTo(pass.finder.contract.width) }
+        val input = report.time(Step.Input) { whole.scaledTo(pass.finder.image.width) }
         val detection = report.time(Step.Detect) { detector.detect(input) }.orElse { return failure(pass.finder, it) }
         val found = detection.faces
 
         fun kept(faces: List<DerivedStore.Face>) =
             PassResult.Kept(DerivedStore.Result.Faces(faces, detection.best, pass.finder.key, pass.comparer.key))
         if (found.isEmpty()) return kept(emptyList())
-        val side = pass.comparer.contract.width
+        val side = pass.comparer.image.width
         val template = Faces.arcface(side)
         val points = found.map { Align.pointsIn(whole, it) }
         val chips = report.time(Step.Chips) { points.map { Align.chip(whole, it, template, side) } }
         val raw = report.time(Step.Embed) { embedder.embedAll(chips) }.orElse { return failure(pass.comparer, it) }
         val faces =
             found.indices.map { i ->
-                val (vector, norm) = unit(raw[i]) ?: return PassResult.PhotoFailed(NOT_FINITE)
+                val (vector, norm) = UnitVector.of(raw[i]) ?: return PassResult.PhotoFailed(NOT_FINITE)
                 val f = found[i]
                 val size = maxOf((f.right - f.left) * whole.width, (f.bottom - f.top) * whole.height).roundToInt()
                 val quality = FaceQuality.of(points[i], template, size, f.score, chips[i], norm)
-                stored(f, vector, quality) ?: return PassResult.PhotoFailed(NOT_FINITE)
+                stored(f, vector.values, quality) ?: return PassResult.PhotoFailed(NOT_FINITE)
             }
         return kept(faces)
     }
@@ -111,7 +110,7 @@ internal object PassRunner {
         report: PassReport,
     ): PassResult {
         val embedder = ports.embedder(pass.comparer).orElse { return failure(pass.comparer, it) }
-        val side = pass.comparer.contract.width
+        val side = pass.comparer.image.width
         val template = Faces.arcface(side)
         val aligned =
             points
@@ -127,28 +126,20 @@ internal object PassRunner {
         val raw = report.time(Step.Embed) { embedder.embedAll(chips) }.orElse { return failure(pass.comparer, it) }
         val vectors =
             aligned.keys.zip(raw).associate { (id, v) ->
-                val (vector, norm) = unit(v) ?: return PassResult.PhotoFailed(NOT_FINITE)
-                id to DerivedStore.Embedded(vector, norm)
+                val (vector, norm) = UnitVector.of(v) ?: return PassResult.PhotoFailed(NOT_FINITE)
+                id to DerivedStore.Embedded(vector.values, norm)
             }
         return PassResult.Kept(DerivedStore.Result.Vectors(pass.comparer.key, points, vectors))
     }
 
-    /** Null when the length isn't a positive number. */
-    private fun unit(raw: FloatArray): Pair<FloatArray, Float>? {
-        val norm = sqrt(raw.fold(0.0) { s, x -> s + x * x }).toFloat()
-        if (!(norm > 0f) || !norm.isFinite()) return null
-        val vector = FloatArray(raw.size) { raw[it] / norm }
-        return if (vector.all(Float::isFinite)) vector to norm else null
-    }
-
+    /** The whole photo squeezed to the encoder's square, as its quality was measured. */
     private fun image(pass: Pass.Encode, ports: PassPorts, image: Pixels, report: PassReport): PassResult {
         val encoder = ports.encoder(pass.encoder).orElse { return failure(pass.encoder, it) }
-        val vector = report.time(Step.Encode) { encoder.encode(image) }.orElse { return failure(pass.encoder, it) }
-        return if (vector.all(Float::isFinite)) {
-            PassResult.Kept(DerivedStore.Result.Image(vector))
-        } else {
-            PassResult.PhotoFailed(NOT_FINITE)
-        }
+        val contract = pass.encoder.image
+        val input = report.time(Step.Input) { image.stretchedTo(contract.width, contract.height) }
+        val raw = report.time(Step.Encode) { encoder.encode(input) }.orElse { return failure(pass.encoder, it) }
+        val (vector, _) = UnitVector.of(raw) ?: return PassResult.PhotoFailed(NOT_FINITE)
+        return PassResult.Kept(DerivedStore.Result.Image(vector, pass.set))
     }
 
     private fun failure(model: Model, f: Inferred.Failure): PassResult =

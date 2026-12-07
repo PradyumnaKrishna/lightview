@@ -74,5 +74,10 @@ sealed interface Pass {
         override val select: Select = Select.Every,
     ) : Pass {
         override val models get() = listOf(encoder)
+
+        val set: ImageSet get() = ImageSet(encoder.key, version)
     }
 }
+
+/** The vectors one encoder file makes under one pre-processing version: only one set is ever compared. */
+data class ImageSet(val encoder: ModelKey, val version: Long)

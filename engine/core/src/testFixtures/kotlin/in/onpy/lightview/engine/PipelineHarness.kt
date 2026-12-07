@@ -12,6 +12,7 @@ import `in`.onpy.lightview.engine.ml.Analysis
 import `in`.onpy.lightview.engine.ml.DerivedStore
 import `in`.onpy.lightview.engine.ml.FakePixelDecoder
 import `in`.onpy.lightview.engine.ml.FakeRuntime
+import `in`.onpy.lightview.engine.ml.Int8Vector
 import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.ModelPack
 import `in`.onpy.lightview.engine.ml.ModelRuntime
@@ -259,4 +260,14 @@ suspend fun readDetails(
         stop = report.stop,
         unreadable = report.unreadable,
     )
+}
+
+/** [contentKey]'s vector in the active image set. */
+fun PipelineHarness.imageVector(contentKey: String): FloatArray? {
+    val set = store.activeImageSet() ?: return null
+    return derived.derivedQueries
+        .imageVectorsOfSet(set.encoder.value, set.version)
+        .executeAsList()
+        .firstOrNull { it.content_key == contentKey }
+        ?.let { Int8Vector.decode(it.vector, it.scale.toFloat()) }
 }

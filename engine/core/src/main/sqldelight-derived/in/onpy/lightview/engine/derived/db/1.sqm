@@ -1,0 +1,23 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Image vectors record the set that made them. No build ran an image encoder before, so none
+-- were kept, and an image pass's row would claim a vector that isn't there.
+DROP TABLE image_vector;
+
+CREATE TABLE image_vector (
+    content_key TEXT NOT NULL,
+    encoder TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    vector BLOB NOT NULL,
+    scale REAL NOT NULL,
+    PRIMARY KEY (content_key, encoder, version)
+);
+
+CREATE INDEX image_vector_set ON image_vector(encoder, version);
+
+CREATE TABLE image_state (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
+    encoder TEXT NOT NULL,
+    version INTEGER NOT NULL
+);
+
+DELETE FROM analysis WHERE pass = 'image';

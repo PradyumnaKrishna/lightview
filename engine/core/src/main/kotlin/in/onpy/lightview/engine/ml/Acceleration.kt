@@ -3,13 +3,18 @@ package `in`.onpy.lightview.engine.ml
 
 import `in`.onpy.lightview.engine.work.Placement
 
-/** XNNPACK must never be given a detector: it was slower and aborted loading SCRFD on a test phone. */
+/** Whether a model opens on its [Model.accelerator]. */
 interface Acceleration {
     fun threading(model: Model): Threading = Threading.Default
 
-    fun opening(model: Model): Boolean
+    /** Asked once as [model] opens. */
+    fun accelerates(model: Model): Boolean
 
+    /** The accelerated session failed: [model] runs without it for the rest of the session, or for good. */
     fun refused(model: Model, why: String)
+
+    /** Wraps each call into an accelerator's native code, so a crash inside it is told from one elsewhere. */
+    fun <T> inAccelerator(model: Model, call: () -> T): T = call()
 
     fun closed(model: Model)
 }
