@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Runs every check the project relies on, in order, and stops at the first failure.
+# Runs the checks the project relies on and stops at the first failure.
 #
-#   tools/check.sh           everything that needs no emulator
-#   tools/check.sh --device  also the instrumented engine tests (needs ANDROID_SERIAL)
+#   tools/check.sh                      everything that needs no emulator, once a series is ready
+#   tools/check.sh --device             also the instrumented engine tests (needs ANDROID_SERIAL)
+#   tools/check.sh --changed [--since <rev>]
+#                                       only what the changes since <rev> (default HEAD~1, plus
+#                                       anything uncommitted) can break: no lint and no APK
 #
 # Flutter may hang inside a sandboxed shell; run this unsandboxed.
 set -euo pipefail
@@ -13,31 +16,174 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 export PATH="$HOME/development/flutter/bin:$PATH"
 
-device=false
-[[ "${1:-}" == "--device" ]] && device=true
+mode=all
+since=HEAD~1
+while (($#)); do
+  case "$1" in
+    --device) mode=device ;;
+    --changed) mode=changed ;;
+    --since) since="$2"; shift ;;
+    *) echo "unknown option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
 
 step() { printf '\n== %s\n' "$*"; }
 
-step "Kotlin: format, engine tests, migrations, lint"
-./gradlew -q spotlessCheck :engine:core:check :engine:ml:lintDebug :engine:android:lintDebug
+# A second Gradle build (app/android, for the APK and the host) must not sit beside the engine's.
+stop_daemons() {
+  ./gradlew -q --stop >/dev/null 2>&1 || true
+  (cd app/android && ./gradlew -q --stop >/dev/null 2>&1) || true
+}
 
-if $device; then
-  : "${ANDROID_SERIAL:?set ANDROID_SERIAL to the emulator, never a personal device}"
-  step "Instrumented engine tests on $ANDROID_SERIAL"
-  ./gradlew -q :engine:ml:connectedDebugAndroidTest :engine:android:connectedDebugAndroidTest
+if [[ $mode != changed ]]; then
+  trap stop_daemons EXIT
+
+  step "Kotlin: format, engine tests, migrations, lint"
+  nice -n 10 ./gradlew -q spotlessCheck :engine:core:check :engine:ml:lintDebug :engine:android:lintDebug
+
+  if [[ $mode == device ]]; then
+    : "${ANDROID_SERIAL:?set ANDROID_SERIAL to the emulator, never a personal device}"
+    step "Instrumented engine tests on $ANDROID_SERIAL"
+    ./gradlew -q :engine:ml:connectedDebugAndroidTest :engine:android:connectedDebugAndroidTest
+  fi
+
+  step "Shell scripts"
+  shellcheck -x tools/*.sh tools/*/*.sh
+
+  step "Flutter: format, analysis, tests, debug build"
+  stop_daemons
+  (
+    cd app
+    flutter pub get  # also generates lib/l10n's AppLocalizations from the ARB
+    dart format --output=none --set-exit-if-changed lib test
+    flutter analyze
+    nice -n 10 flutter test --concurrency=2
+    nice -n 10 flutter build apk --debug
+  )
+
+  step "All checks passed"
+  exit 0
 fi
 
-step "Shell scripts"
-shellcheck -x tools/*/*.sh
+# --changed: committed since $since, staged, unstaged and untracked.
+changed=()
+while IFS= read -r file; do
+  [[ -e $file ]] && changed+=("$file")
+done < <({ git diff --name-only "$since"; git ls-files --others --exclude-standard; } | sort -u)
+if ((${#changed[@]} == 0)); then
+  echo "Nothing changed since $since."
+  exit 0
+fi
+printf 'Checking %d changed files since %s.\n' "${#changed[@]}" "$since"
 
-step "Flutter: format, analysis, tests, debug build"
-(
-  cd app
-  flutter pub get  # also generates lib/l10n's AppLocalizations from the ARB
-  dart format --output=none --set-exit-if-changed lib test
-  flutter analyze
-  flutter test
-  flutter build apk --debug
-)
+core=engine/core/src
+pkg_root=kotlin/in/onpy/lightview/engine
+tasks=()
+packages=()
+kotlin=false core_main=false all_core_tests=false host=false
+dart=()
+dart_tests=()
+shells=()
+for file in "${changed[@]}"; do
+  case "$file" in
+    *.kt | *.kts) kotlin=true ;;
+  esac
+  case "$file" in
+    "$core"/main/* | "$core"/test/* | "$core"/testFixtures/*)
+      [[ $file == "$core"/main/* ]] && core_main=true
+      [[ $file == "$core"/testFixtures/* ]] && all_core_tests=true
+      # engine/core/src/<set>/kotlin/in/onpy/lightview/engine/<package>/…: that package's tests.
+      rest="${file#"$core"/*/"$pkg_root"/}"
+      if [[ $rest != "$file" && $rest == */* ]]; then
+        packages+=("${rest%%/*}")
+      fi
+      # The catalog's tests run its queries.
+      [[ $file == "$core"/main/sqldelight* ]] && packages+=(catalog)
+      case "$file" in
+        "$core"/main/sqldelight/*) tasks+=(:engine:core:verifyMainCatalogDatabaseMigration) ;;
+        "$core"/main/sqldelight-kept/*) tasks+=(:engine:core:verifyMainKeptDatabaseMigration) ;;
+        "$core"/main/sqldelight-derived/*) tasks+=(:engine:core:verifyMainDerivedDatabaseMigration) ;;
+      esac
+      ;;
+    engine/core/*) all_core_tests=true ;;
+    engine/ml/*) tasks+=(:engine:ml:testDebugUnitTest) ;;
+    engine/android/*) tasks+=(:engine:android:compileDebugKotlin) ;;
+    app/pigeons/* | app/android/*) host=true ;;
+    app/lib/*.dart | app/test/*.dart) dart+=("${file#app/}") ;;
+    app/lib/l10n/*.arb | app/pubspec.*) dart+=(lib/main.dart) ;;
+    tools/*.sh) shells+=("$file") ;;
+  esac
+done
 
-step "All checks passed"
+if $core_main; then
+  # Other packages, the Android engine and the host compile against the core.
+  tasks+=(:engine:core:compileTestKotlin :engine:ml:compileDebugKotlin :engine:android:compileDebugKotlin)
+  host=true
+fi
+if $all_core_tests; then
+  tasks+=(:engine:core:test)
+elif ((${#packages[@]})); then
+  # The architecture tests are cheap and guard the read-only rule.
+  tests=(--tests 'in.onpy.lightview.engine.*ArchitectureTest')
+  for p in $(printf '%s\n' "${packages[@]}" | sort -u); do
+    tests+=(--tests "in.onpy.lightview.engine.$p.*")
+  done
+  tasks+=(:engine:core:test "${tests[@]}")
+fi
+
+if $kotlin || ((${#tasks[@]})); then
+  step "Kotlin: format, compile and the tests of what changed"
+  # bash 3.2, macOS's own, calls an empty array unbound.
+  nice -n 10 ./gradlew -q spotlessCheck ${tasks[@]+"${tasks[@]}"}
+fi
+
+if $host; then
+  step "Android host: compile (no APK)"
+  stop_daemons
+  (cd app/android && nice -n 10 ./gradlew -q :app:compileDebugKotlin)
+  stop_daemons
+fi
+
+if ((${#shells[@]})); then
+  step "Shell scripts"
+  shellcheck -x "${shells[@]}"
+fi
+
+if ((${#dart[@]})) || $host; then
+  step "Flutter: format, analysis, the tests of what changed"
+  (
+    cd app
+    flutter pub get >/dev/null
+    formatted=()
+    for f in ${dart[@]+"${dart[@]}"}; do
+      [[ $f == *.dart && $f != lib/l10n/* ]] && formatted+=("$f")
+    done
+    ((${#formatted[@]})) && dart format --output=none --set-exit-if-changed "${formatted[@]}"
+    flutter analyze
+    # A changed test, and every test that imports a changed file or covers its screen.
+    for f in ${dart[@]+"${dart[@]}"}; do
+      case "$f" in
+        test/*_test.dart) dart_tests+=("$f") ;;
+        lib/*)
+          while IFS= read -r t; do dart_tests+=("$t"); done \
+            < <(grep -l "package:light_view/${f#lib/}'" test/*_test.dart || true)
+          if [[ $f == lib/presentation/*/* ]]; then
+            area="${f#lib/presentation/}"
+            area="${area%%/*}"
+            [[ -e test/${area}_test.dart ]] && dart_tests+=("test/${area}_test.dart")
+          fi
+          ;;
+      esac
+    done
+    if ((${#dart_tests[@]})); then
+      unique=()
+      while IFS= read -r t; do unique+=("$t"); done < <(printf '%s\n' "${dart_tests[@]}" | sort -u)
+      nice -n 10 flutter test --concurrency=2 "${unique[@]}"
+    else
+      echo "No Dart test covers these files directly; the full check runs them all."
+    fi
+  )
+fi
+
+step "Changed checks passed (the full tools/check.sh runs once the series is ready)"

@@ -43,7 +43,8 @@ See [docs/developer/setup.md](docs/developer/setup.md) for the prerequisites and
 
 ```
 ./gradlew spotlessApply      # format Kotlin
-tools/check.sh               # every check that needs no device
+tools/check.sh --changed     # what your last commit can break: after each commit
+tools/check.sh               # every check that needs no device: before handing changes over
 ```
 
 Tests that compare metadata extraction with ExifTool need the fixtures: run `tools/fixtures/build.sh` once. If you change how metadata is extracted or interpreted, bump `TagReader.EXTRACTOR_VERSION` or `MediaRules.RULES_VERSION` so existing catalogs re-derive. Neither causes downloads.

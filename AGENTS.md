@@ -58,14 +58,15 @@ Open every database through `CatalogSchema`, `KeptSchema`, `UserSchema` or `Deri
 ## Commands
 
 ```
-tools/check.sh                                            # every check that needs no device; run before calling work done
+tools/check.sh --changed                                  # what the last commit (or --since <rev>) can break; after each commit
+tools/check.sh                                            # every check that needs no device; once a series is ready
 ANDROID_SERIAL=emulator-5554 tools/check.sh --device      # also the instrumented engine tests, on an emulator
 ./gradlew :engine:core:test                               # fast; GroundTruthTest needs the fixtures
 ./gradlew spotlessApply                                   # format Kotlin
 tools/fixtures/build.sh                                   # public samples, generated fixtures and ExifTool ground truth
 ```
 
-There is no CI: run `tools/check.sh` before calling work done, and report failures with their output.
+There is no CI: run `tools/check.sh --changed` after each commit and the full `tools/check.sh` once before a series is handed over, and report failures with their output. The changed run skips lint, the APK and tests of untouched packages; the full run catches what it misses.
 
 - Flutter is expected on the `PATH`. Inside a sandboxed shell, `flutter` and `dart` may hang; run them unsandboxed.
 - Run automated device tests on an emulator, never on a personal phone.
@@ -73,7 +74,7 @@ There is no CI: run `tools/check.sh` before calling work done, and report failur
 ## Git
 
 - Keep history linear: no merge commits.
-- One focused commit per fix or improvement, passing `tools/check.sh`. Subject: one short, lowercase, imperative line; body: why.
+- One focused commit per fix or improvement, passing `tools/check.sh --changed`; the series passing the full `tools/check.sh`. Subject: one short, lowercase, imperative line; body: why.
 - Version bumps are their own commits (`bump version to 0.6.8+45`).
 - Never commit `.cache/`, build output, `local.properties`, keys or generated localisation files.
 - No AI attribution in commits or pull requests.

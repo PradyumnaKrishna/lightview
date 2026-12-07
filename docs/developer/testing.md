@@ -4,11 +4,13 @@ This guide shows you how to run the checks, build the test data, and run the dev
 
 ## Run the checks
 
-There is no CI. Run `tools/check.sh` before you call a change done. It stops at the first failure and runs:
+There is no CI. Run `tools/check.sh` before you hand changes over. It stops at the first failure and runs:
 
 1. `./gradlew spotlessCheck :engine:core:check :engine:ml:lintDebug :engine:android:lintDebug`: Kotlin formatting, the engine's JVM tests, the database migration checks and Android lint.
-2. `shellcheck -x tools/*/*.sh`.
-3. In `app/`: `flutter pub get`, `dart format`, `flutter analyze`, `flutter test` and `flutter build apk --debug`.
+2. `shellcheck -x tools/*.sh tools/*/*.sh`.
+3. In `app/`: `flutter pub get`, `dart format`, `flutter analyze`, `flutter test` and `flutter build apk --debug`, after the engine's Gradle daemon stops, so the two builds are never in memory together.
+
+After each commit, `tools/check.sh --changed` checks only what the commit (or everything since `--since <rev>`, plus anything uncommitted) can break: formatting, the tests of the engine packages touched, the migrations of a changed database, compiling the Android engine and host, the Dart tests that import a changed file or cover its screen, and shellcheck on changed scripts. It skips lint and the APK.
 
 While you work, the narrower commands are quicker:
 
