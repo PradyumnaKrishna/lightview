@@ -30,7 +30,7 @@ All packages live under `in.onpy.lightview.engine`.
 
 **`preview`** makes masters (one large preview per item, kept) and thumbnails (rebuilt from masters). `PreviewProcessor` keeps a master's file and `kept.db` row before the catalog records it, and claims each original while fetching so the worker and the viewer never download it twice. `LargePreview` and `EmbeddedPreview` find previews inside RAW and JPEG files so only a byte range is read.
 
-**`places`**: `Places` is the GeoNames table in 1° cells, loaded only for a naming pass; `PlaceProcessor` names places and reads no files.
+**`places`**: `Places` is the GeoNames table in 1° cells, loaded only for a naming pass; `PlaceProcessor` names each photo after its nearest place, records the cities whose area or nearby ring holds it (a city's area grows with its population, so a photo named after a suburb is inside its city) and the country, region and district codes a search matches exactly, and reads no files.
 
 ### Stores
 

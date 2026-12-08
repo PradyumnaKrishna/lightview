@@ -5,8 +5,49 @@ CREATE TABLE asset_place (
     places_version INTEGER NOT NULL,
     city TEXT,                 -- null: no populated place within reach (at sea, say)
     region TEXT,
-    country TEXT
+    country TEXT,
+    place_id TEXT,             -- the place row of the nearest place, which the photo is named after
+    country_code TEXT,
+    admin1 TEXT,
+    admin2 TEXT
 );
+
+-- Every place a photo is named after or lies in or near, and their districts, regions and
+-- countries, so a search can name any of them. IDs: GeoNames' for places, 'IN', 'IN.19' and
+-- 'IN.19.572' for a country, region and district.
+CREATE TABLE place (
+    id TEXT NOT NULL PRIMARY KEY,
+    level TEXT NOT NULL,       -- country | region | district | city | locality
+    name TEXT NOT NULL,
+    other_names TEXT,          -- '|'-separated
+    population INTEGER NOT NULL, -- 0 for a district, region or country
+    country_code TEXT,
+    admin1 TEXT,
+    admin2 TEXT
+);
+
+-- The cities a photo lies inside (inside = 1), every one, and near, at most Places.AREAS_PER_PHOTO;
+-- a city is a place with an area (Place.areaKm).
+CREATE TABLE asset_area (
+    asset_id TEXT NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    place_id TEXT NOT NULL,
+    inside INTEGER NOT NULL,         -- 1: inside the city's area; 0: in its nearby ring
+    km REAL NOT NULL,
+    PRIMARY KEY (asset_id, place_id)
+);
+
+CREATE INDEX asset_area_place ON asset_area(place_id, inside, km);
+
+-- Every place a photo counts for, once: the place it is named after, the cities whose area or ring
+-- holds it, and its district, region and country.
+CREATE VIEW photo_place AS
+SELECT asset_id, place_id FROM asset_place pl
+WHERE place_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM asset_area aa WHERE aa.asset_id = pl.asset_id AND aa.place_id = pl.place_id)
+UNION ALL SELECT asset_id, place_id FROM asset_area
+UNION ALL SELECT asset_id, country_code FROM asset_place WHERE country_code IS NOT NULL
+UNION ALL SELECT asset_id, country_code || '.' || admin1 FROM asset_place WHERE admin1 IS NOT NULL
+UNION ALL SELECT asset_id, country_code || '.' || admin1 || '.' || admin2 FROM asset_place WHERE admin2 IS NOT NULL;
 
 pendingPlaces:
 SELECT m.asset_id, m.latitude, m.longitude
@@ -19,5 +60,20 @@ LIMIT :limit;
 putPlace:
 INSERT OR REPLACE INTO asset_place VALUES ?;
 
-removeStale:
+putPlaceRow:
+INSERT OR REPLACE INTO place VALUES ?;
+
+clearAreas:
+DELETE FROM asset_area WHERE asset_id = ?;
+
+putArea:
+INSERT OR REPLACE INTO asset_area VALUES ?;
+
+removeStale {
 DELETE FROM asset_place WHERE asset_id IN (SELECT asset_id FROM asset_metadata WHERE latitude IS NULL);
+DELETE FROM asset_area WHERE asset_id IN (SELECT asset_id FROM asset_metadata WHERE latitude IS NULL);
+}
+
+-- Places no photo is named after, in or near any more.
+pruneUnused:
+DELETE FROM place WHERE id NOT IN (SELECT place_id FROM photo_place);

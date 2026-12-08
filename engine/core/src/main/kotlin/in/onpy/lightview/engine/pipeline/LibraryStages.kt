@@ -16,6 +16,7 @@ import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.scan.FeedReport
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.search.SearchDocs
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.store.KeptStore
@@ -259,6 +260,8 @@ class LibraryStages(
                 localDue = false
                 maintenance.deleteLongGone()
                 PlaceProcessor(database, loadPlaces = ::places).process(keepGoing)
+                // After details and places, so the first search after indexing has its words ready.
+                SearchDocs(database).refresh()
                 if (!keepGoing()) {
                     // Places may be left; thumbnails left are counted.
                     localDue = true

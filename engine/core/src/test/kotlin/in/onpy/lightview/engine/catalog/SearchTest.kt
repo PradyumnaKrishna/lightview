@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.places.PlaceProcessor
+import `in`.onpy.lightview.engine.places.placeLine
 import `in`.onpy.lightview.engine.places.placesTable
 import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
@@ -64,7 +65,7 @@ class SearchTest {
             Scanner(catalog.db).scan(catalog.sourceId, source)
             readDetails(catalog, source, user = choices)
             catalog.driver.execute(null, "UPDATE asset_metadata SET latitude = 15.544, longitude = 73.755", 0)
-            PlaceProcessor(catalog.db, { placesTable("15.4909\t73.8278\tPanaji\tGoa\tIndia\tAsia/Kolkata") }).process()
+            PlaceProcessor(catalog.db, { placesTable(placeLine(1, "Panaji", 15.4909, 73.8278)) }).process()
             val album = choices.createAlbum(AlbumName.parse("Birthday")!!)
             choices.addToAlbum(album, setOf(fingerprintOf("party.jpg")))
             choices.mark(setOf(fingerprintOf("secret.jpg")), Mark.Hidden, on = true)

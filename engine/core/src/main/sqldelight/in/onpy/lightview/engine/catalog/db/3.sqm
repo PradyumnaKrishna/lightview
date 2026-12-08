@@ -1,0 +1,41 @@
+-- Places top down: codes for countries, regions and districts, and the cities a photo lies in
+-- or near. A new Places.VERSION names every photo again from its kept position.
+ALTER TABLE asset_place ADD COLUMN place_id TEXT;
+ALTER TABLE asset_place ADD COLUMN country_code TEXT;
+ALTER TABLE asset_place ADD COLUMN admin1 TEXT;
+ALTER TABLE asset_place ADD COLUMN admin2 TEXT;
+
+CREATE TABLE place (
+    id TEXT NOT NULL PRIMARY KEY,
+    level TEXT NOT NULL,
+    name TEXT NOT NULL,
+    other_names TEXT,
+    population INTEGER NOT NULL,
+    country_code TEXT,
+    admin1 TEXT,
+    admin2 TEXT
+);
+
+CREATE TABLE asset_area (
+    asset_id TEXT NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    place_id TEXT NOT NULL,
+    inside INTEGER NOT NULL,
+    km REAL NOT NULL,
+    PRIMARY KEY (asset_id, place_id)
+);
+
+CREATE INDEX asset_area_place ON asset_area(place_id, inside, km);
+
+DROP VIEW search_item;
+
+CREATE VIEW search_item AS
+SELECT b.*, pl.city, pl.region, pl.country, pl.place_id, pl.country_code, pl.admin1, pl.admin2,
+       lower(b.name || ' ' || b.parent_path || ' ' || coalesce(b.make, '') || ' ' || coalesce(b.model, '') || ' ' ||
+             coalesce(b.lens, '') || ' ' || coalesce(b.description, '') || ' ' || coalesce(pl.city, '') || ' ' ||
+             coalesce(pl.region, '') || ' ' || coalesce(pl.country, '') || ' ' ||
+             coalesce((SELECT group_concat(p.name, ' ') FROM asset_area aa JOIN place p ON p.id = aa.place_id
+                       WHERE aa.asset_id = b.id AND aa.inside = 1), '') || ' ' ||
+             coalesce((SELECT group_concat(al.name, ' ') FROM user_album_item ai JOIN user_album al ON al.id = ai.album_id
+                       WHERE ai.fingerprint = b.fingerprint), '')) AS search_text
+FROM browse_item b
+LEFT JOIN asset_place pl ON pl.asset_id = b.id;

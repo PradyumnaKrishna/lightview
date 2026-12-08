@@ -1,0 +1,140 @@
+-- Search matches words through an FTS4 index of one document per item, written from the next
+-- search or indexing pass on, and reads lean views of the photos it shows and the few it leaves out.
+-- One document per item: the words a search matches, as Text.kt's docText gives them. A stable
+-- docid, as asset's key is text and its rowid may change on VACUUM.
+CREATE TABLE search_doc (
+    docid INTEGER PRIMARY KEY,
+    asset_id TEXT NOT NULL UNIQUE,
+    text TEXT NOT NULL
+);
+
+-- FTS4, not FTS5: Android's SQLite has no FTS5. External content, so the words are kept once;
+-- SearchDocs.refresh, their one writer, keeps the index in step.
+CREATE VIRTUAL TABLE search_fts USING fts4(content="search_doc", text, tokenize=unicode61 "remove_diacritics=2");
+
+-- Items whose document is out of date. Writers only mark them, as one pass writes an item's
+-- metadata, place and areas apart; SearchDocs.refresh writes the documents in one batch.
+CREATE TABLE search_dirty (
+    asset_id TEXT NOT NULL PRIMARY KEY
+);
+
+CREATE TRIGGER search_dirty_asset_ai AFTER INSERT ON asset BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (new.id);
+END;
+
+CREATE TRIGGER search_dirty_asset_au AFTER UPDATE OF source_object_id ON asset BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (new.id);
+END;
+
+CREATE TRIGGER search_dirty_asset_ad AFTER DELETE ON asset BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (old.id);
+END;
+
+CREATE TRIGGER search_dirty_object_au AFTER UPDATE OF name, parent_path ON source_object BEGIN
+    INSERT OR IGNORE INTO search_dirty SELECT id FROM asset WHERE source_object_id = new.id;
+END;
+
+CREATE TRIGGER search_dirty_metadata_ai AFTER INSERT ON asset_metadata BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (new.asset_id);
+END;
+
+CREATE TRIGGER search_dirty_metadata_au AFTER UPDATE OF make, model, lens, description ON asset_metadata BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (new.asset_id);
+END;
+
+CREATE TRIGGER search_dirty_place_ai AFTER INSERT ON asset_place BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (new.asset_id);
+END;
+
+CREATE TRIGGER search_dirty_place_au AFTER UPDATE ON asset_place BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (new.asset_id);
+END;
+
+CREATE TRIGGER search_dirty_place_ad AFTER DELETE ON asset_place BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (old.asset_id);
+END;
+
+CREATE TRIGGER search_dirty_area_ai AFTER INSERT ON asset_area BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (new.asset_id);
+END;
+
+CREATE TRIGGER search_dirty_area_ad AFTER DELETE ON asset_area BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (old.asset_id);
+END;
+
+-- Albums hold fingerprints, so an item's albums change with its fingerprint too.
+CREATE TRIGGER search_dirty_state_ai AFTER INSERT ON processing_state BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (new.asset_id);
+END;
+
+CREATE TRIGGER search_dirty_state_au AFTER UPDATE OF fingerprint ON processing_state BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (new.asset_id);
+END;
+
+CREATE TRIGGER search_dirty_album_item_ai AFTER INSERT ON user_album_item BEGIN
+    INSERT OR IGNORE INTO search_dirty SELECT asset_id FROM processing_state WHERE fingerprint = new.fingerprint;
+END;
+
+CREATE TRIGGER search_dirty_album_item_ad AFTER DELETE ON user_album_item BEGIN
+    INSERT OR IGNORE INTO search_dirty SELECT asset_id FROM processing_state WHERE fingerprint = old.fingerprint;
+END;
+
+CREATE TRIGGER search_dirty_album_ai AFTER INSERT ON user_album BEGIN
+    INSERT OR IGNORE INTO search_dirty SELECT ps.asset_id FROM user_album_item ai
+    JOIN processing_state ps ON ps.fingerprint = ai.fingerprint WHERE ai.album_id = new.id;
+END;
+
+CREATE TRIGGER search_dirty_album_au AFTER UPDATE OF name ON user_album BEGIN
+    INSERT OR IGNORE INTO search_dirty SELECT ps.asset_id FROM user_album_item ai
+    JOIN processing_state ps ON ps.fingerprint = ai.fingerprint WHERE ai.album_id = new.id;
+END;
+
+CREATE TRIGGER search_dirty_album_ad AFTER DELETE ON user_album BEGIN
+    INSERT OR IGNORE INTO search_dirty SELECT ps.asset_id FROM user_album_item ai
+    JOIN processing_state ps ON ps.fingerprint = ai.fingerprint WHERE ai.album_id = old.id;
+END;
+
+DROP VIEW search_item;
+DROP VIEW skipped_object;
+
+CREATE VIEW skipped_object AS
+SELECT so.id FROM skipped_folder f
+CROSS JOIN source_object so ON so.source_id = f.source_id AND so.parent_path = f.path
+UNION
+SELECT so.id FROM excluded_dir e
+CROSS JOIN source_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
+CROSS JOIN source_object so ON so.source_id = d.source_id AND so.parent_path = d.path;
+
+CREATE VIEW unshown_asset AS
+SELECT a.id FROM source_object so JOIN asset a ON a.source_object_id = so.id WHERE so.missing_since IS NOT NULL
+UNION ALL SELECT a.id FROM asset a WHERE a.source_object_id IN (SELECT id FROM skipped_object)
+UNION ALL SELECT vm.asset_id FROM asset_metadata vm CROSS JOIN asset va ON va.id = vm.asset_id
+  WHERE vm.live_photo_id IS NOT NULL AND va.kind = 'video' AND EXISTS (
+    SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
+    WHERE still.live_photo_id = vm.live_photo_id AND sa.kind = 'image'
+  )
+UNION ALL SELECT ps.asset_id FROM user_mark um JOIN processing_state ps ON ps.fingerprint = um.fingerprint
+  WHERE um.kind = 'hidden';
+
+CREATE VIEW shown_asset AS
+SELECT a.id, a.kind, a.local_date_time, so.name, so.parent_path, ac.content_key, ps.fingerprint,
+       m.width, m.height, m.make, m.model, m.latitude, m.motion_video_length, m.live_photo_id
+FROM asset a
+JOIN asset_content ac ON ac.asset_id = a.id
+JOIN source_object so ON so.id = a.source_object_id
+LEFT JOIN asset_metadata m ON m.asset_id = a.id
+LEFT JOIN processing_state ps ON ps.asset_id = a.id
+WHERE a.id NOT IN (SELECT id FROM unshown_asset);
+
+CREATE VIEW photo_place AS
+SELECT asset_id, place_id FROM asset_place pl
+WHERE place_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM asset_area aa WHERE aa.asset_id = pl.asset_id AND aa.place_id = pl.place_id)
+UNION ALL SELECT asset_id, place_id FROM asset_area
+UNION ALL SELECT asset_id, country_code FROM asset_place WHERE country_code IS NOT NULL
+UNION ALL SELECT asset_id, country_code || '.' || admin1 FROM asset_place WHERE admin1 IS NOT NULL
+UNION ALL SELECT asset_id, country_code || '.' || admin1 || '.' || admin2 FROM asset_place WHERE admin2 IS NOT NULL;
+
+CREATE INDEX source_object_missing ON source_object(missing_since) WHERE missing_since IS NOT NULL;
+
+INSERT INTO search_dirty SELECT id FROM asset;

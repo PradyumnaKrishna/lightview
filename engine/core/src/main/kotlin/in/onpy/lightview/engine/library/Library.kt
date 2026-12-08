@@ -7,7 +7,6 @@ import `in`.onpy.lightview.engine.catalog.db.AlbumCovers
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Days
-import `in`.onpy.lightview.engine.catalog.db.Search_item
 import `in`.onpy.lightview.engine.catalog.db.VisibleFaces
 import `in`.onpy.lightview.engine.catalog.db.VisibleFacesOf
 import `in`.onpy.lightview.engine.metadata.UnreadableCause
@@ -30,6 +29,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import `in`.onpy.lightview.engine.catalog.db.Search as SearchRow
 
 /**
  * Times are wall-clock capture times, so a photo taken at 23:30 in Paris is in that evening's
@@ -320,7 +320,7 @@ class Library(
         offset: Long,
         limit: Long,
         window: Pair<LocalDate, LocalDate>? = null,
-    ): List<Search_item> {
+    ): List<SearchRow> {
         val words = query.words
         val first = words.firstOrNull()?.let { "%${escapeLike(it)}%" } ?: "%"
         // SQL matches the first word, so with one word or none it pages too; later words
@@ -501,7 +501,7 @@ class Library(
             fingerprint,
         )
 
-    private fun Search_item.toItem() =
+    private fun SearchRow.toItem() =
         item(
             id,
             kind,

@@ -22,6 +22,9 @@ CREATE INDEX source_object_last_seen ON source_object(source_id, last_seen_scan)
 
 CREATE INDEX source_object_folder ON source_object(source_id, parent_path);
 
+-- Few files are missing; search leaves them out of every count (unshown_asset).
+CREATE INDEX source_object_missing ON source_object(missing_since) WHERE missing_since IS NOT NULL;
+
 knownForSource:
 SELECT id, locator, name, parent_path, size, modified_at, missing_since FROM source_object WHERE source_id = ?;
 

@@ -1,7 +1,7 @@
 name: light_view
 description: "Private gallery for an rclone-crypt Google Drive library"
 publish_to: 'none'
-version: 0.6.9+46
+version: 0.6.10+47
 
 environment:
   sdk: ^3.13.7

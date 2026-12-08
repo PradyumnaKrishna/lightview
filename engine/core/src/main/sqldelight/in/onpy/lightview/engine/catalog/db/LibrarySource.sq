@@ -36,14 +36,15 @@ CREATE TABLE excluded_dir (
     PRIMARY KEY (source_id, dir_id)
 );
 
--- Driven from skipped_folder and excluded_dir, so it costs nothing while none is.
+-- Driven from skipped_folder and excluded_dir, so it costs nothing while none is: CROSS JOIN keeps
+-- that order, which SQLite would otherwise turn into a scan of every file.
 CREATE VIEW skipped_object AS
 SELECT so.id FROM skipped_folder f
-JOIN source_object so ON so.source_id = f.source_id AND so.parent_path = f.path
+CROSS JOIN source_object so ON so.source_id = f.source_id AND so.parent_path = f.path
 UNION
 SELECT so.id FROM excluded_dir e
-JOIN source_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
-JOIN source_object so ON so.source_id = d.source_id AND so.parent_path = d.path;
+CROSS JOIN source_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
+CROSS JOIN source_object so ON so.source_id = d.source_id AND so.parent_path = d.path;
 
 byRoot:
 SELECT id FROM library_source WHERE kind = ? AND root = ?;
