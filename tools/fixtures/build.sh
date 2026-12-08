@@ -12,8 +12,9 @@
 #   .cache/fixtures/public/       pinned public samples
 #   .cache/fixtures/generated/    generated edge cases
 #   .cache/fixtures/ground-truth.json
+#   .cache/fixtures/models/       SigLIP 2's tokenizer, pinned (Apache 2.0)
 #
-# Requires: git, jq, ffmpeg, exiftool, cwebp (Homebrew: webp).
+# Requires: git, jq, ffmpeg, exiftool, cwebp (Homebrew: webp), curl, shasum.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -23,7 +24,7 @@ GEN="$OUT/generated"
 LARGE=false
 [[ "${1:-}" == "--large" ]] && LARGE=true
 
-for tool in git jq ffmpeg exiftool cwebp; do
+for tool in git jq ffmpeg exiftool cwebp curl shasum; do
   command -v "$tool" >/dev/null || { echo "missing tool: $tool" >&2; exit 1; }
 done
 mkdir -p "$PUB" "$GEN"
@@ -190,6 +191,18 @@ XMP
   fi
 }
 
+# The file Photo search downloads, pinned as ModelCatalog pins it, for SentencePieceTest.
+fetch_tokenizer() {
+  local out="$OUT/models/siglip2-tokenizer.model"
+  local sha=61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2
+  if [[ -f "$out" ]] && shasum -a 256 "$out" | grep -q "^$sha "; then return; fi
+  mkdir -p "$OUT/models"
+  curl -fsSL -o "$out.part" \
+    https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/tokenizer.model
+  shasum -a 256 "$out.part" | grep -q "^$sha " || { echo "tokenizer.model: hash mismatch" >&2; rm -f "$out.part"; exit 1; }
+  mv "$out.part" "$out"
+}
+
 ground_truth() {
   # Same options Immich passes for videos (-ee) plus numeric values for comparison.
   # -api geolocation adds the nearest town's time zone, an independent check of ours.
@@ -199,5 +212,6 @@ ground_truth() {
 
 fetch_public
 generate
+fetch_tokenizer
 ground_truth
 echo "fixtures: $(find "$PUB" "$GEN" -type f | wc -l | tr -d ' ') files, $(du -sh "$OUT" | cut -f1)"

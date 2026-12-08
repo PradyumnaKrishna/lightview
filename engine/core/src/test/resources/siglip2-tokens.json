@@ -1,0 +1,26 @@
+{
+ "tokenizer": "google/siglip2-base-patch16-224@75de2d55",
+ "length": 64,
+ "cases": [
+  {"query": "a dog playing on the beach", "ids": [235250, 5929, 6155, 611, 573, 8318, 1]},
+  {"query": "two people riding bicycles", "ids": [9721, 1461, 19930, 90602, 1]},
+  {"query": "ein hund spielt am strand", "ids": [27477, 52096, 84392, 1144, 40672, 1]},
+  {"query": "größe, straße und ärger über öl", "ids": [125773, 235269, 4091, 7156, 930, 7121, 1197, 5149, 67104, 1]},
+  {"query": "समुद्र तट पर खेलता हुआ कुत्ता", "ids": [235533, 84372, 91294, 10321, 235935, 14480, 149307, 9043, 96491, 40793, 185523, 1]},
+  {"query": "un perro jugando en la playa al atardecer", "ids": [549, 40472, 93268, 659, 683, 33729, 717, 152295, 1]},
+  {"query": "日本語のテキストと中文", "ids": [62938, 235372, 141972, 235410, 50039, 1]},
+  {"query": "birthday cake 2024, 3.14159 and 1,000,000", "ids": [52995, 11514, 235248, 235284, 235276, 235284, 235310, 235269, 235248, 235304, 235265, 235274, 235310, 235274, 235308, 235315, 578, 235248, 235274, 235269, 235276, 235276, 235276, 235269, 235276, 235276, 235276, 1]},
+  {"query": "hello, world! (what?) — “quotes” & co. #tag @name", "ids": [17534, 235269, 2134, 235341, 591, 5049, 11570, 2062, 1080, 52088, 235369, 724, 910, 235265, 1700, 3123, 1118, 1067, 1]},
+  {"query": "emoji 🐶🏖️ 😀👍🏽 🇮🇳", "ids": [62400, 235248, 241878, 245915, 235969, 79937, 237019, 239518, 235248, 242372, 242590, 1]},
+  {"query": "a  b   c    d", "ids": [235250, 139, 235268, 140, 235260, 141, 235258, 1]},
+  {"query": "  leading and trailing  ", "ids": [139, 26650, 578, 60732, 139, 1]},
+  {"query": "", "ids": [1]},
+  {"query": "   ", "ids": [140, 1]},
+  {"query": "tab\there\nnew line\n\n", "ids": [1189, 226, 1828, 108, 1404, 2017, 109, 1]},
+  {"query": "<eos> <pad> <mask> <start_of_turn> <bos>", "ids": [1, 235248, 0, 235248, 4, 235248, 106, 235248, 2, 1]},
+  {"query": "aaaa aaaaa zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "ids": [29066, 476, 29066, 868, 103692, 103692, 103692, 103692, 103692, 103692, 103692, 103692, 103692, 2784, 70958, 1]},
+  {"query": "i̇stanbul σας ǆ ⅻ ﬁ", "ids": [235252, 241780, 38980, 75971, 235248, 253391, 235248, 443, 350, 404, 59561, 1]},
+  {"query": "a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of a photo of ", "ids": [235250, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 476, 2686, 576, 1]},
+  {"query": "word0 word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60 word61 word62 word63 word64 word65 word66 word67 word68 word69", "ids": [1928, 235276, 2204, 235274, 2204, 235284, 2204, 235304, 2204, 235310, 2204, 235308, 2204, 235318, 2204, 235324, 2204, 235321, 2204, 235315, 2204, 235274, 235276, 2204, 235274, 235274, 2204, 235274, 235284, 2204, 235274, 235304, 2204, 235274, 235310, 2204, 235274, 235308, 2204, 235274, 235318, 2204, 235274, 235324, 2204, 235274, 235321, 2204, 235274, 235315, 2204, 235284, 235276, 2204, 235284, 235274, 2204, 235284, 235284, 2204, 235284, 235304, 2204, 1]}
+ ]
+}
