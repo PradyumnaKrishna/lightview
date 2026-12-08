@@ -24,6 +24,19 @@ class Selection extends Notifier<Set<String>> {
 
   @override
   Set<String> build() {
+    if (scope.kind == ScopeKind.ranked) {
+      // Its slices find what left the list as they are read again; its days carry no marks.
+      ref.listen(rankedListProvider.select((r) => '${r?.snapshot}' == scope.key ? r!.gone : const <String>{}), (
+        _,
+        gone,
+      ) {
+        if (state.any(gone.contains)) {
+          state = state.difference(gone);
+          _dragBase = _dragBase.difference(gone);
+        }
+      });
+      return const {};
+    }
     ref.listen(daysProvider(scope), (previous, next) {
       if ((previous?.value, next.value) case (final before?, final after?) when !identical(before, after)) {
         unawaited(_prune(before, after));

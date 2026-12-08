@@ -61,7 +61,7 @@ All packages live under `in.onpy.lightview.engine`.
 
 ## `engine/ml`
 
-`OnnxRuntime` implements `ModelRuntime` for the face roles (`ScrfdDetector`, `ArcFaceEmbedder`), and `LiteRtRuntime` for the image encoder (`LiteRtImageEncoder`); the composition root joins them with `+`, each role going to the runtime that has it. Only `engine/ml` names either runtime (`RuntimeArchitectureTest`). Inputs are shaped to each model's fixed contract, so a load or run failure is the model's, not a photo's. Native crashes are left to end the process, so `WorkAttempts` counts them.
+`OnnxRuntime` implements `ModelRuntime` for the face roles (`ScrfdDetector`, `ArcFaceEmbedder`) and the text encoder (`OnnxTextEncoder`), and `LiteRtRuntime` for the image encoder (`LiteRtImageEncoder`); the composition root joins them with `+`, each role going to the runtime that has it. Only `engine/ml` names either runtime (`RuntimeArchitectureTest`). Inputs are shaped to each model's fixed contract, so a load or run failure is the model's, not a photo's. Native crashes are left to end the process, so `WorkAttempts` counts them.
 
 ## `engine/android`
 

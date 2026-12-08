@@ -96,7 +96,7 @@ class MainActivity : FlutterFragmentActivity() {
         SettingsApi.setUp(messenger, settings)
         SettingsStreamHandler.register(messenger, settings)
         StatusStreamHandler.register(messenger, StatusHost(lifecycleScope, engine))
-        LibraryApi.setUp(messenger, LibraryHost(engine))
+        LibraryApi.setUp(messenger, LibraryHost(lifecycleScope, engine))
         ChoicesApi.setUp(messenger, ChoicesHost(engine))
         ViewerApi.setUp(messenger, ViewerHost(lifecycleScope, engine, this, ::show))
         SourcesApi.setUp(messenger, SourcesHost(engine, requests, contentResolver))

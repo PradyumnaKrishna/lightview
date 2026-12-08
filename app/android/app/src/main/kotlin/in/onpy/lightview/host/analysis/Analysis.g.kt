@@ -332,8 +332,49 @@ data class ModeChangeMessage (
   }
 }
 
+/** Generated class from Pigeon that represents data sent in messages. */
+data class LicenceMessage (
+  val name: String,
+  val text: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): LicenceMessage {
+      val name = pigeonVar_list[0] as String
+      val text = pigeonVar_list[1] as String
+      return LicenceMessage(name, text)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      name,
+      text,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as LicenceMessage
+    return AnalysisPigeonUtils.deepEquals(this.name, other.name) && AnalysisPigeonUtils.deepEquals(this.text, other.text)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + AnalysisPigeonUtils.deepHash(this.name)
+    result = 31 * result + AnalysisPigeonUtils.deepHash(this.text)
+    return result
+  }
+  override fun toString(): String {
+    return "LicenceMessage(name=$name, text=$text)"
+  }
+}
+
 /**
- * [missingBytes]/[missingFiles]: optional add-on files not fetched yet (0 otherwise). [left] of [total]
+ * [licences]: those of the feature's packs, each once. [missingBytes]/[missingFiles]: optional add-on files not fetched yet (0 otherwise). [left] of [total]
  * count the current pass. [accurateSeconds]: Most accurate's estimated first run in busy seconds, 0 where not offered.
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -349,8 +390,7 @@ data class FeatureMessage (
   val left: Long,
   val total: Long,
   val firstPassDone: Boolean,
-  val licenceName: String,
-  val licenceText: String,
+  val licences: List<LicenceMessage>,
   val needsConsent: Boolean,
   val consented: Boolean,
   val lastFailure: DownloadFailureMessage? = null,
@@ -373,17 +413,16 @@ data class FeatureMessage (
       val left = pigeonVar_list[7] as Long
       val total = pigeonVar_list[8] as Long
       val firstPassDone = pigeonVar_list[9] as Boolean
-      val licenceName = pigeonVar_list[10] as String
-      val licenceText = pigeonVar_list[11] as String
-      val needsConsent = pigeonVar_list[12] as Boolean
-      val consented = pigeonVar_list[13] as Boolean
-      val lastFailure = pigeonVar_list[14] as DownloadFailureMessage?
-      val mode = pigeonVar_list[15] as PeopleModeMessage?
-      val offered = pigeonVar_list[16] as Boolean
-      val accurateBytes = pigeonVar_list[17] as Long
-      val accurateSeconds = pigeonVar_list[18] as Long
-      val modeChange = pigeonVar_list[19] as ModeChangeMessage?
-      return FeatureMessage(component, state, downloadedBytes, downloadBytes, installedBytes, missingBytes, missingFiles, left, total, firstPassDone, licenceName, licenceText, needsConsent, consented, lastFailure, mode, offered, accurateBytes, accurateSeconds, modeChange)
+      val licences = pigeonVar_list[10] as List<LicenceMessage>
+      val needsConsent = pigeonVar_list[11] as Boolean
+      val consented = pigeonVar_list[12] as Boolean
+      val lastFailure = pigeonVar_list[13] as DownloadFailureMessage?
+      val mode = pigeonVar_list[14] as PeopleModeMessage?
+      val offered = pigeonVar_list[15] as Boolean
+      val accurateBytes = pigeonVar_list[16] as Long
+      val accurateSeconds = pigeonVar_list[17] as Long
+      val modeChange = pigeonVar_list[18] as ModeChangeMessage?
+      return FeatureMessage(component, state, downloadedBytes, downloadBytes, installedBytes, missingBytes, missingFiles, left, total, firstPassDone, licences, needsConsent, consented, lastFailure, mode, offered, accurateBytes, accurateSeconds, modeChange)
     }
   }
   fun toList(): List<Any?> {
@@ -398,8 +437,7 @@ data class FeatureMessage (
       left,
       total,
       firstPassDone,
-      licenceName,
-      licenceText,
+      licences,
       needsConsent,
       consented,
       lastFailure,
@@ -418,7 +456,7 @@ data class FeatureMessage (
       return true
     }
     val other = other as FeatureMessage
-    return AnalysisPigeonUtils.deepEquals(this.component, other.component) && AnalysisPigeonUtils.deepEquals(this.state, other.state) && AnalysisPigeonUtils.deepEquals(this.downloadedBytes, other.downloadedBytes) && AnalysisPigeonUtils.deepEquals(this.downloadBytes, other.downloadBytes) && AnalysisPigeonUtils.deepEquals(this.installedBytes, other.installedBytes) && AnalysisPigeonUtils.deepEquals(this.missingBytes, other.missingBytes) && AnalysisPigeonUtils.deepEquals(this.missingFiles, other.missingFiles) && AnalysisPigeonUtils.deepEquals(this.left, other.left) && AnalysisPigeonUtils.deepEquals(this.total, other.total) && AnalysisPigeonUtils.deepEquals(this.firstPassDone, other.firstPassDone) && AnalysisPigeonUtils.deepEquals(this.licenceName, other.licenceName) && AnalysisPigeonUtils.deepEquals(this.licenceText, other.licenceText) && AnalysisPigeonUtils.deepEquals(this.needsConsent, other.needsConsent) && AnalysisPigeonUtils.deepEquals(this.consented, other.consented) && AnalysisPigeonUtils.deepEquals(this.lastFailure, other.lastFailure) && AnalysisPigeonUtils.deepEquals(this.mode, other.mode) && AnalysisPigeonUtils.deepEquals(this.offered, other.offered) && AnalysisPigeonUtils.deepEquals(this.accurateBytes, other.accurateBytes) && AnalysisPigeonUtils.deepEquals(this.accurateSeconds, other.accurateSeconds) && AnalysisPigeonUtils.deepEquals(this.modeChange, other.modeChange)
+    return AnalysisPigeonUtils.deepEquals(this.component, other.component) && AnalysisPigeonUtils.deepEquals(this.state, other.state) && AnalysisPigeonUtils.deepEquals(this.downloadedBytes, other.downloadedBytes) && AnalysisPigeonUtils.deepEquals(this.downloadBytes, other.downloadBytes) && AnalysisPigeonUtils.deepEquals(this.installedBytes, other.installedBytes) && AnalysisPigeonUtils.deepEquals(this.missingBytes, other.missingBytes) && AnalysisPigeonUtils.deepEquals(this.missingFiles, other.missingFiles) && AnalysisPigeonUtils.deepEquals(this.left, other.left) && AnalysisPigeonUtils.deepEquals(this.total, other.total) && AnalysisPigeonUtils.deepEquals(this.firstPassDone, other.firstPassDone) && AnalysisPigeonUtils.deepEquals(this.licences, other.licences) && AnalysisPigeonUtils.deepEquals(this.needsConsent, other.needsConsent) && AnalysisPigeonUtils.deepEquals(this.consented, other.consented) && AnalysisPigeonUtils.deepEquals(this.lastFailure, other.lastFailure) && AnalysisPigeonUtils.deepEquals(this.mode, other.mode) && AnalysisPigeonUtils.deepEquals(this.offered, other.offered) && AnalysisPigeonUtils.deepEquals(this.accurateBytes, other.accurateBytes) && AnalysisPigeonUtils.deepEquals(this.accurateSeconds, other.accurateSeconds) && AnalysisPigeonUtils.deepEquals(this.modeChange, other.modeChange)
   }
 
   override fun hashCode(): Int {
@@ -433,8 +471,7 @@ data class FeatureMessage (
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.left)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.total)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.firstPassDone)
-    result = 31 * result + AnalysisPigeonUtils.deepHash(this.licenceName)
-    result = 31 * result + AnalysisPigeonUtils.deepHash(this.licenceText)
+    result = 31 * result + AnalysisPigeonUtils.deepHash(this.licences)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.needsConsent)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.consented)
     result = 31 * result + AnalysisPigeonUtils.deepHash(this.lastFailure)
@@ -446,7 +483,7 @@ data class FeatureMessage (
     return result
   }
   override fun toString(): String {
-    return "FeatureMessage(component=$component, state=$state, downloadedBytes=$downloadedBytes, downloadBytes=$downloadBytes, installedBytes=$installedBytes, missingBytes=$missingBytes, missingFiles=$missingFiles, left=$left, total=$total, firstPassDone=$firstPassDone, licenceName=$licenceName, licenceText=$licenceText, needsConsent=$needsConsent, consented=$consented, lastFailure=$lastFailure, mode=$mode, offered=$offered, accurateBytes=$accurateBytes, accurateSeconds=$accurateSeconds, modeChange=$modeChange)"
+    return "FeatureMessage(component=$component, state=$state, downloadedBytes=$downloadedBytes, downloadBytes=$downloadBytes, installedBytes=$installedBytes, missingBytes=$missingBytes, missingFiles=$missingFiles, left=$left, total=$total, firstPassDone=$firstPassDone, licences=$licences, needsConsent=$needsConsent, consented=$consented, lastFailure=$lastFailure, mode=$mode, offered=$offered, accurateBytes=$accurateBytes, accurateSeconds=$accurateSeconds, modeChange=$modeChange)"
   }
 }
 
@@ -521,10 +558,15 @@ private open class AnalysisPigeonCodec : StandardMessageCodec() {
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FeatureMessage.fromList(it)
+          LicenceMessage.fromList(it)
         }
       }
       136.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          FeatureMessage.fromList(it)
+        }
+      }
+      137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           FeaturesMessage.fromList(it)
         }
@@ -558,12 +600,16 @@ private open class AnalysisPigeonCodec : StandardMessageCodec() {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is FeatureMessage -> {
+      is LicenceMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is FeaturesMessage -> {
+      is FeatureMessage -> {
         stream.write(136)
+        writeValue(stream, value.toList())
+      }
+      is FeaturesMessage -> {
+        stream.write(137)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

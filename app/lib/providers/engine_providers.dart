@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -55,8 +56,82 @@ List<Override> fakeEngineOverrides(FakeEngine engine) => [
   peopleClientProvider.overrideWithValue(engine.people),
 ];
 
+/// [gone] were found hidden or deleted since the search, and leave the list for good.
+typedef RankedSnapshot = ({int snapshot, List<String> ids, Set<String> gone});
+
+/// Photo search's latest results, item IDs in their order, kept until the next search: the grid
+/// and the viewer index into them.
+final rankedListProvider = NotifierProvider<RankedList, RankedSnapshot?>(RankedList.new);
+
+class RankedList extends Notifier<RankedSnapshot?> {
+  @override
+  RankedSnapshot? build() => null;
+
+  /// Replaces the last; a new scope each time, so a new search starts at its top.
+  Scope keep(List<String> ids) {
+    final snapshot = (state?.snapshot ?? 0) + 1;
+    state = (snapshot: snapshot, ids: ids, gone: const {});
+    return rankedScope(snapshot);
+  }
+
+  void _left(int snapshot, Set<String> ids) {
+    final now = state;
+    if (now == null || now.snapshot != snapshot || now.gone.containsAll(ids)) return;
+    state = (snapshot: snapshot, ids: now.ids, gone: {...now.gone, ...ids});
+  }
+}
+
+/// The ranked list [scope] names, while it is the latest.
+RankedSnapshot? rankedSnapshot(Ref ref, Scope scope) =>
+    ref.watch(rankedListProvider.select((r) => '${r?.snapshot}' == scope.key ? r : null));
+
+/// A ranked list is read in slices of this many items, each shown as an undated month of its
+/// own, so the grid loads it as one chunk, without headers or dates.
+const rankedSlice = 500;
+
+DateTime _sliceDay(int slice) => DateTime.utc(1970, 1 + slice);
+
+int _sliceOf(DateTime day) => (day.year - 1970) * 12 + day.month - 1;
+
+List<LibraryDay> _rankedDays(RankedSnapshot? ranked) {
+  if (ranked == null) return const [];
+  final days = <LibraryDay>[];
+  for (var slice = 0; slice * rankedSlice < ranked.ids.length; slice++) {
+    final count = ranked.ids
+        .skip(slice * rankedSlice)
+        .take(rankedSlice)
+        .where((id) => !ranked.gone.contains(id))
+        .length;
+    if (count > 0) days.add((day: _sliceDay(slice), count: count, signature: count));
+  }
+  return days;
+}
+
+/// Read again only while shown, when the library changes; what is found gone leaves the list.
+Future<Map<DateTime, List<MediaItem>>> _rankedChunk(Ref ref, Scope scope, DayChunk chunk) async {
+  ref.watch(libraryGenerationProvider);
+  final snapshot = int.parse(scope.key!);
+  final ids = ref.watch(rankedListProvider.select((r) => r?.snapshot == snapshot ? r!.ids : const <String>[]));
+  final start = min(_sliceOf(chunk.from) * rankedSlice, ids.length);
+  final wanted = ids.sublist(start, min(start + rankedSlice, ids.length));
+  final items = await ref.watch(libraryClientProvider).itemsOf(wanted);
+  final found = {for (final i in items) i.id};
+  ref.read(rankedListProvider.notifier)._left(snapshot, {
+    for (final id in wanted)
+      if (!found.contains(id)) id,
+  });
+  final gone = ref.read(rankedListProvider)?.gone ?? const {};
+  return {
+    chunk.from: [
+      for (final i in items)
+        if (!gone.contains(i.id)) i,
+    ],
+  };
+}
+
 final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>((ref, scope) async {
   ref.cacheFor(scope);
+  if (scope.kind == ScopeKind.ranked) return _rankedDays(rankedSnapshot(ref, scope));
   ref.watch(libraryGenerationProvider);
   // A person's photos change with People.
   if (scope.kind == ScopeKind.person) ref.watch(peopleProvider);
@@ -101,6 +176,7 @@ final chunkProvider = FutureProvider.autoDispose.family<Map<DateTime, List<Media
 ) async {
   final (scope, chunk) = key;
   ref.cacheFor(scope);
+  if (scope.kind == ScopeKind.ranked) return _rankedChunk(ref, scope, chunk);
   // Loaded again only when a day of this month changed: its signatures moved. Not when the
   // days first arrive, after the timeline's first screen came from its newest days alone.
   ref.listen(

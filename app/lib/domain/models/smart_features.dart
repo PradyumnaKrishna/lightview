@@ -70,8 +70,11 @@ final class ModeFailed extends ModeChange {
 
 enum ModeOutcome { done, needsConsent, busy, notOffered, notOn, failed, cancelled }
 
-/// [missingBytes] and [missingFiles] are the optional add-on files, 0 while off. [left] and [total]
-/// count the pass under way; [accurateSeconds] is 0 when unknown.
+typedef Licence = ({String name, String text});
+
+/// [licences] are those of its model files, each once. [missingBytes] and [missingFiles] are the
+/// optional add-on files, 0 while off. [left] and [total] count the pass under way;
+/// [accurateSeconds] is 0 when unknown.
 typedef SmartFeature = ({
   Feature feature,
   FeatureState state,
@@ -82,8 +85,7 @@ typedef SmartFeature = ({
   int left,
   int total,
   bool firstPassDone,
-  String licenceName,
-  String licenceText,
+  List<Licence> licences,
   bool needsConsent,
   bool consented,
   DownloadFailure? lastFailure,

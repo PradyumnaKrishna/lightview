@@ -42,12 +42,14 @@ import `in`.onpy.lightview.engine.library.Health
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.library.LibraryStatus
+import `in`.onpy.lightview.engine.library.SearchQuery
 import `in`.onpy.lightview.engine.library.ShowFolderResult
 import `in`.onpy.lightview.engine.ml.DerivedStore
 import `in`.onpy.lightview.engine.ml.Device
 import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.PhoneLoad
+import `in`.onpy.lightview.engine.ml.PhotoSearch
 import `in`.onpy.lightview.engine.ml.PixelDecoder
 import `in`.onpy.lightview.engine.ml.litert.LiteRtRuntime
 import `in`.onpy.lightview.engine.ml.onnx.OnnxRuntime
@@ -367,7 +369,47 @@ class LightViewEngine internal constructor(
     private fun previewsSince(settings: EngineSettings) =
         settings.previewScope.since(LocalDateTime.now(clock.withZone(ZoneId.systemDefault())))
 
-    val library = Library(database, files, smartFeatures.people.moves)
+    val library: Library = Library(database, files, smartFeatures.people.moves)
+
+    /** [Ranked]'s [ids] are a snapshot; [NotAvailable]: the library's own search stands instead. */
+    sealed interface PhotoSearchOutcome {
+        data class Ranked(val ids: List<String>, val indexingLeft: Int) : PhotoSearchOutcome
+
+        data class NotAvailable(val why: PhotoSearch.Why) : PhotoSearchOutcome
+    }
+
+    /**
+     * Items [query]'s words match by name, newest first, then the others whose photo matches them, best
+     * first, within its filters. A result's items are read with [Library.itemsOf].
+     */
+    suspend fun photoSearch(query: SearchQuery): PhotoSearchOutcome =
+        when (val scores = smartFeatures.search.scores(query.text)) {
+            is PhotoSearch.Scores.NotAvailable -> {
+                PhotoSearchOutcome.NotAvailable(scores.why)
+            }
+
+            is PhotoSearch.Scores.Ready -> {
+                PhotoSearchOutcome.Ranked(
+                    library.ranked(query, scores.byContent),
+                    smartFeatures.search.indexingLeft(),
+                )
+            }
+        }
+
+    /** The app is out of sight: what searches keep is given back. */
+    fun uiHidden() {
+        smartFeatures.uiHidden()
+    }
+
+    /** The app is in the background: caches are given back too. */
+    fun trimMemory() {
+        smartFeatures.trimMemory()
+    }
+
+    /** Call when Search opens, so the first query doesn't wait for the text tower to load. */
+    fun prepareSearch() {
+        onDemand.launch { smartFeatures.search.prepare() }
+    }
 
     suspend fun facesShown(itemId: String): List<FaceInItem>? =
         if (smartFeatures.peopleOn) library.facesIn(itemId).filterNot { it.personHidden } else null

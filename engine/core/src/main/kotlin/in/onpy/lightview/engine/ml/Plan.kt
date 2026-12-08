@@ -3,10 +3,36 @@ package `in`.onpy.lightview.engine.ml
 
 enum class PeopleMode { Standard, MostAccurate }
 
-/** [mode] null: the same under every mode. [comparer] is the model People must end up grouping with. */
-data class Plan(val component: Component, val mode: PeopleMode?, val passes: List<Pass>, val comparer: Model?) {
+/**
+ * [mode] null: the same under every mode. [comparer] is the model People must end up grouping with;
+ * [query] is what Photo search's words go through.
+ */
+data class Plan(
+    val component: Component,
+    val mode: PeopleMode?,
+    val passes: List<Pass>,
+    val comparer: Model?,
+    val query: Query? = null,
+) {
+    init {
+        require(query == null || passes.any { it is Pass.Encode }) { "$component's words have no image encoder" }
+    }
+
     val comparers: Set<ModelKey>
         get() = passes.flatMap { it.models }.filter { it.role == Role.FaceEmbedder }.mapTo(HashSet()) { it.key }
+
+    val models: List<Model> get() = passes.flatMap { it.models } + query?.models.orEmpty()
+}
+
+/** Words are tokenized with [tokenizer] and encoded with [encoder]. */
+data class Query(val encoder: Model, val tokenizer: Model) {
+    init {
+        require(
+            encoder.role == Role.TextEncoder && tokenizer.role == Role.Tokenizer,
+        ) { "Not a text encoder and tokenizer" }
+    }
+
+    val models: List<Model> get() = listOf(encoder, tokenizer)
 }
 
 /** Values are kept in the database. */

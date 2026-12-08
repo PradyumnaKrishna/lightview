@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../domain/models/photo_search.dart';
 import '../../domain/models/smart_features.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
@@ -44,13 +45,29 @@ class SmartFeaturePage extends ConsumerWidget {
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.m),
-                child: Text(l10n.smartFeaturesAbout(feature.name), style: context.textStyles.muted),
+                child: Text(
+                  l10n.smartFeaturesAbout(
+                    feature.name,
+                    l10n.searchExample(SearchExample.dog.name),
+                    l10n.searchExample(SearchExample.cake.name),
+                    l10n.searchExample(SearchExample.snow.name),
+                  ),
+                  style: context.textStyles.muted,
+                ),
               ),
               _Analysis(f),
               if (f.offered) ...[GroupTitle(l10n.smartFeaturesAccuracy), _Accuracy(f)],
               GroupTitle(l10n.smartFeaturesOnThisPhone),
               _Models(f),
               ListRow(title: l10n.smartFeaturesRemove(title), destructive: true, onTap: () => _remove(context, ref, f)),
+              for (final licence in f.licences)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, 0),
+                  child: Text(
+                    licence.text,
+                    style: Theme.of(context).textTheme.bodySmall?.merge(context.textStyles.muted),
+                  ),
+                ),
             ],
           );
         },
@@ -286,7 +303,7 @@ class _Models extends ConsumerWidget {
       _ => (
         switch (f.feature) {
           Feature.people => l10n.smartFeaturesPeopleLicence,
-          Feature.photoSearch => l10n.smartFeaturesSearchLicence(f.licenceName),
+          Feature.photoSearch => {for (final l in f.licences) l10n.smartFeaturesSearchLicence(l.name)}.join('\n'),
         },
         false,
       ),

@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.ml
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.catalog.openDerived
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 
@@ -17,7 +18,51 @@ val mbfProfile: FaceProfile =
 
 fun testDerived(): DerivedDatabase = openDerived(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY))
 
-fun fakeModelBytes(name: String): ByteArray = "fake model $name".toByteArray()
+/** A tokenizer must parse, so its file is the smallest SentencePiece model: the special and byte pieces. */
+fun fakeModelBytes(name: String): ByteArray =
+    if (name == "tokenizer.model") FAKE_TOKENIZER else "fake model $name".toByteArray()
+
+private val FAKE_TOKENIZER: ByteArray by lazy {
+    fun ByteArrayOutputStream.varint(value: Long) {
+        var v = value
+        while (v >= 0x80) {
+            write(((v and 0x7F) or 0x80).toInt())
+            v = v ushr 7
+        }
+        write(v.toInt())
+    }
+
+    fun ByteArrayOutputStream.message(field: Int, body: ByteArrayOutputStream.() -> Unit) {
+        val inner = ByteArrayOutputStream().apply(body).toByteArray()
+        varint((field shl 3 or 2).toLong())
+        varint(inner.size.toLong())
+        write(inner)
+    }
+
+    fun ByteArrayOutputStream.number(field: Int, value: Long) {
+        varint((field shl 3).toLong())
+        varint(value)
+    }
+
+    val special = listOf("<pad>" to 3L, "<eos>" to 3L, "<bos>" to 3L, "<unk>" to 2L)
+    val bytes = (0 until 256).map { "<0x%02X>".format(it) to 6L }
+    ByteArrayOutputStream()
+        .apply {
+            (special + bytes).forEach { (piece, type) ->
+                message(1) {
+                    val text = piece.toByteArray()
+                    varint((1 shl 3 or 2).toLong())
+                    varint(text.size.toLong())
+                    write(text)
+                    number(3, type)
+                }
+            }
+            message(2) {
+                number(42, 1)
+                number(43, 0)
+            }
+        }.toByteArray()
+}
 
 fun fakePack(component: Component, baseUrl: String = "https://huggingface.co/fake/"): ModelPack =
     fakePack(ModelCatalog.RELEASE.packFor(component), baseUrl)
@@ -42,6 +87,10 @@ val ModelCatalog.finderAddOn: ModelPack get() = packs.single { it.id == FINDER_A
 
 val ModelCatalog.comparerAddOn: ModelPack get() = packs.single { it.id == SECOND_COMPARER }
 
+/** Photo search's second pack: its words' encoder and tokenizer. */
+val ModelCatalog.textPack: ModelPack
+    get() = packOf(checkNotNull(plan(Component.PhotoSearch, PeopleMode.Standard).query).encoder)
+
 /** People's plans differ by mode only in Most accurate's compare pass and comparer. */
 fun fakeCatalog(
     baseUrl: String = "https://huggingface.co/fake/",
@@ -56,12 +105,14 @@ fun fakeCatalog(
             fakePack(real.packs.single { it.id == FINDER_ADD_ON }, baseUrl),
             fakePack(real.packs.single { it.id == SECOND_COMPARER }, baseUrl),
             fakePack(real.packFor(Component.PhotoSearch), baseUrl),
+            fakePack(real.textPack, baseUrl),
         )
     val people = packs.first()
     val finder = people.model(Role.FaceDetector)
     val comparer = people.model(Role.FaceEmbedder)
     val second = packs[2].models.single()
     val encoder = packs[3].model(Role.ImageEncoder)
+    val query = Query(packs[4].model(Role.TextEncoder), packs[4].model(Role.Tokenizer))
     val finds =
         listOf(
             Pass.Find(PassId.Faces, 10, facesVersion, finder, comparer, Select.Every),
@@ -89,6 +140,7 @@ fun fakeCatalog(
                 null,
                 listOf(Pass.Encode(PassId.Image, 15, imageVersion, encoder)),
                 null,
+                query,
             ),
         ),
     )
@@ -117,6 +169,7 @@ class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelR
     var sees: ((Model, Pixels) -> Detection?)? = null
     var embeds: ((Model, Pixels) -> FloatArray?)? = null
     var encodes: ((Pixels) -> FloatArray)? = null
+    var reads: (IntArray) -> FloatArray = { ids -> FloatArray(768) { ((ids.sum() + it * 7919) % 1000) / 1000f } }
 
     // The embedder sees only chips; it embeds the face the detector last found.
     private var scripted: FloatArray? = null
@@ -180,6 +233,13 @@ class FakeRuntime(override val roles: Set<Role> = Role.entries.toSet()) : ModelR
                     encoded++
                     return Inferred.Done(encodes?.invoke(image) ?: vectorOf(image, 768))
                 }
+            }
+        }
+
+    override fun textEncoder(model: Model, file: File): Inferred<TextEncoder> =
+        load(model) {
+            object : TextEncoder, Port(model) {
+                override fun encode(ids: IntArray): Inferred<FloatArray> = Inferred.Done(reads(ids))
             }
         }
 

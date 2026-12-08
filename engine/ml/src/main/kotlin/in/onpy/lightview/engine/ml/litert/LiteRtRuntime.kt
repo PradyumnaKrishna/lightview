@@ -15,11 +15,12 @@ import `in`.onpy.lightview.engine.ml.Model
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.Role
+import `in`.onpy.lightview.engine.ml.TextEncoder
 import `in`.onpy.lightview.engine.ml.map
 import `in`.onpy.lightview.engine.ml.orElse
 import java.io.File
 
-/** Photo search's image encoder; People's models run on ONNX Runtime. */
+/** Photo search's image encoder; People's models and Photo search's text encoder run on ONNX Runtime. */
 class LiteRtRuntime(private val acceleration: Acceleration) : ModelRuntime {
     override val roles: Set<Role> = setOf(Role.ImageEncoder)
 
@@ -29,6 +30,8 @@ class LiteRtRuntime(private val acceleration: Acceleration) : ModelRuntime {
 
     override fun imageEncoder(model: Model, file: File): Inferred<ImageEncoder> =
         LiteRtModel.open(file, model, acceleration).map { LiteRtImageEncoder(model, it) }
+
+    override fun textEncoder(model: Model, file: File): Inferred<TextEncoder> = elsewhere(Role.TextEncoder)
 
     private fun elsewhere(role: Role) = Inferred.ModelBroken("LiteRT has no runner for $role")
 }

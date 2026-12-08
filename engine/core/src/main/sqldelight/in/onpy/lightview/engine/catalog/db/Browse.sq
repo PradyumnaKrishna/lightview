@@ -82,6 +82,9 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden =
   AND b.local_date_time >= :fromMillis AND b.local_date_time < :toMillis
 ORDER BY b.local_date_time DESC, b.id;
 
+shownWithIds:
+SELECT * FROM browse_item WHERE id IN ? AND hidden = 0;
+
 details:
 SELECT t.*, so.locator, so.modified_at, ps.error, pl.city, pl.region, pl.country
 FROM timeline_asset t

@@ -230,6 +230,13 @@ final itemPlaceProvider = Provider.autoDispose
       if (index.contains(near) && ref.watch(listedItemProvider((scope, index, near)))?.id == id) {
         return (number: near, loading: false);
       }
+      // Its place follows from the list itself, without reading its slices.
+      if (scope.kind == ScopeKind.ranked) {
+        final ranked = rankedSnapshot(ref, scope);
+        if (ranked == null || ranked.gone.contains(id)) return (number: null, loading: false);
+        final at = ranked.ids.where((i) => !ranked.gone.contains(i)).toList().indexOf(id);
+        return (number: at < 0 ? null : at, loading: false);
+      }
       final chunks = {
         if (index.contains(near)) index.chunkOf(near),
         if (takenAt != null) ...index.chunks.where((c) => !takenAt.isBefore(c.from) && takenAt.isBefore(c.until)),

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
 
+import '../../domain/models/photo_search.dart';
 import '../../domain/models/smart_features.dart';
 import 'clients.dart';
 
@@ -34,6 +35,25 @@ class FakeSmartFeatures implements SmartFeaturesClient {
 
   bool get peopleOn => _states[Feature.people] is FeatureOn;
 
+  PhotoSearchUnavailable? get photoSearchUnavailable => switch (_states[Feature.photoSearch]!) {
+    FeatureOff() => PhotoSearchUnavailable.off,
+    FeatureDownloading() => PhotoSearchUnavailable.downloading,
+    FeatureCantLoad() => PhotoSearchUnavailable.cantLoad,
+    FeatureOn() when _lacking.contains(Feature.photoSearch) => PhotoSearchUnavailable.needsDownload,
+    FeatureOn() => null,
+  };
+
+  /// Puts [feature] straight into [state], [lacking] its add-on (Photo search's text pack).
+  void set(Feature feature, FeatureState state, {bool lacking = false}) {
+    _states[feature] = state;
+    if (lacking) {
+      _lacking.add(feature);
+    } else {
+      _lacking.remove(feature);
+    }
+    _changed();
+  }
+
   int bytesOnPhone(Feature feature) => _states[feature] is FeatureOn ? _installed(feature) : 0;
 
   int _installed(Feature f) =>
@@ -55,7 +75,7 @@ class FakeSmartFeatures implements SmartFeaturesClient {
 
   @override
   Future<void> download(Feature feature) async {
-    if (_licences[feature]!.needsConsent && !_consented.contains(feature)) return;
+    if (_licences[feature]!.any((l) => l.needsConsent) && !_consented.contains(feature)) return;
     if (_states[feature] is FeatureDownloading) return;
     final total = _lacking.contains(feature) ? _addOnBytes[feature]! : _sizes[feature]!.download;
     _failures.remove(feature);
@@ -158,9 +178,8 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     left: 0,
     total: 0,
     firstPassDone: true,
-    licenceName: _licences[f]!.name,
-    licenceText: _licences[f]!.text,
-    needsConsent: _licences[f]!.needsConsent,
+    licences: [for (final l in _licences[f]!) (name: l.name, text: l.text)],
+    needsConsent: _licences[f]!.any((l) => l.needsConsent),
     consented: _consented.contains(f),
     lastFailure: _failures[f],
     mode: f == Feature.people ? _mode : null,
@@ -173,10 +192,13 @@ class FakeSmartFeatures implements SmartFeaturesClient {
 
 const _sizes = {
   Feature.people: (download: 18021066, installed: 19432925),
-  Feature.photoSearch: (download: 185437744, installed: 185437744),
+  Feature.photoSearch: (download: 185437744 + _textPackBytes, installed: 185437744 + _textPackBytes),
 };
 
-const _addOnBytes = {Feature.people: 3051684};
+const _textPackBytes = 448100000;
+
+/// Photo search's is its text pack, which a phone from before it lacks.
+const _addOnBytes = {Feature.people: 3051684, Feature.photoSearch: _textPackBytes};
 
 const _accurateBytes = 176100000;
 const _accurateInstalledBytes = 181400000;
@@ -184,18 +206,29 @@ const _accurateInstalledBytes = 181400000;
 const _accurateSeconds = 40000;
 
 const _licences = {
-  Feature.people: (
-    name: 'InsightFace: non-commercial research only',
-    text:
-        'The training data containing the annotation (and the models trained with these data) are available for '
-        'non-commercial research purposes only.',
-    needsConsent: true,
-  ),
-  Feature.photoSearch: (
-    name: 'Apache License 2.0',
-    text:
-        'SigLIP 2 by Google, converted to LiteRT by litert-community. Licensed under the Apache License, '
-        'Version 2.0.',
-    needsConsent: false,
-  ),
+  Feature.people: [
+    (
+      name: 'InsightFace: non-commercial research only',
+      text:
+          'The training data containing the annotation (and the models trained with these data) are available for '
+          'non-commercial research purposes only.',
+      needsConsent: true,
+    ),
+  ],
+  Feature.photoSearch: [
+    (
+      name: 'Apache License 2.0',
+      text:
+          'SigLIP 2 by Google, converted to LiteRT by litert-community. Licensed under the Apache License, '
+          'Version 2.0.',
+      needsConsent: false,
+    ),
+    (
+      name: 'Apache License 2.0',
+      text:
+          'SigLIP 2 and its tokenizer by Google, the text tower converted to ONNX by onnx-community. Licensed under '
+          'the Apache License, Version 2.0.',
+      needsConsent: false,
+    ),
+  ],
 };

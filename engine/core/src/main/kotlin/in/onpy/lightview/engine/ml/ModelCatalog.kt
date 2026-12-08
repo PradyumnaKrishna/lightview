@@ -13,11 +13,7 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
         require(packs.map { it.id }.toSet().size == packs.size) { "A pack id is used once" }
         val provided = packs.flatMap { it.models }.toSet()
         plans.forEach { plan ->
-            plan.passes.forEach { pass ->
-                require(
-                    provided.containsAll(pass.models),
-                ) { "${plan.component}'s pass ${pass.id.value} names a model no pack gives" }
-            }
+            require(provided.containsAll(plan.models)) { "${plan.component}'s plan names a model no pack gives" }
         }
     }
 
@@ -30,12 +26,20 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
 
     fun packsFor(component: Component, mode: PeopleMode = PeopleMode.Standard): List<ModelPack> =
         plan(component, mode)
-            .passes
-            .flatMap { it.models }
+            .models
             .map(::packOf)
             .distinct()
 
     fun packOf(model: Model): ModelPack = packs.first { model in it.models }
+
+    /**
+     * What words go through to be compared with [set]'s vectors: the query of the plan that encodes with
+     * [set]'s model. Null for a model no plan uses any more, until its replacement's set is active.
+     */
+    fun queryFor(set: ImageSet): Query? =
+        plans
+            .firstOrNull { plan -> plan.passes.any { it is Pass.Encode && it.encoder.name == set.encoder.model } }
+            ?.query
 
     /** By model name: a profile belongs to the network, so a file re-hosted or superseded since keeps it. */
     fun profileOf(comparer: ModelKey): FaceProfile? =
@@ -126,15 +130,21 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
         private const val R50_BYTES = 460 * MB
         private const val SIGLIP2_BYTES = 565 * MB
 
+        // SigLIP 2's text tower: about 410 MB resident on ONNX Runtime's CPU. The tokenizer's 256,000
+        // pieces take about 40 MB of heap (estimated).
+        private const val SIGLIP2_TEXT_BYTES = 410 * MB
+        private const val TOKENIZER_BYTES = 40 * MB
+
         const val REFINE_GATE = 0.3f
 
         private fun release(): ModelCatalog {
-            val packs = listOf(people(), scrfd25g(), scrfd10g(), arcfaceR50(), photoSearch())
+            val packs = listOf(people(), scrfd25g(), scrfd10g(), arcfaceR50(), photoSearch(), photoSearchText())
             val models = packs.flatMap { it.models }.associateBy { it.name }
             val find = models.getValue("scrfd-500m")
             val mbf = models.getValue("arcface-mbf")
             val r50 = models.getValue("arcface-r50")
             val encoder = models.getValue(SIGLIP2_IMAGE)
+            val query = Query(models.getValue("siglip2-b16-text"), models.getValue("siglip2-tokenizer"))
             val first = Pass.Find(PassId.Faces, 10, Analysis.FACES_VERSION, find, mbf, Select.Every)
             val gate = Select.Gated(PassId.Faces, REFINE_GATE)
 
@@ -159,6 +169,7 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
                         null,
                         listOf(Pass.Encode(PassId.Image, 15, Analysis.IMAGE_VERSION, encoder)),
                         null,
+                        query,
                     ),
                 )
             return ModelCatalog(packs, plans)
@@ -364,6 +375,72 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
         private const val SIGLIP2_IMAGE = "siglip2-b16-image"
         private const val SIGLIP2_IMAGE_SHA256 = "a30ebb7b3ee15eaa68a18f9ab6a2ed740c15c343d25d898dc482317473320854"
         private const val SIGLIP2_IMAGE_BYTES = 185_437_744L
+
+        /**
+         * SigLIP 2 B/16-224's text tower as onnx-community publishes it (4-bit weights, fp16 activations),
+         * with Gemma's tokenizer from Google's own release. On COCO, with lowercased captions against the
+         * LiteRT image tower above, it ranks the right photo first 51.7% of the time, against 51.9% at fp32.
+         */
+        private fun photoSearchText() =
+            ModelPack(
+                id = "onnx-community-siglip2-b16-224-text",
+                version = 1,
+                component = Component.PhotoSearch,
+                downloads =
+                    listOf(
+                        Download.File(
+                            url =
+                                "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/" +
+                                    "ba1f3b0843f24bc5417d38e19c37b287d719b2f4/onnx/text_model_q4f16.onnx",
+                            sha256 = SIGLIP2_TEXT_SHA256,
+                            bytes = SIGLIP2_TEXT_FILE_BYTES,
+                            file = "text_model_q4f16.onnx",
+                        ),
+                        Download.File(
+                            url =
+                                "https://huggingface.co/google/siglip2-base-patch16-224/resolve/" +
+                                    "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/tokenizer.model",
+                            sha256 = TOKENIZER_SHA256,
+                            bytes = TOKENIZER_FILE_BYTES,
+                            file = "tokenizer.model",
+                        ),
+                    ),
+                models =
+                    listOf(
+                        Model(
+                            Role.TextEncoder,
+                            "siglip2-b16-text",
+                            "text_model_q4f16.onnx",
+                            SIGLIP2_TEXT_SHA256,
+                            SIGLIP2_TEXT_FILE_BYTES,
+                            Contract.Text("input_ids", 64, "pooler_output", 768),
+                            sessionBytes = SIGLIP2_TEXT_BYTES,
+                        ),
+                        Model(
+                            Role.Tokenizer,
+                            "siglip2-tokenizer",
+                            "tokenizer.model",
+                            TOKENIZER_SHA256,
+                            TOKENIZER_FILE_BYTES,
+                            Contract.Vocabulary,
+                            sessionBytes = TOKENIZER_BYTES,
+                        ),
+                    ),
+                licence =
+                    Licence(
+                        name = "Apache License 2.0",
+                        url = "https://www.apache.org/licenses/LICENSE-2.0",
+                        text =
+                            "SigLIP 2 and its tokenizer by Google, the text tower converted to ONNX by " +
+                                "onnx-community. Licensed under the Apache License, Version 2.0.",
+                        needsConsent = false,
+                    ),
+            )
+
+        private const val SIGLIP2_TEXT_SHA256 = "596e67924c3d4b15d30f7532d892da13cfe26fbc229b4442a911bfce16498154"
+        private const val SIGLIP2_TEXT_FILE_BYTES = 442_779_433L
+        private const val TOKENIZER_SHA256 = "61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2"
+        private const val TOKENIZER_FILE_BYTES = 4_241_003L
 
         /** Last, as it reads the values above. */
         val RELEASE = release()

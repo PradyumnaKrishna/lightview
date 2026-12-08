@@ -91,6 +91,9 @@ SELECT t.pass,
        (SELECT count(*) FROM analysis_state s WHERE s.pass = t.pass AND s.derivation = t.derivation) AS done_count
 FROM analysis_target t;
 
+analysisLeft:
+SELECT count(*) FROM analysis_open WHERE pass = ?;
+
 analysisNextAttempt:
 SELECT min(w.next_attempt_at) AS next_at FROM work_attempt w JOIN analysis_open a ON a.content_key = w.content_key
 WHERE w.stage = 'analysis' AND w.next_attempt_at > :now;

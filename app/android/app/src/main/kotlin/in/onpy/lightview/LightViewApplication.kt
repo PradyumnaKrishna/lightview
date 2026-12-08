@@ -37,7 +37,12 @@ class LightViewApplication :
     // Delivered only as UI_HIDDEN and BACKGROUND since Android 14; an engine not open has nothing to give back.
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (level >= TRIM_MEMORY_BACKGROUND && opened.isInitialized()) engine.smartFeatures.trimMemory()
+        if (!opened.isInitialized()) return
+        // While a job keeps the process alive, BACKGROUND doesn't come: UI_HIDDEN does.
+        when {
+            level >= TRIM_MEMORY_BACKGROUND -> engine.trimMemory()
+            level >= TRIM_MEMORY_UI_HIDDEN -> engine.uiHidden()
+        }
     }
 
     // Workers run under their JobScheduler job. The greedy scheduler would run them in-process and cancel the job,

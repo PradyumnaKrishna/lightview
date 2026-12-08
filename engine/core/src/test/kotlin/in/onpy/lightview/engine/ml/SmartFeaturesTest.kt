@@ -249,6 +249,24 @@ class SmartFeaturesTest {
         }
 
     @Test
+    fun `Photo search's size counts its text pack, and turning it on installs both packs`() =
+        runBlocking<Unit> {
+            val h = PipelineHarness()
+            val plans = fakeCatalog()
+            val features = h.downloading()
+            val packs = listOf(plans.packFor(Component.PhotoSearch), plans.textPack)
+
+            assertEquals(
+                packs.sumOf { it.downloadBytes },
+                features.features.value
+                    .first { it.component == Component.PhotoSearch }
+                    .downloadBytes,
+            )
+            assertEquals(SmartFeatures.Download.Installed, features.download(Component.PhotoSearch))
+            packs.forEach { assertIs<Models.State.On>(h.models.state(it)) }
+        }
+
+    @Test
     fun `a medium finder that is broken shows as one more file, and downloading it again makes refining due`() =
         runBlocking<Unit> {
             val h = PipelineHarness().apply { indexed("a.jpg") }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.lang.ref.SoftReference
 import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -43,7 +44,70 @@ class DerivedStore(
 
     fun dropCaches() {
         graphs.clear()
+        synchronized(vectorsLock) { imageVectors = null }
     }
+
+    /** Counts every change to image vectors, for scores worked out from them ([imageWriteCount]). */
+    private val imageWrites = AtomicLong()
+
+    /**
+     * One set's vectors, as search reads them, kept in step with every write to them: a search
+     * scores the whole set, and reading it costs more than scoring it.
+     */
+    class ImageVectors internal constructor(internal val set: ImageSet) {
+        private val keys = ArrayList<String>()
+        private val vectors = ArrayList<ByteArray>()
+        private var scales = FloatArray(0)
+        private val at = HashMap<String, Int>()
+
+        @Synchronized
+        internal fun put(key: String, vector: ByteArray, scale: Float) {
+            val i = at[key]
+            if (i != null) {
+                vectors[i] = vector
+                scales[i] = scale
+                return
+            }
+            at[key] = keys.size
+            if (keys.size == scales.size) scales = scales.copyOf(maxOf(64, scales.size * 2))
+            scales[keys.size] = scale
+            keys += key
+            vectors += vector
+        }
+
+        @Synchronized
+        internal fun remove(key: String) {
+            val i = at.remove(key) ?: return
+            val last = keys.lastIndex
+            if (i != last) {
+                keys[i] = keys[last]
+                vectors[i] = vectors[last]
+                scales[i] = scales[last]
+                at[keys[i]] = i
+            }
+            keys.removeAt(last)
+            vectors.removeAt(last)
+        }
+
+        /** Cosines with [query], at [floor] or above, by content key. */
+        @Synchronized
+        fun scores(query: UnitVector, floor: Float): Map<String, Float> {
+            val q = query.values
+            val scores = HashMap<String, Float>()
+            for (n in keys.indices) {
+                val vector = vectors[n]
+                var dot = 0f
+                for (i in vector.indices) dot += vector[i] * q[i]
+                val score = dot * scales[n]
+                if (score >= floor) scores[keys[n]] = score
+            }
+            return scores
+        }
+    }
+
+    /** Held strongly (about 43 MB for 50,000 photos) until memory is asked back ([dropCaches]). */
+    private val vectorsLock = Any()
+    private var imageVectors: ImageVectors? = null
 
     private class Graph(val vectors: HashMap<Long, Pair<ByteArray, Float>>, val lists: HashMap<Long, FaceGraph.Near>)
 
@@ -123,6 +187,7 @@ class DerivedStore(
         val restated = HashMap<String, MutableList<Long>>()
         val restatedContent = mutableListOf<Pair<String, PassId>>()
         val found = found(records, targets)
+        val encoded = HashMap<String, Pair<ByteArray, Float>>()
         derived.transaction {
             for (record in records) {
                 val (key, pass, derivation, result) = record
@@ -156,7 +221,7 @@ class DerivedStore(
                     is Result.Image -> {
                         val (encoder, version) = result.set
                         q.startImageSet(encoder.value, version)
-                        val (bytes, scale) = Int8Vector.encode(result.vector.values)
+                        val (bytes, scale) = Int8Vector.encode(result.vector.values).also { encoded[key] = it }
                         q.putImageVector(key, encoder.value, version, bytes, scale.toDouble())
                     }
 
@@ -176,6 +241,25 @@ class DerivedStore(
             }
             // Their vectors changed: their lists are made again (FaceGraph).
             restated.forEach { (comparer, ids) -> ids.chunked(CHUNK).forEach { q.dropNear(comparer, it) } }
+        }
+        if (records.any { it.result.kind == AnalysisKind.Image }) {
+            synchronized(vectorsLock) {
+                imageVectors?.let { kept ->
+                    for ((key, _, _, result) in records) {
+                        when {
+                            result is Result.Image && result.set == kept.set -> {
+                                val (bytes, scale) = encoded.getValue(key)
+                                kept.put(key, bytes, scale)
+                            }
+
+                            result is Result.Failed && result.set == kept.set -> {
+                                kept.remove(key)
+                            }
+                        }
+                    }
+                }
+            }
+            imageWrites.incrementAndGet()
         }
         catalog.transaction {
             records.forEach {
@@ -520,6 +604,21 @@ class DerivedStore(
             .groupBy({ it.content_key }, { it.id to it.keypoints.split(',').map(String::toInt) })
             .mapValues { it.value.toMap() }
 
+    /** Counts every change to image vectors: scores worked out before a change may be out of date. */
+    fun imageWriteCount(): Long = imageWrites.get()
+
+    /** [set]'s vectors, read from the database only when they aren't kept. */
+    fun imageVectors(set: ImageSet): ImageVectors =
+        synchronized(vectorsLock) {
+            // Read under the lock that writes take to apply themselves, so none is missed or applied twice.
+            imageVectors?.takeIf { it.set == set } ?: ImageVectors(set).also { kept ->
+                q.imageVectorsOfSet(set.encoder.value, set.version).executeAsList().forEach {
+                    kept.put(it.content_key, it.vector, it.scale.toFloat())
+                }
+                imageVectors = kept
+            }
+        }
+
     /** The set search reads; null until any photo was encoded. */
     fun activeImageSet(): ImageSet? =
         q.activeImageSet().executeAsOneOrNull()?.let {
@@ -538,6 +637,7 @@ class DerivedStore(
         val active = activeImageSet() ?: return
         if (active != target && completeImageSet(pass)) {
             q.switchImageSet(target.encoder.value, target.version)
+            synchronized(vectorsLock) { imageVectors = null }
         }
         val kept = setOf(activeImageSet(), target)
         q
@@ -589,6 +689,10 @@ class DerivedStore(
                 }
             }
         }
+        if (kind == AnalysisKind.Image) {
+            synchronized(vectorsLock) { imageVectors = null }
+            imageWrites.incrementAndGet()
+        }
         catalog.analysisQueries.forgetAnalysisPasses(passes)
     }
 
@@ -604,6 +708,8 @@ class DerivedStore(
             }
             catalog.analysisQueries.forgetAnalysisContent(chunk)
         }
+        synchronized(vectorsLock) { imageVectors?.let { kept -> contentKeys.forEach(kept::remove) } }
+        imageWrites.incrementAndGet()
         updateNeighbours()
     }
 

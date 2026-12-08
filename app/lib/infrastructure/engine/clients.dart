@@ -12,6 +12,7 @@ import '../../domain/models/media_item.dart';
 import '../../domain/models/opened.dart';
 import '../../domain/models/outcome.dart';
 import '../../domain/models/people.dart';
+import '../../domain/models/photo_search.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/search_query.dart';
@@ -44,6 +45,16 @@ abstract interface class LibraryClient {
 
   /// Null for no items.
   Future<SelectionSummary?> summary(Set<String> ids);
+
+  /// Words match names, and what is in a photo once Photo search is ready. May wait seconds for
+  /// the text tower to open.
+  Future<PhotoSearchOutcome> photoSearch(SearchQuery query);
+
+  /// In [ids]' order, leaving out items hidden or gone since.
+  Future<List<MediaItem>> itemsOf(List<String> ids);
+
+  /// Readies Photo search for a search soon, when it is ready; nothing otherwise.
+  void prepareSearch();
 }
 
 abstract interface class ViewerClient {

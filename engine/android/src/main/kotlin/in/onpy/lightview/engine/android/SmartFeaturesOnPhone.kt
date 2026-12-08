@@ -20,8 +20,10 @@ import `in`.onpy.lightview.engine.ml.PassCount
 import `in`.onpy.lightview.engine.ml.PassId
 import `in`.onpy.lightview.engine.ml.People
 import `in`.onpy.lightview.engine.ml.PhoneLoad
+import `in`.onpy.lightview.engine.ml.PhotoSearch
 import `in`.onpy.lightview.engine.ml.PixelDecoder
 import `in`.onpy.lightview.engine.ml.SmartFeatures
+import `in`.onpy.lightview.engine.ml.Towers
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.user.FaceKey
@@ -114,6 +116,8 @@ class SmartFeaturesOnPhone internal constructor(
 
     private val crops = FaceCrops(File(context.cacheDir, "faces"), files)
 
+    private val towers = Towers(capable, phone)
+
     internal val stage =
         Analysis(
             database,
@@ -131,6 +135,21 @@ class SmartFeaturesOnPhone internal constructor(
             log = EngineLog,
             mode = { settings().peopleMode },
             work = backgroundThread("lightview-analysis"),
+            towers = towers,
+        )
+
+    val search =
+        PhotoSearch(
+            catalog,
+            models,
+            runtime,
+            features,
+            derivedStore,
+            left = { stage.left(PassId.Image) },
+            towers = towers,
+            releaseImage = stage::release,
+            scope = scope,
+            log = EngineLog,
         )
 
     val counts: Flow<Map<PassId, PassCount>> get() = stage.countChanges()
@@ -147,7 +166,13 @@ class SmartFeaturesOnPhone internal constructor(
 
     fun trimMemory() {
         scope.launch(Dispatchers.IO) { stage.release() }
+        uiHidden()
         derivedStore.dropCaches()
+    }
+
+    /** Nobody searches with the app out of sight, and the image pass may be waiting for that memory. */
+    fun uiHidden() {
+        scope.launch { search.release() }
     }
 
     // A download asked for but not yet running would otherwise bring the component back.

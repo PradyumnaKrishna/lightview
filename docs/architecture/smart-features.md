@@ -1,8 +1,8 @@
 # Smart features
 
-This page explains how Light View analyses photos on the phone: the Analysis stage, how People finds, groups and names faces, and how models are downloaded and run.
+This page explains how Light View analyses photos on the phone: the Analysis stage, how People finds, groups and names faces, how Photo search finds photos from words, and how models are downloaded and run.
 
-Two smart features are offered: People, and Photo search, which makes an image vector for each photo (SigLIP 2) for words to be compared with. The code lives in `engine/core/.../ml/` (People in `ml/people/`), with inference in `engine/ml`.
+Two smart features are offered: People, and Photo search, which makes an image vector for each photo (SigLIP 2) and compares the words of a search with them. Its words are typed on the Search screen ([search.md](../ui/search.md)). The code lives in `engine/core/.../ml/` (People in `ml/people/`), with inference in `engine/ml`.
 
 ## The Analysis stage
 
@@ -48,6 +48,17 @@ The `image` pass decodes the master subsampled by a power of two (a quarter, for
 
 Each vector records its `ImageSet`: the encoder's model key and `Analysis.IMAGE_VERSION`. Vectors of two sets are never compared. The first set written is the one in use; a new model file or a version bump encodes every photo again into a new set, and `DerivedStore.switchImageSet` moves to it all at once when every photo has its vector or is finished for it, then drops the old set, as `switchComparer` does for faces.
 
+## Searching by words
+
+`LightViewEngine.photoSearch` takes the library's `SearchQuery` and gives a typed outcome: not available (Photo search off, on with its text pack still to download, downloading, or its text tower can't load, a failure to open it for this query included), or results. Results are item IDs, a snapshot the grid and viewer index into until the next search, with the number of photos still to be encoded. While Photo search isn't available, the library's own name search is the one to show.
+
+- **Names first.** Words match names as the library's search does (file, folder, album, camera, lens, description, place), and those items come first, newest first (`Library.ranked`). Then come the items whose photo's vector scores at least `PhotoSearch.FLOOR` against the words', best first. Each item comes once; the search's filters (dates, types, camera, place, people) narrow both parts, hidden items never match, and archived ones do.
+- **Words.** `PhotoSearch.scores` lowercases the words, as SigLIP 2 was trained on lowercased text and the published tokenizer keeps case. `SentencePiece` reads Gemma's `tokenizer.model` and gives the IDs Hugging Face's tokenizer gives. The text tower's pooled output, made unit length, is compared with every vector of the active set, kept in memory in step with every write (`DerivedStore.ImageVectors`). The scores of the last texts are kept until a vector changes, so the same words searched again neither encode nor score again.
+- **Pairing.** Words are compared only with the active set's vectors, through the text tower of the plan that encodes with that set's model (`ModelCatalog.queryFor`). After a model swap Photo search can't load until the new model's set is complete and active.
+- **The floor** (0.08) keeps 98.5% of exact COCO caption matches and about 80% of the photos a one-word query names, and lets 0.3% of unrelated photos through, at the end of the ranking.
+
+**The text tower's memory.** It takes about 410 MB, so it opens for a search, or when the Search screen opens (`prepare`), and closes after two minutes without a search, or at once when the app goes to the background. On a phone below Android's 6 GB memory tier, or without the headroom for it, it never runs beside the image encoder (`Towers`): it holds the image pass back, asks the Analysis stage to close the encoder it keeps idle, and opens once the encoder is closed; the image pass rests until the text tower closes. On larger phones both may be open, each within the memory checks of its own.
+
 ## Grouping faces
 
 `People.refresh` regroups from stored faces whenever faces or the user's choices change.
@@ -76,6 +87,7 @@ Each vector records its `ImageSet`: the encoder's model key and `Analysis.IMAGE_
 - What arrived stays in the staging folder, so a download resumes from it by range after a break or a dead process, until the pack installs, the user cancels or removes the component, or the pack is no longer offered. A file that fails its pin is discarded.
 - Downloads are started by the user, who sees the size first, so they don't count against the daily limit or follow the mobile-data switches.
 - InsightFace's packs are downloaded only after the user accepts their licence on that phone.
+- Photo search has two packs, its image tower and its text tower with the tokenizer, counted together in its size and fetched together. It is searchable only once both are on; a phone with only the image pack sees the text pack as missing.
 - A pack replaced by a new model's is deleted.
 
 `ModelDownloads` keeps each download the user asked for in `ModelWants`, a file in no-backup storage, until it ends or they cancel it. It runs in the engine's `dataSync` foreground service on every Android version, as AI Edge Gallery, Organic Maps and Ente run theirs. A download the network breaks off waits in the service until the phone is online again, then resumes; one that breaks off while the phone stays online ends failed, and Try again resumes it. After a reboot or a dead process, a download resumes from its bytes when the app next comes to the front, never from the background. Stopping the app from Task Manager calls no code of the app's, so the engine reads the last exit when it next opens: a stop by the user (`ApplicationExitInfo.REASON_USER_REQUESTED`) cancels the downloads it stopped. Only one download of a component is wanted at a time.
@@ -86,7 +98,7 @@ Removing a feature deletes its packs and its analysis (`SmartFeatures.remove`): 
 
 ## Runtime and licences
 
-`OnnxRuntime` runs People's models on ONNX Runtime for Android. In a background job it uses the cores the background cpuset allows. XNNPACK is used only for ArcFace R50, on capable phones with enough memory headroom; a session XNNPACK refuses reopens on the CPU.
+`OnnxRuntime` runs People's models and Photo search's text tower on ONNX Runtime for Android. In a background job it uses the cores the background cpuset allows. XNNPACK is used only for ArcFace R50, on capable phones with enough memory headroom; a session XNNPACK refuses reopens on the CPU. The text tower (4-bit weights, fp16 activations) runs on the CPU.
 
 `LiteRtRuntime` runs Photo search's image encoder on LiteRT's `CompiledModel`, on the GPU at fp16 precision. The GPU session is compiled and run once on a blank image when it opens. If either fails, or a later run fails or gives values that aren't numbers, the GPU is refused: the same file runs on LiteRT's CPU for the rest of the session, that photo again included (`LiteRtModel`). `Device` gives the GPU up for good at its third refusal, or at a native crash inside a GPU call (a marker brackets each one); both last until the OS build changes, as GPU drivers come with OS updates. Like r50, the encoder is held until `Device` has read what the last process died with, and after two memory exits in a row with it open. The GPU needs the vendor OpenCL libraries, which LiteRT's own manifest declares as optional.
 
@@ -94,5 +106,7 @@ Removing a feature deletes its packs and its analysis (`SmartFeatures.remove`): 
 |---|---|---|
 | SCRFD, MobileFaceNet, ArcFace R50 | InsightFace's GitHub release | non-commercial research only; accepted by the user on each phone, never bundled or re-hosted |
 | SigLIP 2 B/16-224 image tower | Hugging Face, converted to LiteRT by litert-community | Apache 2.0 |
+| SigLIP 2 B/16-224 text tower | Hugging Face, converted to ONNX by onnx-community | Apache 2.0 |
+| Gemma tokenizer (`tokenizer.model`) | Hugging Face, Google's SigLIP 2 release | Apache 2.0 |
 | ONNX Runtime | Maven Central | MIT |
 | LiteRT | Google Maven | Apache 2.0 |

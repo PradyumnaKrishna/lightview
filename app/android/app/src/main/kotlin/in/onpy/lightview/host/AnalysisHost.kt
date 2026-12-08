@@ -16,6 +16,7 @@ import `in`.onpy.lightview.host.analysis.FeatureMessage
 import `in`.onpy.lightview.host.analysis.FeatureStateMessage
 import `in`.onpy.lightview.host.analysis.FeaturesMessage
 import `in`.onpy.lightview.host.analysis.FlutterError
+import `in`.onpy.lightview.host.analysis.LicenceMessage
 import `in`.onpy.lightview.host.analysis.ModeChangeMessage
 import `in`.onpy.lightview.host.analysis.ModeOutcomeMessage
 import `in`.onpy.lightview.host.analysis.PeopleModeMessage
@@ -165,9 +166,8 @@ private fun SmartFeatures.Feature.toMessage(
         left = progress.left.toLong(),
         total = progress.total.toLong(),
         firstPassDone = progress.firstPassDone,
-        licenceName = pack.licence.name,
-        licenceText = pack.licence.text,
-        needsConsent = pack.licence.needsConsent,
+        licences = packs.map { it.licence }.distinct().map { LicenceMessage(it.name, it.text) },
+        needsConsent = packs.any { it.licence.needsConsent },
         consented = consented,
         lastFailure = lastFailure?.failure?.toMessage(),
         mode = mode?.toMessage(),

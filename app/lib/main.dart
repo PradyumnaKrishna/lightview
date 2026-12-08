@@ -31,12 +31,21 @@ void main() {
         'View: they are downloaded from InsightFace\'s own release only after the licence is accepted on '
         'this phone.',
       ),
+      LicenseEntryWithLineBreaks(
+        ['SigLIP 2'],
+        'Photo search uses Google\'s SigLIP 2: its image tower converted to LiteRT by litert-community, and its '
+        'text tower converted to ONNX by onnx-community, with its Gemma tokenizer, all under the Apache License, '
+        'Version 2.0. They are never bundled with Light View: they are downloaded when Photo search is turned on.',
+      ),
       LicenseEntryWithLineBreaks(['ONNX Runtime'], _onnxRuntimeLicence),
+      LicenseEntryWithLineBreaks(['LiteRT'], _liteRtLicence),
     ]),
   );
   runApp(
     ProviderScope(
-      overrides: const String.fromEnvironment('ENGINE') == 'fake' ? fakeEngineOverrides(FakeEngine()) : const [],
+      overrides: const String.fromEnvironment('ENGINE') == 'fake'
+          ? fakeEngineOverrides(FakeEngine(photoSearchTime: const Duration(milliseconds: 900)))
+          : const [],
       child: const LightViewApp(),
     ),
   );
@@ -112,3 +121,17 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.''';
+
+const _liteRtLicence = '''Copyright 2026 Google LLC.
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.''';

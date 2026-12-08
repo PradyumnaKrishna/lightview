@@ -29,7 +29,7 @@ class PassRunnerTest {
         val photo = Pixels(200, 200, ByteArray(200 * 200 * 3) { (it * 7 + it / 600).toByte() })
 
         val result =
-            PassPorts(runtime, mapOf(finder to File("f"), comparer to File("c"))).use {
+            PassPorts(runtime, mapOf(finder to File("f"), comparer to File("c")), Towers()).use {
                 PassRunner.run(pass, it, photo, PassReport(pass, reused = false))
             }
 

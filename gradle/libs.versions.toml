@@ -20,7 +20,7 @@ androidx-test-runner = "1.7.0"
 androidx-test-junit = "1.3.0"
 spotless = "8.10.4"
 play-services-auth = "21.6.0"
-# People: the complete Maven package, CPU only.
+# People and Photo search's text tower: the complete Maven package, CPU only.
 onnxruntime = "1.31.1"
 # Photo search's image tower: on the GPU where it compiles, else on the CPU.
 litert = "2.4.0"

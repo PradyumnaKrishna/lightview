@@ -202,6 +202,11 @@ interface ImageEncoder : ModelPort {
     fun encode(image: Pixels): Inferred<FloatArray>
 }
 
+/** Takes exactly the contract's number of token IDs; the vector is not unit length. */
+interface TextEncoder : ModelPort {
+    fun encode(ids: IntArray): Inferred<FloatArray>
+}
+
 interface ModelRuntime {
     /** A component is analysed only when all its roles are here. */
     val roles: Set<Role>
@@ -211,6 +216,8 @@ interface ModelRuntime {
     fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder>
 
     fun imageEncoder(model: Model, file: File): Inferred<ImageEncoder>
+
+    fun textEncoder(model: Model, file: File): Inferred<TextEncoder>
 
     /** Each role runs on the first of the two that has it. */
     operator fun plus(other: ModelRuntime): ModelRuntime {
@@ -225,6 +232,8 @@ interface ModelRuntime {
             override fun faceEmbedder(model: Model, file: File) = of(Role.FaceEmbedder).faceEmbedder(model, file)
 
             override fun imageEncoder(model: Model, file: File) = of(Role.ImageEncoder).imageEncoder(model, file)
+
+            override fun textEncoder(model: Model, file: File) = of(Role.TextEncoder).textEncoder(model, file)
         }
     }
 }

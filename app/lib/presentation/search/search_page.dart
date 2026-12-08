@@ -1,17 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/people.dart';
+import '../../domain/models/photo_search.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/search_query.dart';
+import '../../domain/models/smart_features.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
+import '../../providers/search_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/filter_pill.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/progress_line.dart';
+import '../../ui/components/state_view.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../people/faces.dart';
@@ -28,9 +36,6 @@ class SearchPage extends ConsumerStatefulWidget {
 class _SearchPageState extends ConsumerState<SearchPage> {
   final _words = TextEditingController();
 
-  /// Null before any search: the quick links show.
-  SearchQuery? _query;
-
   String? _dateLabel;
 
   @override
@@ -39,12 +44,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     super.dispose();
   }
 
-  SearchQuery get _current => (_query ?? const SearchQuery()).copyWith(words: _words.text.trim());
+  SearchQuery get _current =>
+      (ref.read(searchProvider).query ?? const SearchQuery()).copyWith(words: _words.text.trim());
 
-  void _set(SearchQuery query) => setState(() => _query = query.isEmpty ? null : query);
+  void _set(SearchQuery query, {bool all = false}) => unawaited(ref.read(searchProvider.notifier).run(query, all: all));
 
   void _clearWords() {
     _words.clear();
+    _set(_current);
+  }
+
+  void _tryExample(String words) {
+    _words.text = words;
+    FocusScope.of(context).unfocus();
     _set(_current);
   }
 
@@ -52,15 +64,19 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   Widget build(BuildContext context) {
     // Watched so the date sheet has the years at once.
     ref.watch(yearsProvider);
-    final query = _query;
-    final current = _current;
+    final search = ref.watch(searchProvider);
+    final ready = ref.watch(photoSearchReadyProvider);
+    final current = (search.query ?? const SearchQuery()).copyWith(words: _words.text.trim());
     return Scaffold(
       appBar: AppBar(
         title: TextField(
           controller: _words,
           autofocus: true,
           textInputAction: TextInputAction.search,
-          decoration: InputDecoration(hintText: context.l10n.searchHint, border: InputBorder.none),
+          decoration: InputDecoration(
+            hintText: ready == true ? context.l10n.searchHintDescribe : context.l10n.searchHint,
+            border: InputBorder.none,
+          ),
           onSubmitted: (_) => _set(_current),
         ),
         actions: [
@@ -135,22 +151,27 @@ class _SearchPageState extends ConsumerState<SearchPage> {
           ),
         ),
       ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      body: Stack(
         children: [
-          ListenableBuilder(
-            listenable: _words,
-            builder: (context, _) => _PeopleRow(
-              typed: _words.text.trim(),
-              chosen: current.people,
-              onPicked: (id, {required bool byName}) {
-                // A name typed to find them was for them, not for file names.
-                if (byName) _words.clear();
-                _set(_current.copyWith(people: {..._current.people, id}));
-              },
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ListenableBuilder(
+                listenable: _words,
+                builder: (context, _) => _PeopleRow(
+                  typed: _words.text.trim(),
+                  chosen: current.people,
+                  onPicked: (id, {required bool byName}) {
+                    // A name typed to find them was for them, not for file names.
+                    if (byName) _words.clear();
+                    _set(_current.copyWith(people: {..._current.people, id}));
+                  },
+                ),
+              ),
+              Expanded(child: _body(search, ready)),
+            ],
           ),
-          Expanded(child: _body(query)),
+          if (search.searching) const Positioned(top: 0, left: 0, right: 0, child: _LateLine()),
         ],
       ),
     );
@@ -162,27 +183,111 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         if (ids.contains(p.id)) p,
   ];
 
-  Widget _body(SearchQuery? query) => query == null
-      ? ListView(
-          children: [
-            ListRow(
-              title: context.l10n.searchRecentlyTaken,
-              icon: Icons.schedule,
-              onTap: () => setState(() => _query = const SearchQuery()),
+  Widget _body(SearchState search, bool? ready) => switch (search.results) {
+    SearchStart() => _start(search.examples, ready),
+    SearchByName(:final scope) => _Results(scope: scope, emptyMessage: context.l10n.searchNothingMatchesMessage),
+    SearchRanked(:final scope, :final indexingLeft) => _Results(
+      scope: scope,
+      emptyMessage: context.l10n.searchNothingMatchesDescribe,
+      indexingLeft: indexingLeft,
+    ),
+    SearchCantLoad() => StateView.empty(
+      icon: Icons.search_off,
+      title: context.l10n.searchPhotoSearchCantLoad,
+      action: AppButton(
+        emphasis: ButtonEmphasis.plain,
+        label: context.l10n.searchOpenPhotoSearch,
+        onPressed: _openPhotoSearch,
+      ),
+    ),
+  };
+
+  void _openPhotoSearch() => unawaited(context.push(Routes.smartFeature(Feature.photoSearch)));
+
+  Widget _start(List<SearchExample> examples, bool? ready) {
+    final l10n = context.l10n;
+    return ListView(
+      children: [
+        if (ready == true)
+          ListenableBuilder(
+            listenable: _words,
+            builder: (context, _) => _words.text.trim().isNotEmpty
+                ? const SizedBox.shrink()
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _Label(l10n.searchTryHeader),
+                      for (final e in examples)
+                        ListRow(
+                          title: l10n.searchExample(e.name),
+                          icon: Icons.search,
+                          onTap: () => _tryExample(l10n.searchExample(e.name)),
+                        ),
+                      const Divider(height: Space.l),
+                    ],
+                  ),
+          ),
+        ListRow(
+          title: l10n.searchRecentlyTaken,
+          icon: Icons.schedule,
+          onTap: () => _set(const SearchQuery(), all: true),
+        ),
+        ListRow(
+          title: l10n.searchVideos,
+          icon: Icons.videocam_outlined,
+          onTap: () => _set(const SearchQuery(types: {SearchType.videos})),
+        ),
+        ListRow(title: l10n.searchFavorites, icon: Icons.favorite_border, onTap: () => context.push(Routes.favorites)),
+        if (ready == false)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.l),
+            child: Center(
+              child: TextButton(onPressed: _openPhotoSearch, child: Text(l10n.searchPhotoSearchLink)),
             ),
-            ListRow(
-              title: context.l10n.searchVideos,
-              icon: Icons.videocam_outlined,
-              onTap: () => _set(const SearchQuery(types: {SearchType.videos})),
-            ),
-            ListRow(
-              title: context.l10n.searchFavorites,
-              icon: Icons.favorite_border,
-              onTap: () => context.push(Routes.favorites),
-            ),
-          ],
-        )
-      : _Results(scope: searchScope(query));
+          ),
+      ],
+    );
+  }
+}
+
+class _Label extends StatelessWidget {
+  const _Label(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.s),
+    child: Text(text, style: Theme.of(context).textTheme.labelMedium?.merge(context.textStyles.muted)),
+  );
+}
+
+/// A wait too short to notice shows nothing; the content stays meanwhile.
+class _LateLine extends StatefulWidget {
+  const _LateLine();
+
+  @override
+  State<_LateLine> createState() => _LateLineState();
+}
+
+class _LateLineState extends State<_LateLine> {
+  late final Timer _timer;
+  bool _shown = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 400), () => setState(() => _shown = true));
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _shown ? const ProgressLine(thin: true) : const SizedBox.shrink();
 }
 
 class _PeopleRow extends ConsumerWidget {
@@ -204,13 +309,7 @@ class _PeopleRow extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.s),
-          child: Text(
-            context.l10n.searchPeopleHeader,
-            style: Theme.of(context).textTheme.labelMedium?.merge(context.textStyles.muted),
-          ),
-        ),
+        _Label(context.l10n.searchPeopleHeader),
         FaceStrip(
           items: people,
           face: (p) => p.cover,
@@ -225,9 +324,13 @@ class _PeopleRow extends ConsumerWidget {
 }
 
 class _Results extends ConsumerWidget {
-  const _Results({required this.scope});
+  const _Results({required this.scope, required this.emptyMessage, this.indexingLeft = 0});
 
   final Scope scope;
+  final String emptyMessage;
+
+  /// Photos Photo search hadn't compared yet, for ranked results.
+  final int indexingLeft;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -245,6 +348,7 @@ class _Results extends ConsumerWidget {
               if (count > 0) Text(context.l10n.searchResults(count), style: text.labelLarge),
               // Places and cameras come from details still being read.
               if (detailsLeft > 0) Text(context.l10n.searchIncomplete(detailsLeft), style: text.bodySmall),
+              if (indexingLeft > 0) Text(context.l10n.searchIndexing(indexingLeft), style: text.bodySmall),
             ],
           ),
         ),
@@ -254,7 +358,7 @@ class _Results extends ConsumerWidget {
             key: ValueKey(scope),
             scope: scope,
             emptyTitle: context.l10n.searchNothingMatches,
-            emptyMessage: context.l10n.searchNothingMatchesMessage,
+            emptyMessage: emptyMessage,
           ),
         ),
       ],

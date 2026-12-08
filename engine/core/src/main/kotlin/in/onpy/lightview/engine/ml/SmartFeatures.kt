@@ -42,8 +42,6 @@ class SmartFeatures(
         val accurateBytes: Long,
         val modeChange: Changing?,
     ) {
-        val pack: ModelPack get() = packs.first()
-
         val downloadBytes: Long get() = packs.sumOf { it.downloadBytes }
     }
 
@@ -137,7 +135,8 @@ class SmartFeatures(
     private fun forgetUnloadable(component: Component) =
         catalog.packs.filter { it.component == component }.forEach { unloadable -= it.id }
 
-    private fun usable(pack: ModelPack) = models.state(pack) is Models.State.On && !unloadable.containsKey(pack.id)
+    /** On, and not refused by the runtime in this process. */
+    fun usable(pack: ModelPack) = models.state(pack) is Models.State.On && !unloadable.containsKey(pack.id)
 
     fun refresh() = state.update { read() }
 

@@ -23,7 +23,7 @@ Future<bool> showLicence(BuildContext context, SmartFeature feature) => showDial
               decoration: BoxDecoration(color: context.palette.surface, borderRadius: BorderRadius.circular(Radii.m)),
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(Space.m),
-                child: Text(feature.licenceText, style: text.bodySmall),
+                child: Text(feature.licences.map((l) => l.text).join('\n\n'), style: text.bodySmall),
               ),
             ),
           ),

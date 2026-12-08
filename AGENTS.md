@@ -33,7 +33,7 @@ Only **bug fixes** and **performance improvements** are accepted for now. Don't 
 | Path | Role | Depends on |
 |---|---|---|
 | `engine/core` | Plain Kotlin on the JVM: the source contract, Drive client, rclone crypt, catalog (SQLDelight), scanner, download budget, metadata extraction (`TagReader`, `IsoBoxes`) and rules (`MediaRules`), kept stores, browsing (`Library`), folders, the pipeline's stages, sync (`LibrarySync`), settings, status and model downloads; Android sits behind small ports | nothing Android |
-| `engine/ml` | Inference with ONNX Runtime (People) and LiteRT (Photo search's image tower) behind the core's model ports; the only native code in the engine | `engine/core` |
+| `engine/ml` | Inference with ONNX Runtime (People, Photo search's text tower) and LiteRT (Photo search's image tower) behind the core's model ports; the only native code in the engine | `engine/core` |
 | `engine/android` | `LightViewEngine` (composition), Android databases, the Keystore, background work (`work/` owns WorkManager and JobScheduler), notifications, settings storage, foreground services | `engine/core`, `engine/ml` |
 | `app/android` | Hosts Flutter and the Pigeon hosts (`host/`); the application owns the engine for background work | `engine/android` |
 | `app/lib` | The Flutter UI: `domain`, `infrastructure` (the Pigeon engine client, and a fake engine for tests and `--dart-define=ENGINE=fake`), `providers` (per-area notifiers that own state and commands), `presentation`, `ui` (design system), `routing` | the engine client |

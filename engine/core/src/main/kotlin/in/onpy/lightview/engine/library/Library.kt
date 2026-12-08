@@ -363,6 +363,40 @@ class Library(
             .toList()
     }
 
+    /**
+     * Photo search's order: the items [query]'s words match by name, newest first, then the others whose
+     * content has a score in [scores], best first. Each item once, within [query]'s filters, and never a
+     * hidden one.
+     *
+     * @return item IDs
+     */
+    suspend fun ranked(query: SearchQuery, scores: Map<String, Float>): List<String> =
+        withContext(Dispatchers.IO) {
+            val words = query.words
+            val (named, others) =
+                search(query.copy(text = ""), 0, Long.MAX_VALUE).partition { row ->
+                    words.all { it in row.search_text }
+                }
+            named.map { it.id } +
+                others
+                    .filter { it.content_key in scores }
+                    .sortedByDescending { scores.getValue(it.content_key) }
+                    .map { it.id }
+        }
+
+    /** In [ids]' order, leaving out items hidden or gone since. */
+    suspend fun itemsOf(ids: List<String>): List<TimelineItem> =
+        withContext(Dispatchers.IO) { shown(ids).map { it.toItem() } }
+
+    private fun shown(ids: List<String>): List<Browse_item> {
+        val found =
+            ids
+                .chunked(IN_CHUNK)
+                .flatMap { db.browseQueries.shownWithIds(it).executeAsList() }
+                .associateBy { it.id }
+        return ids.mapNotNull { found[it] }
+    }
+
     suspend fun places(): List<PlaceCount> =
         withContext(Dispatchers.IO) {
             db.browseQueries

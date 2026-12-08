@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/services.dart';
 
 import '../../domain/models/activity.dart';
 import '../../domain/models/album.dart';
@@ -17,6 +18,7 @@ import '../../domain/models/mark.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/opened.dart';
 import '../../domain/models/outcome.dart';
+import '../../domain/models/photo_search.dart';
 import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/search_query.dart';
@@ -60,6 +62,8 @@ class FakeEngine
     bool signedIn = true,
     FakeSmartFeatures? smartFeatures,
     this.namedPeople = 6,
+    this.photoSearchTime = Duration.zero,
+    this.indexingLeft = 0,
   }) : smartFeatures = smartFeatures ?? FakeSmartFeatures(),
        _account = signedIn ? 'user@example.com' : null,
        _crypt = itemCount > 0 ? 'gcrypt:Library' : null {
@@ -131,6 +135,7 @@ class FakeEngine
     ScopeKind.folder => (f) => !f.hidden && '1:${f.folder}' == scope.key,
     ScopeKind.search => _matcher(SearchQuery.decode(scope.key!)),
     ScopeKind.person => (f) => !f.hidden && people.holds(scope.key!, f.item.id),
+    ScopeKind.ranked => throw ArgumentError.value(scope, 'scope', 'read with itemsOf'),
   };
 
   /// The engine's search rules: every word somewhere in the name, folder,
@@ -1176,6 +1181,87 @@ class FakeEngine
     f.item = f.item.copyWith(isMarkable: false);
     _libraryChanged();
   }
+
+  /// How long a Photo search takes, as the text tower opening would.
+  Duration photoSearchTime;
+
+  /// Photos Photo search has still to compare.
+  int indexingLeft;
+
+  /// The next Photo search fails to open the text tower, which leaves the feature unable to load.
+  bool failPhotoSearchNext = false;
+
+  /// The next Photo search fails in the bridge, without an outcome.
+  bool breakPhotoSearchNext = false;
+
+  /// How many items each [itemsOf] asked for.
+  final List<int> itemsRead = [];
+
+  /// What Photo search's words find by meaning here: an example's words.
+  static const _meanings = {
+    'playing',
+    'dog',
+    'birthday',
+    'cake',
+    'snow',
+    'mountains',
+    'sunset',
+    'beach',
+    'cat',
+    'asleep',
+    'sofa',
+    'people',
+    'riding',
+    'bicycles',
+    'dinner',
+    'table',
+    'red',
+    'car',
+    'children',
+    'park',
+  };
+
+  @override
+  Future<PhotoSearchOutcome> photoSearch(SearchQuery query) async {
+    await Future<void>.delayed(photoSearchTime);
+    if (breakPhotoSearchNext) {
+      breakPhotoSearchNext = false;
+      throw PlatformException(code: 'channel-error');
+    }
+    if (failPhotoSearchNext) {
+      failPhotoSearchNext = false;
+      smartFeatures.set(Feature.photoSearch, const FeatureCantLoad());
+      return const PhotoSearchNotAvailable(PhotoSearchUnavailable.cantLoad);
+    }
+    if (smartFeatures.photoSearchUnavailable case final why?) return PhotoSearchNotAvailable(why);
+    final named = _matcher(query);
+    final filtered = _matcher(query.copyWith(words: ''));
+    final meaning = query.words.toLowerCase().split(RegExp(r'\s+')).where(_meanings.contains).join(' ');
+    final scored = <(String, int)>[
+      if (meaning.isNotEmpty)
+        for (final f in _items)
+          if (filtered(f) && !named(f))
+            if (Object.hash(meaning, f.item.id) % 100 case final score when score < 8) (f.item.id, score),
+    ]..sort((a, b) => b.$2.compareTo(a.$2));
+    return PhotoSearchResults([
+      for (final f in _items)
+        if (named(f)) f.item.id,
+      for (final (id, _) in scored) id,
+    ], indexingLeft);
+  }
+
+  @override
+  Future<List<MediaItem>> itemsOf(List<String> ids) async {
+    itemsRead.add(ids.length);
+    final shown = {
+      for (final f in _items)
+        if (!f.hidden) f.item.id: f.item,
+    };
+    return [for (final id in ids) ?shown[id]];
+  }
+
+  @override
+  void prepareSearch() {}
 
   final Map<String, Opened> opened = {};
 

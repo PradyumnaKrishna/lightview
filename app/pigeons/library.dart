@@ -115,6 +115,19 @@ class SummaryMessage {
   int? lastDay;
 }
 
+/// Why Photo search can't take words now; the library's own search stands instead.
+enum PhotoSearchUnavailableMessage { off, needsDownload, downloading, cantLoad }
+
+/// Results when [unavailable] is null: [items] are item IDs in rank order, a snapshot indexing doesn't
+/// change, and [indexingLeft] photos have no vector yet.
+class PhotoSearchMessage {
+  PhotoSearchMessage({required this.items, required this.indexingLeft});
+
+  PhotoSearchUnavailableMessage? unavailable;
+  List<String> items;
+  int indexingLeft;
+}
+
 @HostApi()
 abstract class LibraryApi {
   @async
@@ -141,4 +154,15 @@ abstract class LibraryApi {
 
   @async
   SummaryMessage summary(List<String> ids);
+
+  /// Words match names, and what is in a photo once Photo search is ready.
+  @async
+  PhotoSearchMessage photoSearch(SearchMessage search);
+
+  /// In [ids]' order, leaving out items hidden or gone since.
+  @async
+  List<ItemMessage> itemsOf(List<String> ids);
+
+  /// Opens the text tower ahead of a search when Photo search is ready; nothing otherwise.
+  void prepareSearch();
 }

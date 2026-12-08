@@ -13,7 +13,7 @@ enum class AnalysisKind(val dbValue: String) {
     Image("image"),
 }
 
-enum class Role { FaceDetector, FaceEmbedder, ImageEncoder }
+enum class Role { FaceDetector, FaceEmbedder, ImageEncoder, TextEncoder, Tokenizer }
 
 /**
  * A pack is installed only when every model is present and matches its hash. Changing a file, its
@@ -105,6 +105,12 @@ data class ModelPack(
             val outputs: List<String>,
             val dimension: Int,
         ) : Contract
+
+        /** Exactly [length] token IDs in; [output] is the pooled vector of [dimension] values. */
+        data class Text(val input: String, val length: Int, val output: String, val dimension: Int) : Contract
+
+        /** Read by the core, never by a runtime. */
+        data object Vocabulary : Contract
     }
 
     /** Its terms bind whoever fetches the files, so with [needsConsent] the user accepts it on each phone first. */
@@ -148,9 +154,18 @@ data class Model(
         require(
             (profile != null) == (role == Role.FaceEmbedder),
         ) { "Model $file: a profile goes with a face embedder" }
+        val expected =
+            when (role) {
+                Role.TextEncoder -> ModelPack.Contract.Text::class
+                Role.Tokenizer -> ModelPack.Contract.Vocabulary::class
+                Role.FaceDetector, Role.FaceEmbedder, Role.ImageEncoder -> ModelPack.Contract.Image::class
+            }
+        require(expected.isInstance(contract)) { "Model $file: a $role takes a ${expected.simpleName} contract" }
     }
 
     val key: ModelKey get() = ModelKey("$name:${sha256.take(8)}")
 
     val image: ModelPack.Contract.Image get() = contract as ModelPack.Contract.Image
+
+    val text: ModelPack.Contract.Text get() = contract as ModelPack.Contract.Text
 }

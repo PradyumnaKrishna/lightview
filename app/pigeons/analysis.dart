@@ -36,7 +36,13 @@ class ModeChangeMessage {
   DownloadFailureMessage? failure;
 }
 
-/// [missingBytes]/[missingFiles]: optional add-on files not fetched yet (0 otherwise). [left] of [total]
+class LicenceMessage {
+  LicenceMessage({required this.name, required this.text});
+  String name;
+  String text;
+}
+
+/// [licences]: those of the feature's packs, each once. [missingBytes]/[missingFiles]: optional add-on files not fetched yet (0 otherwise). [left] of [total]
 /// count the current pass. [accurateSeconds]: Most accurate's estimated first run in busy seconds, 0 where not offered.
 class FeatureMessage {
   FeatureMessage({
@@ -50,8 +56,7 @@ class FeatureMessage {
     required this.left,
     required this.total,
     required this.firstPassDone,
-    required this.licenceName,
-    required this.licenceText,
+    required this.licences,
     required this.needsConsent,
     required this.consented,
     required this.offered,
@@ -68,8 +73,7 @@ class FeatureMessage {
   int left;
   int total;
   bool firstPassDone;
-  String licenceName;
-  String licenceText;
+  List<LicenceMessage> licences;
   bool needsConsent;
   bool consented;
   DownloadFailureMessage? lastFailure;

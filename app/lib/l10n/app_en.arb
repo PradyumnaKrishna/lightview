@@ -2488,8 +2488,45 @@
   "@searchPeopleHeader": {
     "description": "Heading above the people row, in capitals."
   },
+  "searchHintDescribe": "Describe a photo",
+  "@searchHintDescribe": {
+    "description": "The search field's hint while Photo search is ready: words match what is in a photo, as well as names."
+  },
+  "searchTryHeader": "TRY",
+  "@searchTryHeader": {
+    "description": "Heading above the example searches, in capitals, like the people row's."
+  },
+  "searchExample": "{example, select, dog{playing with a dog} cake{birthday cake} snow{snow in the mountains} beach{sunset at the beach} cat{a cat asleep on a sofa} bicycle{people riding bicycles} food{dinner on a table} car{a red car} park{children at a park} other{playing with a dog}}",
+  "@searchExample": {
+    "description": "An example search for Photo search. Translate each as a phrase someone would type to find such a photo, lowercase. The first three also describe Photo search in Settings.",
+    "placeholders": {
+      "example": {
+        "type": "String"
+      }
+    }
+  },
+  "searchPhotoSearchLink": "Search by what's in a photo",
+  "@searchPhotoSearchLink": {
+    "description": "A link on the Search screen while Photo search isn't ready; it opens Photo search's settings."
+  },
+  "searchPhotoSearchCantLoad": "Photo search can't load",
+  "searchOpenPhotoSearch": "Open Photo search",
   "searchNothingMatches": "Nothing matches",
   "searchNothingMatchesMessage": "Words match file names, folders, cameras, places and album names.",
+  "searchNothingMatchesDescribe": "Try other words, or fewer filters.",
+  "@searchNothingMatchesDescribe": {
+    "description": "Under \"Nothing matches\" when the words were also matched with what is in each photo."
+  },
+  "searchIndexing": "{count, plural, =1{Still indexing 1 photo: it may match too} other{Still indexing {count} photos: more may match}}",
+  "@searchIndexing": {
+    "description": "Under the result count while Photo search hasn't compared every photo yet.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "searchResults": "{count, plural, =1{1 result} other{{count} results}}",
   "@searchResults": {
     "placeholders": {
@@ -2701,10 +2738,20 @@
   "smartFeaturesLicenceIntro": "People uses face models from InsightFace. Their licence allows non-commercial research use only:",
   "smartFeaturesLicenceAccept": "You accept it for this phone. The models come from InsightFace's own release.",
   "smartFeaturesAccept": "Accept",
-  "smartFeaturesAbout": "{feature, select, people{Finds and groups the faces in your photos, on this phone.} other{Finds photos by what's in them, on this phone.}}",
+  "smartFeaturesAbout": "{feature, select, people{Finds and groups the faces in your photos, on this phone.} other{Finds photos from a few words, like “{first}”, “{second}” or “{third}”, on this phone.}}",
   "@smartFeaturesAbout": {
+    "description": "first, second and third are the first three example searches (searchExample), so the phrases match the Search screen's.",
     "placeholders": {
       "feature": {
+        "type": "String"
+      },
+      "first": {
+        "type": "String"
+      },
+      "second": {
+        "type": "String"
+      },
+      "third": {
         "type": "String"
       }
     }

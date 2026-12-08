@@ -92,6 +92,9 @@ enum ScopeKind { timeline, favorites, archived, hidden, album, folder, search, p
 
 enum MediaTypeMessage { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
 
+/// Why Photo search can't take words now; the library's own search stands instead.
+enum PhotoSearchUnavailableMessage { off, needsDownload, downloading, cantLoad }
+
 /// [path] below the library folder; "" for the library folder itself.
 class FolderKeyMessage {
   FolderKeyMessage({required this.sourceId, required this.path});
@@ -590,6 +593,58 @@ class SummaryMessage {
   }
 }
 
+/// Results when [unavailable] is null: [items] are item IDs in rank order, a snapshot indexing doesn't
+/// change, and [indexingLeft] photos have no vector yet.
+class PhotoSearchMessage {
+  PhotoSearchMessage({this.unavailable, required this.items, required this.indexingLeft});
+
+  PhotoSearchUnavailableMessage? unavailable;
+
+  List<String> items;
+
+  int indexingLeft;
+
+  List<Object?> _toList() {
+    return <Object?>[unavailable, items, indexingLeft];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PhotoSearchMessage decode(Object result) {
+    result as List<Object?>;
+    return PhotoSearchMessage(
+      unavailable: result[0] as PhotoSearchUnavailableMessage?,
+      items: (result[1]! as List<Object?>).cast<String>(),
+      indexingLeft: result[2]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PhotoSearchMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(unavailable, other.unavailable) &&
+        _deepEquals(items, other.items) &&
+        _deepEquals(indexingLeft, other.indexingLeft);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PhotoSearchMessage(unavailable: $unavailable, items: $items, indexingLeft: $indexingLeft)';
+  }
+}
+
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -603,29 +658,35 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is MediaTypeMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    } else if (value is FolderKeyMessage) {
+    } else if (value is PhotoSearchUnavailableMessage) {
       buffer.putUint8(131);
-      writeValue(buffer, value.encode());
-    } else if (value is ScopeMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is FolderKeyMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is SearchMessage) {
+    } else if (value is ScopeMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is DayMessage) {
+    } else if (value is SearchMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+    } else if (value is DayMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumMessage) {
+    } else if (value is ItemMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is FacetMessage) {
+    } else if (value is AlbumMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is SummaryMessage) {
+    } else if (value is FacetMessage) {
       buffer.putUint8(138);
+      writeValue(buffer, value.encode());
+    } else if (value is SummaryMessage) {
+      buffer.putUint8(139);
+      writeValue(buffer, value.encode());
+    } else if (value is PhotoSearchMessage) {
+      buffer.putUint8(140);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -642,21 +703,26 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : MediaTypeMessage.values[value];
       case 131:
-        return FolderKeyMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : PhotoSearchUnavailableMessage.values[value];
       case 132:
-        return ScopeMessage.decode(readValue(buffer)!);
+        return FolderKeyMessage.decode(readValue(buffer)!);
       case 133:
-        return SearchMessage.decode(readValue(buffer)!);
+        return ScopeMessage.decode(readValue(buffer)!);
       case 134:
-        return DayMessage.decode(readValue(buffer)!);
+        return SearchMessage.decode(readValue(buffer)!);
       case 135:
-        return ItemMessage.decode(readValue(buffer)!);
+        return DayMessage.decode(readValue(buffer)!);
       case 136:
-        return AlbumMessage.decode(readValue(buffer)!);
+        return ItemMessage.decode(readValue(buffer)!);
       case 137:
-        return FacetMessage.decode(readValue(buffer)!);
+        return AlbumMessage.decode(readValue(buffer)!);
       case 138:
+        return FacetMessage.decode(readValue(buffer)!);
+      case 139:
         return SummaryMessage.decode(readValue(buffer)!);
+      case 140:
+        return PhotoSearchMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -819,5 +885,58 @@ class LibraryApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as SummaryMessage;
+  }
+
+  /// Words match names, and what is in a photo once Photo search is ready.
+  Future<PhotoSearchMessage> photoSearch(SearchMessage search) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.photoSearch$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[search]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as PhotoSearchMessage;
+  }
+
+  /// In [ids]' order, leaving out items hidden or gone since.
+  Future<List<ItemMessage>> itemsOf(List<String> ids) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.itemsOf$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<ItemMessage>();
+  }
+
+  /// Opens the text tower ahead of a search when Photo search is ready; nothing otherwise.
+  Future<void> prepareSearch() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.LibraryApi.prepareSearch$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 }

@@ -76,8 +76,7 @@ SmartFeature _feature(pigeon.FeatureMessage m) => (
   left: m.left,
   total: m.total,
   firstPassDone: m.firstPassDone,
-  licenceName: m.licenceName,
-  licenceText: m.licenceText,
+  licences: [for (final l in m.licences) (name: l.name, text: l.text)],
   needsConsent: m.needsConsent,
   consented: m.consented,
   lastFailure: switch (m.lastFailure) {

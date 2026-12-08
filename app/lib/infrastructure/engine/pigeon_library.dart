@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import '../../domain/models/album.dart';
 import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/media_item.dart';
+import '../../domain/models/photo_search.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/search_query.dart';
 import '../../domain/models/selection_summary.dart';
@@ -103,21 +106,45 @@ class PigeonLibrary implements LibraryClient {
 
   @override
   Future<List<MediaItem>> itemsBetween(Scope scope, DateTime from, DateTime until) async => [
-    for (final m in await _library.between(_scope(scope), _epochDay(from), _epochDay(until)))
-      MediaItem(
-        id: m.id,
-        kind: m.isVideo ? MediaKind.video : MediaKind.photo,
-        capturedAt: DateTime.fromMillisecondsSinceEpoch(m.capturedAt, isUtc: true),
-        width: m.width,
-        height: m.height,
-        duration: m.durationMs == null ? null : Duration(milliseconds: m.durationMs!),
-        isFavorite: m.isFavorite,
-        isMotionPhoto: m.isMotionPhoto,
-        isLivePhoto: m.isLivePhoto,
-        isMarkable: m.markable,
-        thumbnailPath: m.thumbnailPath,
-      ),
+    for (final m in await _library.between(_scope(scope), _epochDay(from), _epochDay(until))) _item(m),
   ];
+
+  @override
+  Future<PhotoSearchOutcome> photoSearch(SearchQuery query) async {
+    final m = await _library.photoSearch(_search(query));
+    return switch (m.unavailable) {
+      null => PhotoSearchResults(m.items, m.indexingLeft),
+      final why => PhotoSearchNotAvailable(switch (why) {
+        pigeon.PhotoSearchUnavailableMessage.off => PhotoSearchUnavailable.off,
+        pigeon.PhotoSearchUnavailableMessage.needsDownload => PhotoSearchUnavailable.needsDownload,
+        pigeon.PhotoSearchUnavailableMessage.downloading => PhotoSearchUnavailable.downloading,
+        pigeon.PhotoSearchUnavailableMessage.cantLoad => PhotoSearchUnavailable.cantLoad,
+      }),
+    };
+  }
+
+  @override
+  Future<List<MediaItem>> itemsOf(List<String> ids) async => [
+    if (ids.isNotEmpty)
+      for (final m in await _library.itemsOf(ids)) _item(m),
+  ];
+
+  @override
+  void prepareSearch() => unawaited(_library.prepareSearch());
+
+  static MediaItem _item(pigeon.ItemMessage m) => MediaItem(
+    id: m.id,
+    kind: m.isVideo ? MediaKind.video : MediaKind.photo,
+    capturedAt: DateTime.fromMillisecondsSinceEpoch(m.capturedAt, isUtc: true),
+    width: m.width,
+    height: m.height,
+    duration: m.durationMs == null ? null : Duration(milliseconds: m.durationMs!),
+    isFavorite: m.isFavorite,
+    isMotionPhoto: m.isMotionPhoto,
+    isLivePhoto: m.isLivePhoto,
+    isMarkable: m.markable,
+    thumbnailPath: m.thumbnailPath,
+  );
 
   @override
   Future<List<AlbumSummary>> albums() async => [
@@ -164,33 +191,33 @@ class PigeonLibrary implements LibraryClient {
     ScopeKind.album => pigeon.ScopeMessage(kind: pigeon.ScopeKind.album, albumId: scope.key),
     ScopeKind.folder => pigeon.ScopeMessage(kind: pigeon.ScopeKind.folder, folder: _folder(scope.key!)),
     ScopeKind.person => pigeon.ScopeMessage(kind: pigeon.ScopeKind.person, personId: scope.key),
-    ScopeKind.search => () {
-      final q = SearchQuery.decode(scope.key!);
-      return pigeon.ScopeMessage(
-        kind: pigeon.ScopeKind.search,
-        search: pigeon.SearchMessage(
-          words: q.words,
-          place: q.place,
-          camera: q.camera,
-          fromDay: q.from == null ? null : _epochDay(q.from!),
-          untilDay: q.until == null ? null : _epochDay(q.until!),
-          types: [
-            for (final t in q.types)
-              switch (t) {
-                SearchType.photos => pigeon.MediaTypeMessage.photos,
-                SearchType.videos => pigeon.MediaTypeMessage.videos,
-                SearchType.motionPhotos => pigeon.MediaTypeMessage.motionPhotos,
-                SearchType.livePhotos => pigeon.MediaTypeMessage.livePhotos,
-                SearchType.raw => pigeon.MediaTypeMessage.raw,
-                SearchType.screenshots => pigeon.MediaTypeMessage.screenshots,
-                SearchType.panoramas => pigeon.MediaTypeMessage.panoramas,
-              },
-          ],
-          people: q.people.toList(),
-        ),
-      );
-    }(),
+    ScopeKind.search => pigeon.ScopeMessage(
+      kind: pigeon.ScopeKind.search,
+      search: _search(SearchQuery.decode(scope.key!)),
+    ),
+    ScopeKind.ranked => throw ArgumentError.value(scope, 'scope', 'read with itemsOf'),
   };
+
+  static pigeon.SearchMessage _search(SearchQuery q) => pigeon.SearchMessage(
+    words: q.words,
+    place: q.place,
+    camera: q.camera,
+    fromDay: q.from == null ? null : _epochDay(q.from!),
+    untilDay: q.until == null ? null : _epochDay(q.until!),
+    types: [
+      for (final t in q.types)
+        switch (t) {
+          SearchType.photos => pigeon.MediaTypeMessage.photos,
+          SearchType.videos => pigeon.MediaTypeMessage.videos,
+          SearchType.motionPhotos => pigeon.MediaTypeMessage.motionPhotos,
+          SearchType.livePhotos => pigeon.MediaTypeMessage.livePhotos,
+          SearchType.raw => pigeon.MediaTypeMessage.raw,
+          SearchType.screenshots => pigeon.MediaTypeMessage.screenshots,
+          SearchType.panoramas => pigeon.MediaTypeMessage.panoramas,
+        },
+    ],
+    people: q.people.toList(),
+  );
 
   /// Days travel as epoch days of wall-clock dates held in UTC fields.
   static int _epochDay(DateTime day) =>

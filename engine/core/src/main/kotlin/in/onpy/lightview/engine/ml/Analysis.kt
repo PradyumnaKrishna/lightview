@@ -47,7 +47,8 @@ import kotlin.coroutines.EmptyCoroutineContext
  * - Each photo's attempt is counted before its models run, so a photo that keeps killing the process is
  *   set aside. A photo a model refuses is recorded as failed, not retried.
  * - A model that won't load holds back only its pass, for this process.
- * - Low memory or heat ends a slice and the stage rests for [REST], so it doesn't spin.
+ * - Low memory or heat ends a slice and the stage rests for [REST], so it doesn't spin; so does Photo
+ *   search's text tower taking the memory from the image pass ([Towers]).
  * - A mode change ends a slice before its next photo, and its batch is not kept.
  */
 class Analysis(
@@ -68,6 +69,7 @@ class Analysis(
     private val placement: () -> Placement = Placement::current,
     private val mode: () -> PeopleMode,
     private val work: CoroutineContext = EmptyCoroutineContext,
+    private val towers: Towers = Towers(),
 ) : Pipeline.Stage {
     override val id = StageId.Analysis
 
@@ -128,6 +130,13 @@ class Analysis(
 
     fun counts(): Map<PassId, PassCount> = byPass(catalog.analysisQueries.analysisCountsByPass().executeAsList())
 
+    /** [counts]' photos left, for one pass only. */
+    fun left(pass: PassId): Int =
+        catalog.analysisQueries
+            .analysisLeft(pass.value)
+            .executeAsOne()
+            .toInt()
+
     /** Paced: the query reads every photo's due passes and attempts, so run on every change it kept a core busy. */
     fun countChanges(every: Duration = COUNTS_EVERY): Flow<Map<PassId, PassCount>> =
         catalog.analysisQueries
@@ -175,7 +184,7 @@ class Analysis(
                 val now = placement()
                 val reused = kept?.takeIf { it.fits(target, now) }
                 val open =
-                    reused ?: Kept(target.files, target.installs, now, PassPorts(runtime, target.files)).also {
+                    reused ?: Kept(target.files, target.installs, now, PassPorts(runtime, target.files, towers)).also {
                         kept?.ports?.close()
                         kept = it
                     }
@@ -363,6 +372,9 @@ class Analysis(
                     unopened.any(phone::holds) -> Wait.Memory
 
                 phone.hot() -> Wait.Hot
+
+                // Last, so a lease is taken only when the photo will run.
+                pass is Pass.Encode && !ports.mayEncode() -> Wait.Memory
 
                 else -> return null
             }

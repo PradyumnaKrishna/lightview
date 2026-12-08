@@ -176,7 +176,49 @@ class ModeChangeMessage {
   }
 }
 
-/// [missingBytes]/[missingFiles]: optional add-on files not fetched yet (0 otherwise). [left] of [total]
+class LicenceMessage {
+  LicenceMessage({required this.name, required this.text});
+
+  String name;
+
+  String text;
+
+  List<Object?> _toList() {
+    return <Object?>[name, text];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static LicenceMessage decode(Object result) {
+    result as List<Object?>;
+    return LicenceMessage(name: result[0]! as String, text: result[1]! as String);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! LicenceMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(name, other.name) && _deepEquals(text, other.text);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'LicenceMessage(name: $name, text: $text)';
+  }
+}
+
+/// [licences]: those of the feature's packs, each once. [missingBytes]/[missingFiles]: optional add-on files not fetched yet (0 otherwise). [left] of [total]
 /// count the current pass. [accurateSeconds]: Most accurate's estimated first run in busy seconds, 0 where not offered.
 class FeatureMessage {
   FeatureMessage({
@@ -190,8 +232,7 @@ class FeatureMessage {
     required this.left,
     required this.total,
     required this.firstPassDone,
-    required this.licenceName,
-    required this.licenceText,
+    required this.licences,
     required this.needsConsent,
     required this.consented,
     this.lastFailure,
@@ -222,9 +263,7 @@ class FeatureMessage {
 
   bool firstPassDone;
 
-  String licenceName;
-
-  String licenceText;
+  List<LicenceMessage> licences;
 
   bool needsConsent;
 
@@ -254,8 +293,7 @@ class FeatureMessage {
       left,
       total,
       firstPassDone,
-      licenceName,
-      licenceText,
+      licences,
       needsConsent,
       consented,
       lastFailure,
@@ -284,16 +322,15 @@ class FeatureMessage {
       left: result[7]! as int,
       total: result[8]! as int,
       firstPassDone: result[9]! as bool,
-      licenceName: result[10]! as String,
-      licenceText: result[11]! as String,
-      needsConsent: result[12]! as bool,
-      consented: result[13]! as bool,
-      lastFailure: result[14] as DownloadFailureMessage?,
-      mode: result[15] as PeopleModeMessage?,
-      offered: result[16]! as bool,
-      accurateBytes: result[17]! as int,
-      accurateSeconds: result[18]! as int,
-      modeChange: result[19] as ModeChangeMessage?,
+      licences: (result[10]! as List<Object?>).cast<LicenceMessage>(),
+      needsConsent: result[11]! as bool,
+      consented: result[12]! as bool,
+      lastFailure: result[13] as DownloadFailureMessage?,
+      mode: result[14] as PeopleModeMessage?,
+      offered: result[15]! as bool,
+      accurateBytes: result[16]! as int,
+      accurateSeconds: result[17]! as int,
+      modeChange: result[18] as ModeChangeMessage?,
     );
   }
 
@@ -316,8 +353,7 @@ class FeatureMessage {
         _deepEquals(left, other.left) &&
         _deepEquals(total, other.total) &&
         _deepEquals(firstPassDone, other.firstPassDone) &&
-        _deepEquals(licenceName, other.licenceName) &&
-        _deepEquals(licenceText, other.licenceText) &&
+        _deepEquals(licences, other.licences) &&
         _deepEquals(needsConsent, other.needsConsent) &&
         _deepEquals(consented, other.consented) &&
         _deepEquals(lastFailure, other.lastFailure) &&
@@ -334,7 +370,7 @@ class FeatureMessage {
 
   @override
   String toString() {
-    return 'FeatureMessage(component: $component, state: $state, downloadedBytes: $downloadedBytes, downloadBytes: $downloadBytes, installedBytes: $installedBytes, missingBytes: $missingBytes, missingFiles: $missingFiles, left: $left, total: $total, firstPassDone: $firstPassDone, licenceName: $licenceName, licenceText: $licenceText, needsConsent: $needsConsent, consented: $consented, lastFailure: $lastFailure, mode: $mode, offered: $offered, accurateBytes: $accurateBytes, accurateSeconds: $accurateSeconds, modeChange: $modeChange)';
+    return 'FeatureMessage(component: $component, state: $state, downloadedBytes: $downloadedBytes, downloadBytes: $downloadBytes, installedBytes: $installedBytes, missingBytes: $missingBytes, missingFiles: $missingFiles, left: $left, total: $total, firstPassDone: $firstPassDone, licences: $licences, needsConsent: $needsConsent, consented: $consented, lastFailure: $lastFailure, mode: $mode, offered: $offered, accurateBytes: $accurateBytes, accurateSeconds: $accurateSeconds, modeChange: $modeChange)';
   }
 }
 
@@ -403,11 +439,14 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ModeChangeMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is FeatureMessage) {
+    } else if (value is LicenceMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is FeaturesMessage) {
+    } else if (value is FeatureMessage) {
       buffer.putUint8(136);
+      writeValue(buffer, value.encode());
+    } else if (value is FeaturesMessage) {
+      buffer.putUint8(137);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -435,8 +474,10 @@ class _PigeonCodec extends StandardMessageCodec {
       case 134:
         return ModeChangeMessage.decode(readValue(buffer)!);
       case 135:
-        return FeatureMessage.decode(readValue(buffer)!);
+        return LicenceMessage.decode(readValue(buffer)!);
       case 136:
+        return FeatureMessage.decode(readValue(buffer)!);
+      case 137:
         return FeaturesMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

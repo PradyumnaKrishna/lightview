@@ -13,11 +13,22 @@ internal sealed interface PassResult {
 }
 
 /** Used from one thread at a time. */
-internal class PassPorts(private val runtime: ModelRuntime, private val files: Map<Model, File>) : AutoCloseable {
+internal class PassPorts(
+    private val runtime: ModelRuntime,
+    private val files: Map<Model, File>,
+    private val towers: Towers,
+) : AutoCloseable {
     private val opened = mutableMapOf<Model, Inferred<ModelPort>>()
     private val openNanos = mutableMapOf<Model, Long>()
+    private var lease: AutoCloseable? = null
 
     fun unopened(pass: Pass): List<Model> = pass.models.filter { it !in opened }
+
+    /** An image pass may go on: these ports hold a lease and the text tower isn't waiting for it. */
+    fun mayEncode(): Boolean {
+        if (lease == null) lease = towers.lease()
+        return lease != null && !towers.textHolds
+    }
 
     /** Since this was last asked: ports outlive a slice. */
     fun takeOpenMillis(): Map<String, Long> =
@@ -45,6 +56,8 @@ internal class PassPorts(private val runtime: ModelRuntime, private val files: M
                 failure?.addSuppressed(e) ?: run { failure = e }
             }
         }
+        lease?.close()
+        lease = null
         failure?.let { throw it }
     }
 }

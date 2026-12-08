@@ -274,8 +274,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   /// the layout uses, so a drag-select doesn't rebuild the grid.
   Widget _grid(LibraryIndex index) {
     final kept = ref.watch(settingsProvider.select((s) => s.value?.timelineColumns));
+    // A ranked list's order isn't by date: dates would read as one.
+    final ranked = scope.kind == ScopeKind.ranked;
     final groupByDate =
-        scope != timelineScope || ref.watch(settingsProvider.select((s) => s.value?.groupByDate ?? true));
+        !ranked && (scope != timelineScope || ref.watch(settingsProvider.select((s) => s.value?.groupByDate ?? true)));
     final selecting = ref.watch(selectionProvider(scope).select((s) => s.isNotEmpty));
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -290,6 +292,27 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           groupByDate: groupByDate,
         );
         final sheet = selecting ? ActionSheet.heightFor(media.textScaler) : 0.0;
+        final list = TimelineDragSelect(
+          controller: _scroll,
+          insets: EdgeInsets.only(
+            top: media.padding.top + (selecting ? TimelineSelectionBars.countClearance : 0),
+            bottom: media.padding.bottom + sheet,
+          ),
+          onStart: _dragStart,
+          onMove: _dragMove,
+          onEnd: () => unawaited(_dragEnd()),
+          onCancel: _dragCancel,
+          child: TimelineMoving(
+            notifier: _moving,
+            child: TimelineList(
+              scope: scope,
+              layout: layout,
+              controller: _scroll,
+              thumbnails: _thumbnails,
+              arrivals: _arrivals,
+            ),
+          ),
+        );
         return PopScope(
           canPop: !selecting,
           onPopInvokedWithResult: (didPop, _) {
@@ -307,35 +330,17 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   onPinching: _pinching,
                   child: TimelineSkipping(
                     notifier: _skipping,
-                    child: TimelineScrubber(
-                      layout: layout,
-                      controller: _scroll,
-                      scrubbing: _scrubbing,
-                      skipping: _skipping,
-                      trailing: scope == timelineScope ? _TimelineMenu(groupByDate: layout.groupByDate) : null,
-                      pinned: selecting,
-                      child: TimelineDragSelect(
-                        controller: _scroll,
-                        insets: EdgeInsets.only(
-                          top: media.padding.top + (selecting ? TimelineSelectionBars.countClearance : 0),
-                          bottom: media.padding.bottom + sheet,
-                        ),
-                        onStart: _dragStart,
-                        onMove: _dragMove,
-                        onEnd: () => unawaited(_dragEnd()),
-                        onCancel: _dragCancel,
-                        child: TimelineMoving(
-                          notifier: _moving,
-                          child: TimelineList(
-                            scope: scope,
+                    child: ranked
+                        ? list
+                        : TimelineScrubber(
                             layout: layout,
                             controller: _scroll,
-                            thumbnails: _thumbnails,
-                            arrivals: _arrivals,
+                            scrubbing: _scrubbing,
+                            skipping: _skipping,
+                            trailing: scope == timelineScope ? _TimelineMenu(groupByDate: layout.groupByDate) : null,
+                            pinned: selecting,
+                            child: list,
                           ),
-                        ),
-                      ),
-                    ),
                   ),
                 ),
               ),

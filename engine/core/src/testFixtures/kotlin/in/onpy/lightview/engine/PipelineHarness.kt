@@ -22,6 +22,7 @@ import `in`.onpy.lightview.engine.ml.PeopleMode
 import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.PixelDecoder
 import `in`.onpy.lightview.engine.ml.Pixels
+import `in`.onpy.lightview.engine.ml.Towers
 import `in`.onpy.lightview.engine.ml.fakeCatalog
 import `in`.onpy.lightview.engine.ml.testDerived
 import `in`.onpy.lightview.engine.pipeline.Maintenance
@@ -112,6 +113,7 @@ class PipelineHarness(
         phone: PhoneLoad = PhoneLoad.Idle,
         mode: PeopleMode = PeopleMode.Standard,
         placement: () -> Placement = { Placement(null) },
+        towers: Towers = Towers(),
     ): Analysis =
         Analysis(
             catalog.db,
@@ -129,6 +131,7 @@ class PipelineHarness(
             batch = batch,
             placement = placement,
             mode = { mode },
+            towers = towers,
         )
 
     suspend fun list(from: MediaSource = source): ScanReport = Scanner(catalog.db, clock).scan(catalog.sourceId, from)

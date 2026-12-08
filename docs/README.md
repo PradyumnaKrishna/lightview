@@ -10,6 +10,10 @@ These pages describe how Light View is built and how to work on it. Where a page
 - [Smart features](architecture/smart-features.md): on-device analysis, People, models and their licences.
 - [Sync and backup](architecture/sync-and-backup.md): the choice log, backup files, sync between devices, keys.
 
+**Screens** describe how a screen behaves and why.
+
+- [Search](ui/search.md): words, filters, Photo search's ranked results and its states.
+
 **Developer guides** show you how to do a task.
 
 - [Set up and run](developer/setup.md)

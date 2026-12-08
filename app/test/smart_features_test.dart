@@ -120,6 +120,16 @@ void main() {
     expect(stateOf(Feature.photoSearch), isA<FeatureOff>());
   });
 
+  testWidgets('Photo search\'s page credits every model it downloads', (tester) async {
+    await openSmartFeatures(tester);
+    await tap(tester, row('Photo search'));
+    await tap(tester, inDialog('Download'));
+    await tap(tester, row('Photo search'));
+
+    expect(find.textContaining('litert-community'), findsOneWidget);
+    expect(find.textContaining('onnx-community'), findsOneWidget);
+  });
+
   testWidgets('a failed download says why and offers Try again', (tester) async {
     await openSmartFeatures(tester);
     features.failNext = DownloadFailure.noSpace;
@@ -145,6 +155,8 @@ void main() {
 
     await tap(tester, inDialog('Cancel'));
     await tap(tester, row('People'));
+    // Until the toast that People is on goes, it covers the row.
+    await tester.pump(const Duration(seconds: 4));
     await tap(tester, row('Models'));
 
     expect(people().missingBytes, 0);
