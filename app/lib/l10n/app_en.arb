@@ -546,6 +546,15 @@
       }
     }
   },
+  "peopleSameNameMessage": "Someone is already called {name}. Merge them if they're one person, or keep two people with the same name.",
+  "@peopleSameNameMessage": {
+    "description": "Asked when a name given to someone is already another person's.",
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "peopleDifferentPeople": "Different people",
+  "@peopleDifferentPeople": {
+    "description": "Keeps two people who share a name apart instead of merging them."
+  },
   "peopleSamePerson": "Same person?",
   "peopleAreThese": "Are these {name}?",
   "@peopleAreThese": {

@@ -131,9 +131,14 @@ class _Header extends ConsumerWidget {
     );
   }
 
-  Future<void> _rename(BuildContext context, WidgetRef ref, String name) {
+  Future<void> _rename(BuildContext context, WidgetRef ref, String name) async {
     final people = ref.read(peopleProvider.notifier);
-    return changePerson(
+    if (people.namesake(person.id, name) case final same?) {
+      final merge = await askSamePerson(context, name);
+      if (merge == null || !context.mounted) return;
+      if (merge) return _merge(context, ref, same);
+    }
+    await changePerson(
       context,
       people,
       people.rename(person.id, name),

@@ -36,6 +36,10 @@ class PersonMessage {
 
   String id;
   String? name;
+
+  /// [name] where space is short: its first word, with its last word's initial when another visible
+  /// named person shares it ("Priya S.").
+  String? shortName;
   bool hidden;
   FaceMessage cover;
   int photos;

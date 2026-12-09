@@ -551,7 +551,7 @@ void main() {
       await done(tester);
 
       expect(lit(tester, SearchKind.person), [PersonFilter(second.id)]);
-      expect(chip('Priya Nair'), findsOneWidget);
+      expect(chip('Priya N.'), findsOneWidget);
       expect(field(tester), 'priya', reason: 'the words stay, read as the one chosen');
 
       await submit(tester, 'dog');

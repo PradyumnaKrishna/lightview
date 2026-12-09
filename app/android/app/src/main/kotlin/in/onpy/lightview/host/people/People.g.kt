@@ -295,6 +295,11 @@ data class FaceMessage (
 data class PersonMessage (
   val id: String,
   val name: String? = null,
+  /**
+   * [name] where space is short: its first word, with its last word's initial when another visible
+   * named person shares it ("Priya S.").
+   */
+  val shortName: String? = null,
   val hidden: Boolean,
   val cover: FaceMessage,
   val photos: Long
@@ -304,16 +309,18 @@ data class PersonMessage (
     fun fromList(pigeonVar_list: List<Any?>): PersonMessage {
       val id = pigeonVar_list[0] as String
       val name = pigeonVar_list[1] as String?
-      val hidden = pigeonVar_list[2] as Boolean
-      val cover = pigeonVar_list[3] as FaceMessage
-      val photos = pigeonVar_list[4] as Long
-      return PersonMessage(id, name, hidden, cover, photos)
+      val shortName = pigeonVar_list[2] as String?
+      val hidden = pigeonVar_list[3] as Boolean
+      val cover = pigeonVar_list[4] as FaceMessage
+      val photos = pigeonVar_list[5] as Long
+      return PersonMessage(id, name, shortName, hidden, cover, photos)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       id,
       name,
+      shortName,
       hidden,
       cover,
       photos,
@@ -327,20 +334,21 @@ data class PersonMessage (
       return true
     }
     val other = other as PersonMessage
-    return PeoplePigeonUtils.deepEquals(this.id, other.id) && PeoplePigeonUtils.deepEquals(this.name, other.name) && PeoplePigeonUtils.deepEquals(this.hidden, other.hidden) && PeoplePigeonUtils.deepEquals(this.cover, other.cover) && PeoplePigeonUtils.deepEquals(this.photos, other.photos)
+    return PeoplePigeonUtils.deepEquals(this.id, other.id) && PeoplePigeonUtils.deepEquals(this.name, other.name) && PeoplePigeonUtils.deepEquals(this.shortName, other.shortName) && PeoplePigeonUtils.deepEquals(this.hidden, other.hidden) && PeoplePigeonUtils.deepEquals(this.cover, other.cover) && PeoplePigeonUtils.deepEquals(this.photos, other.photos)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + PeoplePigeonUtils.deepHash(this.id)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.name)
+    result = 31 * result + PeoplePigeonUtils.deepHash(this.shortName)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.hidden)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.cover)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.photos)
     return result
   }
   override fun toString(): String {
-    return "PersonMessage(id=$id, name=$name, hidden=$hidden, cover=$cover, photos=$photos)"
+    return "PersonMessage(id=$id, name=$name, shortName=$shortName, hidden=$hidden, cover=$cover, photos=$photos)"
   }
 }
 

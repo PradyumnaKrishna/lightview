@@ -3,8 +3,9 @@
 /// The box is in thousandths of the upright photo's width and height.
 typedef Face = ({String itemId, String key, int x0, int y0, int x1, int y1});
 
-/// A named person or a group nobody named yet (from 2 photos).
-typedef Person = ({String id, String? name, bool hidden, Face cover, int photos});
+/// A named person or a group nobody named yet (from 2 photos). [shortName] is [name] on a search
+/// chip: its first word, with its last word's initial when another visible named person shares it.
+typedef Person = ({String id, String? name, String? shortName, bool hidden, Face cover, int photos});
 
 /// [moves] maps old IDs to new for this session. Both come together, so they always agree.
 typedef PeopleShown = ({List<Person> people, Map<String, String> moves, int changes});

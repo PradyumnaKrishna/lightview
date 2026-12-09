@@ -9,6 +9,7 @@ import '../../domain/models/people.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
 import 'people_text.dart';
 import 'person_picker.dart';
@@ -157,25 +158,50 @@ Future<void> removeFace(BuildContext context, WidgetRef ref, FaceInItem f) async
   );
 }
 
-Future<PersonOutcome> _nameFace(BuildContext context, People people, FaceInItem f, PersonTarget pick) {
+Future<PersonOutcome?> _nameFace(BuildContext context, People people, FaceInItem f, PersonTarget pick) {
   final group = f.personId;
   void written() => people.facesChanged(f.face.itemId);
   if (group == null || f.name != null) return _moveFaces(context, people, [f.face], pick, written: written);
   return _nameGroup(context, people, group, pick, written: written);
 }
 
-Future<PersonOutcome> nameGroup(BuildContext context, WidgetRef ref, String group, PersonTarget pick) =>
+/// Null when the owner dismissed the question and nothing changed.
+Future<PersonOutcome?> nameGroup(BuildContext context, WidgetRef ref, String group, PersonTarget pick) =>
     _nameGroup(context, ref.read(peopleProvider.notifier), group, pick);
 
-Future<PersonOutcome> _nameGroup(
+/// Asked when naming someone with a name another person has: that is more often one person whose
+/// faces were grouped twice than two people (Google Photos and Apple Photos ask too). True merges,
+/// false keeps both; null when dismissed, which names nobody.
+Future<bool?> askSamePerson(BuildContext context, String name) => askEither(
+  context,
+  title: context.l10n.peopleSamePersonAs(name),
+  message: context.l10n.peopleSameNameMessage(name),
+  action: context.l10n.peopleMerge,
+  cancelLabel: context.l10n.peopleDifferentPeople,
+);
+
+Future<PersonOutcome?> _nameGroup(
   BuildContext context,
   People people,
   String group,
   PersonTarget pick, {
   void Function()? written,
-}) {
+}) async {
   final photos = people.person(group)?.photos;
   final l10n = context.l10n;
+  if (pick case NewPersonPick(name: final typed)) {
+    if (people.namesake(group, typed) case final same?) {
+      switch (await askSamePerson(context, typed)) {
+        case null:
+          return null;
+        case true:
+          pick = PickedPerson(same);
+        case false:
+          break;
+      }
+      if (!context.mounted) return null;
+    }
+  }
   final (name, change) = switch (pick) {
     PickedPerson(:final person) => (called(l10n, person), people.merge(person.id, [group])),
     NewPersonPick(name: final typed) => (typed, people.rename(group, typed)),

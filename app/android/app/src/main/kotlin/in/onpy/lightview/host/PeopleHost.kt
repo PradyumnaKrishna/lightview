@@ -170,4 +170,4 @@ private suspend fun LightViewEngine.shownFaces(faces: List<FaceKey>): (List<Face
 }
 
 private fun `in`.onpy.lightview.engine.library.PersonSummary.toMessage() =
-    PersonMessage(id, name, hidden, cover.toMessage(), photos.toLong())
+    PersonMessage(id, name, shortName, hidden, cover.toMessage(), photos.toLong())

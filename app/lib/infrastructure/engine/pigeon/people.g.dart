@@ -166,11 +166,22 @@ class FaceMessage {
 
 /// A person, or an unnamed group (from 2 photos); [name] null until named.
 class PersonMessage {
-  PersonMessage({required this.id, this.name, required this.hidden, required this.cover, required this.photos});
+  PersonMessage({
+    required this.id,
+    this.name,
+    this.shortName,
+    required this.hidden,
+    required this.cover,
+    required this.photos,
+  });
 
   String id;
 
   String? name;
+
+  /// [name] where space is short: its first word, with its last word's initial when another visible
+  /// named person shares it ("Priya S.").
+  String? shortName;
 
   bool hidden;
 
@@ -179,7 +190,7 @@ class PersonMessage {
   int photos;
 
   List<Object?> _toList() {
-    return <Object?>[id, name, hidden, cover, photos];
+    return <Object?>[id, name, shortName, hidden, cover, photos];
   }
 
   Object encode() {
@@ -191,9 +202,10 @@ class PersonMessage {
     return PersonMessage(
       id: result[0]! as String,
       name: result[1] as String?,
-      hidden: result[2]! as bool,
-      cover: result[3]! as FaceMessage,
-      photos: result[4]! as int,
+      shortName: result[2] as String?,
+      hidden: result[3]! as bool,
+      cover: result[4]! as FaceMessage,
+      photos: result[5]! as int,
     );
   }
 
@@ -208,6 +220,7 @@ class PersonMessage {
     }
     return _deepEquals(id, other.id) &&
         _deepEquals(name, other.name) &&
+        _deepEquals(shortName, other.shortName) &&
         _deepEquals(hidden, other.hidden) &&
         _deepEquals(cover, other.cover) &&
         _deepEquals(photos, other.photos);
@@ -219,7 +232,7 @@ class PersonMessage {
 
   @override
   String toString() {
-    return 'PersonMessage(id: $id, name: $name, hidden: $hidden, cover: $cover, photos: $photos)';
+    return 'PersonMessage(id: $id, name: $name, shortName: $shortName, hidden: $hidden, cover: $cover, photos: $photos)';
   }
 }
 

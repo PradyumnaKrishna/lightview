@@ -115,7 +115,7 @@ extension on Person {
 
 extension on SearchChip {
   /// The first value's icon, and every value worded and joined as the clause holds them: [short]
-  /// names two at most, [full] all of them.
+  /// names two at most and people by their short names, [full] all of them by their full names.
   /// For words naming several alike, the words and how many they name, and in [full], each of them.
   ({IconData icon, String short, String full}) look(AppLocalizations l10n, Map<String, Person> people) {
     final icon = held.picks.first.value.look(l10n, null).icon;
@@ -136,7 +136,13 @@ extension on SearchChip {
       Clause(mode: SearchMode.none) => l10n.searchNoneOf(joined),
       _ => joined,
     };
-    final short = [for (final (:value, :label) in held.picks) value.look(l10n, label).name];
+    final short = [
+      for (final (:value, :label) in held.picks)
+        value.look(l10n, switch (value) {
+          PersonFilter(:final id) => people[id]?.shortName ?? label,
+          _ => label,
+        }).name,
+    ];
     final shortJoined = join(short.take(2));
     return (
       icon: icon,

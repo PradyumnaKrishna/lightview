@@ -64,15 +64,42 @@ class FakePeople implements PeopleClient {
   bool isHidden(String? personId) => personId != null && (_find(personId)?.hidden ?? false);
 
   List<Person> get now {
+    final short = _shortNames([
+      for (final p in _people.values)
+        if (p.items.length >= 2 && !p.hidden) ?p.name,
+    ]);
     final shown = [
       for (final p in _people.values)
-        if (p.items.length >= 2) (id: p.id, name: p.name, hidden: p.hidden, cover: p.cover, photos: p.items.length),
+        if (p.items.length >= 2)
+          (
+            id: p.id,
+            name: p.name,
+            shortName: short[p.name] ?? p.name,
+            hidden: p.hidden,
+            cover: p.cover,
+            photos: p.items.length,
+          ),
     ];
     shown.sort((a, b) {
       if ((a.name == null) != (b.name == null)) return a.name == null ? 1 : -1;
       return b.photos.compareTo(a.photos);
     });
     return shown;
+  }
+
+  /// The engine's rule, but for initials that clash too: the first word, with the last word's initial
+  /// when another name starts with that word.
+  static Map<String, String> _shortNames(List<String> names) {
+    List<String> words(String name) => name.trim().split(RegExp(r'\s+'));
+    final firsts = <String, Set<String>>{};
+    for (final n in names) {
+      (firsts[words(n).first.toLowerCase()] ??= {}).add(n.toLowerCase());
+    }
+    return {
+      for (final n in names)
+        if (words(n) case [final first, ..., final last])
+          n: firsts[first.toLowerCase()]!.length > 1 ? '$first ${last[0]}.' : first,
+    };
   }
 
   PeopleShown get _shown => (people: now, moves: {for (final id in _moves.keys) id: _resolve(id)}, changes: _version);

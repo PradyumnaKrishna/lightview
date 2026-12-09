@@ -99,7 +99,7 @@ Suggestion _suggestion(pigeon.SuggestionMessage m) =>
     (group: m.group, faces: [for (final f in m.faces) _face(f)], person: m.person);
 
 Person _person(pigeon.PersonMessage m) =>
-    (id: m.id, name: m.name, hidden: m.hidden, cover: _face(m.cover), photos: m.photos);
+    (id: m.id, name: m.name, shortName: m.shortName, hidden: m.hidden, cover: _face(m.cover), photos: m.photos);
 
 PersonOutcome _outcome(pigeon.PersonOutcomeMessage m) => switch (m.result) {
   // The host sends an ID with every person done.

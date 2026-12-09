@@ -105,16 +105,30 @@ void main() {
     expect(find.byType(CloseButton), findsOneWidget);
   });
 
-  testWidgets('saving a name someone has keeps the two apart', (tester) async {
+  testWidgets('saving a name someone has asks: different people keeps the two apart', (tester) async {
     await openPeople(tester);
     await openUnnamed(tester);
     final before = engine.people.now.length;
 
     await name(tester, 'Ravi');
     await enter(tester);
+    await tap(tester, find.text('Different people'));
 
     expect(engine.people.now, hasLength(before));
     expect(engine.people.now.where((p) => p.name == 'Ravi'), hasLength(2));
+  });
+
+  testWidgets('saving a name someone has asks: merge makes them one', (tester) async {
+    await openPeople(tester);
+    await openUnnamed(tester);
+    final before = engine.people.now.length;
+
+    await name(tester, 'Ravi');
+    await enter(tester);
+    await tap(tester, find.widgetWithText(FilledButton, 'Merge'));
+
+    expect(engine.people.now, hasLength(before - 1));
+    expect(engine.people.now.where((p) => p.name == 'Ravi'), hasLength(1));
   });
 
   testWidgets('merged people leave People, and Undo brings them back', (tester) async {
@@ -128,6 +142,16 @@ void main() {
     expect(find.text('Ravi'), findsNothing);
     await tap(tester, find.text('Undo'));
     expect(find.text('Ravi'), findsOneWidget);
+  });
+
+  testWidgets('people show their full names, short names being for search chips', (tester) async {
+    await openPeople(tester);
+    await engine.people.rename(asha, 'Priya Sharma');
+    await engine.people.rename('person-1', 'Priya Nair');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Priya Sharma'), findsOneWidget);
+    expect(find.text('Priya N.'), findsNothing);
   });
 
   testWidgets('a person tapped in Hide people leaves People once Done', (tester) async {

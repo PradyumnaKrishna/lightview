@@ -44,6 +44,11 @@ class People extends StreamNotifier<PeopleShown> {
 
   Person? person(String id) => ref.container.read(personProvider(id));
 
+  /// Someone shown other than [id] already called [name], whatever its case.
+  Person? namesake(String id, String name) => state.value?.people
+      .where((p) => !p.hidden && p.id != id && p.name?.toLowerCase() == name.trim().toLowerCase())
+      .firstOrNull;
+
   /// So the faces show without waiting for this stream, which reads all of People.
   void facesChanged(String itemId) {
     final container = ref.container;

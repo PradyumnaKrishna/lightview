@@ -20,6 +20,7 @@ import `in`.onpy.lightview.engine.search.Clause
 import `in`.onpy.lightview.engine.search.Filter
 import `in`.onpy.lightview.engine.search.PlaceCount
 import `in`.onpy.lightview.engine.search.SearchIndex
+import `in`.onpy.lightview.engine.search.shortNames
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.user.FaceBox
 import kotlinx.coroutines.Dispatchers
@@ -301,9 +302,9 @@ class Library(
                 .visibleFaces()
                 .executeAsList()
                 .groupBy { it.person_id!! }
-        return db.peopleQueries
-            .persons()
-            .executeAsList()
+        val persons = db.peopleQueries.persons().executeAsList()
+        val short = shortNames(persons.filter { it.hidden == 0L && it.id in faces }.mapNotNull { it.name })
+        return persons
             .mapNotNull { p ->
                 val shown = faces[p.id].orEmpty()
                 if (shown.isEmpty()) return@mapNotNull null
@@ -313,6 +314,7 @@ class Library(
                 PersonSummary(
                     id = p.id,
                     name = p.name,
+                    shortName = p.name?.let { short[it] ?: it },
                     hidden = p.hidden != 0L,
                     cover = ItemFace(cover.item_id!!, cover.face_key, cover.x0, cover.y0, cover.x1, cover.y1),
                     photos = shown.distinctBy { it.fingerprint }.size,
@@ -554,7 +556,15 @@ data class AlbumSummary(val id: String, val name: String, val count: Long, val c
 /** The box is in thousandths of the upright photo's width and height. */
 data class ItemFace(val itemId: String, val key: String, val x0: Long, val y0: Long, val x1: Long, val y1: Long)
 
-data class PersonSummary(val id: String, val name: String?, val hidden: Boolean, val cover: ItemFace, val photos: Int)
+/** [shortName]: as [shortNames] shows [name] among the visible named people; a hidden person's is its name. */
+data class PersonSummary(
+    val id: String,
+    val name: String?,
+    val shortName: String?,
+    val hidden: Boolean,
+    val cover: ItemFace,
+    val photos: Int,
+)
 
 data class PeopleShown(val people: List<PersonSummary>, val moves: Map<String, String>, val changes: Long)
 
