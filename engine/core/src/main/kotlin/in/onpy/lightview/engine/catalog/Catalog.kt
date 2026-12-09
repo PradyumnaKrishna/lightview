@@ -17,9 +17,16 @@ import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 /** Well under SQLite's limit on bound parameters. */
 const val IN_CHUNK = 500
+
+internal const val DAY_MILLIS = 86_400_000L
+
+/** Stored times are wall-clock millis read as UTC. */
+internal fun LocalDate.startMillis() = atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
 
 fun openCatalog(driver: SqlDriver): CatalogDatabase {
     val kind = TextColumn(MediaKind.entries, MediaKind::dbValue)

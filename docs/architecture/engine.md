@@ -49,6 +49,8 @@ All packages live under `in.onpy.lightview.engine`.
 
 ### Browsing and status
 
+**`search`**: `Search` runs a search: clauses set by hand and typed words, which `Reader` reads against the library's `Vocabulary` (people, places, cameras, types, dates in words) into clauses of their own. `SearchIndex` holds the search SQL: one candidates query over the lean `shown_asset` view, narrowed as far as SQL can tell by the clauses and the words left, flagging the photos the words name, and a set per clause over its rows. When the words find none of the clauses' photos, the scan runs again without them. `SearchDocs` keeps an FTS4 document per item: triggers mark changed items, and `refresh` rewrites those whose words changed before a search and after the place pass. `Search` builds the tiers and their order from those sets; only the words left go to names and Photo search's scores.
+
 **`library`** answers the UI from the catalog alone. `Library` serves the timeline, search, albums, places and people as queries; `Folders` adds, shows and hides folders; `Issues` reads the same rows that decide what the pipeline works on, so the two never disagree.
 
 **`diagnostics`**: `DiagnosticsReport` and `LogFile` name no file, folder or device, so the user can share them; a failure is logged by class and stack frames, never its message.

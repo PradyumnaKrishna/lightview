@@ -4,6 +4,15 @@ package `in`.onpy.lightview.engine.ml
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.Wait
+import `in`.onpy.lightview.engine.places.PlaceProcessor
+import `in`.onpy.lightview.engine.places.placeLine
+import `in`.onpy.lightview.engine.places.placesTable
+import `in`.onpy.lightview.engine.search.Clause
+import `in`.onpy.lightview.engine.search.Filter
+import `in`.onpy.lightview.engine.search.MediaType
+import `in`.onpy.lightview.engine.search.Search
+import `in`.onpy.lightview.engine.search.SearchIndex
+import `in`.onpy.lightview.engine.search.SearchRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
@@ -85,6 +94,12 @@ class PhotoSearchTest {
         scope,
     )
 
+    private fun PipelineHarness.ids(vararg names: String) = names.map { catalog.assetAt(it)!!.id }
+
+    private fun PipelineHarness.finder(search: PhotoSearch = search()) = Search(SearchIndex(catalog.db), search, clock)
+
+    private suspend fun Search.items(words: String) = search(SearchRequest(words)).items
+
     @Test
     fun `words search what is in photos only once both packs are on`() =
         runTest {
@@ -148,5 +163,70 @@ class PhotoSearchTest {
             open?.close()
 
             assertNotNull(towers.lease(), "the image pass may open its encoder again")
+        }
+
+    @Test
+    fun `the same words searched again with other chips run the text tower once`() =
+        runTest {
+            val h = searchable().apply { encoded() }
+            var encodes = 0
+            runtime.reads = {
+                encodes++
+                at(1f)
+            }
+            val search = h.finder()
+
+            search.items("dog")
+            search.search(SearchRequest("dog", listOf(Clause(Filter.Type(MediaType.Photo)))))
+
+            assertEquals(1, encodes)
+        }
+
+    @Test
+    fun `a photo encoded after a search is found by the next`() =
+        runTest {
+            val h = searchable().apply { encoded(listOf("a.jpg")) }
+            val search = h.finder()
+            assertEquals(h.ids("a.jpg"), search.items("dog"))
+
+            h.encoded(listOf("b.jpg"))
+            assertEquals(h.ids("a.jpg", "b.jpg"), search.items("dog"))
+        }
+
+    @Test
+    fun `a photo whose analysis is forgotten after a search is not found by the next`() =
+        runTest {
+            val h = searchable().apply { encoded(listOf("a.jpg", "b.jpg")) }
+            val search = h.finder()
+            assertEquals(h.ids("a.jpg", "b.jpg"), search.items("dog"))
+
+            h.store.forget(listOf(h.contentKey("a.jpg")))
+            assertEquals(h.ids("b.jpg"), search.items("dog"))
+        }
+
+    @Test
+    fun `a place named in the words filters with a lower floor, and its name never reaches the text tower`() =
+        runTest {
+            val h = searchable().apply { encoded() }
+            h.catalog.driver.execute(
+                null,
+                "UPDATE asset_metadata SET latitude = 15.544, longitude = 73.755 WHERE asset_id IN " +
+                    h.ids("a.jpg", "b.jpg", "d.jpg").joinToString(",", "(", ")") { "'$it'" },
+                0,
+            )
+            PlaceProcessor(h.catalog.db, { placesTable(placeLine(1, "Panaji", 15.4909, 73.8278)) }).process()
+            val asked = mutableListOf<List<Int>>()
+            runtime.reads = { ids ->
+                asked += ids.toList()
+                at(1f)
+            }
+            val search = h.search()
+
+            // d scores 0.06: under the floor alone, over it among one place's photos.
+            assertEquals(h.ids("a.jpg", "b.jpg", "d.jpg"), h.finder(search).items("dog in panaji"))
+            val forPlace = asked.toList()
+            asked.clear()
+            search.scores("dog")
+            assertEquals(asked, forPlace)
         }
 }

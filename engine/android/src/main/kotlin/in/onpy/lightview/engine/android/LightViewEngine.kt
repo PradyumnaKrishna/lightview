@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.StatFs
 import android.os.storage.StorageManager
 import android.provider.Settings
+import android.util.Log
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
 import `in`.onpy.lightview.engine.android.preview.PlayableOriginal
 import `in`.onpy.lightview.engine.android.preview.Playback
@@ -69,6 +70,11 @@ import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.search.PhotoStatus
+import `in`.onpy.lightview.engine.search.Search
+import `in`.onpy.lightview.engine.search.SearchAnswer
+import `in`.onpy.lightview.engine.search.SearchIndex
+import `in`.onpy.lightview.engine.search.SearchRequest
 import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.settings.PreviewScope
 import `in`.onpy.lightview.engine.source.DRIVE_API
@@ -369,7 +375,40 @@ class LightViewEngine internal constructor(
     private fun previewsSince(settings: EngineSettings) =
         settings.previewScope.since(LocalDateTime.now(clock.withZone(ZoneId.systemDefault())))
 
+    private val searchIndex = SearchIndex(database, smartFeatures.people.moves)
+
     val library: Library = Library(database, files, smartFeatures.people.moves)
+
+    private val finder = Search(searchIndex, smartFeatures.search, clock)
+
+    /**
+     * Words fill clauses with the names they read, and the rest match names and, once Photo search
+     * is ready, what is in a photo. A result's items are read with [Library.itemsOf].
+     */
+    suspend fun search(request: SearchRequest): SearchAnswer {
+        val started = System.nanoTime()
+        val answer = finder.search(request)
+        // Logcat only, and counts only, so slow searches show without filling the log file.
+        val cost = answer.cost
+        val scored = if (answer.status is PhotoStatus.Ready) "scored" else "not asked or unavailable"
+        val steps =
+            listOf(
+                "vocabulary" to cost.vocabulary,
+                "reading" to cost.reading,
+                "docs" to cost.docs,
+                "scan" to cost.scan,
+                "vector read" to cost.vectors,
+                "text encode" to cost.encode,
+                "scoring" to cost.scoring,
+            )
+        Log.i(
+            TAG,
+            "search ${(System.nanoTime() - started) / 1_000_000} ms: ${cost.scanned} scanned, " +
+                "${answer.items.size} found, photo search $scored; " +
+                steps.joinToString { (step, time) -> "$step ${time.inWholeMilliseconds} ms" },
+        )
+        return answer
+    }
 
     /** [Ranked]'s [ids] are a snapshot; [NotAvailable]: the library's own search stands instead. */
     sealed interface PhotoSearchOutcome {

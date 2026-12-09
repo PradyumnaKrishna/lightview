@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- Search's tables and reads; SearchDocs owns them.
+-- Search's tables and reads; SearchIndex and SearchDocs own them. Each photo once, never a hidden one.
 
 -- One document per item: the words a search matches, as Text.kt's docText gives them. A stable
 -- docid, as asset's key is text and its rowid may change on VACUUM.
@@ -94,6 +94,122 @@ CREATE TRIGGER search_dirty_album_ad AFTER DELETE ON user_album BEGIN
     INSERT OR IGNORE INTO search_dirty SELECT ps.asset_id FROM user_album_item ai
     JOIN processing_state ps ON ps.fingerprint = ai.fingerprint WHERE ai.album_id = old.id;
 END;
+
+-- Every photo the clauses may keep, newest first, with what SearchIndex.holding needs to settle them. A
+-- place matches by its ID at any level: a city by the photos named after it or inside its area, a
+-- country, region or district by their codes. matches_words and
+-- matches_as_words flag the photos the FTS4 queries :words and :asWords ('' for none) name; unless
+-- :anyWords, only those and the ones among :scored are kept. A column whose flag is off reads as
+-- null, '' or 0: each costs time on every row, so only those the clauses need are read.
+-- types: bit 0 photo, 1 video, 2 motion photo, 3 Live Photo, 4 raw, 5 screenshot, 6 panorama
+-- (MediaType's order), each worked out only when :typeBits asks for it (the Live Photo and file
+-- name tests cost on every row); marks: bit 0 favorite, 1 archived (OwnerMark's order), with
+-- :withMarks; tile: what a photo's tile shows. The unary plus sorts the rows found
+-- rather than walking the date index with the whole row built for each.
+candidates:
+SELECT c.id, c.content_key, c.local_date_time,
+       CASE WHEN :withPlaces THEN c.latitude END AS latitude,
+       CASE WHEN :withPlaces THEN c.country_code END AS country_code,
+       CASE WHEN :withPlaces THEN c.admin1 END AS admin1,
+       CASE WHEN :withPlaces THEN c.admin2 END AS admin2,
+       CASE WHEN :withPlaces THEN c.place_id END AS place_id,
+       CASE WHEN :withPeople THEN c.fingerprint END AS fingerprint,
+       CASE WHEN :withCameras THEN c.camera ELSE '' END AS camera,
+       c.types,
+       CASE WHEN :withMarks THEN
+         EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = c.fingerprint AND um.kind = 'favorite')
+         | (EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = c.fingerprint AND um.kind = 'archived') << 1)
+       ELSE 0 END AS marks,
+       CASE WHEN :withTiles THEN
+         EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = c.fingerprint AND um.kind = 'favorite') || ':' ||
+         coalesce((SELECT coalesce(p.thumb_version, '') || ':' || coalesce(p.thumb_tier, '')
+                   FROM preview_state p WHERE p.content_key = c.content_key), '')
+       ELSE '' END AS tile,
+       c.matches_words, c.matches_as_words
+FROM (
+  SELECT s.*, pl.country_code, pl.admin1, pl.admin2, pl.place_id,
+         trim(coalesce(s.make, '') || ' ' || coalesce(s.model, '')) AS camera,
+         (CASE WHEN :typeBits & 1 THEN s.kind = 'image' ELSE 0 END)
+         | (CASE WHEN :typeBits & 2 THEN (s.kind = 'video') << 1 ELSE 0 END)
+         | (CASE WHEN :typeBits & 4 THEN (s.motion_video_length IS NOT NULL) << 2 ELSE 0 END)
+         | (CASE WHEN :typeBits & 8 THEN (s.kind = 'image' AND s.live_photo_id IS NOT NULL AND EXISTS (
+             SELECT 1 FROM asset_metadata vm
+             JOIN asset va ON va.id = vm.asset_id
+             JOIN source_object vso ON vso.id = va.source_object_id
+             WHERE vm.live_photo_id = s.live_photo_id AND va.kind = 'video' AND vso.missing_since IS NULL
+           )) << 3 ELSE 0 END)
+         | (CASE WHEN :typeBits & 16 THEN (s.kind = 'image'
+             AND lower(replace(s.name, rtrim(s.name, replace(s.name, '.', '')), '')) IN :rawExtensions) << 4 ELSE 0 END)
+         | (CASE WHEN :typeBits & 32 THEN (s.kind = 'image' AND (lower(s.name) LIKE '%screenshot%'
+             OR (lower(replace(s.name, rtrim(s.name, replace(s.name, '.', '')), '')) = 'png' AND s.make IS NULL AND s.model IS NULL))) << 5 ELSE 0 END)
+         | (CASE WHEN :typeBits & 64 THEN coalesce(s.kind = 'image' AND s.width > 0 AND s.height > 0
+             AND max(s.width, s.height) >= 2.5 * min(s.width, s.height), 0) << 6 ELSE 0 END)
+           AS types,
+         s.id IN (SELECT d.asset_id FROM search_doc d
+           WHERE d.docid IN (SELECT docid FROM search_fts WHERE search_fts MATCH :words)) AS matches_words,
+         s.id IN (SELECT d.asset_id FROM search_doc d
+           WHERE d.docid IN (SELECT docid FROM search_fts WHERE search_fts MATCH :asWords)) AS matches_as_words
+  FROM shown_asset s
+  LEFT JOIN asset_place pl ON pl.asset_id = s.id
+  WHERE (:fromMillis IS NULL OR s.local_date_time >= :fromMillis)
+    AND (:toMillis IS NULL OR s.local_date_time < :toMillis)
+    AND (:anyPlace OR s.id IN (
+      SELECT asset_id FROM asset_place
+      WHERE place_id IN :places OR country_code IN :places OR country_code || '.' || admin1 IN :places
+        OR country_code || '.' || admin1 || '.' || admin2 IN :places
+      UNION ALL SELECT asset_id FROM asset_area WHERE inside = 1 AND place_id IN :places))
+    AND NOT coalesce(pl.place_id IN :notPlaces OR pl.country_code IN :notPlaces
+      OR pl.country_code || '.' || pl.admin1 IN :notPlaces OR pl.country_code || '.' || pl.admin1 || '.' || pl.admin2 IN :notPlaces
+      OR s.id IN (SELECT asset_id FROM asset_area WHERE inside = 1 AND place_id IN :notPlaces), 0)
+    AND (:peopleNeeded = 0 OR (SELECT count(DISTINCT f.person_id) FROM people_face f
+         WHERE f.fingerprint = s.fingerprint AND f.person_id IN :people) >= :peopleNeeded)
+    AND NOT EXISTS (SELECT 1 FROM people_face f WHERE f.fingerprint = s.fingerprint AND f.person_id IN :notPeople)
+    AND (:marksNeeded = 0 OR (SELECT count(*) FROM user_mark um
+         WHERE um.fingerprint = s.fingerprint AND um.kind IN :marks) >= :marksNeeded)
+    AND (:anyMarks OR NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = s.fingerprint AND um.kind IN :notMarks))
+) c
+WHERE (:anyWords OR c.matches_words OR c.matches_as_words OR c.content_key IN :scored)
+  AND (:anyType OR c.types & :types != 0)
+  AND (:notTypes = 0 OR c.types & :notTypes = 0)
+  AND (:anyCamera OR c.camera IN :cameras)
+  AND c.camera NOT IN :notCameras
+ORDER BY +c.local_date_time DESC, c.id;
+
+-- A place and, for a city, the photos inside its area (inside = 1) and in its ring around it.
+placeLevel:
+SELECT id, level, country_code, admin1, admin2 FROM place WHERE id = ?;
+
+areaOf:
+SELECT asset_id, inside, km FROM asset_area WHERE place_id = ?;
+
+fingerprintsOf:
+SELECT DISTINCT fingerprint FROM people_face WHERE person_id = ?;
+
+-- What typed words can name, for Search's vocabulary: named people shown with the photos shown they
+-- are in, and every place with the photos shown it holds, each photo once: a city those inside or
+-- near it and named after it, a country, region or district those in it. Places are counted over
+-- every photo less the few left out, which costs a fraction of building each photo shown.
+vocabularyPeople:
+SELECT p.id, p.name, count(DISTINCT f.fingerprint) AS photos
+FROM people_person p JOIN people_face f ON f.person_id = p.id
+WHERE p.name IS NOT NULL AND p.hidden = 0 AND EXISTS (
+  SELECT 1 FROM processing_state ps
+  WHERE ps.fingerprint = f.fingerprint AND ps.asset_id NOT IN (SELECT id FROM unshown_asset)
+)
+GROUP BY p.id;
+
+vocabularyPlaces:
+SELECT p.id, p.level, p.name, p.other_names, p.country_code, p.admin1, x.photos
+FROM (
+  SELECT place_id, coalesce(sum(n), 0) AS photos FROM (
+    SELECT place_id, count(*) AS n FROM photo_place GROUP BY place_id
+    UNION ALL
+    SELECT place_id, -count(*) FROM photo_place WHERE asset_id IN (SELECT id FROM unshown_asset) GROUP BY place_id
+  )
+  GROUP BY place_id
+) x
+JOIN place p ON p.id = x.place_id
+WHERE x.photos > 0;
 
 anyDirty:
 SELECT EXISTS (SELECT 1 FROM search_dirty);
