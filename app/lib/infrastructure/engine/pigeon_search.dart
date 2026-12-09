@@ -55,7 +55,35 @@ class PigeonSearch implements SearchClient {
   void cancelSearch() => unawaited(_search.cancelSearch());
 
   @override
+  Future<List<SearchSuggestion>> suggest(String text) async {
+    final List<pigeon.SuggestionMessage> found;
+    try {
+      found = await _search.suggest(text);
+    } on PlatformException {
+      // Asked at every key and never awaited by the field: a failure just suggests nothing.
+      return const [];
+    }
+    return [
+      for (final s in found)
+        (pick: (value: _fromFilter(s.filter), label: s.label), photos: s.photos, replaceFrom: s.replaceFrom),
+    ];
+  }
+
+  @override
   void prepareSearch() => unawaited(_search.prepareSearch());
+
+  @override
+  Future<List<PickCount>> places() async => [
+    for (final p in await _search.places()) (pick: (value: PlaceFilter(p.id), label: p.name), count: p.count),
+  ];
+
+  @override
+  Future<List<PickCount>> cameras() async => [
+    for (final c in await _search.cameras()) (pick: (value: CameraFilter(c.name), label: c.name), count: c.count),
+  ];
+
+  @override
+  Future<List<int>> years() => _search.years();
 
   @override
   Future<List<LibraryDay>> days(List<Clause> chosen) async => [

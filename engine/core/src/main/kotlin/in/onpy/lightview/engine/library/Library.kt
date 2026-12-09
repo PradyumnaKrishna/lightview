@@ -18,6 +18,7 @@ import `in`.onpy.lightview.engine.preview.Previews
 import `in`.onpy.lightview.engine.search.CameraCount
 import `in`.onpy.lightview.engine.search.Clause
 import `in`.onpy.lightview.engine.search.Filter
+import `in`.onpy.lightview.engine.search.PlaceCount
 import `in`.onpy.lightview.engine.search.SearchIndex
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.user.FaceBox
@@ -374,6 +375,12 @@ class Library(
                 .associateBy { it.id }
         return ids.mapNotNull { found[it] }
     }
+
+    /** Places to pick, most photos first, counted and labelled as their search chips are. */
+    suspend fun places(): List<PlaceCount> =
+        withContext(Dispatchers.IO) {
+            searchIndex.places()
+        }
 
     suspend fun cameras(): List<CameraCount> =
         withContext(

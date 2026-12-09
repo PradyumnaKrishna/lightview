@@ -350,7 +350,7 @@ data class PersonFilterMessage (
 }
 
 /**
- * A place's catalog ID: a country, region, district, city or locality.
+ * A place's catalog ID, from [SearchApi.places]: a country, region, district, city or locality.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -527,7 +527,7 @@ data class MonthFilterMessage (
 }
 
 /**
- * By its make and model.
+ * By its make and model, as [SearchApi.cameras] names it.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
@@ -810,6 +810,60 @@ data class ChipMessage (
 }
 
 /**
+ * A name the words being typed may be heading for: choosing it sets [filter] and replaces the text
+ * from [replaceFrom]; [photos] are those it holds.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class SuggestionMessage (
+  val filter: FilterMessage,
+  val label: String,
+  val photos: Long,
+  val replaceFrom: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SuggestionMessage {
+      val filter = pigeonVar_list[0] as FilterMessage
+      val label = pigeonVar_list[1] as String
+      val photos = pigeonVar_list[2] as Long
+      val replaceFrom = pigeonVar_list[3] as Long
+      return SuggestionMessage(filter, label, photos, replaceFrom)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      filter,
+      label,
+      photos,
+      replaceFrom,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SuggestionMessage
+    return SearchPigeonUtils.deepEquals(this.filter, other.filter) && SearchPigeonUtils.deepEquals(this.label, other.label) && SearchPigeonUtils.deepEquals(this.photos, other.photos) && SearchPigeonUtils.deepEquals(this.replaceFrom, other.replaceFrom)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SearchPigeonUtils.deepHash(this.filter)
+    result = 31 * result + SearchPigeonUtils.deepHash(this.label)
+    result = 31 * result + SearchPigeonUtils.deepHash(this.photos)
+    result = 31 * result + SearchPigeonUtils.deepHash(this.replaceFrom)
+    return result
+  }
+  override fun toString(): String {
+    return "SuggestionMessage(filter=$filter, label=$label, photos=$photos, replaceFrom=$replaceFrom)"
+  }
+}
+
+/**
  * [text] is as typed; [chosen] are the clauses set by hand, at most one of each kind holding values
  * and one excluding them; [declined] the keys of readings taken back; [picks] the values, of one
  * kind, chosen for words several things are called, by their key.
@@ -974,6 +1028,96 @@ data class SearchAnswerMessage (
 }
 
 /**
+ * A place to pick, [name] as its chip labels it, qualified when two share a name.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlaceCountMessage (
+  val id: String,
+  val name: String,
+  val count: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlaceCountMessage {
+      val id = pigeonVar_list[0] as String
+      val name = pigeonVar_list[1] as String
+      val count = pigeonVar_list[2] as Long
+      return PlaceCountMessage(id, name, count)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      name,
+      count,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlaceCountMessage
+    return SearchPigeonUtils.deepEquals(this.id, other.id) && SearchPigeonUtils.deepEquals(this.name, other.name) && SearchPigeonUtils.deepEquals(this.count, other.count)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SearchPigeonUtils.deepHash(this.id)
+    result = 31 * result + SearchPigeonUtils.deepHash(this.name)
+    result = 31 * result + SearchPigeonUtils.deepHash(this.count)
+    return result
+  }
+  override fun toString(): String {
+    return "PlaceCountMessage(id=$id, name=$name, count=$count)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class CameraCountMessage (
+  val name: String,
+  val count: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CameraCountMessage {
+      val name = pigeonVar_list[0] as String
+      val count = pigeonVar_list[1] as Long
+      return CameraCountMessage(name, count)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      name,
+      count,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as CameraCountMessage
+    return SearchPigeonUtils.deepEquals(this.name, other.name) && SearchPigeonUtils.deepEquals(this.count, other.count)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SearchPigeonUtils.deepHash(this.name)
+    result = 31 * result + SearchPigeonUtils.deepHash(this.count)
+    return result
+  }
+  override fun toString(): String {
+    return "CameraCountMessage(name=$name, count=$count)"
+  }
+}
+
+/**
  * A day of a search by date; [signature] moves when any of its tiles changes.
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -1116,20 +1260,35 @@ private open class SearchPigeonCodec : StandardMessageCodec() {
       }
       147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SearchRequestMessage.fromList(it)
+          SuggestionMessage.fromList(it)
         }
       }
       148.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SectionMessage.fromList(it)
+          SearchRequestMessage.fromList(it)
         }
       }
       149.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SearchAnswerMessage.fromList(it)
+          SectionMessage.fromList(it)
         }
       }
       150.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          SearchAnswerMessage.fromList(it)
+        }
+      }
+      151.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PlaceCountMessage.fromList(it)
+        }
+      }
+      152.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          CameraCountMessage.fromList(it)
+        }
+      }
+      153.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           SearchDayMessage.fromList(it)
         }
@@ -1211,20 +1370,32 @@ private open class SearchPigeonCodec : StandardMessageCodec() {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is SearchRequestMessage -> {
+      is SuggestionMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is SectionMessage -> {
+      is SearchRequestMessage -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is SearchAnswerMessage -> {
+      is SectionMessage -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is SearchDayMessage -> {
+      is SearchAnswerMessage -> {
         stream.write(150)
+        writeValue(stream, value.toList())
+      }
+      is PlaceCountMessage -> {
+        stream.write(151)
+        writeValue(stream, value.toList())
+      }
+      is CameraCountMessage -> {
+        stream.write(152)
+        writeValue(stream, value.toList())
+      }
+      is SearchDayMessage -> {
+        stream.write(153)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1242,8 +1413,14 @@ interface SearchApi {
   suspend fun search(request: SearchRequestMessage): SearchAnswerMessage
   /** Stops the search still running, if any: its answer is no longer wanted. */
   fun cancelSearch()
+  /** Names the words being typed may be heading for, best first; no model, so at every key. */
+  suspend fun suggest(text: String): List<SuggestionMessage>
   /** Opens the text tower ahead of a search when Photo search is ready; nothing otherwise. */
   fun prepareSearch()
+  /** At most 200, most photos first. */
+  suspend fun places(): List<PlaceCountMessage>
+  suspend fun cameras(): List<CameraCountMessage>
+  suspend fun years(): List<Long>
   /** The days of the photos [clauses] hold, by date. */
   suspend fun days(clauses: List<ClauseMessage>): List<SearchDayMessage>
   /**
@@ -1297,6 +1474,25 @@ interface SearchApi {
         }
       }
       run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SearchApi.suggest$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val textArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.suggest(textArg))
+              } catch (exception: Throwable) {
+                SearchPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SearchApi.prepareSearch$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
@@ -1307,6 +1503,57 @@ interface SearchApi {
               SearchPigeonUtils.wrapError(exception)
             }
             reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SearchApi.places$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.places())
+              } catch (exception: Throwable) {
+                SearchPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SearchApi.cameras$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.cameras())
+              } catch (exception: Throwable) {
+                SearchPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SearchApi.years$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.years())
+              } catch (exception: Throwable) {
+                SearchPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
           }
         } else {
           channel.setMessageHandler(null)

@@ -81,6 +81,26 @@ class FakeSearch implements SearchClient {
     );
   }
 
+  /// People and places whose names start with the last word typed, as the engine's do.
+  @override
+  Future<List<SearchSuggestion>> suggest(String text) async {
+    final match = RegExp(r'(\S+)$').firstMatch(text);
+    if (match == null || match.group(1)!.length < 2) return const [];
+    final typed = match.group(1)!.toLowerCase();
+    return [
+      for (final p in _engine.people.now)
+        if (p.name case final name? when name.toLowerCase().startsWith(typed))
+          (pick: (value: PersonFilter(p.id), label: name), photos: p.photos, replaceFrom: match.start),
+      for (final place in FakeEngine._places)
+        if (place.toLowerCase().startsWith(typed))
+          (
+            pick: (value: PlaceFilter(place), label: place),
+            photos: _engine._items.where((f) => f.place == place).length,
+            replaceFrom: match.start,
+          ),
+    ];
+  }
+
   /// A town in a city's ring around it, as the engine's areas would have it.
   static const _nearby = {'Bengaluru': 'Mysuru'};
 
@@ -89,6 +109,30 @@ class FakeSearch implements SearchClient {
 
   @override
   void prepareSearch() {}
+
+  @override
+  Future<List<PickCount>> places() async => [
+    for (final (name, count) in _counts((f) => f.place).take(200))
+      (pick: (value: PlaceFilter(name), label: name), count: count),
+  ];
+
+  @override
+  Future<List<PickCount>> cameras() async => [
+    for (final (name, count) in _counts((f) => f.camera))
+      (pick: (value: CameraFilter(name), label: name), count: count),
+  ];
+
+  @override
+  Future<List<int>> years() async =>
+      {for (final f in _engine._items.where((f) => !f.hidden)) f.item.capturedAt.year}.toList();
+
+  List<(String, int)> _counts(String Function(_Fake) of) {
+    final counts = <String, int>{};
+    for (final f in _engine._items.where((f) => !f.hidden)) {
+      counts[of(f)] = (counts[of(f)] ?? 0) + 1;
+    }
+    return [for (final e in counts.entries) (e.key, e.value)]..sort((a, b) => b.$2.compareTo(a.$2));
+  }
 
   @override
   Future<List<LibraryDay>> days(List<Clause> chosen) async => _engine._count(_matcher(chosen));

@@ -193,7 +193,13 @@ sealed interface PhotoStatus {
     data class Unavailable(val why: PhotoSearch.Why) : PhotoStatus
 }
 
+/** A name the words being typed may be heading for, with its photos; it replaces the text from [replaceFrom]. */
+data class Suggestion(val pick: Pick, val photos: Long, val replaceFrom: Int)
+
 /** Types overlap (a motion photo is also a photo), and each is decided from the catalog alone, with no download. */
 enum class MediaType { Photo, Video, MotionPhoto, LivePhoto, Raw, Screenshot, Panorama }
+
+/** [id]: a row of the catalog's `place`. */
+data class PlaceCount(val id: String, val name: String, val count: Long)
 
 data class CameraCount(val name: String, val count: Long)

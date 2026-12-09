@@ -162,6 +162,39 @@ class Search(
     }
 
     /**
+     * Names the words being typed may be heading for, best first: the last words typed as the start
+     * of a person's, place's or camera's name, or of a word for a type. Reads no model, so it can run
+     * at every key.
+     */
+    suspend fun suggest(text: String, limit: Int = 8): List<Suggestion> =
+        withContext(Dispatchers.IO) {
+            val tokens = tokens(text)
+            if (tokens.isEmpty() || text.last().isWhitespace()) return@withContext emptyList()
+            val entries = index.vocabulary().entries
+
+            class Found(val suggestion: Suggestion, val tail: Int, val exact: Boolean)
+            val found = LinkedHashMap<Filter, Found>()
+            // The longest tail first: "new de" heads for New Delhi before "de" heads anywhere.
+            for (n in minOf(3, tokens.size) downTo 1) {
+                val tail = tokens.takeLast(n)
+                val typed = tail.joinToString(" ") { it.key }
+                if (typed.length < 2) continue
+                for (e in entries) {
+                    if (!e.joined.startsWith(typed) || e.pick.value in found) continue
+                    found[e.pick.value] = Found(Suggestion(e.pick, e.photos, tail.first().start), n, e.joined == typed)
+                }
+            }
+            found.values
+                .sortedWith(
+                    compareByDescending<Found> { it.exact }
+                        .thenByDescending { it.tail }
+                        .thenBy { it.suggestion.pick.value.kind }
+                        .thenByDescending { it.suggestion.photos },
+                ).take(limit)
+                .map { it.suggestion }
+        }
+
+    /**
      * Readies a search ahead of the words: the library's names, the text tower when Photo search
      * is ready, and the gazetteer, whose first build takes seconds on a phone, so a word that may
      * be a place with no photos doesn't wait for it.

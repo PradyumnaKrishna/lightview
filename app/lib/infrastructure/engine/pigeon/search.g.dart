@@ -151,7 +151,7 @@ class PersonFilterMessage extends FilterMessage {
   }
 }
 
-/// A place's catalog ID: a country, region, district, city or locality.
+/// A place's catalog ID, from [SearchApi.places]: a country, region, district, city or locality.
 class PlaceFilterMessage extends FilterMessage {
   PlaceFilterMessage({required this.id});
 
@@ -322,7 +322,7 @@ class MonthFilterMessage extends FilterMessage {
   }
 }
 
-/// By its make and model.
+/// By its make and model, as [SearchApi.cameras] names it.
 class CameraFilterMessage extends FilterMessage {
   CameraFilterMessage({required this.name});
 
@@ -615,6 +615,62 @@ class ChipMessage {
   }
 }
 
+/// A name the words being typed may be heading for: choosing it sets [filter] and replaces the text
+/// from [replaceFrom]; [photos] are those it holds.
+class SuggestionMessage {
+  SuggestionMessage({required this.filter, required this.label, required this.photos, required this.replaceFrom});
+
+  FilterMessage filter;
+
+  String label;
+
+  int photos;
+
+  int replaceFrom;
+
+  List<Object?> _toList() {
+    return <Object?>[filter, label, photos, replaceFrom];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SuggestionMessage decode(Object result) {
+    result as List<Object?>;
+    return SuggestionMessage(
+      filter: result[0]! as FilterMessage,
+      label: result[1]! as String,
+      photos: result[2]! as int,
+      replaceFrom: result[3]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SuggestionMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(filter, other.filter) &&
+        _deepEquals(label, other.label) &&
+        _deepEquals(photos, other.photos) &&
+        _deepEquals(replaceFrom, other.replaceFrom);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SuggestionMessage(filter: $filter, label: $label, photos: $photos, replaceFrom: $replaceFrom)';
+  }
+}
+
 /// [text] is as typed; [chosen] are the clauses set by hand, at most one of each kind holding values
 /// and one excluding them; [declined] the keys of readings taken back; [picks] the values, of one
 /// kind, chosen for words several things are called, by their key.
@@ -788,6 +844,93 @@ class SearchAnswerMessage {
   }
 }
 
+/// A place to pick, [name] as its chip labels it, qualified when two share a name.
+class PlaceCountMessage {
+  PlaceCountMessage({required this.id, required this.name, required this.count});
+
+  String id;
+
+  String name;
+
+  int count;
+
+  List<Object?> _toList() {
+    return <Object?>[id, name, count];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlaceCountMessage decode(Object result) {
+    result as List<Object?>;
+    return PlaceCountMessage(id: result[0]! as String, name: result[1]! as String, count: result[2]! as int);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlaceCountMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) && _deepEquals(name, other.name) && _deepEquals(count, other.count);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlaceCountMessage(id: $id, name: $name, count: $count)';
+  }
+}
+
+class CameraCountMessage {
+  CameraCountMessage({required this.name, required this.count});
+
+  String name;
+
+  int count;
+
+  List<Object?> _toList() {
+    return <Object?>[name, count];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static CameraCountMessage decode(Object result) {
+    result as List<Object?>;
+    return CameraCountMessage(name: result[0]! as String, count: result[1]! as int);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CameraCountMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(name, other.name) && _deepEquals(count, other.count);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CameraCountMessage(name: $name, count: $count)';
+  }
+}
+
 /// A day of a search by date; [signature] moves when any of its tiles changes.
 class SearchDayMessage {
   SearchDayMessage({required this.epochDay, required this.count, required this.signature});
@@ -896,17 +1039,26 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ChipMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is SearchRequestMessage) {
+    } else if (value is SuggestionMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is SectionMessage) {
+    } else if (value is SearchRequestMessage) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is SearchAnswerMessage) {
+    } else if (value is SectionMessage) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is SearchDayMessage) {
+    } else if (value is SearchAnswerMessage) {
       buffer.putUint8(150);
+      writeValue(buffer, value.encode());
+    } else if (value is PlaceCountMessage) {
+      buffer.putUint8(151);
+      writeValue(buffer, value.encode());
+    } else if (value is CameraCountMessage) {
+      buffer.putUint8(152);
+      writeValue(buffer, value.encode());
+    } else if (value is SearchDayMessage) {
+      buffer.putUint8(153);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -960,12 +1112,18 @@ class _PigeonCodec extends StandardMessageCodec {
       case 146:
         return ChipMessage.decode(readValue(buffer)!);
       case 147:
-        return SearchRequestMessage.decode(readValue(buffer)!);
+        return SuggestionMessage.decode(readValue(buffer)!);
       case 148:
-        return SectionMessage.decode(readValue(buffer)!);
+        return SearchRequestMessage.decode(readValue(buffer)!);
       case 149:
-        return SearchAnswerMessage.decode(readValue(buffer)!);
+        return SectionMessage.decode(readValue(buffer)!);
       case 150:
+        return SearchAnswerMessage.decode(readValue(buffer)!);
+      case 151:
+        return PlaceCountMessage.decode(readValue(buffer)!);
+      case 152:
+        return CameraCountMessage.decode(readValue(buffer)!);
+      case 153:
         return SearchDayMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1020,6 +1178,25 @@ class SearchApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
+  /// Names the words being typed may be heading for, best first; no model, so at every key.
+  Future<List<SuggestionMessage>> suggest(String text) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SearchApi.suggest$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[text]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<SuggestionMessage>();
+  }
+
   /// Opens the text tower ahead of a search when Photo search is ready; nothing otherwise.
   Future<void> prepareSearch() async {
     final pigeonVar_channelName =
@@ -1033,6 +1210,61 @@ class SearchApi {
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
+  }
+
+  /// At most 200, most photos first.
+  Future<List<PlaceCountMessage>> places() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SearchApi.places$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<PlaceCountMessage>();
+  }
+
+  Future<List<CameraCountMessage>> cameras() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SearchApi.cameras$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<CameraCountMessage>();
+  }
+
+  Future<List<int>> years() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SearchApi.years$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<int>();
   }
 
   /// The days of the photos [clauses] hold, by date.

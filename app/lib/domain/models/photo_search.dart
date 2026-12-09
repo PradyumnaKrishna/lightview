@@ -83,5 +83,9 @@ class SearchAnswer {
   final Set<String> declined;
 }
 
+/// A name the words being typed may be heading for: choosing it sets [pick] by hand and takes the
+/// text from [replaceFrom] out of the field. [photos] are those it holds.
+typedef SearchSuggestion = ({Pick pick, int photos, int replaceFrom});
+
 /// Example searches for Photo search; [dog], [cake] and [snow] also describe it in Settings.
 enum SearchExample { dog, cake, snow, beach, cat, bicycle, food, car, park }

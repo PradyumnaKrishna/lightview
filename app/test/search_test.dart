@@ -16,6 +16,7 @@ import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 import 'package:light_view/providers/engine_providers.dart';
 import 'package:light_view/providers/search_providers.dart';
 import 'package:light_view/providers/selection_provider.dart';
+import 'package:light_view/ui/components/list_row.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/components/progress_line.dart';
 import 'package:light_view/ui/components/state_view.dart';
@@ -221,6 +222,23 @@ void main() {
     expect(find.byType(StateView), findsOneWidget);
   });
 
+  testWidgets('a filter narrows the search, and its sheet\'s Clear goes back to the quick links', (tester) async {
+    await openSearch(tester);
+    await tester.tap(find.text('Place'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Panaji'));
+    await tester.pumpAndSettle();
+    expect(chip('Panaji'), findsOneWidget, reason: 'the chip names the place');
+    expect(find.byType(MediaTile), findsWidgets);
+
+    await tester.tap(chip('Panaji'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    expect(chip('Panaji'), findsNothing);
+    expect(find.byType(MediaTile), findsNothing);
+  });
+
   testWidgets('a place the words name lights its chip, and taking it back leaves the words as words', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
     await openSearch(tester, engine);
@@ -239,6 +257,13 @@ void main() {
     engine.smartFeatures.set(Feature.photoSearch, const FeatureOff());
     await submit(tester, 'panaji');
     expect(chip('Panaji'), findsNothing, reason: 'after a search that failed');
+    await tester.tap(find.text('Filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Camera'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ListRow).first);
+    await tester.pumpAndSettle();
+    expect(chip('Panaji'), findsNothing, reason: 'when a filter is chosen next');
   });
 
   testWidgets('results under the search bar have no fade over their first row', (tester) async {
@@ -350,6 +375,189 @@ void main() {
     );
     await tester.pumpAndSettle();
     await expectNearby();
+  });
+
+  testWidgets('a name being typed is suggested, and choosing it sets its chip and takes its words', (tester) async {
+    await openSearch(tester);
+    await tester.enterText(find.byType(TextField), 'sunset beng');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListRow, 'Bengaluru'));
+    await tester.pumpAndSettle();
+
+    expect(chip('Bengaluru'), findsOneWidget);
+    expect(field(tester), 'sunset');
+  });
+
+  testWidgets('a suggestion tapped after more is typed still takes its words', (tester) async {
+    await openSearch(tester);
+    final search = ProviderScope.containerOf(tester.element(find.byType(SearchPage)));
+    final controller = search.read(searchProvider.notifier)..type('sunset beng');
+    await tester.pumpAndSettle();
+    final bengaluru = search.read(searchProvider).suggestions.names.firstWhere((s) => s.pick.label == 'Bengaluru');
+
+    controller.type('sunset bengal');
+    await tester.runAsync(() => controller.pick(bengaluru));
+    await tester.pumpAndSettle();
+
+    expect(chip('Bengaluru'), findsOneWidget);
+    expect(field(tester), 'sunset');
+  });
+
+  testWidgets('a place chosen over one the words read takes those words, wherever they were typed', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    engine.search.readings['panaji beach'] = [
+      const FakeReading('panaji', [PlaceFilter('Panaji')], labels: ['Panaji']),
+    ];
+    await openSearch(tester, engine);
+    await submit(tester, '  panaji beach');
+
+    await tester.tap(chip('Panaji'));
+    await tester.pumpAndSettle();
+    final other = tester.widgetList<ListRow>(find.byType(ListRow)).firstWhere((r) => r.title != 'Panaji').title;
+    await tester.tap(find.widgetWithText(ListRow, other));
+    await tester.pumpAndSettle();
+
+    expect(chip(other), findsOneWidget);
+    expect(field(tester), 'beach');
+  });
+
+  testWidgets('a type the words read and then chose by hand goes with one removal', (tester) async {
+    await openSearch(tester);
+    await submit(tester, 'videos');
+    await tester.tap(chip('Videos'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(field(tester), '', reason: 'the words were for the type');
+
+    await tester.tap(remove('Videos'));
+    await tester.pumpAndSettle();
+    expect(chip('Videos'), findsNothing);
+  });
+
+  testWidgets('once searched, + Filter offers the kinds, each opening its picker', (tester) async {
+    await openSearch(tester);
+    await submit(tester, 'dog');
+    expect(find.text('Place'), findsNothing, reason: 'only what is in force shows');
+
+    await tester.tap(find.text('Filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Type'));
+    await tester.pumpAndSettle();
+    expect(find.text('Screenshots'), findsOneWidget);
+  });
+
+  testWidgets('Favorites holds the photos to favorites and can leave archived ones out', (tester) async {
+    await openSearch(tester);
+    await tester.tap(find.text('Favorites').first);
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    await tester.tap(find.descendant(of: sheet, matching: find.text('Favorites')));
+    await tester.tap(find.descendant(of: sheet, matching: find.text('Not archived')));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(chip('Favorites'), findsOneWidget);
+    expect(chip('Not archived'), findsOneWidget);
+    expect(lit(tester, SearchKind.mark), [const MarkFilter(SearchMark.favorite)]);
+  });
+
+  group('people', () {
+    FakeEngine withPeople() =>
+        FakeEngine(itemCount: 2000, smartFeatures: FakeSmartFeatures()..set(Feature.people, const FeatureOn()));
+
+    Future<void> openPicker(WidgetTester tester, Finder from) async {
+      await tester.tap(from);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapRow(WidgetTester tester, String name, [int times = 1]) async {
+      for (var i = 0; i < times; i++) {
+        await tester.tap(find.widgetWithText(ListTile, name));
+        await tester.pump();
+      }
+    }
+
+    Future<void> done(WidgetTester tester) async {
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('people chosen in the picker share one chip; its footer says how they hold together', (tester) async {
+      await openSearch(tester, withPeople());
+      await openPicker(tester, find.widgetWithText(FilterChip, 'People'));
+      SegmentedButton<SearchMode> footer() => tester.widget(find.byType(SegmentedButton<SearchMode>));
+      await tapRow(tester, 'Asha');
+      expect(footer().onSelectionChanged, isNull, reason: 'it matters from two people on');
+      await tapRow(tester, 'Ravi');
+      await tapRow(tester, 'Maa');
+      await done(tester);
+      expect(find.bySemanticsLabel('Asha & Ravi & Maa'), findsOneWidget);
+
+      await openPicker(tester, find.bySemanticsLabel('Asha & Ravi & Maa'));
+      await tester.tap(find.text('Any of them'));
+      await done(tester);
+      expect(find.bySemanticsLabel('Asha or Ravi or Maa'), findsOneWidget);
+    });
+
+    testWidgets('the picker lists only who its search names, and everyone once cleared', (tester) async {
+      await openSearch(tester, withPeople());
+      await openPicker(tester, find.widgetWithText(FilterChip, 'People'));
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'ash');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Asha'), findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Ravi'), findsNothing);
+
+      await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), '');
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Ravi'), findsOneWidget);
+    });
+
+    testWidgets('the last face opens everyone when the two rows can\'t hold them', (tester) async {
+      await openSearch(
+        tester,
+        FakeEngine(
+          itemCount: 2000,
+          namedPeople: 40,
+          smartFeatures: FakeSmartFeatures()..set(Feature.people, const FeatureOn()),
+        ),
+      );
+      await openPicker(tester, find.text('All'));
+      expect(find.text('Choose people'), findsOneWidget);
+    });
+
+    testWidgets('an undecided chip opens the picker on its words; choosing one lights it alone', (tester) async {
+      final engine = withPeople();
+      final [first, second, ...] = engine.people.now;
+      await engine.people.rename(first.id, 'Priya Sharma');
+      await engine.people.rename(second.id, 'Priya Nair');
+      final both = [PersonFilter(first.id), PersonFilter(second.id)];
+      engine.search.readings['priya'] = [
+        FakeReading(
+          'priya',
+          both,
+          labels: const ['Priya Sharma', 'Priya Nair'],
+          candidates: [(value: both[0], label: 'Priya Sharma'), (value: both[1], label: 'Priya Nair')],
+        ),
+      ];
+      await openSearch(tester, engine);
+      await submit(tester, 'priya');
+      expect(lit(tester, SearchKind.person), isEmpty, reason: 'no one is picked');
+
+      await openPicker(tester, chip('Priya · 2 people'));
+      expect(find.text('Matching “priya”'), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, 'priya');
+      await tapRow(tester, 'Priya Nair');
+      await done(tester);
+
+      expect(lit(tester, SearchKind.person), [PersonFilter(second.id)]);
+      expect(chip('Priya Nair'), findsOneWidget);
+      expect(field(tester), 'priya', reason: 'the words stay, read as the one chosen');
+
+      await submit(tester, 'dog');
+      await submit(tester, 'priya');
+      expect(lit(tester, SearchKind.person), [PersonFilter(second.id)], reason: 'the pick holds for those words');
+    });
   });
 }
 

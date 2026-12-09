@@ -338,6 +338,10 @@ final analysisStageProvider = Provider.autoDispose<StageStatus?>(
 
 final appVersionProvider = FutureProvider((ref) => ref.watch(deviceClientProvider).appVersion());
 
+final placesProvider = FutureProvider.autoDispose((ref) => ref.watch(searchClientProvider).places());
+final camerasProvider = FutureProvider.autoDispose((ref) => ref.watch(searchClientProvider).cameras());
+final yearsProvider = FutureProvider.autoDispose((ref) => ref.watch(searchClientProvider).years());
+
 final secureScreenProvider = Provider.autoDispose<void>((ref) {
   final device = ref.watch(deviceClientProvider);
   unawaited(device.setSecureScreen(on: true));

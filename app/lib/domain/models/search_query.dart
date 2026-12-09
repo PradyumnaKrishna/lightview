@@ -196,3 +196,6 @@ final class PickedClause {
 
   Clause get clause => Clause([for (final p in picks) p.value], mode);
 }
+
+/// A value a picker offers, with the photos it holds.
+typedef PickCount = ({Pick pick, int count});

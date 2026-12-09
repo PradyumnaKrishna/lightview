@@ -325,6 +325,7 @@
   },
   "peopleTitle": "People",
   "peopleAllTitle": "All people",
+  "peopleSearch": "Search people",
   "peopleHidePeople": "Hide people",
   "peopleMergePeople": "Merge people",
   "peopleNoPeopleYet": "No people yet",
@@ -2505,9 +2506,31 @@
   "@searchNotArchived": {
     "description": "A chip, and a choice in the Favorites picker, leaving archived photos out."
   },
+  "searchFilter": "Filter",
+  "@searchFilter": {
+    "description": "A small chip after the filters in force, opening the kinds to filter by."
+  },
+  "searchAddFilter": "Add a filter",
+  "@searchAddFilter": {
+    "description": "Title of the dialog listing the kinds to filter by: People, Place, Date…"
+  },
   "searchPeopleHeader": "PEOPLE",
   "@searchPeopleHeader": {
     "description": "Heading above the people row, in capitals."
+  },
+  "searchPeopleAll": "All",
+  "@searchPeopleAll": {
+    "description": "Caption of the last cell of Search's faces, opening everyone."
+  },
+  "searchPeopleMoreBadge": "+{count}",
+  "@searchPeopleMoreBadge": {
+    "description": "Inside the last cell of Search's faces: how many named people the rows leave out.",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "searchPeopleAllMore": "{count, plural, =1{All people, 1 more} other{All people, {count} more}}",
+  "@searchPeopleAllMore": {
+    "description": "For screen readers: the last cell of Search's faces, opening everyone.",
+    "placeholders": { "count": { "type": "int" } }
   },
   "searchHintDescribe": "Describe a photo",
   "@searchHintDescribe": {
@@ -2578,15 +2601,47 @@
     "description": "Tooltip of a search chip's remove button. A chip read from the words leaves them in the field as words.",
     "placeholders": { "filter": { "type": "String" }, "source": { "type": "String" } }
   },
+  "searchPhotos": "{count, plural, =1{1 photo} other{{count} photos}}",
+  "@searchPhotos": {
+    "description": "How many photos a suggestion or a filter choice holds.",
+    "placeholders": { "count": { "type": "int", "format": "decimalPattern" } }
+  },
   "searchMoreOf": "{values} +{count}",
   "@searchMoreOf": {
     "description": "A chip holding more values than it names: the first two, then how many more, e.g. 'Tushar & Mom +1'.",
     "placeholders": { "values": { "type": "String" }, "count": { "type": "int" } }
   },
+  "searchPeopleChosen": "{count, plural, =0{Choose people} =1{1 chosen} other{{count} chosen}}",
+  "@searchPeopleChosen": {
+    "description": "The people picker's title: how many people are held to or left out.",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "searchPeopleWith": "Photos with",
+  "@searchPeopleWith": {
+    "description": "At the foot of the people picker, before the choice of 'All of them' or 'Any of them': read together, 'Photos with all of them'."
+  },
+  "searchPeopleAllOf": "All of them",
+  "@searchPeopleAllOf": {
+    "description": "In the people picker, after 'Photos with': photos with every chosen person in them."
+  },
+  "searchPeopleAnyOf": "Any of them",
+  "@searchPeopleAnyOf": {
+    "description": "In the people picker, after 'Photos with': photos with at least one chosen person in them."
+  },
   "searchGuessedAs": "Read “{words}” as {label} · tap to keep it",
   "@searchGuessedAs": {
     "description": "Long-press on a search chip guessed from a typo or a place with no photos; tapping the chip keeps the guess.",
     "placeholders": { "words": { "type": "String" }, "label": { "type": "String" } }
+  },
+  "searchPeopleMode": "{mode, select, all{Photos with all of them} other{Photos with any of them}}",
+  "@searchPeopleMode": {
+    "description": "For screen readers: how the people chosen hold together, read for the picker's choice.",
+    "placeholders": { "mode": { "type": "String" } }
+  },
+  "searchPeopleMatching": "Matching “{words}”",
+  "@searchPeopleMatching": {
+    "description": "Header in the people picker over the people whose names the words name, e.g. 'Matching “priya”'.",
+    "placeholders": { "words": { "type": "String" } }
   },
   "searchUndecided": "{name} · {kind, select, person{{count, plural, =1{1 person} other{{count} people}}} place{{count, plural, =1{1 place} other{{count} places}}} camera{{count, plural, =1{1 camera} other{{count} cameras}}} other{{count, plural, =1{1 meaning} other{{count} meanings}}}}",
   "@searchUndecided": {

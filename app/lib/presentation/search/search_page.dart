@@ -11,6 +11,7 @@ import '../../providers/engine_providers.dart';
 import '../../providers/search_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/late.dart';
+import '../../ui/components/list_row.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/tokens.dart';
@@ -38,7 +39,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   @override
   Widget build(BuildContext context) {
-    // A command that changes the words (a chip taking its words) writes them back;
+    // A command that changes the words (a suggestion or chip taking its words) writes them back;
     // typing doesn't, so the cursor and the keyboard's composing stay.
     ref.listen(searchProvider.select((s) => s.draft.text), (_, text) {
       if (_words.text != text) {
@@ -73,7 +74,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
               children: [
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [Expanded(child: SearchBody())],
+                  children: [
+                    TypingAssist(),
+                    Expanded(child: SearchBody()),
+                  ],
                 ),
                 Positioned(top: 0, left: 0, right: 0, child: SearchProgress()),
               ],
@@ -105,6 +109,34 @@ class SearchField extends ConsumerWidget {
       ),
       onChanged: search.type,
       onSubmitted: (_) => unawaited(search.submit()),
+    );
+  }
+}
+
+/// While words are typed (not once searched), the names they may be heading for.
+class TypingAssist extends ConsumerWidget {
+  const TypingAssist({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (text, searched, suggestions) = ref.watch(
+      searchProvider.select((s) => (s.draft.text, s.searched, s.suggestions.names)),
+    );
+    if (text.trim().isEmpty || text == searched) return const SizedBox.shrink();
+    final l10n = context.l10n;
+    final search = ref.read(searchProvider.notifier);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final s in suggestions)
+          if (s.pick.value.look(l10n, s.pick.label) case (:final icon, name: final label))
+            ListRow(
+              title: label,
+              icon: icon,
+              trailing: s.photos > 0 ? Text(l10n.searchPhotos(s.photos)) : null,
+              onTap: () => unawaited(search.pick(s)),
+            ),
+      ],
     );
   }
 }

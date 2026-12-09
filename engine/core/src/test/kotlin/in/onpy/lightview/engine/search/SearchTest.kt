@@ -289,4 +289,15 @@ class SearchTest {
 
             assertEquals(listOf("Karnataka") to "Hampi", chip.labels to chip.steppedFrom)
         }
+
+    @Test
+    fun `the last words typed suggest the names they start, whole names first`() =
+        runTest {
+            placed()
+            val suggestions = search().suggest("sunset beng")
+
+            assertEquals(Pick(Filter.Place("10"), "Bengaluru"), suggestions.first().pick)
+            assertEquals(7, suggestions.first().replaceFrom)
+            assertEquals(emptyList(), search().suggest("sunset "))
+        }
 }

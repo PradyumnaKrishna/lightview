@@ -305,6 +305,14 @@ class SearchIndex(
         return inside to ring
     }
 
+    internal fun places(limit: Int = 200): List<PlaceCount> =
+        vocabulary()
+            .entries
+            .filter { it.standing == Standing.Place && it.own }
+            .sortedWith(compareByDescending<Entry> { it.photos }.thenBy { it.pick.label })
+            .take(limit)
+            .map { PlaceCount((it.pick.value as Filter.Place).id, it.pick.label, it.photos) }
+
     private class Built(val changes: Long, val at: Long, val vocabulary: Vocabulary)
 
     @Volatile private var built: Built? = null

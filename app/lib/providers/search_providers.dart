@@ -78,6 +78,9 @@ final class SearchCantLoad extends SearchView {
   final String text;
 }
 
+/// The names typing [forText] may be heading for, kept until the next key's arrive.
+typedef Suggestions = ({String forText, List<SearchSuggestion> names});
+
 /// The Search screen: the [draft] being asked and the [view] of the last search run, kept while the
 /// next is [searching].
 class SearchState {
@@ -86,19 +89,23 @@ class SearchState {
     this.draft = const SearchDraft(),
     this.view = const SearchStart(),
     this.searching = false,
+    this.suggestions = (forText: '', names: const []),
   });
 
   final List<SearchExample> examples;
   final SearchDraft draft;
   final SearchView view;
   final bool searching;
+  final Suggestions suggestions;
 
-  SearchState copyWith({SearchDraft? draft, SearchView? view, bool? searching}) => SearchState(
-    examples: examples,
-    draft: draft ?? this.draft,
-    view: view ?? this.view,
-    searching: searching ?? this.searching,
-  );
+  SearchState copyWith({SearchDraft? draft, SearchView? view, bool? searching, Suggestions? suggestions}) =>
+      SearchState(
+        examples: examples,
+        draft: draft ?? this.draft,
+        view: view ?? this.view,
+        searching: searching ?? this.searching,
+        suggestions: suggestions ?? this.suggestions,
+      );
 
   /// The text the answer shown read, whose chips pair with it; null when no answer is shown.
   String? get searched => switch (view) {
@@ -140,6 +147,9 @@ class SearchState {
   /// words still undecided between several, which no one chose.
   List<Pick> inForce(SearchKind kind) => _values(kind, leftOut: false);
 
+  /// The values of [kind] the search leaves out now, by hand or from the words.
+  List<Pick> leftOut(SearchKind kind) => _values(kind, leftOut: true);
+
   List<Pick> _values(SearchKind kind, {required bool leftOut}) => [
     for (final c in chips)
       if (c.held.kind == kind && (c.held.mode == SearchMode.none) == leftOut && !_undecided(c)) ...c.held.picks,
@@ -179,6 +189,7 @@ final searchProvider = NotifierProvider.autoDispose<SearchController, SearchStat
 /// request: an answer to an older one is dropped.
 class SearchController extends Notifier<SearchState> {
   var _requests = 0;
+  var _suggests = 0;
 
   @override
   SearchState build() {
@@ -190,10 +201,11 @@ class SearchController extends Notifier<SearchState> {
     return SearchState(examples: (List.of(SearchExample.values)..shuffle(Random())).take(3).toList());
   }
 
-  /// The words as typed now. Searches only on [submit].
+  /// The words as typed now; names they may be heading for follow. Searches only on [submit].
   void type(String text) {
     if (text == state.draft.text) return;
     state = state.copyWith(draft: state.draft.copyWith(text: text));
+    _suggest(text);
   }
 
   Future<void> submit() => _run();
@@ -207,6 +219,13 @@ class SearchController extends Notifier<SearchState> {
   Future<void> choose(SearchKind kind, List<Pick> values, {SearchMode? mode}) => _set(kind, [
     if (values.isNotEmpty) PickedClause(_distinct(values), mode ?? Clause.handMode(kind)),
   ], leftOut: false);
+
+  /// Sets the marks [held] together, and those [leftOut], by hand, in place of every mark in force
+  /// or left out, as [choose] does.
+  Future<void> chooseMarks({required List<Pick> held, required List<Pick> leftOut}) => _set(SearchKind.mark, [
+    if (held.isNotEmpty) PickedClause(_distinct(held), SearchMode.all),
+    if (leftOut.isNotEmpty) PickedClause(_distinct(leftOut), SearchMode.none),
+  ], leftOut: true);
 
   /// Replaces [kind]'s clauses in force, and with [leftOut] those leaving its values out, by
   /// [clauses].
@@ -230,11 +249,31 @@ class SearchController extends Notifier<SearchState> {
     return _run();
   }
 
+  /// Takes back every value of [kind] in force: those set by hand go, and those read from the words
+  /// are declined, their words searched as words.
+  Future<void> clear(SearchKind kind) => _remove([
+    for (final c in state.chips)
+      if (c.held.kind == kind && c.held.mode != SearchMode.none) c,
+  ]);
+
   /// Sets [pick] by hand: people and types add to those in force, other kinds replace theirs.
   Future<void> add(Pick pick) {
     final kind = pick.value.kind;
     final adds = kind == SearchKind.person || kind == SearchKind.type;
     return choose(kind, [if (adds) ...state.inForce(kind), pick], mode: adds ? state.modeOf(kind) : null);
+  }
+
+  /// [add]s [s]'s value, and takes the words it completes out of the field while the field still
+  /// begins with the text before them.
+  Future<void> pick(SearchSuggestion s) {
+    final typed = state.suggestions.forText;
+    final kept = typed.substring(0, min(s.replaceFrom, typed.length));
+    _suggests++;
+    state = state.copyWith(
+      draft: state.draft.text.startsWith(kept) ? state.draft.copyWith(text: kept.trimRight()) : null,
+      suggestions: (forText: '', names: const []),
+    );
+    return add(s.pick);
   }
 
   /// Takes [chip]'s guess (a typo's reading, a place stepped up) as meant: its words read the same
@@ -274,7 +313,10 @@ class SearchController extends Notifier<SearchState> {
 
   /// Clears the words, keeping the clauses set by hand.
   Future<void> clearWords() {
-    state = state.copyWith(draft: state.draft.copyWith(text: ''));
+    state = state.copyWith(
+      draft: state.draft.copyWith(text: ''),
+      suggestions: (forText: '', names: const []),
+    );
     return _run();
   }
 
@@ -312,6 +354,17 @@ class SearchController extends Notifier<SearchState> {
       cut = '${cut.substring(0, r.start).trimRight()} ${cut.substring(r.end).trimLeft()}'.trim();
     }
     return cut;
+  }
+
+  Future<void> _suggest(String text) async {
+    final asked = ++_suggests;
+    if (text.trim().isEmpty) {
+      state = state.copyWith(suggestions: (forText: text, names: const []));
+      return;
+    }
+    final names = await ref.read(searchClientProvider).suggest(text);
+    if (!ref.mounted || asked != _suggests) return;
+    state = state.copyWith(suggestions: (forText: text, names: names));
   }
 
   /// Runs the draft: no words and no clauses goes back to the start, unless [all] asks for every

@@ -57,6 +57,10 @@ class _Search extends search_api.SearchApi {
       answer ?? (throw PlatformException(code: 'channel-error'));
 
   @override
+  Future<List<search_api.SuggestionMessage>> suggest(String text) async =>
+      throw PlatformException(code: 'channel-error');
+
+  @override
   Future<List<search_api.SearchDayMessage>> days(List<search_api.ClauseMessage> clauses) async {
     asked.add(clauses);
     return [];
@@ -178,6 +182,10 @@ void main() {
   test('a search the bridge fails on answers that Photo search can\'t load', () async {
     final answer = await engine.search((text: 'dog', chosen: const [], declined: const {}, picks: const {}));
     expect(answer.cantLoad, isTrue);
+  });
+
+  test('a suggestion the bridge fails on suggests nothing', () async {
+    expect(await engine.suggest('pri'), isEmpty);
   });
 
   test('the search enums the host maps by position are declared in the engine\'s order', () {

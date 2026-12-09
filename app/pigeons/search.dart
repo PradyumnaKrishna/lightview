@@ -32,7 +32,7 @@ class PersonFilterMessage extends FilterMessage {
   String id;
 }
 
-/// A place's catalog ID: a country, region, district, city or locality.
+/// A place's catalog ID, from [SearchApi.places]: a country, region, district, city or locality.
 class PlaceFilterMessage extends FilterMessage {
   PlaceFilterMessage({required this.id});
   String id;
@@ -60,7 +60,7 @@ class MonthFilterMessage extends FilterMessage {
   int? year;
 }
 
-/// By its make and model.
+/// By its make and model, as [SearchApi.cameras] names it.
 class CameraFilterMessage extends FilterMessage {
   CameraFilterMessage({required this.name});
   String name;
@@ -123,6 +123,17 @@ class ChipMessage {
   String? steppedFrom;
 }
 
+/// A name the words being typed may be heading for: choosing it sets [filter] and replaces the text
+/// from [replaceFrom]; [photos] are those it holds.
+class SuggestionMessage {
+  SuggestionMessage({required this.filter, required this.label, required this.photos, required this.replaceFrom});
+
+  FilterMessage filter;
+  String label;
+  int photos;
+  int replaceFrom;
+}
+
 /// [text] is as typed; [chosen] are the clauses set by hand, at most one of each kind holding values
 /// and one excluding them; [declined] the keys of readings taken back; [picks] the values, of one
 /// kind, chosen for words several things are called, by their key.
@@ -167,6 +178,22 @@ class SearchAnswerMessage {
   List<String> declined;
 }
 
+/// A place to pick, [name] as its chip labels it, qualified when two share a name.
+class PlaceCountMessage {
+  PlaceCountMessage({required this.id, required this.name, required this.count});
+
+  String id;
+  String name;
+  int count;
+}
+
+class CameraCountMessage {
+  CameraCountMessage({required this.name, required this.count});
+
+  String name;
+  int count;
+}
+
 /// A day of a search by date; [signature] moves when any of its tiles changes.
 class SearchDayMessage {
   SearchDayMessage({required this.epochDay, required this.count, required this.signature});
@@ -186,8 +213,22 @@ abstract class SearchApi {
   /// Stops the search still running, if any: its answer is no longer wanted.
   void cancelSearch();
 
+  /// Names the words being typed may be heading for, best first; no model, so at every key.
+  @async
+  List<SuggestionMessage> suggest(String text);
+
   /// Opens the text tower ahead of a search when Photo search is ready; nothing otherwise.
   void prepareSearch();
+
+  /// At most 200, most photos first.
+  @async
+  List<PlaceCountMessage> places();
+
+  @async
+  List<CameraCountMessage> cameras();
+
+  @async
+  List<int> years();
 
   /// The days of the photos [clauses] hold, by date.
   @async

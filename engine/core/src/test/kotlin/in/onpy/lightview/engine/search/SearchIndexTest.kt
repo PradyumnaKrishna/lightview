@@ -65,6 +65,8 @@ class SearchIndexTest {
 
             assertEquals(listOf("party.jpg", "beach.jpg"), search("goa"))
             assertEquals(listOf("party.jpg"), search("birthday"))
+            // Hidden items are not counted among a place's photos either.
+            assertEquals(2, library.places().single { it.id == "1" }.count)
         }
 
     @Test
@@ -94,6 +96,11 @@ class SearchIndexTest {
 
             assertEquals(listOf("goa.jpg", "north.jpg", "yelahanka.jpg"), names("IN"))
             assertEquals(listOf("north.jpg", "yelahanka.jpg"), names("IN.19"))
+            // The picker names places as their chips do: two districts of one name say where they are.
+            assertEquals(
+                listOf("North Goa · Karnataka", "North Goa · Goa"),
+                library.places().filter { it.id.endsWith(".627") }.map { it.name },
+            )
         }
 
     @Test

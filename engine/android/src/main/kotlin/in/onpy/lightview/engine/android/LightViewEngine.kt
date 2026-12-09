@@ -73,6 +73,7 @@ import `in`.onpy.lightview.engine.search.Search
 import `in`.onpy.lightview.engine.search.SearchAnswer
 import `in`.onpy.lightview.engine.search.SearchIndex
 import `in`.onpy.lightview.engine.search.SearchRequest
+import `in`.onpy.lightview.engine.search.Suggestion
 import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.settings.PreviewScope
 import `in`.onpy.lightview.engine.source.DRIVE_API
@@ -408,6 +409,9 @@ class LightViewEngine internal constructor(
         )
         return answer
     }
+
+    /** Names the words being typed may be heading for; no model, so at every key. */
+    suspend fun suggest(text: String): List<Suggestion> = finder.suggest(text)
 
     /** The app is out of sight: what searches keep is given back. */
     fun uiHidden() {

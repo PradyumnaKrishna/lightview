@@ -13,6 +13,7 @@ import `in`.onpy.lightview.engine.search.PhotoStatus
 import `in`.onpy.lightview.engine.search.SearchAnswer
 import `in`.onpy.lightview.engine.search.SearchRequest
 import `in`.onpy.lightview.engine.search.Season
+import `in`.onpy.lightview.host.search.CameraCountMessage
 import `in`.onpy.lightview.host.search.CameraFilterMessage
 import `in`.onpy.lightview.host.search.ChipMessage
 import `in`.onpy.lightview.host.search.ChipStateMessage
@@ -27,6 +28,7 @@ import `in`.onpy.lightview.host.search.MonthMessage
 import `in`.onpy.lightview.host.search.OwnerMarkMessage
 import `in`.onpy.lightview.host.search.PersonFilterMessage
 import `in`.onpy.lightview.host.search.PickMessage
+import `in`.onpy.lightview.host.search.PlaceCountMessage
 import `in`.onpy.lightview.host.search.PlaceFilterMessage
 import `in`.onpy.lightview.host.search.SearchAnswerMessage
 import `in`.onpy.lightview.host.search.SearchApi
@@ -36,6 +38,7 @@ import `in`.onpy.lightview.host.search.SeasonFilterMessage
 import `in`.onpy.lightview.host.search.SeasonMessage
 import `in`.onpy.lightview.host.search.SectionKindMessage
 import `in`.onpy.lightview.host.search.SectionMessage
+import `in`.onpy.lightview.host.search.SuggestionMessage
 import `in`.onpy.lightview.host.search.TypeFilterMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -93,9 +96,29 @@ internal class SearchHost(private val scope: CoroutineScope, private val engine:
         searching?.cancel()
     }
 
+    override suspend fun suggest(text: String): List<SuggestionMessage> =
+        engine {
+            suggest(text).map {
+                SuggestionMessage(
+                    it.pick.value.toMessage(),
+                    it.pick.label,
+                    it.photos,
+                    it.replaceFrom.toLong(),
+                )
+            }
+        }
+
     override fun prepareSearch() {
         scope.launch { engine { this.prepareSearch() } }
     }
+
+    override suspend fun places(): List<PlaceCountMessage> =
+        engine { library.places().map { PlaceCountMessage(it.id, it.name, it.count) } }
+
+    override suspend fun cameras(): List<CameraCountMessage> =
+        engine { library.cameras().map { CameraCountMessage(it.name, it.count) } }
+
+    override suspend fun years(): List<Long> = engine { library.years().map { it.toLong() } }
 
     override suspend fun days(clauses: List<ClauseMessage>): List<SearchDayMessage> =
         engine {

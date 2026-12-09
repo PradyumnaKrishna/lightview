@@ -53,8 +53,18 @@ abstract interface class SearchClient {
   /// Stops the search still running, if any: its answer is no longer wanted.
   void cancelSearch();
 
+  /// Names the words being typed may be heading for, best first; none when the engine can't say.
+  Future<List<SearchSuggestion>> suggest(String text);
+
   /// Readies Photo search for a search soon, when it is ready; nothing otherwise.
   void prepareSearch();
+
+  /// At most 200.
+  Future<List<PickCount>> places();
+
+  Future<List<PickCount>> cameras();
+
+  Future<List<int>> years();
 
   /// The days of the photos [chosen] holds, by date.
   Future<List<LibraryDay>> days(List<Clause> chosen);

@@ -41,3 +41,11 @@ final class PersonNotFound extends PersonOutcome {
 final class PersonBadName extends PersonOutcome {
   const PersonBadName();
 }
+
+/// Whether each word of [query] starts a word of [name], whatever their case.
+bool nameMatches(String name, String query) {
+  final words = name.toLowerCase().split(_spaces);
+  return query.toLowerCase().split(_spaces).every((q) => q.isEmpty || words.any((w) => w.startsWith(q)));
+}
+
+final _spaces = RegExp(r'\s+');

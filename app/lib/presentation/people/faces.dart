@@ -197,6 +197,8 @@ class FaceGrid<T> extends StatelessWidget {
   final Face Function(T item) face;
   final ValueChanged<T> onTap;
   final ValueChanged<T>? onLongPress;
+
+  /// Fits as many columns as cells of at most this size, instead of three.
   final double? maxSize;
   final String? Function(T item)? caption;
   final String? label;
