@@ -32,7 +32,7 @@ class PersonPage extends ConsumerWidget {
     return switch (ref.watch(personProvider(id))) {
       final person? => ItemGridPage(
         // The page's ID, not the person's: the engine's scope follows a move, so the grid keeps its photos.
-        scope: personScope(id),
+        scope: PersonScope(id),
         title: '',
         emptyTitle: context.l10n.peopleNoPhotos,
         header: _Header(person: person),

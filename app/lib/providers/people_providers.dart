@@ -110,6 +110,10 @@ class _VisiblePeople extends Notifier<List<Person>?> {
   bool updateShouldNotify(List<Person>? previous, List<Person>? next) => !listEquals(previous, next);
 }
 
+final peopleByIdProvider = Provider.autoDispose<Map<String, Person>>(
+  (ref) => {for (final p in ref.watch(visiblePeopleProvider) ?? const <Person>[]) p.id: p},
+);
+
 final namedPeopleProvider = Provider.autoDispose<List<Person>>(
   (ref) => [
     for (final p in ref.watch(visiblePeopleProvider) ?? const <Person>[])

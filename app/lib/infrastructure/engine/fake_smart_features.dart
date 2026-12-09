@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
 
-import '../../domain/models/photo_search.dart';
 import '../../domain/models/smart_features.dart';
 import 'clients.dart';
 
@@ -35,13 +34,7 @@ class FakeSmartFeatures implements SmartFeaturesClient {
 
   bool get peopleOn => _states[Feature.people] is FeatureOn;
 
-  PhotoSearchUnavailable? get photoSearchUnavailable => switch (_states[Feature.photoSearch]!) {
-    FeatureOff() => PhotoSearchUnavailable.off,
-    FeatureDownloading() => PhotoSearchUnavailable.downloading,
-    FeatureCantLoad() => PhotoSearchUnavailable.cantLoad,
-    FeatureOn() when _lacking.contains(Feature.photoSearch) => PhotoSearchUnavailable.needsDownload,
-    FeatureOn() => null,
-  };
+  bool get photoSearchReady => _states[Feature.photoSearch] is FeatureOn && !_lacking.contains(Feature.photoSearch);
 
   /// Puts [feature] straight into [state], [lacking] its add-on (Photo search's text pack).
   void set(Feature feature, FeatureState state, {bool lacking = false}) {

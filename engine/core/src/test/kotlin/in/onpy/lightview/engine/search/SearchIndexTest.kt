@@ -3,9 +3,11 @@ package `in`.onpy.lightview.engine.search
 
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.library.ItemQuery
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.places.PlaceProcessor
+import `in`.onpy.lightview.engine.places.bengaluruAndGoa
 import `in`.onpy.lightview.engine.places.placeLine
 import `in`.onpy.lightview.engine.places.placesTable
 import `in`.onpy.lightview.engine.preview.PreviewFiles
@@ -66,6 +68,35 @@ class SearchIndexTest {
         }
 
     @Test
+    fun `a country or region holds every photo in it, and a city the photos inside its area`() =
+        runTest {
+            val at =
+                mapOf(
+                    "yelahanka.jpg" to (13.1000 to 77.5960),
+                    "north.jpg" to (13.3317 to 77.5937),
+                    "goa.jpg" to (15.544 to 73.755),
+                )
+            at.keys.forEach { source.put(it, testJpeg("2025:07:14 18:32:10")) }
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            readDetails(catalog, source, user = choices)
+            for ((name, position) in at) {
+                catalog.driver.execute(
+                    null,
+                    "UPDATE asset_metadata SET latitude = ${position.first}, longitude = ${position.second} " +
+                        "WHERE asset_id = '${catalog.assetAt(name)!!.id}'",
+                    0,
+                )
+            }
+            PlaceProcessor(catalog.db, { bengaluruAndGoa() }).process()
+
+            suspend fun names(place: String) =
+                library.items(ItemQuery.Search(listOf(Clause(Filter.Place(place))))).map { it.name }.sorted()
+
+            assertEquals(listOf("goa.jpg", "north.jpg", "yelahanka.jpg"), names("IN"))
+            assertEquals(listOf("north.jpg", "yelahanka.jpg"), names("IN.19"))
+        }
+
+    @Test
     fun `words match the start of a word in a name, not any part of it`() =
         runTest {
             listOf(
@@ -121,6 +152,10 @@ class SearchIndexTest {
 
             assertEquals(listOf("loved.jpg"), search("favourites"))
             assertEquals(listOf("plain.jpg", "loved.jpg"), search("not archived"))
+            assertEquals(
+                listOf("old.jpg"),
+                library.items(ItemQuery.Search(listOf(Clause(Filter.Mark(OwnerMark.Archived))))).map { it.name },
+            )
         }
 
     @Test

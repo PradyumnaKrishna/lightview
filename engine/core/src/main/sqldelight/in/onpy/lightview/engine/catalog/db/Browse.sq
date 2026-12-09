@@ -148,54 +148,10 @@ WHERE b.id = (
     LIMIT 1
 );
 
--- The caller checks words after :word on search_text. A place matches on city, region and country
--- together, since town names repeat.
-search:
-WITH search_item AS (
-  SELECT b.*, pl.city, pl.region, pl.country,
-         lower(b.name || ' ' || b.parent_path || ' ' || coalesce(b.make, '') || ' ' || coalesce(b.model, '') || ' ' ||
-               coalesce(b.lens, '') || ' ' || coalesce(b.description, '') || ' ' || coalesce(pl.city, '') || ' ' ||
-               coalesce(pl.region, '') || ' ' || coalesce(pl.country, '') || ' ' ||
-               coalesce((SELECT group_concat(al.name, ' ') FROM user_album_item ai JOIN user_album al ON al.id = ai.album_id
-                         WHERE ai.fingerprint = b.fingerprint), '')) AS search_text
-  FROM browse_item b
-  LEFT JOIN asset_place pl ON pl.asset_id = b.id
-)
-SELECT * FROM search_item
-WHERE hidden = 0
-  AND search_text LIKE :word ESCAPE '\'
-  AND (:fromMillis IS NULL OR local_date_time >= :fromMillis)
-  AND (:toMillis IS NULL OR local_date_time < :toMillis)
-  AND (:anyType
-    OR (:photos AND kind = 'image')
-    OR (:videos AND kind = 'video')
-    OR (:motionPhotos AND motion_video_length IS NOT NULL)
-    OR (:livePhotos AND live_video)
-    OR (:raw AND kind = 'image' AND lower(replace(name, rtrim(name, replace(name, '.', '')), '')) IN :rawExtensions)
-    OR (:screenshots AND kind = 'image'
-        AND (lower(name) LIKE '%screenshot%' OR (lower(replace(name, rtrim(name, replace(name, '.', '')), '')) = 'png' AND make IS NULL AND model IS NULL)))
-    OR (:panoramas AND kind = 'image' AND width > 0 AND height > 0
-        AND max(width, height) >= 2.5 * min(width, height)))
-  AND (:camera IS NULL OR trim(coalesce(make, '') || ' ' || coalesce(model, '')) = :camera)
-  AND (:city IS NULL OR (city = :city AND (:region IS NULL OR region = :region) AND (:country IS NULL OR country = :country)))
-  AND (SELECT count(DISTINCT f.person_id) FROM people_face f
-       WHERE f.fingerprint = search_item.fingerprint AND f.person_id IN :people) = :peopleCount
-ORDER BY local_date_time DESC, id
-LIMIT :limit OFFSET :offset;
-
-places:
-SELECT pl.city, pl.region, pl.country, count(*) AS count
-FROM browse_item b
-JOIN asset_place pl ON pl.asset_id = b.id
-WHERE b.hidden = 0 AND pl.city IS NOT NULL
-GROUP BY pl.city, pl.region, pl.country
-ORDER BY count DESC, city
-LIMIT 200;
-
 cameras:
 SELECT trim(coalesce(make, '') || ' ' || coalesce(model, '')) AS camera, count(*) AS count
-FROM timeline_asset
-WHERE hidden = 0 AND (make IS NOT NULL OR model IS NOT NULL)
+FROM asset_metadata
+WHERE (make IS NOT NULL OR model IS NOT NULL) AND asset_id NOT IN (SELECT id FROM unshown_asset)
 GROUP BY camera
 ORDER BY count DESC, camera;
 

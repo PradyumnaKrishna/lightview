@@ -24,7 +24,7 @@ class AlbumPage extends ConsumerWidget {
     final l10n = context.l10n;
 
     return ItemGridPage(
-      scope: albumScope(id),
+      scope: AlbumScope(id),
       title: album?.name ?? '',
       emptyTitle: l10n.libraryAlbumEmpty,
       actions: [

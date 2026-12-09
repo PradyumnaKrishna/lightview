@@ -283,7 +283,7 @@ class _HeldDays extends FakeEngine {
   Completer<void>? hold;
 
   @override
-  Future<List<LibraryDay>> days(Scope scope) async {
+  Future<List<LibraryDay>> days(LibraryScope scope) async {
     await hold?.future;
     return super.days(scope);
   }

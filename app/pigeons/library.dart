@@ -11,43 +11,33 @@ import 'package:pigeon/pigeon.dart';
     copyrightHeader: 'pigeons/copyright.txt',
   ),
 )
-enum ScopeKind { timeline, favorites, archived, hidden, album, folder, search, person }
+/// What a grid shows: the library's own scopes. A search by date is read through `SearchApi`.
+sealed class ItemQueryMessage {}
+
+class TimelineQueryMessage extends ItemQueryMessage {}
+
+class FavoritesQueryMessage extends ItemQueryMessage {}
+
+class ArchivedQueryMessage extends ItemQueryMessage {}
+
+class HiddenQueryMessage extends ItemQueryMessage {}
+
+class AlbumQueryMessage extends ItemQueryMessage {
+  AlbumQueryMessage({required this.id});
+  String id;
+}
 
 /// [path] below the library folder; "" for the library folder itself.
-class FolderKeyMessage {
-  FolderKeyMessage({required this.sourceId, required this.path});
-
+class FolderQueryMessage extends ItemQueryMessage {
+  FolderQueryMessage({required this.sourceId, required this.path});
   int sourceId;
   String path;
 }
 
-enum MediaTypeMessage { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
-
-/// [personId] still finds a person by an ID they moved from.
-class ScopeMessage {
-  ScopeMessage({required this.kind});
-
-  ScopeKind kind;
-  String? albumId;
-  String? personId;
-  FolderKeyMessage? folder;
-  SearchMessage? search;
-}
-
-/// Days are wall-clock dates as epoch days; [untilDay] is excluded.
-class SearchMessage {
-  SearchMessage({required this.words, required this.types});
-
-  String words;
-  String? place;
-  String? camera;
-  int? fromDay;
-  int? untilDay;
-
-  List<MediaTypeMessage> types;
-
-  /// Every one of these people is in the item, not any.
-  List<String>? people;
+/// [id] still finds a person by an ID they moved from.
+class PersonQueryMessage extends ItemQueryMessage {
+  PersonQueryMessage({required this.id});
+  String id;
 }
 
 /// [signature] moves when any of its tiles changes.
@@ -97,13 +87,6 @@ class AlbumMessage {
   String? coverId;
 }
 
-class FacetMessage {
-  FacetMessage({required this.name, required this.count});
-
-  String name;
-  int count;
-}
-
 class SummaryMessage {
   SummaryMessage({required this.count, required this.videos, required this.bytes, required this.favorites});
 
@@ -115,54 +98,25 @@ class SummaryMessage {
   int? lastDay;
 }
 
-/// Why Photo search can't take words now; the library's own search stands instead.
-enum PhotoSearchUnavailableMessage { off, needsDownload, downloading, cantLoad }
-
-/// Results when [unavailable] is null: [items] are item IDs in rank order, a snapshot indexing doesn't
-/// change, and [indexingLeft] photos have no vector yet.
-class PhotoSearchMessage {
-  PhotoSearchMessage({required this.items, required this.indexingLeft});
-
-  PhotoSearchUnavailableMessage? unavailable;
-  List<String> items;
-  int indexingLeft;
-}
-
 @HostApi()
 abstract class LibraryApi {
   @async
-  List<DayMessage> days(ScopeMessage scope);
+  List<DayMessage> days(ItemQueryMessage query);
 
   /// Whole days, covering at least the [items] newest items.
   @async
   List<DayMessage> newestDays(int items);
 
   @async
-  List<ItemMessage> between(ScopeMessage scope, int fromDay, int untilDay);
+  List<ItemMessage> between(ItemQueryMessage query, int fromDay, int untilDay);
 
   @async
   List<AlbumMessage> albums();
 
   @async
-  List<FacetMessage> places();
-
-  @async
-  List<FacetMessage> cameras();
-
-  @async
-  List<int> years();
-
-  @async
   SummaryMessage summary(List<String> ids);
-
-  /// Words match names, and what is in a photo once Photo search is ready.
-  @async
-  PhotoSearchMessage photoSearch(SearchMessage search);
 
   /// In [ids]' order, leaving out items hidden or gone since.
   @async
   List<ItemMessage> itemsOf(List<String> ids);
-
-  /// Opens the text tower ahead of a search when Photo search is ready; nothing otherwise.
-  void prepareSearch();
 }

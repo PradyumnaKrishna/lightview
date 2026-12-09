@@ -24,12 +24,9 @@ class Selection extends Notifier<Set<String>> {
 
   @override
   Set<String> build() {
-    if (scope.kind == ScopeKind.ranked) {
+    if (scope case RankedScope(:final snapshot)) {
       // Its slices find what left the list as they are read again; its days carry no marks.
-      ref.listen(rankedListProvider.select((r) => '${r?.snapshot}' == scope.key ? r!.gone : const <String>{}), (
-        _,
-        gone,
-      ) {
+      ref.listen(rankedListProvider.select((r) => r?.snapshot == snapshot ? r!.gone : const <String>{}), (_, gone) {
         if (state.any(gone.contains)) {
           state = state.difference(gone);
           _dragBase = _dragBase.difference(gone);
@@ -67,6 +64,18 @@ class Selection extends Notifier<Set<String>> {
           (from: DateTime.utc(d.day.year, d.day.month), until: DateTime.utc(d.day.year, d.day.month + 1)),
     };
     final library = ref.read(libraryClientProvider);
+    final Future<List<MediaItem>> Function(DayChunk) read;
+    switch (scope) {
+      case final LibraryScope scope:
+        read = (month) => library.itemsBetween(scope, month.from, month.until);
+      case SearchScope(:final snapshot):
+        final search = ref.read(searchClientProvider);
+        final searched = ref.read(searchedClausesProvider);
+        if (searched == null || searched.snapshot != snapshot) return;
+        read = (month) async => library.itemsOf(await search.between(searched.chosen, month.from, month.until));
+      case RankedScope():
+        return;
+    }
     final gone = <String>{};
     for (final month in changed) {
       final chunk = chunkProvider((scope, month));
@@ -77,7 +86,7 @@ class Selection extends Notifier<Set<String>> {
             if (state.contains(item.id)) item.id,
       };
       if (were.isEmpty) continue;
-      final still = {for (final item in await library.itemsBetween(scope, month.from, month.until)) item.id};
+      final still = {for (final item in await read(month)) item.id};
       if (!ref.mounted) return;
       gone.addAll(were.difference(still));
     }

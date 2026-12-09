@@ -193,7 +193,7 @@ void main() {
     expect(engine.hiddenEverywhere[1], isEmpty);
   });
 
-  Future<int> own(String path) async => (await engine.days(folderScope('1:$path'))).fold<int>(0, (n, d) => n + d.count);
+  Future<int> own(String path) async => (await engine.days(FolderScope(1, path))).fold<int>(0, (n, d) => n + d.count);
 
   testWidgets('a folder lists its folders with ticks above its own photos', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));

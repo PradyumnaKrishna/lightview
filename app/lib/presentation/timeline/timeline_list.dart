@@ -65,24 +65,26 @@ class TimelineList extends StatelessWidget {
             ),
           ],
         ),
-        // No app bar: a soft gradient keeps the status bar readable over the grid.
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: padding.top + Space.l,
-          child: IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [background.withValues(alpha: 0.85), background.withValues(alpha: 0)],
+        // No app bar: a soft gradient keeps the status bar readable over the grid. Below an app
+        // bar (Search), there is no status bar to keep readable, and it would only fade the first row.
+        if (padding.top > 0)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: padding.top + Space.l,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [background.withValues(alpha: 0.85), background.withValues(alpha: 0)],
+                  ),
                 ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
@@ -121,6 +123,7 @@ class _Header extends StatelessWidget {
       HeaderKind.month => month,
       HeaderKind.day => dayLine,
       HeaderKind.monthAndDay => Column(children: [month, dayLine]),
+      HeaderKind.label => line(segment.label!, style.titleSmall, TimelineLayout.dayHeaderHeight),
     };
   }
 }

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 
 import '../palette.dart';
 import '../tokens.dart';
+import 'late.dart';
 
 enum _Kind { loading, empty, error }
 
@@ -32,7 +31,11 @@ class StateView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (_kind == _Kind.loading && title.isEmpty) return const _LateSpinner();
+    if (_kind == _Kind.loading && title.isEmpty) {
+      return const SizedBox.expand(
+        child: Late(child: Center(child: CircularProgressIndicator())),
+      );
+    }
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
     final message = this.message;
@@ -63,32 +66,4 @@ class StateView extends StatelessWidget {
       ),
     );
   }
-}
-
-class _LateSpinner extends StatefulWidget {
-  const _LateSpinner();
-
-  @override
-  State<_LateSpinner> createState() => _LateSpinnerState();
-}
-
-class _LateSpinnerState extends State<_LateSpinner> {
-  late final Timer _timer;
-  bool _shown = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _timer = Timer(const Duration(milliseconds: 400), () => setState(() => _shown = true));
-  }
-
-  @override
-  void dispose() {
-    _timer.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) =>
-      _shown ? const Center(child: CircularProgressIndicator()) : const SizedBox.expand();
 }

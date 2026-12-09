@@ -25,6 +25,7 @@ import `in`.onpy.lightview.host.LibraryHost
 import `in`.onpy.lightview.host.NavigationHost
 import `in`.onpy.lightview.host.PeopleHost
 import `in`.onpy.lightview.host.RestoreProgressHost
+import `in`.onpy.lightview.host.SearchHost
 import `in`.onpy.lightview.host.SettingsHost
 import `in`.onpy.lightview.host.SourcesHost
 import `in`.onpy.lightview.host.StatusHost
@@ -45,6 +46,7 @@ import `in`.onpy.lightview.host.library.LibraryApi
 import `in`.onpy.lightview.host.people.ContactsApi
 import `in`.onpy.lightview.host.people.PeopleApi
 import `in`.onpy.lightview.host.people.PeopleStreamHandler
+import `in`.onpy.lightview.host.search.SearchApi
 import `in`.onpy.lightview.host.settings.SettingsApi
 import `in`.onpy.lightview.host.settings.SettingsStreamHandler
 import `in`.onpy.lightview.host.sources.SourcesApi
@@ -96,7 +98,8 @@ class MainActivity : FlutterFragmentActivity() {
         SettingsApi.setUp(messenger, settings)
         SettingsStreamHandler.register(messenger, settings)
         StatusStreamHandler.register(messenger, StatusHost(lifecycleScope, engine))
-        LibraryApi.setUp(messenger, LibraryHost(lifecycleScope, engine))
+        LibraryApi.setUp(messenger, LibraryHost(engine))
+        SearchApi.setUp(messenger, SearchHost(lifecycleScope, engine))
         ChoicesApi.setUp(messenger, ChoicesHost(engine))
         ViewerApi.setUp(messenger, ViewerHost(lifecycleScope, engine, this, ::show))
         SourcesApi.setUp(messenger, SourcesHost(engine, requests, contentResolver))

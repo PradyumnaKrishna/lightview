@@ -69,7 +69,7 @@ Failures are classified once, where they enter the engine, into typed outcomes: 
 | Layer | Holds |
 |---|---|
 | `domain/` | models and pure logic; no Flutter, no I/O |
-| `infrastructure/engine/` | one client interface per area (`clients.dart`), each implemented by a `Pigeon*` class; `FakeEngine` implements them all |
+| `infrastructure/engine/` | one client interface per area (`clients.dart`), each implemented by a `Pigeon*` class; `FakeEngine` and the fakes it holds implement them all |
 | `providers/` | Riverpod notifiers, one file per area, owning that area's state and commands |
 | `presentation/` | pages and their private widgets, one folder per area |
 | `ui/` | the design system |

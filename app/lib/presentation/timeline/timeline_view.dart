@@ -2,11 +2,13 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/library_index.dart';
+import '../../domain/models/photo_search.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/settings.dart';
 import '../../l10n/l10n.dart';
@@ -129,6 +131,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     (int, int) range, {
     required int? kept,
     required bool groupByDate,
+    required Map<DateTime, String> labels,
   }) {
     final layout = _layout;
     final columns = (_columns ?? kept ?? (width / (TimelineView.defaultTile + Space.gap)).ceil()).clamp(
@@ -140,6 +143,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         layout.width == width &&
         layout.columns == columns &&
         layout.groupByDate == groupByDate &&
+        mapEquals(layout.labels, labels) &&
         layout.textScale == textScale) {
       return layout;
     }
@@ -152,6 +156,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       width: width,
       groupByDate: groupByDate,
       textScale: textScale,
+      labels: labels,
     );
   }
 
@@ -169,6 +174,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       width: layout.width,
       groupByDate: layout.groupByDate,
       textScale: layout.textScale,
+      labels: layout.labels,
     );
     final (row, extent) = next.rowOfItem(item);
     final end = padding.top + next.extent + padding.bottom - position.viewportDimension;
@@ -275,7 +281,18 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   Widget _grid(LibraryIndex index) {
     final kept = ref.watch(settingsProvider.select((s) => s.value?.timelineColumns));
     // A ranked list's order isn't by date: dates would read as one.
-    final ranked = scope.kind == ScopeKind.ranked;
+    final ranked = scope is RankedScope;
+    final l10n = context.l10n;
+    final labels = {
+      if (scope case RankedScope(:final snapshot))
+        for (final MapEntry(key: day, value: kind) in rankedSections(
+          ref.watch(rankedListProvider.select((r) => r?.snapshot == snapshot ? r : null)),
+        ).entries)
+          day: switch (kind) {
+            SectionKind.nearby => l10n.searchNearby,
+            SectionKind.otherMatches => l10n.searchOtherMatches,
+          },
+    };
     final groupByDate =
         !ranked && (scope != timelineScope || ref.watch(settingsProvider.select((s) => s.value?.groupByDate ?? true)));
     final selecting = ref.watch(selectionProvider(scope).select((s) => s.isNotEmpty));
@@ -290,6 +307,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           range,
           kept: kept,
           groupByDate: groupByDate,
+          labels: labels,
         );
         final sheet = selecting ? ActionSheet.heightFor(media.textScaler) : 0.0;
         final list = TimelineDragSelect(

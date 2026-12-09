@@ -10,105 +10,352 @@ import '../domain/models/smart_features.dart';
 import 'engine_providers.dart';
 import 'smart_features_providers.dart';
 
-/// Whether words also match what is in a photo; null until the features are known.
-final photoSearchReadyProvider = Provider.autoDispose<bool?>(
+/// Whether words also match what is in a photo; [unknown] until the features are known.
+enum PhotoSearchReadiness { unknown, ready, notReady }
+
+final photoSearchReadyProvider = Provider.autoDispose<PhotoSearchReadiness>(
   (ref) => ref.watch(
     smartFeaturesProvider.select(
       (features) => switch (features.value?.where((f) => f.feature == Feature.photoSearch).firstOrNull) {
-        null => null,
-        final f => f.state is FeatureOn && f.missingBytes == 0,
+        null => PhotoSearchReadiness.unknown,
+        final f when f.state is FeatureOn && f.missingBytes == 0 => PhotoSearchReadiness.ready,
+        _ => PhotoSearchReadiness.notReady,
       },
     ),
   ),
 );
 
-sealed class SearchResults {
-  const SearchResults();
+/// What the owner is asking: the words as typed, the clauses set by hand, named as the picker that
+/// set them named them, the readings taken back and what was picked among the things some words
+/// name alike.
+class SearchDraft {
+  const SearchDraft({this.text = '', this.chosen = const [], this.declined = const {}, this.picks = const {}});
+
+  final String text;
+  final List<PickedClause> chosen;
+  final Set<String> declined;
+  final Map<String, List<SearchFilter>> picks;
+
+  SearchDraft copyWith({
+    String? text,
+    List<PickedClause>? chosen,
+    Set<String>? declined,
+    Map<String, List<SearchFilter>>? picks,
+  }) => SearchDraft(
+    text: text ?? this.text,
+    chosen: chosen ?? this.chosen,
+    declined: declined ?? this.declined,
+    picks: picks ?? this.picks,
+  );
+}
+
+sealed class SearchView {
+  const SearchView();
 }
 
 /// Nothing searched: examples and quick links.
-final class SearchStart extends SearchResults {
+final class SearchStart extends SearchView {
   const SearchStart();
 }
 
-/// By date, as the library's search finds them by name.
-final class SearchByName extends SearchResults {
-  const SearchByName(this.scope);
+/// Clauses without words: by date, with the timeline's headers.
+final class SearchByDate extends SearchView {
+  const SearchByDate(this.scope);
   final Scope scope;
 }
 
-/// In Photo search's order.
-final class SearchRanked extends SearchResults {
-  const SearchRanked(this.scope, this.indexingLeft);
+/// Words: in the engine's order, tier by tier, as [read]'s answer to its text gave them.
+final class SearchRanked extends SearchView {
+  const SearchRanked(this.scope, this.read);
   final Scope scope;
-  final int indexingLeft;
+  final ({String text, SearchAnswer answer}) read;
 }
 
-/// Photo search was ready, but this search failed: its text tower wouldn't open, or the host failed.
-final class SearchCantLoad extends SearchResults {
-  const SearchCantLoad();
+/// Photo search was ready, but the search of [text] failed: its text tower wouldn't open, or the
+/// host failed.
+final class SearchCantLoad extends SearchView {
+  const SearchCantLoad(this.text);
+  final String text;
 }
 
-/// [query] is the one [results] are for, null at the start. While [searching], the last results stay.
-typedef SearchState = ({List<SearchExample> examples, SearchQuery? query, SearchResults results, bool searching});
+/// The Search screen: the [draft] being asked and the [view] of the last search run, kept while the
+/// next is [searching].
+class SearchState {
+  SearchState({
+    required this.examples,
+    this.draft = const SearchDraft(),
+    this.view = const SearchStart(),
+    this.searching = false,
+  });
+
+  final List<SearchExample> examples;
+  final SearchDraft draft;
+  final SearchView view;
+  final bool searching;
+
+  SearchState copyWith({SearchDraft? draft, SearchView? view, bool? searching}) => SearchState(
+    examples: examples,
+    draft: draft ?? this.draft,
+    view: view ?? this.view,
+    searching: searching ?? this.searching,
+  );
+
+  /// The text the answer shown read, whose chips pair with it; null when no answer is shown.
+  String? get searched => switch (view) {
+    SearchRanked(:final read) => read.text,
+    SearchCantLoad(:final text) => text,
+    SearchStart() || SearchByDate() => null,
+  };
+
+  /// The chips to show: each value set by hand, but the people chosen by hand, who share one chip;
+  /// then what the shown answer read from words the field still holds, less the readings taken back
+  /// since and those of a kind now set by hand, which the words no longer set; people add up.
+  late final List<SearchChip> chips = _chips();
+
+  List<SearchChip> _chips() {
+    final byHand = {
+      for (final c in draft.chosen)
+        if (c.mode != SearchMode.none && c.kind != SearchKind.person) c.kind,
+    };
+    final read = searched ?? '';
+    final readChips = switch (view) {
+      SearchRanked(:final read) => read.answer.chips,
+      _ => const <TypedChip>[],
+    };
+    return [
+      for (final c in draft.chosen)
+        if (c.kind == SearchKind.person && c.mode != SearchMode.none)
+          ChosenChip(c)
+        else
+          for (final p in c.picks) ChosenChip(PickedClause([p], c.mode)),
+      for (final c in readChips)
+        if (holdsWords(draft.text, read, c.words) &&
+            !draft.declined.contains(c.key) &&
+            !(c.held.mode != SearchMode.none && byHand.contains(c.held.kind)))
+          c,
+    ];
+  }
+
+  /// The values of [kind] the search holds photos to now, by hand or from the words; not those of
+  /// words still undecided between several, which no one chose.
+  List<Pick> inForce(SearchKind kind) => _values(kind, leftOut: false);
+
+  List<Pick> _values(SearchKind kind, {required bool leftOut}) => [
+    for (final c in chips)
+      if (c.held.kind == kind && (c.held.mode == SearchMode.none) == leftOut && !_undecided(c)) ...c.held.picks,
+  ];
+
+  /// How [inForce]'s values of [kind] hold together: as their one chip does, else the kind's own way,
+  /// as separate chips hold together.
+  SearchMode modeOf(SearchKind kind) => switch ([
+    for (final c in chips)
+      if (c.held.kind == kind && c.held.mode != SearchMode.none && !_undecided(c)) c.held.mode,
+  ]) {
+    [final mode] => mode,
+    _ => Clause.handMode(kind),
+  };
+}
+
+bool _undecided(SearchChip c) => c is TypedChip && c.undecided;
+
+/// One pick per value, the last one's name.
+List<Pick> _distinct(List<Pick> picks) => {for (final p in picks) p.value: p}.values.toList();
+
+/// Whether [text] still holds the words [read] held at [r], as whole words.
+bool holdsWords(String text, String read, WordsRange r) {
+  if (r.end > text.length || r.end > read.length || text.substring(r.start, r.end) != read.substring(r.start, r.end)) {
+    return false;
+  }
+  bool wordAt(int i) => i >= 0 && i < text.length && _wordChar.hasMatch(text[i]);
+  return !wordAt(r.start - 1) && !wordAt(r.end);
+}
+
+final _wordChar = RegExp(r'[\p{L}\p{M}\p{N}]', unicode: true);
 
 /// The Search screen's: three examples drawn when it opens, kept until it closes.
-final searchProvider = NotifierProvider.autoDispose<Search, SearchState>(Search.new);
+final searchProvider = NotifierProvider.autoDispose<SearchController, SearchState>(SearchController.new);
 
-class Search extends Notifier<SearchState> {
-  /// Counts searches: only the latest one's answer is shown.
-  var _runs = 0;
+/// Every command changes the draft in one place, and those that change the search run it as a new
+/// request: an answer to an older one is dropped.
+class SearchController extends Notifier<SearchState> {
+  var _requests = 0;
 
   @override
   SearchState build() {
-    final library = ref.read(libraryClientProvider)..prepareSearch();
+    final search = ref.read(searchClientProvider)..prepareSearch();
+    ref.onDispose(search.cancelSearch);
     ref.listen(photoSearchReadyProvider, (before, now) {
-      if (now == true && before != true) library.prepareSearch();
+      if (now == PhotoSearchReadiness.ready && before != PhotoSearchReadiness.ready) search.prepareSearch();
     });
-    return (
-      examples: (List.of(SearchExample.values)..shuffle(Random())).take(3).toList(),
-      query: null,
-      results: const SearchStart(),
-      searching: false,
-    );
+    return SearchState(examples: (List.of(SearchExample.values)..shuffle(Random())).take(3).toList());
   }
 
-  /// Runs [query], or goes back to the start when it is empty, unless [all] asks for every item.
-  /// Words go to Photo search while it is ready, else to the library's search by name.
-  Future<void> run(SearchQuery query, {bool all = false}) async {
-    final run = ++_runs;
-    if (query.isEmpty && !all) {
-      state = (examples: state.examples, query: null, results: const SearchStart(), searching: false);
+  /// The words as typed now. Searches only on [submit].
+  void type(String text) {
+    if (text == state.draft.text) return;
+    state = state.copyWith(draft: state.draft.copyWith(text: text));
+  }
+
+  Future<void> submit() => _run();
+
+  /// Every item, by date.
+  Future<void> browseAll() => _run(all: true);
+
+  /// Sets [kind]'s clause by hand to [values] held in [mode] (the kind's own by default), or clears
+  /// it for none; a clause leaving values of [kind] out stays. Words read as what is set leave the
+  /// field: left, they would be searched as words too. Words still undecided stay so.
+  Future<void> choose(SearchKind kind, List<Pick> values, {SearchMode? mode}) => _set(kind, [
+    if (values.isNotEmpty) PickedClause(_distinct(values), mode ?? Clause.handMode(kind)),
+  ], leftOut: false);
+
+  /// Replaces [kind]'s clauses in force, and with [leftOut] those leaving its values out, by
+  /// [clauses].
+  Future<void> _set(SearchKind kind, List<PickedClause> clauses, {required bool leftOut}) {
+    final draft = state.draft;
+    final text = _cut(draft.text, [
+      for (final c in state.chips)
+        if (c is TypedChip && !c.undecided && c.held.kind == kind && (leftOut || c.held.mode != SearchMode.none))
+          c.words,
+    ]);
+    state = state.copyWith(
+      draft: draft.copyWith(
+        text: text,
+        chosen: [
+          for (final c in draft.chosen)
+            if (c.kind != kind || (!leftOut && c.mode == SearchMode.none)) c,
+          ...clauses,
+        ],
+      ),
+    );
+    return _run();
+  }
+
+  /// Sets [pick] by hand: people and types add to those in force, other kinds replace theirs.
+  Future<void> add(Pick pick) {
+    final kind = pick.value.kind;
+    final adds = kind == SearchKind.person || kind == SearchKind.type;
+    return choose(kind, [if (adds) ...state.inForce(kind), pick], mode: adds ? state.modeOf(kind) : null);
+  }
+
+  /// Takes [chip]'s guess (a typo's reading, a place stepped up) as meant: its words read the same
+  /// way, lit, in later searches of them while Search is open.
+  Future<void> confirm(TypedChip chip) {
+    final draft = state.draft;
+    state = state.copyWith(draft: draft.copyWith(picks: {...draft.picks, chip.key: chip.held.clause.values}));
+    return _run();
+  }
+
+  /// Reads [chip]'s words as [chosen]'s among its candidates, now and in later searches of them
+  /// while Search is open, though they were taken back before; none of them declines the words.
+  /// When [chosen] holds others too, or its candidates all together ([mode]), the words can't say
+  /// it: they leave the field, and everyone chosen is set by hand with those set already.
+  Future<void> decide(TypedChip chip, List<Pick> chosen, {SearchMode mode = SearchMode.any}) {
+    final among = {for (final c in chip.candidates) c.value};
+    final picked = [
+      for (final p in chosen)
+        if (among.contains(p.value)) p.value,
+    ];
+    final draft = state.draft;
+    state = state.copyWith(
+      draft: draft.copyWith(
+        declined: picked.isEmpty ? {...draft.declined, chip.key} : ({...draft.declined}..remove(chip.key)),
+        picks: picked.isEmpty ? ({...draft.picks}..remove(chip.key)) : {...draft.picks, chip.key: picked},
+      ),
+    );
+    if (picked.length == chosen.length && (picked.length < 2 || mode == SearchMode.any)) return _run();
+    final kind = chip.held.kind;
+    final hand = draft.chosen.where((c) => c.kind == kind && c.mode != SearchMode.none).firstOrNull;
+    state = state.copyWith(draft: state.draft.copyWith(text: _cut(draft.text, [chip.words])));
+    return choose(kind, [...?hand?.picks, ...chosen], mode: mode);
+  }
+
+  /// A chip set by hand goes; one read from the words is declined, its words searched as words.
+  Future<void> remove(SearchChip chip) => _remove([chip]);
+
+  /// Clears the words, keeping the clauses set by hand.
+  Future<void> clearWords() {
+    state = state.copyWith(draft: state.draft.copyWith(text: ''));
+    return _run();
+  }
+
+  Future<void> _remove(List<SearchChip> chips) {
+    final draft = state.draft;
+    final dropped = {
+      for (final c in chips)
+        if (c is ChosenChip)
+          for (final p in c.held.picks) p.value,
+    };
+    state = state.copyWith(
+      draft: draft.copyWith(
+        chosen: [
+          for (final c in draft.chosen)
+            if (c.picks.where((p) => !dropped.contains(p.value)).toList() case final left when left.isNotEmpty)
+              PickedClause(left, c.mode),
+        ],
+        declined: {
+          ...draft.declined,
+          for (final c in chips)
+            if (c is TypedChip) c.key,
+        },
+      ),
+    );
+    return _run();
+  }
+
+  /// [text] without the [ranges] of the shown answer's text that it still holds as they were.
+  String _cut(String text, List<WordsRange> ranges) {
+    final read = state.searched;
+    if (read == null) return text;
+    var cut = text;
+    for (final r in [...ranges]..sort((a, b) => b.start.compareTo(a.start))) {
+      if (!holdsWords(cut, read, r)) continue;
+      cut = '${cut.substring(0, r.start).trimRight()} ${cut.substring(r.end).trimLeft()}'.trim();
+    }
+    return cut;
+  }
+
+  /// Runs the draft: no words and no clauses goes back to the start, unless [all] asks for every
+  /// item; clauses alone show by date, but for a city's photos with those near it after them; words
+  /// go to the engine's search, which reads clauses from them.
+  Future<void> _run({bool all = false}) async {
+    final id = ++_requests;
+    final draft = state.draft;
+    final words = draft.text.trim().isNotEmpty;
+    void byDate() => state = state.copyWith(
+      draft: draft,
+      view: draft.chosen.isEmpty && !all
+          ? const SearchStart()
+          : SearchByDate(ref.read(searchedClausesProvider.notifier).keep([for (final c in draft.chosen) c.clause])),
+      searching: false,
+    );
+    if (!words && !draft.chosen.any((c) => c.kind == SearchKind.place && c.mode != SearchMode.none)) {
+      if (state.searching) ref.read(searchClientProvider).cancelSearch();
+      byDate();
       return;
     }
-    if (query.words.isEmpty || ref.read(photoSearchReadyProvider) != true) {
-      state = (examples: state.examples, query: query, results: SearchByName(searchScope(query)), searching: false);
+    state = state.copyWith(searching: true);
+    final answer = await ref.read(searchClientProvider).search((
+      text: draft.text,
+      chosen: [for (final c in draft.chosen) c.clause],
+      declined: draft.declined,
+      picks: draft.picks,
+    ));
+    if (!ref.mounted || id != _requests) return;
+    if (!words && answer.sections.isEmpty) {
+      byDate();
       return;
     }
-    state = (examples: state.examples, query: query, results: state.results, searching: true);
-    PhotoSearchOutcome outcome;
-    try {
-      outcome = await ref.read(libraryClientProvider).photoSearch(query);
-    } on Exception {
-      // The bridge failing: the host gives its own failures as can't load.
-      outcome = const PhotoSearchNotAvailable(PhotoSearchUnavailable.cantLoad);
-    } finally {
-      if (ref.mounted && run == _runs && state.searching) {
-        state = (examples: state.examples, query: query, results: state.results, searching: false);
-      }
-    }
-    if (!ref.mounted || run != _runs) return;
-    state = (
-      examples: state.examples,
-      query: query,
-      results: switch (outcome) {
-        PhotoSearchResults(:final ids, :final indexingLeft) => SearchRanked(
-          ref.read(rankedListProvider.notifier).keep(ids),
-          indexingLeft,
-        ),
-        PhotoSearchNotAvailable(why: PhotoSearchUnavailable.cantLoad) => const SearchCantLoad(),
-        PhotoSearchNotAvailable() => SearchByName(searchScope(query)),
-      },
+    state = state.copyWith(
+      draft: state.draft.copyWith(
+        // A failed answer knows nothing of the readings taken back: keep them.
+        declined: answer.cantLoad ? null : answer.declined,
+      ),
+      view: answer.cantLoad
+          ? SearchCantLoad(draft.text)
+          : SearchRanked(ref.read(rankedListProvider.notifier).keep(answer.ids, sections: answer.sections), (
+              text: draft.text,
+              answer: answer,
+            )),
       searching: false,
     );
   }

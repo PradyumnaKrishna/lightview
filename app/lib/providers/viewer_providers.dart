@@ -231,7 +231,7 @@ final itemPlaceProvider = Provider.autoDispose
         return (number: near, loading: false);
       }
       // Its place follows from the list itself, without reading its slices.
-      if (scope.kind == ScopeKind.ranked) {
+      if (scope is RankedScope) {
         final ranked = rankedSnapshot(ref, scope);
         if (ranked == null || ranked.gone.contains(id)) return (number: null, loading: false);
         final at = ranked.ids.where((i) => !ranked.gone.contains(i)).toList().indexOf(id);
@@ -285,7 +285,7 @@ class ViewerList extends Notifier<ViewerListing> {
   ViewerListing build() {
     _latest = ref
         .listen(libraryIndexProvider(_scope), (_, listed) {
-          if (_scope.kind == ScopeKind.person && listed.isLoading) return;
+          if (_scope is PersonScope && listed.isLoading) return;
           if (listed.value case final index? when !identical(index, _latest)) {
             _latest = index;
             _update();

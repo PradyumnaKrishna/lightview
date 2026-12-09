@@ -459,6 +459,19 @@
       }
     }
   },
+  "peopleNameAndPhotos": "{name} · {count, plural, =1{1 photo} other{{count} photos}}",
+  "@peopleNameAndPhotos": {
+    "description": "A person's full name and photo count, shown on a long press of their face or chip.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "peopleMovedTo": "Moved to {name}",
   "@peopleMovedTo": {
     "placeholders": {
@@ -2484,6 +2497,14 @@
   "searchRecentlyTaken": "Recently taken",
   "searchVideos": "Videos",
   "searchFavorites": "Favorites",
+  "searchArchived": "Archived",
+  "@searchArchived": {
+    "description": "A search chip for archived photos, e.g. from the words 'not archived'."
+  },
+  "searchNotArchived": "Not archived",
+  "@searchNotArchived": {
+    "description": "A chip, and a choice in the Favorites picker, leaving archived photos out."
+  },
   "searchPeopleHeader": "PEOPLE",
   "@searchPeopleHeader": {
     "description": "Heading above the people row, in capitals."
@@ -2517,34 +2538,94 @@
   "@searchNothingMatchesDescribe": {
     "description": "Under \"Nothing matches\" when the words were also matched with what is in each photo."
   },
+  "searchSeason": "{season, select, spring{Spring} summer{Summer} monsoon{Monsoon} autumn{Autumn} winter{Winter} other{Season}}",
+  "@searchSeason": {
+    "description": "A date chip for a season, as it falls where each photo was taken",
+    "placeholders": { "season": { "type": "String" } }
+  },
+  "searchSeasonOfYear": "{season, select, spring{Spring {year}} summer{Summer {year}} monsoon{Monsoon {year}} autumn{Autumn {year}} winter{Winter {year}} other{Season {year}}}",
+  "@searchSeasonOfYear": {
+    "description": "A date chip for one year's season; a winter belongs to the year it starts in",
+    "placeholders": { "season": { "type": "String" }, "year": { "type": "int" } }
+  },
+  "searchMonth": "{month, select, january{January} february{February} march{March} april{April} may{May} june{June} july{July} august{August} september{September} october{October} november{November} december{December} other{Month}}",
+  "@searchMonth": {
+    "description": "A date chip for a month, every year",
+    "placeholders": { "month": { "type": "String" } }
+  },
+  "searchMonthOfYear": "{month, select, january{January {year}} february{February {year}} march{March {year}} april{April {year}} may{May {year}} june{June {year}} july{July {year}} august{August {year}} september{September {year}} october{October {year}} november{November {year}} december{December {year}} other{Month {year}}}",
+  "@searchMonthOfYear": {
+    "description": "A date chip for one month of one year",
+    "placeholders": { "month": { "type": "String" }, "year": { "type": "int" } }
+  },
+  "searchAnyOf": "{first} or {second}",
+  "@searchAnyOf": {
+    "description": "A chip holding photos of either value, e.g. 'Goa or Kerala'; longer lists nest it.",
+    "placeholders": { "first": { "type": "String" }, "second": { "type": "String" } }
+  },
+  "searchAllOf": "{first} & {second}",
+  "@searchAllOf": {
+    "description": "A chip holding photos of both values, e.g. 'Priya & Ammu' together; longer lists nest it.",
+    "placeholders": { "first": { "type": "String" }, "second": { "type": "String" } }
+  },
+  "searchNoneOf": "Not {filter}",
+  "@searchNoneOf": {
+    "description": "A chip leaving out photos of a value, e.g. 'Not Screenshots'",
+    "placeholders": { "filter": { "type": "String" } }
+  },
+  "searchChipRemove": "{source, select, hand{Remove {filter}} words{Take back {filter}: search its words as words} other{Remove {filter}}}",
+  "@searchChipRemove": {
+    "description": "Tooltip of a search chip's remove button. A chip read from the words leaves them in the field as words.",
+    "placeholders": { "filter": { "type": "String" }, "source": { "type": "String" } }
+  },
+  "searchMoreOf": "{values} +{count}",
+  "@searchMoreOf": {
+    "description": "A chip holding more values than it names: the first two, then how many more, e.g. 'Tushar & Mom +1'.",
+    "placeholders": { "values": { "type": "String" }, "count": { "type": "int" } }
+  },
+  "searchGuessedAs": "Read “{words}” as {label} · tap to keep it",
+  "@searchGuessedAs": {
+    "description": "Long-press on a search chip guessed from a typo or a place with no photos; tapping the chip keeps the guess.",
+    "placeholders": { "words": { "type": "String" }, "label": { "type": "String" } }
+  },
+  "searchUndecided": "{name} · {kind, select, person{{count, plural, =1{1 person} other{{count} people}}} place{{count, plural, =1{1 place} other{{count} places}}} camera{{count, plural, =1{1 camera} other{{count} cameras}}} other{{count, plural, =1{1 meaning} other{{count} meanings}}}}",
+  "@searchUndecided": {
+    "description": "A search chip for words that name several things alike, none chosen yet: the photos are of any of them until one is chosen, e.g. 'Priya · 2 people', 'Paris · 2 places'; other is a person and a month ('June · 2 meanings').",
+    "placeholders": { "name": { "type": "String" }, "kind": { "type": "String" }, "count": { "type": "int" } }
+  },
+  "searchUndecidedFull": "{summary}: {names}. Choose which",
+  "@searchUndecidedFull": {
+    "description": "For screen readers: an undecided search chip, then the full names of all it may mean, e.g. 'Priya · 2 people: Priya Sharma or Priya Nair. Choose which'.",
+    "placeholders": { "summary": { "type": "String" }, "names": { "type": "String" } }
+  },
+  "searchUndecidedWhich": "What does “{words}” mean?",
+  "@searchUndecidedWhich": {
+    "description": "Title of the dialog choosing between a person and a month that the same words name, e.g. 'june'.",
+    "placeholders": { "words": { "type": "String" } }
+  },
+  "searchSteppedUp": "No photos in {typed} · showing {shown}",
+  "@searchSteppedUp": {
+    "description": "Above search results when the place typed has no photos and its region or country is searched instead",
+    "placeholders": {
+      "typed": { "type": "String", "example": "Ho Chi Minh City" },
+      "shown": { "type": "String", "example": "Vietnam" }
+    }
+  },
+  "searchNearby": "Nearby",
+  "@searchNearby": {
+    "description": "Header in search results before photos taken near a city searched for, rather than inside it"
+  },
+  "searchOtherMatches": "Other matches",
+  "@searchOtherMatches": {
+    "description": "Header in search results before photos the typed words match as plain words, after the Nearby ones"
+  },
   "searchIndexing": "{count, plural, =1{Still indexing 1 photo: it may match too} other{Still indexing {count} photos: more may match}}",
   "@searchIndexing": {
-    "description": "Under the result count while Photo search hasn't compared every photo yet.",
+    "description": "Above the results while Photo search hasn't compared every photo yet.",
     "placeholders": {
       "count": {
         "type": "int",
         "format": "decimalPattern"
-      }
-    }
-  },
-  "searchResults": "{count, plural, =1{1 result} other{{count} results}}",
-  "@searchResults": {
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
-  "searchTypesMore": "{first} +{more}",
-  "@searchTypesMore": {
-    "description": "The type filter's label with several types chosen: \"Photos +2\".",
-    "placeholders": {
-      "first": {
-        "type": "String"
-      },
-      "more": {
-        "type": "int"
       }
     }
   },
@@ -2576,7 +2657,7 @@
   },
   "searchPickRange": "Pick a range",
   "searchApply": "Apply",
-  "searchTypeName": "{type, select, photos{Photos} videos{Videos} motionPhotos{Motion photos} livePhotos{Live Photos} raw{RAW} screenshots{Screenshots} other{Panoramas}}",
+  "searchTypeName": "{type, select, photos{Photos} videos{Videos} motionPhotos{Motion photos} livePhotos{Live Photos} raw{RAW} screenshots{Screenshots} panoramas{Panoramas} other{Items}}",
   "@searchTypeName": {
     "description": "A media type to search for.",
     "placeholders": {

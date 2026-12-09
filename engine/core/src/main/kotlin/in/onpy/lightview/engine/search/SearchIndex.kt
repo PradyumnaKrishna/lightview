@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.ml.PersonMoves
 import `in`.onpy.lightview.engine.places.AreaCode
 import `in`.onpy.lightview.engine.places.PlaceLevel
 import `in`.onpy.lightview.engine.source.MediaKind
+import `in`.onpy.lightview.engine.store.Memo
 import `in`.onpy.lightview.engine.store.TableChanges
 import `in`.onpy.lightview.engine.user.Mark
 import kotlinx.coroutines.Dispatchers
@@ -178,6 +179,29 @@ class SearchIndex(
                 )
             }.executeAsList()
     }
+
+    /** The photos every one of [chosen] holds for, without a city's ring, newest first. */
+    internal fun shown(chosen: List<Clause>, tiles: Boolean = false): List<Row> {
+        val rows = candidates(chosen, tiles = tiles, ring = false)
+        val holds = chosen.map { holding(it, rows).inside }
+        return rows.filterIndexed { i, _ -> holds.all { it[i] } }
+    }
+
+    /**
+     * IDs of [shown], for browsing the photos a search's clauses keep by date. Kept for the last
+     * clauses until the library changes, as the grid asks again for every page and its count.
+     */
+    fun browse(chosen: List<Clause>): List<String> = browsed[chosen to browseChanges.count]
+
+    private val browseChanges by lazy {
+        TableChanges(
+            db.browseQueries.days("timeline", null, null, null, null, null),
+            db.searchQueries.vocabularyPeople(),
+            db.searchQueries.vocabularyPlaces(),
+        )
+    }
+
+    private val browsed = Memo<Pair<List<Clause>, Long>, List<String>> { (chosen, _) -> shown(chosen).map { it.id } }
 
     /** Which of [rows] [clause] holds for: people and places by a small indexed read each, the rest by their columns. */
     internal fun holding(clause: Clause, rows: List<Row>): Holding {

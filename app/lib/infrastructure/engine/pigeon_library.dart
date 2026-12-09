@@ -5,9 +5,7 @@ import '../../domain/models/album.dart';
 import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/media_item.dart';
-import '../../domain/models/photo_search.dart';
 import '../../domain/models/scope.dart';
-import '../../domain/models/search_query.dart';
 import '../../domain/models/selection_summary.dart';
 import 'clients.dart';
 import 'pigeon/library.g.dart' as pigeon;
@@ -97,40 +95,25 @@ class PigeonLibrary implements LibraryClient {
   ];
 
   @override
-  Future<List<LibraryDay>> days(Scope scope) async => [
+  Future<List<LibraryDay>> days(LibraryScope scope) async => switch (scope) {
     // The library's root folder holds no items of its own here: its children are library folders.
-    if (!(scope.kind == ScopeKind.folder && scope.key!.isEmpty))
-      for (final d in await _library.days(_scope(scope)))
+    FolderScope(path: '') => const [],
+    _ => [
+      for (final d in await _library.days(_query(scope)))
         (day: _day(d.epochDay), count: d.count, signature: d.signature),
-  ];
+    ],
+  };
 
   @override
-  Future<List<MediaItem>> itemsBetween(Scope scope, DateTime from, DateTime until) async => [
-    for (final m in await _library.between(_scope(scope), _epochDay(from), _epochDay(until))) _item(m),
+  Future<List<MediaItem>> itemsBetween(LibraryScope scope, DateTime from, DateTime until) async => [
+    for (final m in await _library.between(_query(scope), _epochDay(from), _epochDay(until))) _item(m),
   ];
-
-  @override
-  Future<PhotoSearchOutcome> photoSearch(SearchQuery query) async {
-    final m = await _library.photoSearch(_search(query));
-    return switch (m.unavailable) {
-      null => PhotoSearchResults(m.items, m.indexingLeft),
-      final why => PhotoSearchNotAvailable(switch (why) {
-        pigeon.PhotoSearchUnavailableMessage.off => PhotoSearchUnavailable.off,
-        pigeon.PhotoSearchUnavailableMessage.needsDownload => PhotoSearchUnavailable.needsDownload,
-        pigeon.PhotoSearchUnavailableMessage.downloading => PhotoSearchUnavailable.downloading,
-        pigeon.PhotoSearchUnavailableMessage.cantLoad => PhotoSearchUnavailable.cantLoad,
-      }),
-    };
-  }
 
   @override
   Future<List<MediaItem>> itemsOf(List<String> ids) async => [
     if (ids.isNotEmpty)
       for (final m in await _library.itemsOf(ids)) _item(m),
   ];
-
-  @override
-  void prepareSearch() => unawaited(_library.prepareSearch());
 
   static MediaItem _item(pigeon.ItemMessage m) => MediaItem(
     id: m.id,
@@ -152,20 +135,6 @@ class PigeonLibrary implements LibraryClient {
   ];
 
   @override
-  Future<List<Facet>> places() async => [for (final f in await _library.places()) (name: f.name, count: f.count)];
-
-  @override
-  Future<List<Facet>> cameras() async => [for (final f in await _library.cameras()) (name: f.name, count: f.count)];
-
-  @override
-  Future<List<int>> years() => _library.years();
-
-  static pigeon.FolderKeyMessage _folder(String key) {
-    final colon = key.indexOf(':');
-    return pigeon.FolderKeyMessage(sourceId: int.parse(key.substring(0, colon)), path: key.substring(colon + 1));
-  }
-
-  @override
   Future<SelectionSummary?> summary(Set<String> ids) async {
     if (ids.isEmpty) return null;
     final s = await _library.summary(ids.toList());
@@ -183,41 +152,15 @@ class PigeonLibrary implements LibraryClient {
     );
   }
 
-  static pigeon.ScopeMessage _scope(Scope scope) => switch (scope.kind) {
-    ScopeKind.timeline => pigeon.ScopeMessage(kind: pigeon.ScopeKind.timeline),
-    ScopeKind.favorites => pigeon.ScopeMessage(kind: pigeon.ScopeKind.favorites),
-    ScopeKind.archived => pigeon.ScopeMessage(kind: pigeon.ScopeKind.archived),
-    ScopeKind.hidden => pigeon.ScopeMessage(kind: pigeon.ScopeKind.hidden),
-    ScopeKind.album => pigeon.ScopeMessage(kind: pigeon.ScopeKind.album, albumId: scope.key),
-    ScopeKind.folder => pigeon.ScopeMessage(kind: pigeon.ScopeKind.folder, folder: _folder(scope.key!)),
-    ScopeKind.person => pigeon.ScopeMessage(kind: pigeon.ScopeKind.person, personId: scope.key),
-    ScopeKind.search => pigeon.ScopeMessage(
-      kind: pigeon.ScopeKind.search,
-      search: _search(SearchQuery.decode(scope.key!)),
-    ),
-    ScopeKind.ranked => throw ArgumentError.value(scope, 'scope', 'read with itemsOf'),
+  static pigeon.ItemQueryMessage _query(LibraryScope scope) => switch (scope) {
+    TimelineScope() => pigeon.TimelineQueryMessage(),
+    FavoritesScope() => pigeon.FavoritesQueryMessage(),
+    ArchivedScope() => pigeon.ArchivedQueryMessage(),
+    HiddenScope() => pigeon.HiddenQueryMessage(),
+    AlbumScope(:final id) => pigeon.AlbumQueryMessage(id: id),
+    FolderScope(:final sourceId, :final path) => pigeon.FolderQueryMessage(sourceId: sourceId, path: path),
+    PersonScope(:final id) => pigeon.PersonQueryMessage(id: id),
   };
-
-  static pigeon.SearchMessage _search(SearchQuery q) => pigeon.SearchMessage(
-    words: q.words,
-    place: q.place,
-    camera: q.camera,
-    fromDay: q.from == null ? null : _epochDay(q.from!),
-    untilDay: q.until == null ? null : _epochDay(q.until!),
-    types: [
-      for (final t in q.types)
-        switch (t) {
-          SearchType.photos => pigeon.MediaTypeMessage.photos,
-          SearchType.videos => pigeon.MediaTypeMessage.videos,
-          SearchType.motionPhotos => pigeon.MediaTypeMessage.motionPhotos,
-          SearchType.livePhotos => pigeon.MediaTypeMessage.livePhotos,
-          SearchType.raw => pigeon.MediaTypeMessage.raw,
-          SearchType.screenshots => pigeon.MediaTypeMessage.screenshots,
-          SearchType.panoramas => pigeon.MediaTypeMessage.panoramas,
-        },
-    ],
-    people: q.people.toList(),
-  );
 
   /// Days travel as epoch days of wall-clock dates held in UTC fields.
   static int _epochDay(DateTime day) =>

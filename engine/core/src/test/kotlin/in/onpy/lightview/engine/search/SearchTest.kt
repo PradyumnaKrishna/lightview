@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.search
 import app.cash.sqldelight.db.QueryResult
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.library.ItemQuery
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.ml.PhotoScores
@@ -18,6 +19,7 @@ import `in`.onpy.lightview.engine.scan.Scanner
 import kotlinx.coroutines.test.runTest
 import java.time.Clock
 import java.time.Instant
+import java.time.Month
 import java.time.ZoneOffset
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -157,6 +159,17 @@ class SearchTest {
             assertEquals(listOf("goa.jpg"), names(search().search(notKarnataka).items))
             val notVideos = SearchRequest("", chosen = listOf(Clause(Filter.Type(MediaType.Video), Mode.None)))
             assertEquals(4, search().search(notVideos).items.size)
+        }
+
+    @Test
+    fun `browsing clauses by date holds seasons and months as a search does`() =
+        runTest {
+            placed()
+
+            fun browse(month: Month) = ItemQuery.Search(listOf(Clause(Filter.Month(month))))
+
+            assertEquals(4, library.count(browse(Month.JULY)))
+            assertEquals(0, library.count(browse(Month.AUGUST)))
         }
 
     @Test

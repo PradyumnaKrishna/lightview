@@ -1,163 +1,54 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/search_query.dart';
 import '../../l10n/l10n.dart';
-import '../../ui/components/app_button.dart';
-import '../../ui/components/filter_pill.dart';
-import '../../ui/components/list_row.dart';
-import '../../ui/components/sheet.dart';
-import '../../ui/components/state_view.dart';
 import '../../ui/format.dart';
-import '../../ui/tokens.dart';
 
-/// [from] is included, [until] excluded.
-typedef DateFilter = ({DateTime from, DateTime until, String label});
+extension SearchKindLook on SearchKind {
+  /// Its icon, and the [label] that names the kind.
+  ({IconData icon, String label}) look(AppLocalizations l10n) => switch (this) {
+    SearchKind.person => (icon: Icons.person_outline, label: l10n.peopleTitle),
+    SearchKind.place => (icon: Icons.place_outlined, label: l10n.searchPlace),
+    SearchKind.dates => (icon: Icons.calendar_today_outlined, label: l10n.searchDate),
+    SearchKind.camera => (icon: Icons.photo_camera_outlined, label: l10n.searchCamera),
+    SearchKind.type => (icon: Icons.photo_library_outlined, label: l10n.searchType),
+    SearchKind.mark => (icon: Icons.favorite_border, label: l10n.searchFavorites),
+  };
+}
 
-/// A sheet's **Clear**, above its choices: pops `(null,)`, which the pickers give back
-/// as "clear this filter", unlike null for a dismissed sheet.
-class _ClearRow extends StatelessWidget {
-  const _ClearRow({this.trailing});
-
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: Space.l),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      spacing: Space.s,
-      children: [
-        AppButton(
-          emphasis: ButtonEmphasis.plain,
-          onPressed: () => Navigator.pop(context, const (null,)),
-          label: context.l10n.searchClear,
-        ),
-        ?trailing,
-      ],
-    ),
+/// How a filter is shown: its kind's icon, and its wording from [name], what the engine or a picker
+/// calls it.
+extension SearchFilterLook on SearchFilter {
+  ({IconData icon, String name}) look(AppLocalizations l10n, String? name) => (
+    icon: switch (this) {
+      MarkFilter(mark: SearchMark.archived) => Icons.archive_outlined,
+      _ => kind.look(l10n).icon,
+    },
+    name: switch (this) {
+      PersonFilter() => name ?? l10n.peopleNotNamedYet,
+      PlaceFilter(:final id) => name ?? id,
+      CameraFilter(name: final camera) => camera,
+      TypeFilter(:final type) => l10n.searchTypeName(type.name),
+      MarkFilter(mark: SearchMark.favorite) => l10n.searchFavorites,
+      MarkFilter(mark: SearchMark.archived) => l10n.searchArchived,
+      DaysFilter(:final from, :final to) => _days(l10n, from, to),
+      SeasonFilter(:final season, year: null) => l10n.searchSeason(season.name),
+      SeasonFilter(:final season, :final year?) => l10n.searchSeasonOfYear(season.name, year),
+      MonthFilter(:final month, year: null) => l10n.searchMonth(month.name),
+      MonthFilter(:final month, :final year?) => l10n.searchMonthOfYear(month.name, year),
+    },
   );
 }
 
-/// `(name,)`, `(null,)` when the user chose Clear, or null when dismissed.
-Future<(String?,)?> pickFacet(BuildContext context, {required FutureProvider<List<Facet>> facets, String? current}) =>
-    showSheet<(String?,)>(
-      context,
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const _ClearRow(),
-          Flexible(
-            child: Consumer(
-              builder: (context, ref, _) => switch (ref.watch(facets)) {
-                AsyncValue(value: final list?) when list.isEmpty => StateView.empty(
-                  icon: Icons.search_off,
-                  title: context.l10n.searchNothingToChoose,
-                ),
-                AsyncValue(value: final list?) => ListView(
-                  shrinkWrap: true,
-                  children: [
-                    for (final f in list)
-                      ListRow(
-                        title: f.name,
-                        trailing: Text('${f.count}'),
-                        icon: f.name == current ? Icons.check : null,
-                        onTap: () => Navigator.pop(context, (f.name,)),
-                      ),
-                  ],
-                ),
-                AsyncError() => StateView.error(title: context.l10n.searchNothingToChoose),
-                _ => const StateView.loading(),
-              },
-            ),
-          ),
-        ],
-      ),
-    );
-
-/// `(range,)`, `(null,)` when the user chose Clear, or null when dismissed.
-Future<(DateFilter?,)?> pickDate(BuildContext context, {required List<int> years}) {
-  final l10n = context.l10n;
-  final now = DateTime.now();
-  // Wall-clock days in UTC fields, as items' days are.
-  final tomorrow = DateTime.utc(now.year, now.month, now.day + 1);
-  DateFilter monthsBack(int months) {
-    // The same day that many months back, or that month's last day: 31 March less a
-    // month is 28 February, not 3 March.
-    final lastDay = DateTime.utc(now.year, now.month - months + 1, 0).day;
-    final from = DateTime.utc(now.year, now.month - months, now.day > lastDay ? lastDay : now.day);
-    return (from: from, until: tomorrow, label: l10n.searchLastMonths(months));
+/// A year or a month when the days are a whole one, else the days.
+String _days(AppLocalizations l10n, DateTime from, DateTime to) {
+  final next = to.add(const Duration(days: 1));
+  if (from.day == 1 && next.day == 1) {
+    if (from.month == 1 && next == DateTime.utc(from.year + 1)) {
+      return l10n.searchInYear(from.year);
+    }
+    if (next == DateTime.utc(from.year, from.month + 1)) return formatMonth(l10n, from);
   }
-
-  return showSheet<(DateFilter?,)>(
-    context,
-    builder: (context) => ListView(
-      shrinkWrap: true,
-      children: [
-        const _ClearRow(),
-        for (final c in [
-          monthsBack(1),
-          monthsBack(3),
-          monthsBack(9),
-          for (final y in years) (from: DateTime.utc(y), until: DateTime.utc(y + 1), label: l10n.searchInYear(y)),
-        ])
-          ListRow(title: c.label, onTap: () => Navigator.pop(context, (c,))),
-        ListRow(
-          title: l10n.searchPickRange,
-          icon: Icons.date_range,
-          onTap: () async {
-            final range = await showDateRangePicker(
-              context: context,
-              firstDate: DateTime(years.isEmpty ? now.year : years.last),
-              lastDate: now,
-            );
-            if (range == null || !context.mounted) return;
-            final from = DateTime.utc(range.start.year, range.start.month, range.start.day);
-            final until = DateTime.utc(range.end.year, range.end.month, range.end.day + 1);
-            Navigator.pop(context, ((from: from, until: until, label: _range(l10n, from, until)),));
-          },
-        ),
-      ],
-    ),
-  );
+  return formatDays(l10n, from, to);
 }
-
-/// `(types,)`, `(null,)` when the user chose Clear or applied none, or null when dismissed.
-Future<(Set<SearchType>?,)?> pickTypes(BuildContext context, Set<SearchType> current) => showSheet<(Set<SearchType>?,)>(
-  context,
-  builder: (context) {
-    final chosen = {...current};
-    return StatefulBuilder(
-      builder: (context, setState) => Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: Space.l,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.l),
-            child: Wrap(
-              spacing: Space.s,
-              runSpacing: Space.s,
-              children: [
-                for (final t in SearchType.values)
-                  FilterPill(
-                    label: searchTypeName(context.l10n, t),
-                    selected: chosen.contains(t),
-                    onSelected: (on) => setState(() => on ? chosen.add(t) : chosen.remove(t)),
-                  ),
-              ],
-            ),
-          ),
-          _ClearRow(
-            trailing: AppButton(onPressed: () => Navigator.pop(context, (chosen,)), label: context.l10n.searchApply),
-          ),
-        ],
-      ),
-    );
-  },
-);
-
-String searchTypeName(AppLocalizations l10n, SearchType type) => l10n.searchTypeName(type.name);
-
-String _range(AppLocalizations l10n, DateTime from, DateTime until) =>
-    formatDays(l10n, from, until.subtract(const Duration(days: 1)));

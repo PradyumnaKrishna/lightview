@@ -3,7 +3,6 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:clock/clock.dart';
-import 'package:flutter/services.dart';
 
 import '../../domain/models/activity.dart';
 import '../../domain/models/album.dart';
@@ -32,6 +31,8 @@ import 'clients.dart';
 import 'fake_people.dart';
 import 'fake_smart_features.dart';
 
+part 'fake_search.dart';
+
 /// Days and capture times are wall-clock values held in UTC fields, so no time zone or
 /// daylight-saving change can move an item to another day.
 class FakeEngine
@@ -54,6 +55,8 @@ class FakeEngine
   );
   final int namedPeople;
 
+  late final FakeSearch search;
+
   FakeEngine({
     this.itemCount = 15600,
     DateTime? newest,
@@ -62,12 +65,12 @@ class FakeEngine
     bool signedIn = true,
     FakeSmartFeatures? smartFeatures,
     this.namedPeople = 6,
-    this.photoSearchTime = Duration.zero,
-    this.indexingLeft = 0,
+    Duration photoSearchTime = Duration.zero,
   }) : smartFeatures = smartFeatures ?? FakeSmartFeatures(),
        _account = signedIn ? 'user@example.com' : null,
        _crypt = itemCount > 0 ? 'gcrypt:Library' : null {
     if (!signedIn) _status = const LibraryStatus(state: SyncState.signedOut);
+    search = FakeSearch(this, photoSearchTime: photoSearchTime);
     final random = Random(seed);
     var left = itemCount;
     for (
@@ -118,44 +121,23 @@ class FakeEngine
   bool get secureScreen => _secureScreens > 0;
 
   final List<_Fake> _items = [];
-  final Map<Scope, List<LibraryDay>> _days = {};
+  final Map<LibraryScope, List<LibraryDay>> _days = {};
 
   final List<({String id, String name, String? cover})> _albums = [
     for (final name in ['Goa', 'Family', 'Pets', 'Best of 2024']) (id: name, name: name, cover: null),
   ];
   var _created = 0;
 
-  bool Function(_Fake) _filter(Scope scope) => switch (scope.kind) {
-    ScopeKind.timeline => (f) => !f.hidden && !f.archived,
-    ScopeKind.favorites => (f) => !f.hidden && f.item.isFavorite,
-    ScopeKind.archived => (f) => !f.hidden && f.archived,
-    ScopeKind.hidden => (f) => f.hidden,
-    ScopeKind.album => (f) => !f.hidden && f.albums.contains(scope.key),
-    // Keyed "id:path", as the engine's; the fake's one tree is library folder 1's.
-    ScopeKind.folder => (f) => !f.hidden && '1:${f.folder}' == scope.key,
-    ScopeKind.search => _matcher(SearchQuery.decode(scope.key!)),
-    ScopeKind.person => (f) => !f.hidden && people.holds(scope.key!, f.item.id),
-    ScopeKind.ranked => throw ArgumentError.value(scope, 'scope', 'read with itemsOf'),
+  bool Function(_Fake) _filter(LibraryScope scope) => switch (scope) {
+    TimelineScope() => (f) => !f.hidden && !f.archived,
+    FavoritesScope() => (f) => !f.hidden && f.item.isFavorite,
+    ArchivedScope() => (f) => !f.hidden && f.archived,
+    HiddenScope() => (f) => f.hidden,
+    AlbumScope(:final id) => (f) => !f.hidden && f.albums.contains(id),
+    // The fake's one tree is library folder 1's.
+    FolderScope(:final sourceId, :final path) => (f) => !f.hidden && sourceId == 1 && f.folder == path,
+    PersonScope(:final id) => (f) => !f.hidden && people.holds(id, f.item.id),
   };
-
-  /// The engine's search rules: every word somewhere in the name, folder,
-  /// camera, place or album names; every filter; never hidden, archived included.
-  bool Function(_Fake) _matcher(SearchQuery query) {
-    final terms = query.words.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    return (f) {
-      if (f.hidden) return false;
-      if (query.place != null && f.place != query.place) return false;
-      if (query.camera != null && f.camera != query.camera) return false;
-      final day = _dayOf(f.item);
-      if (query.from != null && day.isBefore(query.from!)) return false;
-      if (query.until != null && !day.isBefore(query.until!)) return false;
-      if (query.types.isNotEmpty && !query.types.any(f.types.contains)) return false;
-      if (!query.people.every((p) => people.holds(p, f.item.id))) return false;
-      if (terms.isEmpty) return true;
-      final text = [f.name, f.folder, f.camera, f.place, ...f.albums].join(' ').toLowerCase();
-      return terms.every(text.contains);
-    };
-  }
 
   AppSettings _settings = const AppSettings(
     dailyLimit: DailyLimit.oneGb,
@@ -1132,11 +1114,13 @@ class FakeEngine
   }
 
   @override
-  Future<List<LibraryDay>> days(Scope scope) async => _daysOf(scope);
+  Future<List<LibraryDay>> days(LibraryScope scope) async => _daysOf(scope);
 
-  List<LibraryDay> _daysOf(Scope scope) => _days.putIfAbsent(scope, () {
+  List<LibraryDay> _daysOf(LibraryScope scope) => _days.putIfAbsent(scope, () => _count(_filter(scope)));
+
+  List<LibraryDay> _count(bool Function(_Fake) inScope) {
     final days = <LibraryDay>[];
-    for (final f in _items.where(_filter(scope))) {
+    for (final f in _items.where(inScope)) {
       final day = _dayOf(f.item);
       // Signed by its items and their marks, as the engine's days are.
       final mark = Object.hash(f.item.id, f.item.isFavorite, f.item.isMarkable);
@@ -1148,32 +1132,15 @@ class FakeEngine
       }
     }
     return List.unmodifiable(days);
-  });
+  }
 
   @override
-  Future<List<MediaItem>> itemsBetween(Scope scope, DateTime from, DateTime until) async {
+  Future<List<MediaItem>> itemsBetween(LibraryScope scope, DateTime from, DateTime until) async {
     final inScope = _filter(scope);
     return [
       for (final f in _items)
         if (!_dayOf(f.item).isBefore(from) && _dayOf(f.item).isBefore(until) && inScope(f)) f.item,
     ];
-  }
-
-  @override
-  Future<List<Facet>> places() async => _facets((f) => f.place).take(200).toList();
-
-  @override
-  Future<List<Facet>> cameras() async => _facets((f) => f.camera);
-
-  @override
-  Future<List<int>> years() async => {for (final f in _items.where((f) => !f.hidden)) f.item.capturedAt.year}.toList();
-
-  List<Facet> _facets(String Function(_Fake) of) {
-    final counts = <String, int>{};
-    for (final f in _items.where((f) => !f.hidden)) {
-      counts[of(f)] = (counts[of(f)] ?? 0) + 1;
-    }
-    return [for (final e in counts.entries) (name: e.key, count: e.value)]..sort((a, b) => b.count.compareTo(a.count));
   }
 
   void unread(String id) {
@@ -1182,73 +1149,8 @@ class FakeEngine
     _libraryChanged();
   }
 
-  /// How long a Photo search takes, as the text tower opening would.
-  Duration photoSearchTime;
-
-  /// Photos Photo search has still to compare.
-  int indexingLeft;
-
-  /// The next Photo search fails to open the text tower, which leaves the feature unable to load.
-  bool failPhotoSearchNext = false;
-
-  /// The next Photo search fails in the bridge, without an outcome.
-  bool breakPhotoSearchNext = false;
-
   /// How many items each [itemsOf] asked for.
   final List<int> itemsRead = [];
-
-  /// What Photo search's words find by meaning here: an example's words.
-  static const _meanings = {
-    'playing',
-    'dog',
-    'birthday',
-    'cake',
-    'snow',
-    'mountains',
-    'sunset',
-    'beach',
-    'cat',
-    'asleep',
-    'sofa',
-    'people',
-    'riding',
-    'bicycles',
-    'dinner',
-    'table',
-    'red',
-    'car',
-    'children',
-    'park',
-  };
-
-  @override
-  Future<PhotoSearchOutcome> photoSearch(SearchQuery query) async {
-    await Future<void>.delayed(photoSearchTime);
-    if (breakPhotoSearchNext) {
-      breakPhotoSearchNext = false;
-      throw PlatformException(code: 'channel-error');
-    }
-    if (failPhotoSearchNext) {
-      failPhotoSearchNext = false;
-      smartFeatures.set(Feature.photoSearch, const FeatureCantLoad());
-      return const PhotoSearchNotAvailable(PhotoSearchUnavailable.cantLoad);
-    }
-    if (smartFeatures.photoSearchUnavailable case final why?) return PhotoSearchNotAvailable(why);
-    final named = _matcher(query);
-    final filtered = _matcher(query.copyWith(words: ''));
-    final meaning = query.words.toLowerCase().split(RegExp(r'\s+')).where(_meanings.contains).join(' ');
-    final scored = <(String, int)>[
-      if (meaning.isNotEmpty)
-        for (final f in _items)
-          if (filtered(f) && !named(f))
-            if (Object.hash(meaning, f.item.id) % 100 case final score when score < 8) (f.item.id, score),
-    ]..sort((a, b) => b.$2.compareTo(a.$2));
-    return PhotoSearchResults([
-      for (final f in _items)
-        if (named(f)) f.item.id,
-      for (final (id, _) in scored) id,
-    ], indexingLeft);
-  }
 
   @override
   Future<List<MediaItem>> itemsOf(List<String> ids) async {
@@ -1259,9 +1161,6 @@ class FakeEngine
     };
     return [for (final id in ids) ?shown[id]];
   }
-
-  @override
-  void prepareSearch() {}
 
   final Map<String, Opened> opened = {};
 
@@ -1364,7 +1263,7 @@ class FakeEngine
   Future<List<AlbumSummary>> albums() async => [
     for (final album in _albums)
       () {
-        final items = _items.where(_filter(albumScope(album.id))).toList();
+        final items = _items.where(_filter(AlbumScope(album.id))).toList();
         return AlbumSummary(
           id: album.id,
           name: album.name,

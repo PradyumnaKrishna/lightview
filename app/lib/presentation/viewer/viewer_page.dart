@@ -113,10 +113,8 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   /// Hidden and archived come from its details once read, and until then from the list.
   bool _markedBefore(MediaItem item, Mark mark) => switch (mark) {
     Mark.favorite => item.isFavorite,
-    Mark.hidden =>
-      ref.read(viewerItemProvider(item.id)).value?.details?.isHidden ?? widget.scope?.kind == ScopeKind.hidden,
-    Mark.archived =>
-      ref.read(viewerItemProvider(item.id)).value?.details?.isArchived ?? widget.scope?.kind == ScopeKind.archived,
+    Mark.hidden => ref.read(viewerItemProvider(item.id)).value?.details?.isHidden ?? widget.scope is HiddenScope,
+    Mark.archived => ref.read(viewerItemProvider(item.id)).value?.details?.isArchived ?? widget.scope is ArchivedScope,
   };
 
   void _mark(MediaItem item, Mark mark, {required bool on}) {
@@ -322,7 +320,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
               visible: _bars && !swipe.dragging,
               child: ViewerTopBar(
                 item: item,
-                hidden: scope == null ? item != null && marked(item, Mark.hidden) : scope.kind == ScopeKind.hidden,
+                hidden: scope == null ? item != null && marked(item, Mark.hidden) : scope is HiddenScope,
                 marked: marked,
                 onMark: _mark,
                 onInfo: _showDetails,

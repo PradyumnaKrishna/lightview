@@ -3,85 +3,196 @@
 /// An item matches when it is any of the chosen.
 enum SearchType { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
 
-typedef Facet = ({String name, int count});
+/// In the order the search screen's chips come.
+enum SearchKind { person, place, dates, camera, type, mark }
 
-/// Empty, it matches every visible item. It travels as text in a [Scope] key and a route, so
-/// [encode] and [decode] must round-trip.
-class SearchQuery {
-  const SearchQuery({
-    this.words = '',
-    this.place,
-    this.camera,
-    this.from,
-    this.until,
-    this.types = const {},
-    this.people = const {},
-  });
+/// A mark the owner sets on photos that a search can hold photos to.
+enum SearchMark { favorite, archived }
 
-  final String words;
-  final String? place;
-  final String? camera;
-  final DateTime? from;
-  final DateTime? until;
-  final Set<SearchType> types;
+/// [all]: every value holds (people together); [any]: one of them ("goa or kerala"); [none]: none of
+/// them ("not screenshots").
+enum SearchMode { all, any, none }
 
-  /// All must be in the item.
-  final Set<String> people;
+enum Season { spring, summer, monsoon, autumn, winter }
 
-  bool get hasFilters => place != null || camera != null || from != null || types.isNotEmpty || people.isNotEmpty;
+enum Month { january, february, march, april, may, june, july, august, september, october, november, december }
 
-  bool get isEmpty => words.isEmpty && !hasFilters;
+/// A value a search can hold photos to, by ID, as the engine's `Filter`; what it is called travels
+/// beside it ([Pick]). Equal by value, so filters key sets and maps.
+sealed class SearchFilter {
+  const SearchFilter();
 
-  SearchQuery copyWith({
-    String? words,
-    (String?,)? place,
-    (String?,)? camera,
-    (DateTime?, DateTime?)? dates,
-    Set<SearchType>? types,
-    Set<String>? people,
-  }) => SearchQuery(
-    words: words ?? this.words,
-    place: place == null ? this.place : place.$1,
-    camera: camera == null ? this.camera : camera.$1,
-    from: dates == null ? from : dates.$1,
-    until: dates == null ? until : dates.$2,
-    types: types ?? this.types,
-    people: people ?? this.people,
-  );
+  SearchKind get kind;
+}
 
-  String encode() => Uri(
-    queryParameters: {
-      if (words.isNotEmpty) 'q': words,
-      'place': ?place,
-      'camera': ?camera,
-      if (from != null) 'from': _day(from!),
-      if (until != null) 'until': _day(until!),
-      if (types.isNotEmpty) 'type': (types.map((t) => t.name).toList()..sort()).join(','),
-      if (people.isNotEmpty) 'people': (people.toList()..sort()).join(','),
-    },
-  ).query;
+final class PersonFilter extends SearchFilter {
+  const PersonFilter(this.id);
 
-  static SearchQuery decode(String text) {
-    final p = Uri.splitQueryString(text);
-    return SearchQuery(
-      words: p['q'] ?? '',
-      place: p['place'],
-      camera: p['camera'],
-      from: p['from'] == null ? null : DateTime.parse('${p['from']}T00:00:00Z'),
-      until: p['until'] == null ? null : DateTime.parse('${p['until']}T00:00:00Z'),
-      types: {for (final name in (p['type'] ?? '').split(',')) ...SearchType.values.where((t) => t.name == name)},
-      people: {
-        for (final id in (p['people'] ?? '').split(','))
-          if (id.isNotEmpty) id,
-      },
-    );
-  }
-
-  static String _day(DateTime d) => d.toIso8601String().substring(0, 10);
+  final String id;
 
   @override
-  bool operator ==(Object other) => other is SearchQuery && other.encode() == encode();
+  SearchKind get kind => SearchKind.person;
 
   @override
-  int get hashCode => encode().hashCode;
+  bool operator ==(Object other) => other is PersonFilter && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(PersonFilter, id);
+}
+
+/// A row of the catalog's places: a country, region, district, city or locality.
+final class PlaceFilter extends SearchFilter {
+  const PlaceFilter(this.id);
+
+  final String id;
+
+  @override
+  SearchKind get kind => SearchKind.place;
+
+  @override
+  bool operator ==(Object other) => other is PlaceFilter && other.id == id;
+
+  @override
+  int get hashCode => Object.hash(PlaceFilter, id);
+}
+
+/// Wall-clock days held in UTC fields, [to] included.
+final class DaysFilter extends SearchFilter {
+  DaysFilter(this.from, this.to) : assert(!to.isBefore(from) && from.isUtc && to.isUtc);
+
+  final DateTime from;
+  final DateTime to;
+
+  @override
+  SearchKind get kind => SearchKind.dates;
+
+  @override
+  bool operator ==(Object other) => other is DaysFilter && other.from == from && other.to == to;
+
+  @override
+  int get hashCode => Object.hash(DaysFilter, from, to);
+}
+
+/// A season each year, as it falls where a photo was taken; [year] narrows it to one, a season that
+/// spans New Year belonging to the year it starts in.
+final class SeasonFilter extends SearchFilter {
+  const SeasonFilter(this.season, {this.year});
+
+  final Season season;
+  final int? year;
+
+  @override
+  SearchKind get kind => SearchKind.dates;
+
+  @override
+  bool operator ==(Object other) => other is SeasonFilter && other.season == season && other.year == year;
+
+  @override
+  int get hashCode => Object.hash(SeasonFilter, season, year);
+}
+
+/// A month each year, or of [year].
+final class MonthFilter extends SearchFilter {
+  const MonthFilter(this.month, {this.year});
+
+  final Month month;
+  final int? year;
+
+  @override
+  SearchKind get kind => SearchKind.dates;
+
+  @override
+  bool operator ==(Object other) => other is MonthFilter && other.month == month && other.year == year;
+
+  @override
+  int get hashCode => Object.hash(MonthFilter, month, year);
+}
+
+/// By its make and model, as the cameras facet names it.
+final class CameraFilter extends SearchFilter {
+  const CameraFilter(this.name);
+
+  final String name;
+
+  @override
+  SearchKind get kind => SearchKind.camera;
+
+  @override
+  bool operator ==(Object other) => other is CameraFilter && other.name == name;
+
+  @override
+  int get hashCode => Object.hash(CameraFilter, name);
+}
+
+final class TypeFilter extends SearchFilter {
+  const TypeFilter(this.type);
+
+  final SearchType type;
+
+  @override
+  SearchKind get kind => SearchKind.type;
+
+  @override
+  bool operator ==(Object other) => other is TypeFilter && other.type == type;
+
+  @override
+  int get hashCode => Object.hash(TypeFilter, type);
+}
+
+final class MarkFilter extends SearchFilter {
+  const MarkFilter(this.mark);
+
+  final SearchMark mark;
+
+  @override
+  SearchKind get kind => SearchKind.mark;
+
+  @override
+  bool operator ==(Object other) => other is MarkFilter && other.mark == mark;
+
+  @override
+  int get hashCode => Object.hash(MarkFilter, mark);
+}
+
+/// One condition on a search's photos: values of one kind, combined by [mode]. Clauses hold together.
+class Clause {
+  Clause(this.values, this.mode) : assert(values.isNotEmpty && values.every((v) => v.kind == values.first.kind));
+
+  /// [value] alone, with the mode a hand-set clause of its kind has: people together, else any.
+  Clause.of(SearchFilter value) : this([value], handMode(value.kind));
+
+  final List<SearchFilter> values;
+  final SearchMode mode;
+
+  SearchKind get kind => values.first.kind;
+
+  /// The mode a clause of [kind] set by hand takes unless told otherwise.
+  static SearchMode handMode(SearchKind kind) => kind == SearchKind.person ? SearchMode.all : SearchMode.any;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Clause &&
+      other.mode == mode &&
+      other.values.length == values.length &&
+      other.values.toSet().containsAll(values);
+
+  @override
+  int get hashCode => Object.hash(mode, Object.hashAllUnordered(values));
+}
+
+/// A value with the name it is shown by, a person's full name, qualified when two share a name ("Paris ·
+/// Texas"); null when the app words it from the filter (dates, types, marks) or a person has no name.
+typedef Pick = ({SearchFilter value, String? label});
+
+/// A clause with the name of each of its values, as a chip shows it.
+final class PickedClause {
+  PickedClause(this.picks, this.mode)
+    : assert(picks.isNotEmpty && picks.every((p) => p.value.kind == picks.first.value.kind));
+
+  final List<Pick> picks;
+  final SearchMode mode;
+
+  SearchKind get kind => picks.first.value.kind;
+
+  Clause get clause => Clause([for (final p in picks) p.value], mode);
 }

@@ -7,7 +7,8 @@ import '../../ui/tokens.dart';
 
 enum Grouping { days, months, none }
 
-enum HeaderKind { none, day, month, monthAndDay }
+/// [label] heads a section of an undated list (a search's "Nearby").
+enum HeaderKind { none, day, month, monthAndDay, label }
 
 /// Children are numbered across the timeline: a segment's header is child [firstIndex]
 /// (zero high when it has none) and its rows follow, up to [lastIndex]. Items are numbered
@@ -23,6 +24,7 @@ class Segment {
     required this.firstDay,
     required this.columns,
     required this.rowExtent,
+    this.label,
   }) : rows = (itemCount / columns).ceil();
 
   final int firstIndex;
@@ -37,6 +39,8 @@ class Segment {
 
   final double rowExtent;
   final int rows;
+
+  final String? label;
 
   int get lastIndex => firstIndex + rows;
   double get gridOffset => startOffset + headerExtent;
@@ -75,6 +79,7 @@ class TimelineLayout {
     required this.width,
     required this.groupByDate,
     this.textScale = 1,
+    this.labels = const {},
   }) : tileExtent = (width - (columns - 1) * Space.gap) / columns {
     grouping = groupingFor(tileExtent, groupByDate: groupByDate);
     segments = _segments();
@@ -86,6 +91,9 @@ class TimelineLayout {
   final bool groupByDate;
 
   final double textScale;
+
+  /// Without grouping by date, the days that begin a labelled section, and their labels.
+  final Map<DateTime, String> labels;
 
   /// In logical pixels.
   final double tileExtent;
@@ -153,14 +161,14 @@ class TimelineLayout {
       textScale *
       switch (kind) {
         HeaderKind.none => 0,
-        HeaderKind.day => dayHeaderHeight,
+        HeaderKind.day || HeaderKind.label => dayHeaderHeight,
         HeaderKind.month => monthHeaderHeight,
         HeaderKind.monthAndDay => monthHeaderHeight + dayHeaderHeight,
       };
 
   List<Segment> _segments() {
     final segments = <Segment>[];
-    void add(HeaderKind header, int firstDay, int untilDay) {
+    void add(HeaderKind header, int firstDay, int untilDay, {String? label}) {
       final previous = segments.isEmpty ? null : segments.last;
       segments.add(
         Segment(
@@ -173,13 +181,23 @@ class TimelineLayout {
           firstDay: firstDay,
           columns: columns,
           rowExtent: tileExtent + Space.gap,
+          label: label,
         ),
       );
     }
 
     if (days.isEmpty) return segments;
     if (grouping == Grouping.none) {
-      add(HeaderKind.none, 0, days.length);
+      var start = 0;
+      String? label = labels[days.first.day];
+      for (var i = 1; i <= days.length; i++) {
+        final next = i < days.length ? labels[days[i].day] : null;
+        if (i == days.length || next != null) {
+          add(label == null ? HeaderKind.none : HeaderKind.label, start, i, label: label);
+          start = i;
+          label = next;
+        }
+      }
       return segments;
     }
     var monthStart = 0;

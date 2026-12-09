@@ -53,7 +53,7 @@ void main() {
 
 class _AllDaysNeverAnswer extends FakeEngine {
   @override
-  Future<List<LibraryDay>> days(Scope scope) =>
+  Future<List<LibraryDay>> days(LibraryScope scope) =>
       scope == timelineScope ? Completer<List<LibraryDay>>().future : super.days(scope);
 }
 

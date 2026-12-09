@@ -108,8 +108,8 @@ class _SelectionSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
     final summary = ref.watch(selectionSummaryProvider(scope)).value;
-    final hidden = scope.kind == ScopeKind.hidden;
-    final archived = scope.kind == ScopeKind.archived;
+    final hidden = scope is HiddenScope;
+    final archived = scope is ArchivedScope;
     final allFavorites = summary != null && summary.count > 0 && summary.favorites == summary.count;
     VoidCallback act(Future<void> Function(Set<String> ids) action) => () async {
       final selection = ref.read(selectionProvider(scope).notifier);
@@ -118,11 +118,11 @@ class _SelectionSheet extends ConsumerWidget {
     };
     return ActionSheet(
       actions: [
-        if (scope.kind == ScopeKind.person)
+        if (scope case PersonScope(:final id))
           (
             icon: Icons.person_remove_outlined,
-            label: l10n.timelineSelectionNotPerson(called(l10n, ref.watch(personProvider(scope.key!)))),
-            onPressed: act((ids) => notThisPerson(context, ref, scope.key!, ids)),
+            label: l10n.timelineSelectionNotPerson(called(l10n, ref.watch(personProvider(id)))),
+            onPressed: act((ids) => notThisPerson(context, ref, id, ids)),
           ),
         // Hidden items are neither shared nor saved to Downloads, which other apps can read.
         if (!hidden) ...[
@@ -138,11 +138,11 @@ class _SelectionSheet extends ConsumerWidget {
             label: allFavorites ? l10n.timelineSelectionUnfavorite : l10n.commonFavorite,
             onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.favorite, on: !allFavorites)),
           ),
-          if (scope.kind == ScopeKind.album)
+          if (scope case AlbumScope(:final id))
             (
               icon: Icons.remove_circle_outline,
               label: l10n.commonRemove,
-              onPressed: act((ids) => removeFromAlbum(context, ref, scope.key!, ids)),
+              onPressed: act((ids) => removeFromAlbum(context, ref, id, ids)),
             )
           else
             (

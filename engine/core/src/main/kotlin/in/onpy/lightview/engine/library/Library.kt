@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.library
 
 import app.cash.sqldelight.coroutines.asFlow
+import `in`.onpy.lightview.engine.catalog.DAY_MILLIS
 import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.catalog.db.AlbumCovers
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
@@ -9,10 +10,15 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Days
 import `in`.onpy.lightview.engine.catalog.db.VisibleFaces
 import `in`.onpy.lightview.engine.catalog.db.VisibleFacesOf
+import `in`.onpy.lightview.engine.catalog.startMillis
 import `in`.onpy.lightview.engine.metadata.UnreadableCause
 import `in`.onpy.lightview.engine.ml.PersonMoves
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.preview.Previews
+import `in`.onpy.lightview.engine.search.CameraCount
+import `in`.onpy.lightview.engine.search.Clause
+import `in`.onpy.lightview.engine.search.Filter
+import `in`.onpy.lightview.engine.search.SearchIndex
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.user.FaceBox
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +35,6 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneOffset
-import `in`.onpy.lightview.engine.catalog.db.Search as SearchRow
 
 /**
  * Times are wall-clock capture times, so a photo taken at 23:30 in Paris is in that evening's
@@ -39,11 +44,10 @@ class Library(
     private val db: CatalogDatabase,
     private val files: PreviewFiles,
     private val moves: PersonMoves = PersonMoves(),
+    private val searchIndex: SearchIndex = SearchIndex(db, moves),
 ) {
     private companion object {
         const val PAGE = 256L
-
-        private const val DAY_MILLIS = 86_400_000L
 
         /** Matches the face model's size bar: smaller faces never build a group People shows. */
         const val SMALL_FACE = 40
@@ -53,23 +57,20 @@ class Library(
         withContext(Dispatchers.IO) {
             when (query) {
                 is ItemQuery.Search -> {
-                    search(query.query, 0, Long.MAX_VALUE)
-                        .groupBy { wallClock(it.local_date_time).toLocalDate() }
+                    searchIndex
+                        .shown(query.chosen, tiles = true)
+                        .groupBy { it.day }
                         .map { (day, rows) ->
                             // Moves when a tile does (a favourite, a new thumbnail), as the SQL days do.
-                            val signature =
-                                rows.fold(0L) { h, r ->
-                                    h * 31 +
-                                        (r.id + r.favorite + r.thumb_version + r.thumb_tier).hashCode()
-                                }
+                            val signature = rows.fold(0L) { h, r -> h * 31 + (r.id + r.tile).hashCode() }
                             DayBucket(day, rows.size.toLong(), signature)
                         }
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (mark, folder, album, person) ->
+                    scoped(query) { (shelf, folder, album, person) ->
                         db.browseQueries
-                            .days(mark, folder?.first, folder?.second, album, person, null)
+                            .days(shelf.stored, folder?.first, folder?.second, album, person, null)
                             .executeAsList()
                             .map(Days::toBucket)
                     }
@@ -88,7 +89,7 @@ class Library(
                     .executeAsOneOrNull()
                     ?.let { Math.floorDiv(it, DAY_MILLIS) * DAY_MILLIS }
             db.browseQueries
-                .days("timeline", null, null, null, null, since)
+                .days(Shelf.Timeline.stored, null, null, null, null, since)
                 .executeAsList()
                 .map(Days::toBucket)
         }
@@ -98,7 +99,7 @@ class Library(
         flow {
             // Each query's first emission is the current state, not a change, so a page loads once.
             combine(
-                db.browseQueries.days("timeline", null, null, null, null, null).asFlow(),
+                db.browseQueries.days(Shelf.Timeline.stored, null, null, null, null, null).asFlow(),
                 db.browseQueries.albums().asFlow(),
                 db.peopleQueries.persons().asFlow(),
             ) { _, _, _ -> }
@@ -137,14 +138,16 @@ class Library(
         withContext(Dispatchers.IO) {
             when (query) {
                 is ItemQuery.Search -> {
-                    search(query.query, 0, Long.MAX_VALUE, window = from to until).map { it.toItem() }
+                    if (!until.isAfter(from)) return@withContext emptyList()
+                    val window = Clause(Filter.Days(from, until.minusDays(1)))
+                    shown(searchIndex.shown(query.chosen + window).map { it.id }).map { it.toItem() }
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (mark, folder, album, person) ->
+                    scoped(query) { (shelf, folder, album, person) ->
                         db.browseQueries
                             .inRange(
-                                mark,
+                                shelf.stored,
                                 folder?.first,
                                 folder?.second,
                                 album,
@@ -184,13 +187,13 @@ class Library(
         withContext(Dispatchers.IO) {
             when (query) {
                 is ItemQuery.Search -> {
-                    search(query.query, offset, limit).map { it.toItem() }
+                    shown(searchIndex.browse(query.chosen).drop(offset.toInt()).take(limit.toInt())).map { it.toItem() }
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (mark, folder, album, person) ->
+                    scoped(query) { (shelf, folder, album, person) ->
                         db.browseQueries
-                            .scoped(mark, folder?.first, folder?.second, album, person, limit, offset)
+                            .scoped(shelf.stored, folder?.first, folder?.second, album, person, limit, offset)
                             .executeAsList()
                             .map { it.toItem() }
                     }
@@ -202,19 +205,35 @@ class Library(
         withContext(Dispatchers.IO) {
             when (query) {
                 is ItemQuery.Search -> {
-                    search(query.query, 0, Long.MAX_VALUE).size.toLong()
+                    searchIndex.browse(query.chosen).size.toLong()
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (mark, folder, album, person) ->
-                        db.browseQueries.scopedCount(mark, folder?.first, folder?.second, album, person).executeAsOne()
+                    scoped(query) { (shelf, folder, album, person) ->
+                        db.browseQueries
+                            .scopedCount(
+                                shelf.stored,
+                                folder?.first,
+                                folder?.second,
+                                album,
+                                person,
+                            ).executeAsOne()
                     }
                 }
             }
         }
 
+    /** Which of a scope's photos Browse.sq's `:mark` keeps: [Any], every one shown. */
+    private enum class Shelf(val stored: String) {
+        Timeline("timeline"),
+        Favorites("favorite"),
+        Archived("archived"),
+        Hidden("hidden"),
+        Any(""),
+    }
+
     private data class ScopeArgs(
-        val mark: String,
+        val shelf: Shelf,
         val folder: Pair<Long, String>? = null,
         val album: String? = null,
         val person: String? = null,
@@ -222,13 +241,41 @@ class Library(
 
     private fun <T> scoped(query: ItemQuery.Scope, read: (ScopeArgs) -> T): T =
         when (query) {
-            ItemQuery.Timeline -> read(ScopeArgs("timeline"))
-            is ItemQuery.Folder -> read(ScopeArgs("", folder = query.sourceId to query.path))
-            ItemQuery.Favorites -> read(ScopeArgs("favorite"))
-            ItemQuery.Archived -> read(ScopeArgs("archived"))
-            ItemQuery.Hidden -> read(ScopeArgs("hidden"))
-            is ItemQuery.Album -> read(ScopeArgs("", album = query.id))
-            is ItemQuery.Person -> moves.read { moved, _ -> read(ScopeArgs("", person = moved[query.id] ?: query.id)) }
+            ItemQuery.Timeline -> {
+                read(ScopeArgs(Shelf.Timeline))
+            }
+
+            is ItemQuery.Folder -> {
+                read(ScopeArgs(Shelf.Any, folder = query.sourceId to query.path))
+            }
+
+            ItemQuery.Favorites -> {
+                read(ScopeArgs(Shelf.Favorites))
+            }
+
+            ItemQuery.Archived -> {
+                read(ScopeArgs(Shelf.Archived))
+            }
+
+            ItemQuery.Hidden -> {
+                read(ScopeArgs(Shelf.Hidden))
+            }
+
+            is ItemQuery.Album -> {
+                read(ScopeArgs(Shelf.Any, album = query.id))
+            }
+
+            is ItemQuery.Person -> {
+                moves.read { moved, _ ->
+                    read(
+                        ScopeArgs(
+                            Shelf.Any,
+                            person =
+                                moved[query.id] ?: query.id,
+                        ),
+                    )
+                }
+            }
         }
 
     suspend fun albums(): List<AlbumSummary> =
@@ -315,75 +362,6 @@ class Library(
             }
         }
 
-    private fun search(
-        query: SearchQuery,
-        offset: Long,
-        limit: Long,
-        window: Pair<LocalDate, LocalDate>? = null,
-    ): List<SearchRow> {
-        val words = query.words
-        val first = words.firstOrNull()?.let { "%${escapeLike(it)}%" } ?: "%"
-        // SQL matches the first word, so with one word or none it pages too; later words
-        // are checked here, over every match.
-        val paged = words.size <= 1
-        val rows =
-            db.browseQueries
-                .search(
-                    word = first,
-                    fromMillis = listOfNotNull(query.from?.startMillis(), window?.first?.startMillis()).maxOrNull(),
-                    toMillis =
-                        listOfNotNull(
-                            query.to?.plusDays(1)?.startMillis(),
-                            window?.second?.startMillis(),
-                        ).minOrNull(),
-                    anyType = query.types.isEmpty(),
-                    photos = MediaType.Photo in query.types,
-                    videos = MediaType.Video in query.types,
-                    motionPhotos = MediaType.MotionPhoto in query.types,
-                    livePhotos = MediaType.LivePhoto in query.types,
-                    raw = MediaType.Raw in query.types,
-                    rawExtensions = MediaKind.rawExtensions,
-                    screenshots = MediaType.Screenshot in query.types,
-                    panoramas = MediaType.Panorama in query.types,
-                    camera = query.camera,
-                    city = query.place?.city,
-                    region = query.place?.region,
-                    country = query.place?.country,
-                    people = query.people,
-                    peopleCount = query.people.size.toLong(),
-                    limit = if (paged) limit else Long.MAX_VALUE,
-                    offset = if (paged) offset else 0,
-                ).executeAsList()
-        if (paged) return rows
-        return rows
-            .asSequence()
-            .filter { row -> words.drop(1).all { it in row.search_text } }
-            .drop(offset.toInt())
-            .take(limit.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
-            .toList()
-    }
-
-    /**
-     * Photo search's order: the items [query]'s words match by name, newest first, then the others whose
-     * content has a score in [scores], best first. Each item once, within [query]'s filters, and never a
-     * hidden one.
-     *
-     * @return item IDs
-     */
-    suspend fun ranked(query: SearchQuery, scores: Map<String, Float>): List<String> =
-        withContext(Dispatchers.IO) {
-            val words = query.words
-            val (named, others) =
-                search(query.copy(text = ""), 0, Long.MAX_VALUE).partition { row ->
-                    words.all { it in row.search_text }
-                }
-            named.map { it.id } +
-                others
-                    .filter { it.content_key in scores }
-                    .sortedByDescending { scores.getValue(it.content_key) }
-                    .map { it.id }
-        }
-
     /** In [ids]' order, leaving out items hidden or gone since. */
     suspend fun itemsOf(ids: List<String>): List<TimelineItem> =
         withContext(Dispatchers.IO) { shown(ids).map { it.toItem() } }
@@ -396,14 +374,6 @@ class Library(
                 .associateBy { it.id }
         return ids.mapNotNull { found[it] }
     }
-
-    suspend fun places(): List<PlaceCount> =
-        withContext(Dispatchers.IO) {
-            db.browseQueries
-                .places()
-                .executeAsList()
-                .map { PlaceCount(it.city!!, it.region, it.country, it.count) }
-        }
 
     suspend fun cameras(): List<CameraCount> =
         withContext(
@@ -501,25 +471,6 @@ class Library(
             fingerprint,
         )
 
-    private fun SearchRow.toItem() =
-        item(
-            id,
-            kind,
-            local_date_time,
-            name,
-            duration_ms,
-            width,
-            height,
-            orientation,
-            motion_video_length,
-            live_video,
-            content_key,
-            thumb_tier,
-            thumb_version,
-            favorite,
-            fingerprint,
-        )
-
     private fun item(
         id: String,
         kind: MediaKind,
@@ -552,12 +503,7 @@ class Library(
         markable = fingerprint != null,
     )
 
-    private fun escapeLike(word: String) = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
     private fun wallClock(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC)
-
-    /** Stored times are wall-clock millis read as UTC. */
-    private fun LocalDate.startMillis() = atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
 }
 
 /** [signature] moves when anything the day's tiles show changes; a collision is about one in a million. */
@@ -613,29 +559,6 @@ data class FaceInItem(
     val atBack: Boolean,
 )
 
-data class PlaceCount(val city: String, val region: String?, val country: String?, val count: Long)
-
-data class CameraCount(val name: String, val count: Long)
-
-/** Types overlap (a motion photo is also a photo), and each is decided from the catalog alone, with no download. */
-enum class MediaType { Photo, Video, MotionPhoto, LivePhoto, Raw, Screenshot, Panorama }
-
-data class PlaceFilter(val city: String, val region: String?, val country: String?)
-
-data class SearchQuery(
-    val text: String,
-    val from: LocalDate? = null,
-    /** Inclusive. */
-    val to: LocalDate? = null,
-    /** Empty matches every item. */
-    val types: Set<MediaType> = emptySet(),
-    val camera: String? = null,
-    val place: PlaceFilter? = null,
-    val people: Set<String> = emptySet(),
-) {
-    val words: List<String> get() = text.lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
-}
-
 data class ItemDetails(
     val item: TimelineItem,
     val folderPath: String,
@@ -689,7 +612,8 @@ sealed interface ItemQuery {
     /** An ID that was merged or named resolves to where it moved. */
     data class Person(val id: String) : Scope
 
-    data class Search(val query: SearchQuery) : ItemQuery
+    /** The photos [chosen] keep, by date: the clauses' photos, without a search's tiers. */
+    data class Search(val chosen: List<Clause>) : ItemQuery
 }
 
 private fun Days.toBucket() = DayBucket(LocalDate.parse(day!!), count, signature)

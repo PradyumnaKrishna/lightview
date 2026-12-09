@@ -82,7 +82,7 @@ class CloudFolderPage extends ConsumerWidget {
                     ],
                   ),
                   OwnPhotosSection(
-                    scope: folderScope('${folder.id}:$path'),
+                    scope: FolderScope(folder.id, path),
                     hidden: hidden,
                     divider: top || subfolders.requireValue.isNotEmpty,
                   ),

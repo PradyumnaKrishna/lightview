@@ -26,35 +26,42 @@ import '../../domain/models/viewer_item.dart';
 abstract interface class LibraryClient {
   Stream<LibraryStatus> status();
 
-  Future<List<LibraryDay>> days(Scope scope);
+  Future<List<LibraryDay>> days(LibraryScope scope);
 
   /// Whole days covering at least the [items] newest items: a fast start for [days].
   Future<List<LibraryDay>> newestDays(int items);
 
   /// [from] is included and [until] excluded; days are wall-clock dates in UTC fields.
-  Future<List<MediaItem>> itemsBetween(Scope scope, DateTime from, DateTime until);
+  Future<List<MediaItem>> itemsBetween(LibraryScope scope, DateTime from, DateTime until);
 
   Future<List<AlbumSummary>> albums();
-
-  /// At most 200.
-  Future<List<Facet>> places();
-
-  Future<List<Facet>> cameras();
-
-  Future<List<int>> years();
 
   /// Null for no items.
   Future<SelectionSummary?> summary(Set<String> ids);
 
-  /// Words match names, and what is in a photo once Photo search is ready. May wait seconds for
-  /// the text tower to open.
-  Future<PhotoSearchOutcome> photoSearch(SearchQuery query);
-
   /// In [ids]' order, leaving out items hidden or gone since.
   Future<List<MediaItem>> itemsOf(List<String> ids);
+}
+
+abstract interface class SearchClient {
+  /// Words fill the filters their names belong to, unless declined; the rest match names, and what
+  /// is in a photo once Photo search is ready. May wait seconds for the text tower to open; a later
+  /// request stops it. A search that fails answers [SearchAnswer.cantLoad], and so does one a later
+  /// request stopped, whose answer means nothing: drop it.
+  Future<SearchAnswer> search(SearchRequest request);
+
+  /// Stops the search still running, if any: its answer is no longer wanted.
+  void cancelSearch();
 
   /// Readies Photo search for a search soon, when it is ready; nothing otherwise.
   void prepareSearch();
+
+  /// The days of the photos [chosen] holds, by date.
+  Future<List<LibraryDay>> days(List<Clause> chosen);
+
+  /// The IDs of the photos [chosen] holds from [from] until [until] (excluded), as
+  /// [LibraryClient.itemsBetween] orders them; [LibraryClient.itemsOf] reads them.
+  Future<List<String>> between(List<Clause> chosen, DateTime from, DateTime until);
 }
 
 abstract interface class ViewerClient {

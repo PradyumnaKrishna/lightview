@@ -88,16 +88,192 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
-enum ScopeKind { timeline, favorites, archived, hidden, album, folder, search, person }
+/// What a grid shows: the library's own scopes. A search by date is read through `SearchApi`.
+sealed class ItemQueryMessage {}
 
-enum MediaTypeMessage { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
+class TimelineQueryMessage extends ItemQueryMessage {
+  TimelineQueryMessage();
 
-/// Why Photo search can't take words now; the library's own search stands instead.
-enum PhotoSearchUnavailableMessage { off, needsDownload, downloading, cantLoad }
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static TimelineQueryMessage decode(Object result) {
+    result as List<Object?>;
+    return TimelineQueryMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! TimelineQueryMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'TimelineQueryMessage()';
+  }
+}
+
+class FavoritesQueryMessage extends ItemQueryMessage {
+  FavoritesQueryMessage();
+
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static FavoritesQueryMessage decode(Object result) {
+    result as List<Object?>;
+    return FavoritesQueryMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! FavoritesQueryMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'FavoritesQueryMessage()';
+  }
+}
+
+class ArchivedQueryMessage extends ItemQueryMessage {
+  ArchivedQueryMessage();
+
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ArchivedQueryMessage decode(Object result) {
+    result as List<Object?>;
+    return ArchivedQueryMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ArchivedQueryMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ArchivedQueryMessage()';
+  }
+}
+
+class HiddenQueryMessage extends ItemQueryMessage {
+  HiddenQueryMessage();
+
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static HiddenQueryMessage decode(Object result) {
+    result as List<Object?>;
+    return HiddenQueryMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! HiddenQueryMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'HiddenQueryMessage()';
+  }
+}
+
+class AlbumQueryMessage extends ItemQueryMessage {
+  AlbumQueryMessage({required this.id});
+
+  String id;
+
+  List<Object?> _toList() {
+    return <Object?>[id];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static AlbumQueryMessage decode(Object result) {
+    result as List<Object?>;
+    return AlbumQueryMessage(id: result[0]! as String);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! AlbumQueryMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'AlbumQueryMessage(id: $id)';
+  }
+}
 
 /// [path] below the library folder; "" for the library folder itself.
-class FolderKeyMessage {
-  FolderKeyMessage({required this.sourceId, required this.path});
+class FolderQueryMessage extends ItemQueryMessage {
+  FolderQueryMessage({required this.sourceId, required this.path});
 
   int sourceId;
 
@@ -111,15 +287,15 @@ class FolderKeyMessage {
     return _toList();
   }
 
-  static FolderKeyMessage decode(Object result) {
+  static FolderQueryMessage decode(Object result) {
     result as List<Object?>;
-    return FolderKeyMessage(sourceId: result[0]! as int, path: result[1]! as String);
+    return FolderQueryMessage(sourceId: result[0]! as int, path: result[1]! as String);
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! FolderKeyMessage || other.runtimeType != runtimeType) {
+    if (other is! FolderQueryMessage || other.runtimeType != runtimeType) {
       return false;
     }
     if (identical(this, other)) {
@@ -134,57 +310,39 @@ class FolderKeyMessage {
 
   @override
   String toString() {
-    return 'FolderKeyMessage(sourceId: $sourceId, path: $path)';
+    return 'FolderQueryMessage(sourceId: $sourceId, path: $path)';
   }
 }
 
-/// [personId] still finds a person by an ID they moved from.
-class ScopeMessage {
-  ScopeMessage({required this.kind, this.albumId, this.personId, this.folder, this.search});
+/// [id] still finds a person by an ID they moved from.
+class PersonQueryMessage extends ItemQueryMessage {
+  PersonQueryMessage({required this.id});
 
-  ScopeKind kind;
-
-  String? albumId;
-
-  String? personId;
-
-  FolderKeyMessage? folder;
-
-  SearchMessage? search;
+  String id;
 
   List<Object?> _toList() {
-    return <Object?>[kind, albumId, personId, folder, search];
+    return <Object?>[id];
   }
 
   Object encode() {
     return _toList();
   }
 
-  static ScopeMessage decode(Object result) {
+  static PersonQueryMessage decode(Object result) {
     result as List<Object?>;
-    return ScopeMessage(
-      kind: result[0]! as ScopeKind,
-      albumId: result[1] as String?,
-      personId: result[2] as String?,
-      folder: result[3] as FolderKeyMessage?,
-      search: result[4] as SearchMessage?,
-    );
+    return PersonQueryMessage(id: result[0]! as String);
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! ScopeMessage || other.runtimeType != runtimeType) {
+    if (other is! PersonQueryMessage || other.runtimeType != runtimeType) {
       return false;
     }
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(kind, other.kind) &&
-        _deepEquals(albumId, other.albumId) &&
-        _deepEquals(personId, other.personId) &&
-        _deepEquals(folder, other.folder) &&
-        _deepEquals(search, other.search);
+    return _deepEquals(id, other.id);
   }
 
   @override
@@ -193,83 +351,7 @@ class ScopeMessage {
 
   @override
   String toString() {
-    return 'ScopeMessage(kind: $kind, albumId: $albumId, personId: $personId, folder: $folder, search: $search)';
-  }
-}
-
-/// Days are wall-clock dates as epoch days; [untilDay] is excluded.
-class SearchMessage {
-  SearchMessage({
-    required this.words,
-    this.place,
-    this.camera,
-    this.fromDay,
-    this.untilDay,
-    required this.types,
-    this.people,
-  });
-
-  String words;
-
-  String? place;
-
-  String? camera;
-
-  int? fromDay;
-
-  int? untilDay;
-
-  List<MediaTypeMessage> types;
-
-  /// Every one of these people is in the item, not any.
-  List<String>? people;
-
-  List<Object?> _toList() {
-    return <Object?>[words, place, camera, fromDay, untilDay, types, people];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static SearchMessage decode(Object result) {
-    result as List<Object?>;
-    return SearchMessage(
-      words: result[0]! as String,
-      place: result[1] as String?,
-      camera: result[2] as String?,
-      fromDay: result[3] as int?,
-      untilDay: result[4] as int?,
-      types: (result[5]! as List<Object?>).cast<MediaTypeMessage>(),
-      people: (result[6] as List<Object?>?)?.cast<String>(),
-    );
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! SearchMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(words, other.words) &&
-        _deepEquals(place, other.place) &&
-        _deepEquals(camera, other.camera) &&
-        _deepEquals(fromDay, other.fromDay) &&
-        _deepEquals(untilDay, other.untilDay) &&
-        _deepEquals(types, other.types) &&
-        _deepEquals(people, other.people);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'SearchMessage(words: $words, place: $place, camera: $camera, fromDay: $fromDay, untilDay: $untilDay, types: $types, people: $people)';
+    return 'PersonQueryMessage(id: $id)';
   }
 }
 
@@ -482,48 +564,6 @@ class AlbumMessage {
   }
 }
 
-class FacetMessage {
-  FacetMessage({required this.name, required this.count});
-
-  String name;
-
-  int count;
-
-  List<Object?> _toList() {
-    return <Object?>[name, count];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static FacetMessage decode(Object result) {
-    result as List<Object?>;
-    return FacetMessage(name: result[0]! as String, count: result[1]! as int);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! FacetMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(name, other.name) && _deepEquals(count, other.count);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'FacetMessage(name: $name, count: $count)';
-  }
-}
-
 class SummaryMessage {
   SummaryMessage({
     required this.count,
@@ -593,58 +633,6 @@ class SummaryMessage {
   }
 }
 
-/// Results when [unavailable] is null: [items] are item IDs in rank order, a snapshot indexing doesn't
-/// change, and [indexingLeft] photos have no vector yet.
-class PhotoSearchMessage {
-  PhotoSearchMessage({this.unavailable, required this.items, required this.indexingLeft});
-
-  PhotoSearchUnavailableMessage? unavailable;
-
-  List<String> items;
-
-  int indexingLeft;
-
-  List<Object?> _toList() {
-    return <Object?>[unavailable, items, indexingLeft];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static PhotoSearchMessage decode(Object result) {
-    result as List<Object?>;
-    return PhotoSearchMessage(
-      unavailable: result[0] as PhotoSearchUnavailableMessage?,
-      items: (result[1]! as List<Object?>).cast<String>(),
-      indexingLeft: result[2]! as int,
-    );
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! PhotoSearchMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(unavailable, other.unavailable) &&
-        _deepEquals(items, other.items) &&
-        _deepEquals(indexingLeft, other.indexingLeft);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'PhotoSearchMessage(unavailable: $unavailable, items: $items, indexingLeft: $indexingLeft)';
-  }
-}
-
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
   @override
@@ -652,41 +640,38 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
-    } else if (value is ScopeKind) {
+    } else if (value is TimelineQueryMessage) {
       buffer.putUint8(129);
-      writeValue(buffer, value.index);
-    } else if (value is MediaTypeMessage) {
+      writeValue(buffer, value.encode());
+    } else if (value is FavoritesQueryMessage) {
       buffer.putUint8(130);
-      writeValue(buffer, value.index);
-    } else if (value is PhotoSearchUnavailableMessage) {
+      writeValue(buffer, value.encode());
+    } else if (value is ArchivedQueryMessage) {
       buffer.putUint8(131);
-      writeValue(buffer, value.index);
-    } else if (value is FolderKeyMessage) {
+      writeValue(buffer, value.encode());
+    } else if (value is HiddenQueryMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is ScopeMessage) {
+    } else if (value is AlbumQueryMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is SearchMessage) {
+    } else if (value is FolderQueryMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is DayMessage) {
+    } else if (value is PersonQueryMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+    } else if (value is DayMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumMessage) {
+    } else if (value is ItemMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is FacetMessage) {
+    } else if (value is AlbumMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
     } else if (value is SummaryMessage) {
       buffer.putUint8(139);
-      writeValue(buffer, value.encode());
-    } else if (value is PhotoSearchMessage) {
-      buffer.putUint8(140);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -697,32 +682,27 @@ class _PigeonCodec extends StandardMessageCodec {
   Object? readValueOfType(int type, ReadBuffer buffer) {
     switch (type) {
       case 129:
-        final value = readValue(buffer) as int?;
-        return value == null ? null : ScopeKind.values[value];
+        return TimelineQueryMessage.decode(readValue(buffer)!);
       case 130:
-        final value = readValue(buffer) as int?;
-        return value == null ? null : MediaTypeMessage.values[value];
+        return FavoritesQueryMessage.decode(readValue(buffer)!);
       case 131:
-        final value = readValue(buffer) as int?;
-        return value == null ? null : PhotoSearchUnavailableMessage.values[value];
+        return ArchivedQueryMessage.decode(readValue(buffer)!);
       case 132:
-        return FolderKeyMessage.decode(readValue(buffer)!);
+        return HiddenQueryMessage.decode(readValue(buffer)!);
       case 133:
-        return ScopeMessage.decode(readValue(buffer)!);
+        return AlbumQueryMessage.decode(readValue(buffer)!);
       case 134:
-        return SearchMessage.decode(readValue(buffer)!);
+        return FolderQueryMessage.decode(readValue(buffer)!);
       case 135:
-        return DayMessage.decode(readValue(buffer)!);
+        return PersonQueryMessage.decode(readValue(buffer)!);
       case 136:
-        return ItemMessage.decode(readValue(buffer)!);
+        return DayMessage.decode(readValue(buffer)!);
       case 137:
-        return AlbumMessage.decode(readValue(buffer)!);
+        return ItemMessage.decode(readValue(buffer)!);
       case 138:
-        return FacetMessage.decode(readValue(buffer)!);
+        return AlbumMessage.decode(readValue(buffer)!);
       case 139:
         return SummaryMessage.decode(readValue(buffer)!);
-      case 140:
-        return PhotoSearchMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -742,14 +722,14 @@ class LibraryApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  Future<List<DayMessage>> days(ScopeMessage scope) async {
+  Future<List<DayMessage>> days(ItemQueryMessage query) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.days$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scope]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[query]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -779,14 +759,14 @@ class LibraryApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<DayMessage>();
   }
 
-  Future<List<ItemMessage>> between(ScopeMessage scope, int fromDay, int untilDay) async {
+  Future<List<ItemMessage>> between(ItemQueryMessage query, int fromDay, int untilDay) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.between$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[scope, fromDay, untilDay]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[query, fromDay, untilDay]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -815,60 +795,6 @@ class LibraryApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<AlbumMessage>();
   }
 
-  Future<List<FacetMessage>> places() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.places$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return (pigeonVar_replyValue! as List<Object?>).cast<FacetMessage>();
-  }
-
-  Future<List<FacetMessage>> cameras() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.cameras$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return (pigeonVar_replyValue! as List<Object?>).cast<FacetMessage>();
-  }
-
-  Future<List<int>> years() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.years$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return (pigeonVar_replyValue! as List<Object?>).cast<int>();
-  }
-
   Future<SummaryMessage> summary(List<String> ids) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.summary$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -885,25 +811,6 @@ class LibraryApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as SummaryMessage;
-  }
-
-  /// Words match names, and what is in a photo once Photo search is ready.
-  Future<PhotoSearchMessage> photoSearch(SearchMessage search) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.photoSearch$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[search]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as PhotoSearchMessage;
   }
 
   /// In [ids]' order, leaving out items hidden or gone since.
@@ -923,20 +830,5 @@ class LibraryApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<ItemMessage>();
-  }
-
-  /// Opens the text tower ahead of a search when Photo search is ready; nothing otherwise.
-  Future<void> prepareSearch() async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.light_view.LibraryApi.prepareSearch$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 }
