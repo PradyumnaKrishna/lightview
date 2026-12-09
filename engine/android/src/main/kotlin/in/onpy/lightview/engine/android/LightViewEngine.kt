@@ -379,7 +379,8 @@ class LightViewEngine internal constructor(
 
     val library: Library = Library(database, files, smartFeatures.people.moves)
 
-    private val finder = Search(searchIndex, smartFeatures.search, clock)
+    private val finder =
+        Search(searchIndex, smartFeatures.search, clock, loadPlaces = { context.bundledPlaces() })
 
     /**
      * Words fill clauses with the names they read, and the rest match names and, once Photo search
@@ -438,11 +439,13 @@ class LightViewEngine internal constructor(
     /** The app is out of sight: what searches keep is given back. */
     fun uiHidden() {
         smartFeatures.uiHidden()
+        finder.release()
     }
 
     /** The app is in the background: caches are given back too. */
     fun trimMemory() {
         smartFeatures.trimMemory()
+        finder.release()
     }
 
     /** Call when Search opens, so the first query doesn't wait for the text tower to load. */

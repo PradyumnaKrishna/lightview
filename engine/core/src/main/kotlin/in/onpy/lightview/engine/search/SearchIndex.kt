@@ -50,8 +50,11 @@ internal class Row(
  */
 internal class NameMatch(val words: String, val asWords: String = "", val scoredKeys: Collection<String>? = null)
 
-/** The rows of a candidates list ([Row] by index) that one clause holds for. */
-internal class Holding(val inside: BitSet)
+/**
+ * The rows of a candidates list ([Row] by index) that one clause holds for: [inside] those it
+ * holds for, and for a city, [ring] the others in its ring around it with how far out, in km.
+ */
+internal class Holding(val inside: BitSet, val ring: Map<Int, Double> = emptyMap())
 
 /**
  * Search's reads of the catalog: the photos a search's clauses keep, as narrowly as SQL can tell,
@@ -78,8 +81,8 @@ class SearchIndex(
     internal fun refreshDocs() = docs.refresh()
 
     /**
-     * Every photo shown that [narrow] and [match] may hold for, newest first, as far as SQL can tell;
-     * [holding] settles each clause over them. A row
+     * Every photo shown that [narrow] and [match] may hold for, newest first, as far as SQL can tell
+     * and keeping a city's ring unless not [ring]; [holding] settles each clause over them. A row
      * holds only the columns [held]'s clauses need. [match] matches the documents as of the last
      * [refreshDocs].
      *
@@ -90,6 +93,7 @@ class SearchIndex(
         held: List<Clause> = narrow,
         match: NameMatch? = null,
         tiles: Boolean = false,
+        ring: Boolean = true,
     ): List<Row> {
         fun positive(kind: Kind) = narrow.firstOrNull { it.kind == kind && it.mode != Mode.None }
 
@@ -119,6 +123,7 @@ class SearchIndex(
                 toMillis = to?.plusDays(1)?.startMillis(),
                 anyPlace = places == null,
                 places = places.only<Filter.Place>().map { it.id },
+                ring = ring,
                 notPlaces = negative(Kind.Place).flatMap { it.only<Filter.Place>() }.map { it.id },
                 peopleNeeded = people.needed(),
                 people = people.only<Filter.Person>().map { moves.resolve(it.id) },
@@ -178,26 +183,29 @@ class SearchIndex(
     internal fun holding(clause: Clause, rows: List<Row>): Holding {
         val each = clause.values.map { value(it, rows) }
         val inside = BitSet(rows.size)
+        val ring = HashMap<Int, Double>()
         when (clause.mode) {
             Mode.Any -> {
-                each.forEach { inside.or(it) }
+                each.forEach { inside.or(it.first) }
+                each.forEach { (_, r) -> r.forEach { (i, km) -> if (!inside[i]) ring.merge(i, km, ::minOf) } }
             }
 
             Mode.All -> {
                 inside.set(0, rows.size)
-                each.forEach { inside.and(it) }
+                each.forEach { inside.and(it.first) }
             }
 
             Mode.None -> {
-                each.forEach { inside.or(it) }
+                each.forEach { inside.or(it.first) }
                 inside.flip(0, rows.size)
             }
         }
-        return Holding(inside)
+        return Holding(inside, ring)
     }
 
-    private fun value(value: Filter, rows: List<Row>): BitSet {
+    private fun value(value: Filter, rows: List<Row>): Pair<BitSet, Map<Int, Double>> {
         val inside = BitSet(rows.size)
+        var ring: Map<Int, Double> = emptyMap()
 
         fun mark(holds: (Row) -> Boolean) = rows.forEachIndexed { i, row -> if (holds(row)) inside.set(i) }
         when (value) {
@@ -211,7 +219,7 @@ class SearchIndex(
             }
 
             is Filter.Place -> {
-                val place = db.searchQueries.placeLevel(value.id).executeAsOneOrNull() ?: return inside
+                val place = db.searchQueries.placeLevel(value.id).executeAsOneOrNull() ?: return inside to ring
                 when (PlaceLevel.of(place.level)) {
                     PlaceLevel.Country -> {
                         mark { it.country == place.country_code }
@@ -235,7 +243,12 @@ class SearchIndex(
                     PlaceLevel.City -> {
                         val area = db.searchQueries.areaOf(place.id).executeAsList()
                         val within = area.filter { it.inside == 1L }.mapTo(HashSet()) { it.asset_id }
+                        val near = area.filter { it.inside == 0L }.associate { it.asset_id to it.km }
                         mark { it.placeId == place.id || it.id in within }
+                        ring =
+                            buildMap {
+                                rows.forEachIndexed { i, row -> if (!inside[i]) near[row.id]?.let { put(i, it) } }
+                            }
                     }
                 }
             }
@@ -265,7 +278,7 @@ class SearchIndex(
                 mark { it.marks and value.mark.bit != 0 }
             }
         }
-        return inside
+        return inside to ring
     }
 
     private class Built(val changes: Long, val at: Long, val vocabulary: Vocabulary)

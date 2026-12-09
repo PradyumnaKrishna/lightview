@@ -86,6 +86,8 @@ data class Pick(val value: Filter, val label: String)
  * @property candidates everything the words name alike, when they name several (two Priyas, a person
  *   and a month), the likeliest first: what an [State.Undecided] chip asks the owner to choose from,
  *   and a picked one may be chosen from again
+ * @property steppedFrom the place typed when the library has no photo of it and this is the region
+ *   or country around it
  */
 data class Chip(
     val clause: Clause,
@@ -95,11 +97,12 @@ data class Chip(
     val key: String,
     val state: State = State.Lit,
     val candidates: List<Pick> = emptyList(),
+    val steppedFrom: String? = null,
 ) {
     enum class State {
         Lit,
 
-        /** Read with a typo. */
+        /** Read with a typo, or stepped up from a place. */
         Guessed,
 
         /**
@@ -133,6 +136,9 @@ data class SearchRequest(
 /** Where a tier after the first begins in [SearchAnswer.items]. */
 data class Section(val start: Int, val kind: Kind) {
     enum class Kind {
+        /** A city's ring around it. */
+        Nearby,
+
         /** The words searched as words, after a section of their own. */
         OtherMatches,
     }

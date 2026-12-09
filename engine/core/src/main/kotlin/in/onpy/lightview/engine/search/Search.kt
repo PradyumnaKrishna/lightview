@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.search
 
 import `in`.onpy.lightview.engine.ml.PhotoScores
 import `in`.onpy.lightview.engine.ml.PhotoSearch
+import `in`.onpy.lightview.engine.places.Places
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -26,11 +27,23 @@ import kotlin.time.measureTimedValue
  * clauses as far as SQL can tell and by the words to the photos they can find; every clause, set by
  * hand or typed, is then settled over those rows the same way. Only when the words find none of the
  * clauses' photos is the scan read again without them, to show the clauses' photos. The results
- * come in tiers: every clause holding; then, when the reading is unsure, the typed words searched as words within the clauses set by hand, the
+ * come in tiers: every clause holding; for a city, the photos in its ring around it next; then,
+ * when the reading is unsure, the typed words searched as words within the clauses set by hand, the
  * image model seeing only words it can read (never a person's or a place's name, which it reads as
  * something else: "robin" as a bird).
+ *
+ * @param loadPlaces the place table, read only when words look like a place the library has no
+ *   photo of, to step up to the region or country around it
  */
-class Search(private val index: SearchIndex, private val photoSearch: PhotoScores?, private val clock: Clock) {
+class Search(
+    private val index: SearchIndex,
+    private val photoSearch: PhotoScores?,
+    private val clock: Clock,
+    private val loadPlaces: (() -> Places)? = null,
+) {
+    /** Every city's names (about 12 MB), kept from its first build until [release]. */
+    @Volatile private var gazetteer: Gazetteer? = null
+
     suspend fun search(request: SearchRequest): SearchAnswer =
         withContext(Dispatchers.IO) {
             val chosen = request.chosen
@@ -48,6 +61,7 @@ class Search(private val index: SearchIndex, private val photoSearch: PhotoScore
                             request.declined,
                             chosen.filter { it.mode != Mode.None }.mapTo(HashSet()) { it.kind },
                             request.picks,
+                            loadPlaces?.let { load -> { gazetteer(load) } },
                         ),
                     )
                 }
@@ -71,7 +85,7 @@ class Search(private val index: SearchIndex, private val photoSearch: PhotoScore
                 val tiers = Tiers(rows.size, holdings)
                 val order: (Collection<Int>) -> List<Int> =
                     if (!ranked || (reading.forNames.isBlank() && reading.forRanking.isBlank())) {
-                        { it.sorted() }
+                        { it.sortedWith(compareBy({ i -> tiers.ring[i] ?: 0.0 }, { i -> i })) }
                     } else {
                         val named = rows.named(match?.words) { it.matchesWords }
                         val scores = scorer.scores(reading.forRanking, reading.against, rows)
@@ -80,12 +94,17 @@ class Search(private val index: SearchIndex, private val photoSearch: PhotoScore
                     }
                 val items = ArrayList(order(tiers.inside.rows()))
                 val sections = ArrayList<Section>()
+                val nearby = order(tiers.ring.keys)
+                if (nearby.isNotEmpty()) {
+                    sections += Section(items.size, Section.Kind.Nearby)
+                    items += nearby
+                }
                 if (reading.asWords != null) {
                     val byHand = Tiers(rows.size, holdings.take(chosen.size))
                     val seen = items.toHashSet()
                     val asWords =
                         rank(
-                            byHand.inside.rows(),
+                            byHand.inside.rows() + byHand.ring.keys.sorted(),
                             rows.named(match?.asWords) { it.matchesAsWords },
                             scorer.scores(reading.asWords, reading.against, rows),
                             floor(chosen.any { it.narrows }),
@@ -142,12 +161,25 @@ class Search(private val index: SearchIndex, private val photoSearch: PhotoScore
         return NameMatch(words, asWords.orEmpty(), scored.takeIf { it.size <= SCORED_IN_SQL })
     }
 
-    /** Readies a search ahead of the words: the library's names, and the text tower when Photo search is ready. */
+    /**
+     * Readies a search ahead of the words: the library's names, the text tower when Photo search
+     * is ready, and the gazetteer, whose first build takes seconds on a phone, so a word that may
+     * be a place with no photos doesn't wait for it.
+     */
     suspend fun prepare(): Unit =
         coroutineScope {
             launch(Dispatchers.IO) { index.vocabulary() }
+            loadPlaces?.let { load -> launch(Dispatchers.IO) { gazetteer(load) } }
             photoSearch?.prepare()
         }
+
+    /** Gives back what searches keep between them, once nobody can search: the app is out of sight. */
+    fun release() {
+        gazetteer = null
+    }
+
+    private fun gazetteer(load: () -> Places): Gazetteer =
+        gazetteer ?: synchronized(this) { gazetteer ?: Gazetteer(load()).also { gazetteer = it } }
 
     /**
      * Photo search's scores for one search: each text encoded once, and at most [ENCODES] texts
@@ -215,12 +247,21 @@ private val Clause.narrows get() = mode != Mode.None && (kind == Kind.Person || 
 
 private fun floor(narrowed: Boolean) = if (narrowed) PhotoSearch.FILTER_FLOOR else PhotoSearch.FLOOR
 
-/** The rows of a scan that every one of [holdings] holds for ([inside]). */
+/**
+ * The rows of a scan that every one of [holdings] holds for ([inside]), and the others in a city's
+ * ring that every other holds for, with how far out, in km ([ring]).
+ */
 private class Tiers(n: Int, holdings: List<Holding>) {
     val inside = BitSet(n).apply { set(0, n) }
+    val ring = HashMap<Int, Double>()
 
     init {
         holdings.forEach { inside.and(it.inside) }
+        for (h in holdings) {
+            for ((i, km) in h.ring) {
+                if (!inside[i] && holdings.all { it === h || it.inside[i] }) ring.merge(i, km, ::minOf)
+            }
+        }
     }
 }
 

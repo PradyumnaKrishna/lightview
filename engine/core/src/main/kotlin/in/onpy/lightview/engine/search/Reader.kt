@@ -11,6 +11,8 @@ import java.time.LocalDate
  * @property taken kinds already set by hand, which the words don't set again; but people, who add
  *   up: a person typed beside one chosen asks for both
  * @property picks the values the owner chose for words several things are called, by the words' key
+ * @property gazetteer every place there is, asked only for words that look like a place the
+ *   library has no photo of
  */
 internal class ReadingContext(
     val vocabulary: Vocabulary,
@@ -19,6 +21,7 @@ internal class ReadingContext(
     val declined: Set<String> = emptySet(),
     val taken: Set<Kind> = emptySet(),
     val picks: Map<String, List<Filter>> = emptyMap(),
+    val gazetteer: (() -> Gazetteer)? = null,
 )
 
 /**
@@ -28,7 +31,7 @@ internal class ReadingContext(
  * @property forNames the rest, without words that only joined a name read ("in" of "in Goa"), only
  *   ask for photos ("pics of") or are operators ("or", "not"): what names match
  * @property unsure a clause came from a word that is also a common word ("rose"), from a guess (a
- *   typo) or from words that name things of two kinds ("june"), so the words are
+ *   typo, a place stepped up) or from words that name things of two kinds ("june"), so the words are
  *   worth searching as words too
  * @property asWords when [unsure], the words searched as words, as names match them and the image
  *   model sees them: every typed word but the names it can only misread (a person, a place) read for
@@ -52,7 +55,8 @@ internal data class Reading(
 /**
  * What words at one place read as: [picks], values of one kind, held as [mode] says, taking [length]
  * tokens from [at]. [candidates] are everything the words name alike when they name several
- * ([Chip.candidates]); [guessed] when read with a typo; [picked] when the owner chose among the candidates; [declined] when the owner took back
+ * ([Chip.candidates]); [guessed] when read with a typo or stepped up from [steppedFrom], the place
+ * typed; [picked] when the owner chose among the candidates; [declined] when the owner took back
  * every reading here.
  */
 internal data class Read(
@@ -64,6 +68,7 @@ internal data class Read(
     val candidates: List<Pick> = emptyList(),
     val wholePerson: Boolean = false,
     val picked: Boolean = false,
+    val steppedFrom: String? = null,
 ) {
     val end get() = at + length
     val kind get() = picks.first().value.kind
@@ -119,7 +124,7 @@ private enum class Role {
  * a date, a place, a camera, a type, part of a person's name); what is left are words. "or" between
  * two values of one kind makes one clause holding either ("and" too, but between people, who must
  * be together); "not", "no", "without" or "except" before a value makes a clause excluding it.
- * Pure: the same words and context read the same.
+ * Pure apart from loading the gazetteer: the same words and context read the same.
  */
 internal object Reader {
     fun read(text: String, context: ReadingContext): Reading {
@@ -178,6 +183,15 @@ internal object Reader {
                     for (j in i until read.end) role[j] = Role.NamedOnly
                 }
                 i = read.end
+                continue
+            }
+            val stepped =
+                context.gazetteer
+                    ?.takeIf { negated || free(Kind.Place, reads, context) }
+                    ?.let { steppedUp(tokens, at, context, it) }
+            if (stepped != null) {
+                take(stepped.from(i, negated))
+                i = stepped.end
                 continue
             }
             if (negated && tokens[at].key !in NEGATIONS && tokens[i].key != "no") {
@@ -282,6 +296,7 @@ internal object Reader {
                         else -> Chip.State.Lit
                     },
                     r.candidates,
+                    r.steppedFrom,
                 )
             }
         return Reading(
@@ -340,5 +355,44 @@ internal object Reader {
         val picked = read.candidates.filter { it.value in chosen }
         if (picked.isEmpty() || picked.any { it.value.kind != picked[0].value.kind }) return Found.Open(read)
         return Found.Open(read.copy(picks = picked, guessed = false, picked = true))
+    }
+
+    /**
+     * A place the library has no photo of, named at [at], stepped up to its region or else its
+     * country when the library has photos there. Of places one name spells, the one whose region
+     * holds photos comes before one whose country does, then the most populous: "hampi" is
+     * Karnataka's when the library has photos there ([Gazetteer.Known.stepUps]). Only words that
+     * look like a place are tried: after one of [PLACE_PREPOSITIONS], or a whole search of two words
+     * or more, so "mango" or "reading a book" never become a country. A typo is allowed only in a
+     * name of two words or more ("ho chin min").
+     */
+    private fun steppedUp(tokens: List<Token>, at: Int, context: ReadingContext, gazetteer: () -> Gazetteer): Read? {
+        val afterPreposition = tokens.key(at - 1) in PLACE_PREPOSITIONS
+        val vocabulary = context.vocabulary
+        for (length in minOf(4, tokens.size - at) downTo 1) {
+            if (!afterPreposition && !(at == 0 && length == tokens.size && length >= 2)) continue
+            val span = tokens.subList(at, at + length)
+            if (span.any { it.key in CONNECTORS }) continue
+            val key = tokens.key(at, at + length)
+            if (key in context.declined || (length == 1 && (key in COMMON_WORDS || key.length <= 2))) continue
+            var best: Read? = null
+            var bestStep = Int.MAX_VALUE
+            for (known in gazetteer().find(span.map { it.key }, typos = length >= 2)) {
+                val steps = known.stepUps
+                val step = steps.indexOfFirst { vocabulary.pick(Filter.Place(it)) != null }
+                if (step < 0 || step >= bestStep) continue
+                bestStep = step
+                best =
+                    Read(
+                        listOf(vocabulary.pick(Filter.Place(steps[step]))!!),
+                        at,
+                        length,
+                        guessed = true,
+                        steppedFrom = known.name.takeIf { steps[step] != steps[0] },
+                    )
+            }
+            if (best != null) return best
+        }
+        return null
     }
 }

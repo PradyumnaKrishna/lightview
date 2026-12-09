@@ -2,6 +2,8 @@
 package `in`.onpy.lightview.engine.search
 
 import `in`.onpy.lightview.engine.places.PlaceLevel
+import `in`.onpy.lightview.engine.places.placeLine
+import `in`.onpy.lightview.engine.places.placesTable
 import java.time.LocalDate
 import java.time.Month
 import kotlin.test.Test
@@ -115,6 +117,39 @@ class ReaderTest {
 
         assertEquals(listOf("Paris · Île-de-France", "Paris · Texas"), chip.labels)
         assertEquals(Chip.State.Undecided, chip.state)
+    }
+
+    @Test
+    fun `only a place's name after in, at or near steps up, never an ordinary word`() {
+        val library =
+            Vocabulary.of(
+                Names(
+                    emptyList(),
+                    listOf(NamedPlace("IN.19", PlaceLevel.Region, "Karnataka", emptyList(), 3)),
+                    emptyList(),
+                ),
+            )
+        val karnataka = "19" to "Karnataka"
+        val gazetteer =
+            Gazetteer(
+                placesTable(
+                    placeLine(12, "Hampi", 15.335, 76.46, 2_800, region = karnataka),
+                    placeLine(13, "Temple", 15.3, 76.4, 2_800, region = karnataka),
+                ),
+            )
+
+        fun values(text: String) =
+            Reader
+                .read(
+                    text,
+                    ReadingContext(library, today, gazetteer = { gazetteer }),
+                ).chips
+                .flatMap { it.clause.values }
+
+        assertEquals(listOf<Filter>(Filter.Place("IN.19")), values("trip to hampi"))
+        assertEquals(emptyList(), values("hampi"))
+        assertEquals(emptyList(), values("dancing hampi"))
+        assertEquals(emptyList(), values("at temple"))
     }
 
     @Test

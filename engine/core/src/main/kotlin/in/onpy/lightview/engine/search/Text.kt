@@ -259,6 +259,9 @@ internal val COMMON_WORDS =
         "zoo",
     )
 
+/** Words that put a place after them. */
+internal val PLACE_PREPOSITIONS = setOf("in", "at", "from", "near", "to", "around")
+
 /** Before these, a month or season that is also a person's name is the date. */
 internal val DATE_LEADS = setOf("in", "during", "since")
 

@@ -10,6 +10,8 @@ import `in`.onpy.lightview.engine.ml.PhotoScores
 import `in`.onpy.lightview.engine.ml.PhotoSearch
 import `in`.onpy.lightview.engine.places.PlaceProcessor
 import `in`.onpy.lightview.engine.places.bengaluruAndGoa
+import `in`.onpy.lightview.engine.places.placeLine
+import `in`.onpy.lightview.engine.places.placesTable
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
@@ -94,6 +96,19 @@ class SearchTest {
 
         override suspend fun prepare() = Unit
     }
+
+    @Test
+    fun `a city typed or chosen gives the photos inside it, then those near it, nearest first`() =
+        runTest {
+            placed()
+            val city = listOf(Clause(Filter.Place("10")))
+
+            for (request in listOf(SearchRequest("bengaluru"), SearchRequest("july", city), SearchRequest("", city))) {
+                val answer = search().search(request)
+                assertEquals(listOf("yelahanka.jpg", "near.jpg", "north.jpg"), names(answer.items), request.text)
+                assertEquals(listOf(Section(1, Section.Kind.Nearby)), answer.sections, request.text)
+            }
+        }
 
     @Test
     fun `an unsure reading's words searched as words come under their own header`() =
@@ -187,5 +202,78 @@ class SearchTest {
             search(scores = scores).search(SearchRequest("bengaluru goa"))
 
             assertEquals(emptyList(), scores.asked)
+        }
+
+    @Test
+    fun `a place with no photos steps up to the country that has some, and says which it typed`() =
+        runTest {
+            add("hanoi.jpg" to "2025:07:14 18:32:10")
+            catalog.driver.execute(null, "UPDATE asset_metadata SET latitude = 21.0245, longitude = 105.8412", 0)
+            val vietnam = "VN" to "Vietnam"
+            val zone = "Asia/Ho_Chi_Minh"
+            val table =
+                placesTable(
+                    placeLine(
+                        1,
+                        "Hanoi",
+                        21.0245,
+                        105.8412,
+                        8_053_663,
+                        "PPLC",
+                        vietnam,
+                        "44" to "Hanoi",
+                        "" to "",
+                        zone,
+                    ),
+                    placeLine(
+                        2,
+                        "Ho Chi Minh City",
+                        10.8230,
+                        106.6296,
+                        14_002_598,
+                        "PPL",
+                        vietnam,
+                        "79" to "Ho Chi Minh",
+                        "" to "",
+                        zone,
+                        otherNames = "Ho Chi Minh|Saigon",
+                    ),
+                )
+            PlaceProcessor(catalog.db, { table }).process()
+            var loads = 0
+            val search =
+                Search(SearchIndex(catalog.db), null, Clock.systemUTC(), loadPlaces = {
+                    loads++
+                    table
+                })
+
+            // Readied as Search opens: the search itself doesn't wait to read every place.
+            search.prepare()
+            assertEquals(1, loads)
+            val chip = search.search(SearchRequest("ho chin min")).chips.single()
+            assertEquals(1, loads)
+
+            assertEquals(listOf("Vietnam") to "Ho Chi Minh City", chip.labels to chip.steppedFrom)
+            assertEquals(listOf("hanoi.jpg"), names(search.search(SearchRequest("ho chin min")).items))
+        }
+
+    @Test
+    fun `a small place steps up to the region of its namesakes that the library has photos in`() =
+        runTest {
+            add("bengaluru.jpg" to "2025:07:14 18:32:10")
+            catalog.driver.execute(null, "UPDATE asset_metadata SET latitude = 12.9719, longitude = 77.5937", 0)
+            val karnataka = "19" to "Karnataka"
+            val table =
+                placesTable(
+                    placeLine(10, "Bengaluru", 12.9719, 77.5937, 8_495_492, "PPLA", region = karnataka),
+                    placeLine(12, "Hampi", 15.3350, 76.4600, 2_800, region = karnataka),
+                    placeLine(13, "Hampi", 19.0, 73.0, 12_000, region = "16" to "Maharashtra"),
+                )
+            PlaceProcessor(catalog.db, { table }).process()
+            val search = Search(SearchIndex(catalog.db), null, clock, loadPlaces = { table })
+
+            val chip = search.search(SearchRequest("trip to hampi")).chips.single()
+
+            assertEquals(listOf("Karnataka") to "Hampi", chip.labels to chip.steppedFrom)
         }
 }
