@@ -256,7 +256,8 @@ class LibraryStages(
                     PlaceProcessor(database, loadPlaces = ::places).anyPending() ||
                         maintenance.anyLongGone() ||
                         maintenance.anyArchiveDue() ||
-                        kept.restoredSince() != null
+                        kept.restoredSince() != null ||
+                        kept.wantsCompacting()
                 if (found) localDue = true
                 return found
             }
@@ -265,6 +266,10 @@ class LibraryStages(
                 localDue = false
                 maintenance.deleteLongGone()
                 maintenance.settleArchive()
+                if (!kept.compact(keepGoing)) {
+                    localDue = true
+                    return Pipeline.Slice.More
+                }
                 PlaceProcessor(database, loadPlaces = ::places).process(keepGoing)
                 // After details and places, so the first search after indexing has its words ready.
                 SearchDocs(database).refresh()

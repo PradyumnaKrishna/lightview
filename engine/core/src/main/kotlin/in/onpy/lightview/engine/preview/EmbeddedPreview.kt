@@ -5,8 +5,8 @@ import `in`.onpy.lightview.engine.metadata.RawTags
 import java.util.Base64
 
 /**
- * Read during header extraction, so it sits in the kept header blocks and a grid thumbnail
- * costs no download.
+ * Read during header extraction and kept until a preview is made, so a grid thumbnail costs no
+ * download.
  *
  * @property offset absolute file position.
  */

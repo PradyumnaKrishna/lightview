@@ -204,9 +204,8 @@ class FlutterError (
 enum class DataKindMessage(val raw: Int) {
   OPENED(0),
   CHECK(1),
-  DETAILS(2),
-  PREVIEWS(3),
-  BACKUP(4);
+  PREVIEWS(2),
+  BACKUP(3);
 
   companion object {
     fun ofRaw(raw: Int): DataKindMessage? {

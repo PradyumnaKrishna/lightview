@@ -7,8 +7,8 @@ import java.nio.ByteBuffer
 import java.security.MessageDigest
 
 /**
- * SHA-256 of a file's size (8 bytes, big-endian) and its first plaintext block. That block is kept
- * header block 0, so a fingerprint never costs a download and survives rebuilds, moves and renames.
+ * SHA-256 of a file's size (8 bytes, big-endian) and its first plaintext block, which every header
+ * read fetches. Kept with the tag dump, so it survives rebuilds, moves and renames with no download.
  */
 @JvmInline
 value class Fingerprint(val hex: String) {

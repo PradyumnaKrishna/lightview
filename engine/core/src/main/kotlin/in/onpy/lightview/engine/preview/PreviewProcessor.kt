@@ -6,7 +6,6 @@ import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.catalog.db.Asset_content
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.io.BlockFile
-import `in`.onpy.lightview.engine.io.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.io.LocalStorage
 import `in`.onpy.lightview.engine.io.StorageFull
 import `in`.onpy.lightview.engine.io.counting
@@ -35,7 +34,6 @@ import kotlinx.coroutines.Dispatchers
 import java.io.File
 import java.nio.ByteBuffer
 import java.time.Clock
-import java.util.TreeMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 
@@ -218,7 +216,7 @@ class PreviewProcessor(
         data object Undecodable : Fetched
     }
 
-    private class MasterRead(val item: MasterItem, val kind: MediaKind, val keptBlocks: TreeMap<Long, ByteArray>)
+    private class MasterRead(val item: MasterItem, val kind: MediaKind)
 
     private val runner = StageRunner(attempts, activity, storage, parallelFetches, readDispatcher)
 
@@ -307,14 +305,10 @@ class PreviewProcessor(
             }
             return Stage.Plan.Ready(Fetched.AlreadyKept)
         }
-        // Header blocks metadata processing kept are not downloaded again; for a video
-        // they often hold the index its frame is found through.
-        val keptBlocks = TreeMap(kept.blocks(item.contentKey))
-        val read = MasterRead(item, item.kind, keptBlocks)
+        val read = MasterRead(item, item.kind)
         // A photo is read whole; a video as far as its frame needs, usually within the cap,
         // and a read past it grows the reservation while today has room.
-        val unkept = (item.size - keptBlocks.values.sumOf { it.size.toLong() }).coerceAtLeast(0)
-        val expected = if (read.kind == MediaKind.Video) minOf(unkept, VIDEO_RESERVATION_BYTES) else unkept
+        val expected = if (read.kind == MediaKind.Video) minOf(item.size, VIDEO_RESERVATION_BYTES) else item.size
         return Stage.Plan.Read(expected) { source, work -> download(read, source, work) }
     }
 
@@ -335,14 +329,14 @@ class PreviewProcessor(
 
     private fun photoMaster(step: MasterRead, source: MediaSource, work: Activity.Work): MasterResult {
         source.open(step.item.locator, ReadPattern.Ranges).use { opened ->
-            val file = BlockFile(opened.size, step.keptBlocks, HOLD_BYTES, passLargeReads = true) { opened }
+            val file = BlockFile(opened.size, HOLD_BYTES, passLargeReads = true) { opened }
             LargePreview.read(file)?.let { jpeg ->
                 val master = codec.master(MasterInput.Preview(jpeg, step.item.orientation?.toInt()))
                 // A preview this device cannot decode still leaves the photo itself to try.
                 if (master !is MasterResult.Undecodable) return master
             }
             if (file.size <= maxPrefetchBytes) {
-                work.expect(work.bytesRead + file.size - step.keptBlocks.values.sumOf { it.size })
+                work.expect(work.bytesRead + file.size)
                 // Held from reading the photo until its decode is done, while it is in memory.
                 val kib = ((file.size + 1023) shr 10).toInt()
                 prefetchMemory.acquire(kib)
@@ -359,9 +353,9 @@ class PreviewProcessor(
 
     private fun streamedMaster(step: MasterRead, source: MediaSource, work: Activity.Work): MasterResult =
         source.open(step.item.locator, ReadPattern.Sequential).use { opened ->
-            val file = BlockFile(opened.size, step.keptBlocks, HOLD_BYTES, passLargeReads = true) { opened }
+            val file = BlockFile(opened.size, HOLD_BYTES, passLargeReads = true) { opened }
             if (step.kind == MediaKind.Image) {
-                work.expect(work.bytesRead + file.size - step.keptBlocks.values.sumOf { it.size })
+                work.expect(work.bytesRead + file.size)
             }
             codec.master(MasterInput.Original(file, step.kind))
         }
@@ -501,24 +495,9 @@ class PreviewProcessor(
         }
 
     private fun embeddedPreview(contentKey: String, orientation: Long?): ThumbnailInput.Embedded? {
-        val dump = kept.dump(contentKey) ?: return null
-        val preview = EmbeddedPreview.locate(RawTags.decode(dump.tags)) ?: return null
-        val first = preview.offset / CRYPT_BLOCK_SIZE
-        val last = (preview.offset + preview.length - 1) / CRYPT_BLOCK_SIZE
-        val blocks = kept.blocks(contentKey, first, last)
-        // Dumps from extractor 2 predate keeping these bytes; the item waits for re-extraction.
-        if (blocks.size.toLong() != last - first + 1) return null
-        val bytes = ByteArray(preview.length)
-        var written = 0
-        for ((index, data) in blocks) {
-            val blockStart = index * CRYPT_BLOCK_SIZE
-            val from = maxOf(preview.offset - blockStart, 0).toInt()
-            val n = minOf(data.size - from, preview.length - written)
-            if (n <= 0) return null
-            System.arraycopy(data, from, bytes, written, n)
-            written += n
-        }
-        return if (written == preview.length) ThumbnailInput.Embedded(preview, bytes, orientation?.toInt()) else null
+        val bytes = kept.embedded(contentKey) ?: return null
+        val preview = kept.dump(contentKey)?.let { EmbeddedPreview.locate(RawTags.decode(it.tags)) } ?: return null
+        return if (bytes.size == preview.length) ThumbnailInput.Embedded(preview, bytes, orientation?.toInt()) else null
     }
 
     private enum class ThumbnailFrom { Master, Embedded, Nothing }

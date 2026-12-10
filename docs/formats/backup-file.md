@@ -9,15 +9,14 @@ catalog, no thumbnail that can be rebuilt, no per-device setting, no rclone conf
 
 Records are keyed by a content's fingerprint (`user/Fingerprint.kt`): SHA-256 of the file's size as an 8-byte big-endian
 integer followed by its first `min(size, 65536)` bytes of plaintext (decrypted, for rclone crypt), as 64 lower-case hex.
-That block is kept header block 0.
 
 ## Levels
 
 | Level | Holds |
 |---|---|
 | `data` | the user's choices and the library's folders |
-| `details` | `data`, plus each content's kept header blocks and tag dump, and thumbnails made from a preview |
-| `complete` | `details`, plus each content's preview (1440 px long edge, `Previews.MASTER_LONG_EDGE`) and no thumbnails |
+| `details` | `data`, plus each content's tag dump and thumbnail |
+| `complete` | `details`, plus each content's preview (1440 px long edge, `Previews.MASTER_LONG_EDGE`), and a thumbnail only for content without one |
 
 ## Container
 
@@ -29,7 +28,6 @@ A ZIP archive (ZIP64 allowed), plain or inside the [encryption envelope](#encryp
 | `manifest.json` | all | first entry, at most 64 KiB |
 | `choices.json` | all | second entry |
 | `content/<fingerprint>/record.json` | details, complete | the content's record |
-| `content/<fingerprint>/header.bin` | details, complete | kept header blocks, concatenated in `header.blocks` order |
 | `content/<fingerprint>/tags.gz` | details, complete | the tag dump (stored) |
 | `content/<fingerprint>/thumbnail.webp` | details | when the record has `thumbnail` (stored) |
 | `content/<fingerprint>/preview.webp` | complete | when the record's `preview` has a size (stored) |
@@ -38,7 +36,8 @@ A content's entries are contiguous and start with its record. A reader:
 - refuses a file whose first entry isn't `manifest.json` (not a backup) or whose second isn't `choices.json`
   (incomplete);
 - ignores entries outside `content/`, unknown entries, a content's entries that don't follow its record, and a record
-  whose `fingerprint` isn't its directory's;
+  whose `fingerprint` isn't its directory's. Older files also hold `header.bin` and a record's `header.blocks`, the
+  header blocks then kept; readers ignore both;
 - reads entries by name and extracts nothing to a path.
 
 ## manifest.json
@@ -63,9 +62,8 @@ A content's entries are contiguous and start with its record. A reader:
 |---|---|
 | `fingerprint`, `size` | required |
 | `file` | `source`, `id`, `name`, `folder`, `modifiedAt` (epoch ms): where the writer last listed it; a hint, never identity. A restore keeps the data under the content key `<id>\|<size>\|<modifiedAt>` |
-| `header.blocks` | indexes of the 64 KiB plaintext blocks in `header.bin`; each is 65536 bytes except the file's last |
 | `tags` | `extractor`: the dump's `TagReader.EXTRACTOR_VERSION`; `error`: why extraction failed, or null |
-| `thumbnail` | at `details`, how a thumbnail made from the preview was made (`tier`, `version`) |
+| `thumbnail` | how the carried thumbnail was made (`tier`: `master` from the preview, `embedded` from the file's own; `version`) |
 | `preview` | `version`, `decoder`, `width`, `height`; or `failure` and no size when none could be made. Failures are carried at every level |
 | `ignored` | stages whose problems the user ignored for this content: `metadata`, `master`, `analysis` |
 

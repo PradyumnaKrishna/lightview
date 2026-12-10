@@ -31,7 +31,7 @@ sqldelight {
         create("KeptDatabase") {
             packageName.set("in.onpy.lightview.engine.kept.db")
             srcDirs("src/main/sqldelight-kept")
-            // Never rebuilt, so every change is an additive migration, each snapshot verified.
+            // Never rebuilt, so every migration keeps what still has a use, each snapshot verified.
             schemaOutputDirectory.set(file("src/main/sqldelight-kept/databases"))
             verifyMigrations.set(true)
             dialect(libs.sqldelight.dialect.sqlite324)

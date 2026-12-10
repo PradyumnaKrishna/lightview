@@ -28,6 +28,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PreviewProcessorTest {
@@ -125,9 +127,8 @@ class PreviewProcessorTest {
     @Test
     fun `fetches side by side never overshoot the budget, and the next day resumes`() =
         runTest {
-            // Larger than a block, so each fetch reads past the header metadata kept:
-            // about 134 KB each, so two fit in a day's 300 KB and three would not.
-            repeat(3) { source.put("p$it.jpg", size = 200_000) }
+            // Two fit in a day's 300 KB and three would not.
+            repeat(3) { source.put("p$it.jpg", size = 140_000) }
             listAndReadDetails()
 
             val day1 = budgetOn("2025-08-01", limit = 300_000)
@@ -161,7 +162,7 @@ class PreviewProcessorTest {
         runTest {
             source.put("good1.jpg")
             source.put("good2.jpg")
-            // Newest, so tried first; larger than the header block metadata kept.
+            // Newest, so tried first.
             source.put("bad.jpg", size = 200_000, modifiedAt = Instant.parse("2025-01-01T00:00:00Z"))
             listAndReadDetails()
             source.failingReads["bad.jpg"] = SourceError.ReadFailed
@@ -184,9 +185,8 @@ class PreviewProcessorTest {
 
             pipeline.fetchPreviews(tuning = Tuning(activity = activity))
 
-            // The header block metadata kept is not read again.
             assertEquals(
-                200_000L - CRYPT_BLOCK_SIZE,
+                200_000L,
                 activity
                     .snapshot()
                     .recent
@@ -284,18 +284,6 @@ class PreviewProcessorTest {
         }
 
     @Test
-    fun `a fetch after metadata does not download the kept header again`() =
-        runTest {
-            val photo = testJpeg("2025:07:14 18:32:10", padding = 4 * 1024 * 1024)
-            source.put("p.jpg", photo)
-            listAndReadDetails()
-
-            val report = pipeline.fetchPreviews()
-
-            assertEquals(photo.size.toLong() - CRYPT_BLOCK_SIZE, report.bytesRead)
-        }
-
-    @Test
     fun `a RAW file's master reads only its embedded preview, turned as the photo`() =
         runTest {
             val raw = testDng(previewJpeg(6000, 4000, size = 600_000), orientation = 6)
@@ -336,6 +324,25 @@ class PreviewProcessorTest {
             assertEquals(1, report.fromEmbedded)
             assertEquals(opens, source.opens)
             assertEquals(3_000, codec.embeddedInputs.single().size)
+        }
+
+    @Test
+    fun `a made preview takes over the tile from the embedded thumbnail, which goes`() =
+        runTest {
+            source.put("p.jpg", testJpeg("2025:07:14 18:32:10", thumbnail = ByteArray(3_000) { 7 }))
+            pipeline.list()
+            pipeline.readDetails()
+            val key =
+                pipeline.kept
+                    .contents()
+                    .single()
+                    .first
+            val before = pipeline.kept.embedded(key)
+
+            pipeline.fetchPreviews()
+
+            assertNotNull(before)
+            assertNull(pipeline.kept.embedded(key))
         }
 
     @Test

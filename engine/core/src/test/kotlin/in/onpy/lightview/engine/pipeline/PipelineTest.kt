@@ -303,7 +303,7 @@ class PipelineTest {
                     override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice = Pipeline.Slice.Done
                 }
             val tapped = Instant.now().minusSeconds(60)
-            var grant: MobileGrant? = MobileGrant(setOf(DataKind.Details), tapped, Instant.MAX)
+            var grant: MobileGrant? = MobileGrant(setOf(DataKind.Check), tapped, Instant.MAX)
             val pipeline =
                 Pipeline(
                     listOf(uncountable),

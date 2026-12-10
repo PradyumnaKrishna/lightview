@@ -6,7 +6,7 @@ package `in`.onpy.lightview.engine.pipeline
  *   reads details of files not listed yet.
  */
 enum class NowAction(val always: Set<DataKind>, val stages: Set<StageId>) {
-    Check(setOf(DataKind.Check, DataKind.Details), setOf(StageId.Walk, StageId.FetchDetails, StageId.Details)),
+    Check(setOf(DataKind.Check), setOf(StageId.Walk, StageId.FetchDetails, StageId.Details)),
 
     ReadDetails(emptySet(), setOf(StageId.FetchDetails, StageId.Details)),
 

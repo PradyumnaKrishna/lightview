@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.metadata
 
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.drew.imaging.FileType
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.PipelineHarness.Tuning
@@ -29,6 +30,7 @@ import java.time.ZoneOffset
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -89,11 +91,13 @@ class MetadataProcessorTest {
         }
 
     @Test
-    fun `an extractor change re-reads from kept blocks without downloading`() =
+    fun `an extractor change reads again only the file types it affects`() =
         runTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            source.put("v.mp4", testMp4(Instant.parse("2024-02-03T04:05:06Z"), mediaBytes = 1000))
             listAndRead()
             val opens = source.opens
+            val next = TagReader.EXTRACTOR_VERSION + 1
 
             val report =
                 listAndRead(
@@ -101,14 +105,15 @@ class MetadataProcessorTest {
                         Tuning(
                             derivations =
                                 Derivations(
-                                    extractor =
-                                        TagReader.EXTRACTOR_VERSION + 1,
+                                    extractor = next,
+                                    extractorChanges =
+                                        mapOf(next to setOf(FileType.Mp4)),
                                 ),
                         ),
                 )
 
-            assertEquals(1, report.done)
-            assertEquals(opens, source.opens)
+            assertEquals(2, report.done)
+            assertEquals(opens + 1, source.opens)
         }
 
     @Test
@@ -436,9 +441,9 @@ class MetadataProcessorTest {
     @Test
     fun `a full disk pauses the run and costs the file no attempt`() =
         runTest {
-            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10", thumbnail = Random(1).nextBytes(20_000)))
             pipeline.list()
-            // SQLite caps the kept store at its current size, so keeping header blocks fails with SQLITE_FULL.
+            // SQLite caps the kept store at its current size, so keeping the thumbnail fails with SQLITE_FULL.
             maxKeptPages(1)
 
             val full = pipeline.readDetails(source)

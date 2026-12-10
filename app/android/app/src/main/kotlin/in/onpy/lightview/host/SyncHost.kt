@@ -114,7 +114,7 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
 
     override suspend fun driveSpace(): DriveSpaceMessage? =
         engine { driveSpace() }?.let {
-            DriveSpaceMessage(it.total, it.choices, it.details, it.previews, it.copies, it.free)
+            DriveSpaceMessage(it.total, it.choices, it.previews, it.copies, it.free)
         }
 
     override suspend fun findDriveData(): DriveDataMessage =

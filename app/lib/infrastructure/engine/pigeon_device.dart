@@ -48,7 +48,6 @@ class PigeonDevice implements DeviceClient {
     return {
       StoragePart.previews: m.previews,
       StoragePart.thumbnails: m.thumbnails,
-      StoragePart.details: m.details,
       StoragePart.catalog: m.catalog,
       StoragePart.models: m.models,
       StoragePart.analysis: m.analysis,

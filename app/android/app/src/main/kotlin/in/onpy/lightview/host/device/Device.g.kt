@@ -300,7 +300,6 @@ enum class DestinationMessage(val raw: Int) {
 data class StorageMessage (
   val previews: Long,
   val thumbnails: Long,
-  val details: Long,
   val catalog: Long,
   val originalCache: Long,
   val models: Long,
@@ -312,20 +311,18 @@ data class StorageMessage (
     fun fromList(pigeonVar_list: List<Any?>): StorageMessage {
       val previews = pigeonVar_list[0] as Long
       val thumbnails = pigeonVar_list[1] as Long
-      val details = pigeonVar_list[2] as Long
-      val catalog = pigeonVar_list[3] as Long
-      val originalCache = pigeonVar_list[4] as Long
-      val models = pigeonVar_list[5] as Long
-      val analysis = pigeonVar_list[6] as Long
-      val other = pigeonVar_list[7] as Long
-      return StorageMessage(previews, thumbnails, details, catalog, originalCache, models, analysis, other)
+      val catalog = pigeonVar_list[2] as Long
+      val originalCache = pigeonVar_list[3] as Long
+      val models = pigeonVar_list[4] as Long
+      val analysis = pigeonVar_list[5] as Long
+      val other = pigeonVar_list[6] as Long
+      return StorageMessage(previews, thumbnails, catalog, originalCache, models, analysis, other)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       previews,
       thumbnails,
-      details,
       catalog,
       originalCache,
       models,
@@ -341,14 +338,13 @@ data class StorageMessage (
       return true
     }
     val other = other as StorageMessage
-    return DevicePigeonUtils.deepEquals(this.previews, other.previews) && DevicePigeonUtils.deepEquals(this.thumbnails, other.thumbnails) && DevicePigeonUtils.deepEquals(this.details, other.details) && DevicePigeonUtils.deepEquals(this.catalog, other.catalog) && DevicePigeonUtils.deepEquals(this.originalCache, other.originalCache) && DevicePigeonUtils.deepEquals(this.models, other.models) && DevicePigeonUtils.deepEquals(this.analysis, other.analysis) && DevicePigeonUtils.deepEquals(this.other, other.other)
+    return DevicePigeonUtils.deepEquals(this.previews, other.previews) && DevicePigeonUtils.deepEquals(this.thumbnails, other.thumbnails) && DevicePigeonUtils.deepEquals(this.catalog, other.catalog) && DevicePigeonUtils.deepEquals(this.originalCache, other.originalCache) && DevicePigeonUtils.deepEquals(this.models, other.models) && DevicePigeonUtils.deepEquals(this.analysis, other.analysis) && DevicePigeonUtils.deepEquals(this.other, other.other)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + DevicePigeonUtils.deepHash(this.previews)
     result = 31 * result + DevicePigeonUtils.deepHash(this.thumbnails)
-    result = 31 * result + DevicePigeonUtils.deepHash(this.details)
     result = 31 * result + DevicePigeonUtils.deepHash(this.catalog)
     result = 31 * result + DevicePigeonUtils.deepHash(this.originalCache)
     result = 31 * result + DevicePigeonUtils.deepHash(this.models)
@@ -357,7 +353,7 @@ data class StorageMessage (
     return result
   }
   override fun toString(): String {
-    return "StorageMessage(previews=$previews, thumbnails=$thumbnails, details=$details, catalog=$catalog, originalCache=$originalCache, models=$models, analysis=$analysis, other=$other)"
+    return "StorageMessage(previews=$previews, thumbnails=$thumbnails, catalog=$catalog, originalCache=$originalCache, models=$models, analysis=$analysis, other=$other)"
   }
 }
 

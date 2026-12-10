@@ -17,11 +17,11 @@ import `in`.onpy.lightview.engine.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import java.io.BufferedInputStream
-import java.nio.ByteBuffer
 import java.util.Date
 
 sealed interface TagReadResult {
-    data class Read(val tags: RawTags) : TagReadResult
+    /** @property embedded the bytes of the thumbnail the file embeds, if any. */
+    class Read(val tags: RawTags, val embedded: ByteArray? = null) : TagReadResult
 
     data class Unreadable(val reason: String) : TagReadResult
 
@@ -29,11 +29,20 @@ sealed interface TagReadResult {
 }
 
 /**
- * Also reads the embedded preview's bytes, so they are kept with the header blocks and grid
- * thumbnails need no download. Bump [EXTRACTOR_VERSION] whenever this output can change.
+ * Also reads the embedded preview's bytes, so a grid tile needs no download of its own. Bump
+ * [EXTRACTOR_VERSION] whenever this output can change.
  */
 object TagReader {
     const val EXTRACTOR_VERSION = 5L
+
+    /**
+     * The file types each version's change affects, so a bump reads the headers of only those
+     * again. A version not listed affects every type, as does a file no type was found for.
+     */
+    val EXTRACTOR_CHANGES: Map<Long, Set<FileType>> = emptyMap()
+
+    /** Where a dump names its file's type. */
+    const val FILE_TYPE_TAG = "File Type/Detected File Type Name"
 
     /** [UnreadableCause] matches reasons by this prefix. */
     internal const val HEADERS_TOO_LARGE = "Needs more than"
@@ -46,10 +55,12 @@ object TagReader {
         val allowance = ReadAllowance(maxReadBytes)
         val streams = mutableListOf<SourceInputStream>()
 
-        val headersEnd =
-            SourceInputStream(file, allowance).also(streams::add).use { IsoBoxes.headersEnd(it, file.size) }
-        streams.firstNotNullOfOrNull { it.sourceFailure }?.let { return TagReadResult.SourceFailed(it) }
-        val parsed = if (headersEnd < file.size) Prefix(file, headersEnd) else file
+        val parsed =
+            try {
+                ParsedPart.of(file, allowance)
+            } catch (e: SourceException) {
+                return TagReadResult.SourceFailed(e)
+            }
 
         fun open() = SourceInputStream(parsed, allowance).also(streams::add)
 
@@ -93,18 +104,21 @@ object TagReader {
         values.putAll(open().use { IsoBoxes.read(it, parsed.size) })
         // Parsers record read errors and return partial tags; never trust those.
         sourceFailure()?.let { return TagReadResult.SourceFailed(it) }
-        try {
-            if (values.containsKey("Exif Thumbnail/Thumbnail Offset")) {
-                exifTiffStart(file)?.let { tiff ->
-                    val relative = values["Exif Thumbnail/Thumbnail Offset"]?.toLongOrNull()
-                    if (relative != null) values[EmbeddedPreview.JPEG_OFFSET_TAG] = (tiff + relative).toString()
+        val embedded =
+            try {
+                if (values.containsKey("Exif Thumbnail/Thumbnail Offset")) {
+                    exifTiffStart(file)?.let { tiff ->
+                        val relative = values["Exif Thumbnail/Thumbnail Offset"]?.toLongOrNull()
+                        if (relative != null) values[EmbeddedPreview.JPEG_OFFSET_TAG] = (tiff + relative).toString()
+                    }
                 }
+                EmbeddedPreview.locate(RawTags(values))?.let { preview ->
+                    file.readUpTo(preview.offset, preview.length).takeIf { it.size == preview.length }
+                }
+            } catch (e: SourceException) {
+                return TagReadResult.SourceFailed(e)
             }
-            EmbeddedPreview.locate(RawTags(values))?.let { file.readUpTo(it.offset, it.length) }
-        } catch (e: SourceException) {
-            return TagReadResult.SourceFailed(e)
-        }
-        return TagReadResult.Read(RawTags(values))
+        return TagReadResult.Read(RawTags(values), embedded)
     }
 
     /** EXIF thumbnail offsets are relative to this TIFF header, not the file. */
@@ -121,16 +135,6 @@ object TagReader {
             position += 2 + length
         }
         return null
-    }
-
-    private class Prefix(private val file: SourceFile, override val size: Long) : SourceFile by file {
-        override fun read(position: Long, dst: ByteBuffer): Int {
-            if (position >= size) return -1
-            val room = minOf(dst.remaining().toLong(), size - position).toInt()
-            return file.read(position, dst.duplicate().limit(dst.position() + room)).also {
-                if (it > 0) dst.position(dst.position() + it)
-            }
-        }
     }
 
     private fun Metadata.addFileType(type: FileType) = also { addDirectory(FileTypeDirectory(type)) }

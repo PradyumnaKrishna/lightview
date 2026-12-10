@@ -104,14 +104,11 @@ class Maintenance(
                 RepairKind.Rederive,
                 items.size,
                 recommended = true,
-                // Free unless the dump or its first block isn't kept for this extractor:
-                // then, at most, the headers are read again.
+                // Free unless no current dump is kept: then, at most, the headers are read again.
                 downloadBytes =
                     items
-                        .filter {
-                            kept.dump(it.content_key)?.extractor_version != derivations.extractor ||
-                                kept.firstBlock(it.content_key, it.size) == null
-                        }.sumOf { minOf(it.size, BlockFile.BLOCK.toLong()) },
+                        .filterNot { item -> kept.dump(item.content_key)?.let(derivations::reuses) == true }
+                        .sumOf { minOf(it.size, BlockFile.BLOCK.toLong()) },
             ),
             RepairOffer(
                 RepairKind.PreviewAgain,
@@ -234,10 +231,10 @@ class Maintenance(
     }
 
     /**
-     * Content archived [ARCHIVED_FOR] loses its master and the header blocks past the first. Its
-     * tile stays, and so do the user's mark, what analysis found (so unarchiving needs no analysis
-     * again) and the tag dump and first block (so a catalog rebuild needs no download). Content
-     * unarchived since has its preview downloaded again, within the daily limit, as work then does.
+     * Content archived [ARCHIVED_FOR] loses its master and embedded thumbnail. Its tile stays, and
+     * so do the user's mark, what analysis found (so unarchiving needs no analysis again) and the
+     * tag dump (so a catalog rebuild needs no download). Content unarchived since has its preview
+     * downloaded again, within the daily limit, as work then does.
      *
      * @return the content cleaned up or brought back.
      */

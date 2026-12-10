@@ -1,8 +1,9 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- The only data that cost bandwidth. Keyed by content key, never by catalog row IDs, so the
--- catalog can be dropped and rebuilt. Never rebuilt; its schema only grows.
+-- catalog can be dropped and rebuilt. Never rebuilt.
 
--- Crypt-aligned 64 KiB blocks of originals read while extracting metadata.
+-- Header blocks earlier versions kept; nothing writes them, and compacting empties it after
+-- taking out each embedded thumbnail.
 CREATE TABLE block (
     content_key TEXT NOT NULL,
     block_index INTEGER NOT NULL,
@@ -33,6 +34,12 @@ CREATE TABLE master (
     decoder_version INTEGER NOT NULL DEFAULT 1
 );
 
+-- A thumbnail embedded in the original, for its tile until its own preview is made.
+CREATE TABLE embedded_preview (
+    content_key TEXT NOT NULL PRIMARY KEY,
+    data BLOB NOT NULL
+);
+
 -- The same content found again under another key reuses the first key instead of downloading again.
 CREATE TABLE content (
     content_id TEXT NOT NULL PRIMARY KEY,
@@ -44,12 +51,6 @@ CREATE TABLE restored (
     content_id TEXT NOT NULL PRIMARY KEY,
     restored_at INTEGER NOT NULL
 );
-
-blocksBetween:
-SELECT block_index, data FROM block WHERE content_key = ? AND block_index BETWEEN ? AND ? ORDER BY block_index;
-
-putBlock:
-INSERT OR REPLACE INTO block(content_key, block_index, data) VALUES (?, ?, ?);
 
 dumpFor:
 SELECT * FROM tag_dump WHERE content_key = ?;
@@ -63,12 +64,24 @@ SELECT * FROM master WHERE content_key = ?;
 putMaster:
 INSERT OR REPLACE INTO master VALUES ?;
 
+embeddedFor:
+SELECT data FROM embedded_preview WHERE content_key = ?;
+
+putEmbedded:
+INSERT OR REPLACE INTO embedded_preview(content_key, data) VALUES (?, ?);
+
+forgetEmbedded:
+DELETE FROM embedded_preview WHERE content_key = ?;
+
 -- Average size of a kept master, for storage estimates; null before the first.
 masterAverage:
 SELECT avg(bytes) FROM master WHERE failure IS NULL;
 
 contentFor:
 SELECT content_id FROM content WHERE fingerprint = ?;
+
+fingerprintOf:
+SELECT fingerprint FROM content WHERE content_id = ?;
 
 registerContent:
 INSERT OR IGNORE INTO content(content_id, fingerprint) VALUES (?, ?);
@@ -78,8 +91,7 @@ SELECT content_id, fingerprint FROM content ORDER BY fingerprint;
 
 backupBytes:
 SELECT
-    CAST((SELECT coalesce(sum(length(data)), 0) FROM block WHERE content_key IN (SELECT content_id FROM content)) +
-         (SELECT coalesce(sum(length(tags)), 0) FROM tag_dump WHERE content_key IN (SELECT content_id FROM content)) AS INTEGER) AS details,
+    CAST((SELECT coalesce(sum(length(tags)), 0) FROM tag_dump WHERE content_key IN (SELECT content_id FROM content)) AS INTEGER) AS details,
     CAST((SELECT coalesce(sum(bytes), 0) FROM master WHERE failure IS NULL AND content_key IN (SELECT content_id FROM content)) AS INTEGER) AS previews;
 
 madeMastersAmong:
@@ -89,17 +101,11 @@ madeMasterIds:
 SELECT content_key FROM master WHERE failure IS NULL AND content_key IN (SELECT content_id FROM content);
 
 -- One query per kind instead of per content.
-blocksOf:
-SELECT content_key, block_index, data FROM block WHERE content_key IN ? ORDER BY content_key, block_index;
-
 dumpsOf:
 SELECT * FROM tag_dump WHERE content_key IN ?;
 
 mastersOf:
 SELECT * FROM master WHERE content_key IN ?;
-
-putBlockIfAbsent:
-INSERT OR IGNORE INTO block(content_key, block_index, data) VALUES (?, ?, ?);
 
 markRestored:
 INSERT OR IGNORE INTO restored(content_id, restored_at) VALUES (?, ?);
@@ -127,8 +133,8 @@ DELETE FROM master WHERE content_key IN ? AND failure IS NOT NULL;
 -- Only ever on the user's confirmation; never automatic.
 keptBytes:
 SELECT
-    CAST((SELECT coalesce(sum(length(data)), 0) FROM block WHERE content_key IN :keys) +
-         (SELECT coalesce(sum(length(tags)), 0) FROM tag_dump WHERE content_key IN :keys) +
+    CAST((SELECT coalesce(sum(length(tags)), 0) FROM tag_dump WHERE content_key IN :keys) +
+         (SELECT coalesce(sum(length(data)), 0) FROM embedded_preview WHERE content_key IN :keys) +
          (SELECT coalesce(sum(bytes), 0) FROM master WHERE content_key IN :keys AND failure IS NULL) AS INTEGER) AS bytes,
     CAST((SELECT coalesce(sum(bytes_read), 0) FROM tag_dump WHERE content_key IN :keys) +
          (SELECT coalesce(sum(source_bytes_read), 0) FROM master WHERE content_key IN :keys AND failure IS NULL) AS INTEGER) AS cost;
@@ -138,19 +144,39 @@ SELECT CAST(coalesce(sum(bytes), 0) AS INTEGER) AS bytes, CAST(coalesce(sum(sour
 FROM master WHERE content_key IN :keys AND failure IS NULL;
 
 forgetContent {
-    DELETE FROM block WHERE content_key IN :keys;
+    DELETE FROM embedded_preview WHERE content_key IN :keys;
     DELETE FROM tag_dump WHERE content_key IN :keys;
     DELETE FROM master WHERE content_key IN :keys;
     DELETE FROM content WHERE content_id IN :keys;
     DELETE FROM restored WHERE content_id IN :keys;
 }
 
--- The tag dump and first block stay, as the catalog is rebuilt from them with no download. So
--- does a failed master: nothing would download it again only to fail.
+-- The tag dump stays, as the catalog is rebuilt from it with no download. So does a failed
+-- master: nothing would download it again only to fail.
 forgetArchived {
-    DELETE FROM block WHERE content_key IN :keys AND block_index > 0;
+    DELETE FROM embedded_preview WHERE content_key IN :keys;
     DELETE FROM master WHERE content_key IN :keys AND failure IS NULL;
 }
 
 forgetMastersOf:
 DELETE FROM master WHERE content_key IN ? AND failure IS NULL;
+
+anyBlocks:
+SELECT EXISTS (SELECT 1 FROM block);
+
+-- About 16 MB a batch, so each transaction stays short.
+someBlocks:
+SELECT CAST(rowid AS INTEGER) AS row, content_key FROM block LIMIT 256;
+
+-- Earlier versions kept an embedded thumbnail only inside the header blocks.
+dumpsWantingEmbedded:
+SELECT d.content_key, d.tags FROM tag_dump d
+WHERE d.content_key IN ?
+  AND NOT EXISTS (SELECT 1 FROM embedded_preview e WHERE e.content_key = d.content_key)
+  AND NOT EXISTS (SELECT 1 FROM master m WHERE m.content_key = d.content_key AND m.failure IS NULL);
+
+blocksBetween:
+SELECT block_index, data FROM block WHERE content_key = ? AND block_index BETWEEN ? AND ? ORDER BY block_index;
+
+forgetBlocks:
+DELETE FROM block WHERE rowid IN ?;

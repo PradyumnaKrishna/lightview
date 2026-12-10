@@ -94,7 +94,7 @@ class UserDataTest {
         }
 
     @Test
-    fun `a catalog from before fingerprints gains them from kept blocks without reading files`() =
+    fun `a catalog from before fingerprints gains them from kept data without reading files`() =
         runTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
             scanAndProcess()

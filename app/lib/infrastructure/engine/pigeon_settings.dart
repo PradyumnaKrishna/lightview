@@ -101,7 +101,6 @@ class PigeonSettings implements SettingsClient {
   static DataKind _kind(pigeon.DataKindMessage m) => switch (m) {
     pigeon.DataKindMessage.opened => DataKind.opened,
     pigeon.DataKindMessage.check => DataKind.check,
-    pigeon.DataKindMessage.details => DataKind.details,
     pigeon.DataKindMessage.previews => DataKind.previews,
     pigeon.DataKindMessage.backup => DataKind.backup,
   };
@@ -109,7 +108,6 @@ class PigeonSettings implements SettingsClient {
   static pigeon.DataKindMessage _kindMessage(DataKind k) => switch (k) {
     DataKind.opened => pigeon.DataKindMessage.opened,
     DataKind.check => pigeon.DataKindMessage.check,
-    DataKind.details => pigeon.DataKindMessage.details,
     DataKind.previews => pigeon.DataKindMessage.previews,
     DataKind.backup => pigeon.DataKindMessage.backup,
   };

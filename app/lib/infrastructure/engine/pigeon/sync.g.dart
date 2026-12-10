@@ -975,7 +975,6 @@ class DriveSpaceMessage {
   DriveSpaceMessage({
     required this.total,
     required this.choices,
-    required this.details,
     required this.previews,
     required this.copies,
     this.free,
@@ -985,8 +984,6 @@ class DriveSpaceMessage {
 
   int choices;
 
-  int details;
-
   int previews;
 
   int copies;
@@ -994,7 +991,7 @@ class DriveSpaceMessage {
   int? free;
 
   List<Object?> _toList() {
-    return <Object?>[total, choices, details, previews, copies, free];
+    return <Object?>[total, choices, previews, copies, free];
   }
 
   Object encode() {
@@ -1006,10 +1003,9 @@ class DriveSpaceMessage {
     return DriveSpaceMessage(
       total: result[0]! as int,
       choices: result[1]! as int,
-      details: result[2]! as int,
-      previews: result[3]! as int,
-      copies: result[4]! as int,
-      free: result[5] as int?,
+      previews: result[2]! as int,
+      copies: result[3]! as int,
+      free: result[4] as int?,
     );
   }
 
@@ -1024,7 +1020,6 @@ class DriveSpaceMessage {
     }
     return _deepEquals(total, other.total) &&
         _deepEquals(choices, other.choices) &&
-        _deepEquals(details, other.details) &&
         _deepEquals(previews, other.previews) &&
         _deepEquals(copies, other.copies) &&
         _deepEquals(free, other.free);
@@ -1036,7 +1031,7 @@ class DriveSpaceMessage {
 
   @override
   String toString() {
-    return 'DriveSpaceMessage(total: $total, choices: $choices, details: $details, previews: $previews, copies: $copies, free: $free)';
+    return 'DriveSpaceMessage(total: $total, choices: $choices, previews: $previews, copies: $copies, free: $free)';
   }
 }
 

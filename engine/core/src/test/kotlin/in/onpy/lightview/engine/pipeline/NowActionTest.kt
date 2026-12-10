@@ -6,14 +6,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class NowActionTest {
-    private val defaults = DataKind.ON_MOBILE_BY_DEFAULT
-
     @Test
-    fun `check now on mobile data asks for details too, before the files it finds are listed`() =
+    fun `check now on mobile data asks for finding new photos before any file is listed`() =
         runBlocking {
-            val kinds = NowAction.Check.consentNeeded(metered = true, onMobile = defaults) { false }
+            val kinds = NowAction.Check.consentNeeded(metered = true, onMobile = setOf(DataKind.Opened)) { false }
 
-            assertEquals(setOf(DataKind.Details), kinds)
+            assertEquals(setOf(DataKind.Check), kinds)
         }
 
     @Test

@@ -1074,7 +1074,6 @@ data class DeleteDriveDataFailedMessage (
 data class DriveSpaceMessage (
   val total: Long,
   val choices: Long,
-  val details: Long,
   val previews: Long,
   val copies: Long,
   val free: Long? = null
@@ -1084,18 +1083,16 @@ data class DriveSpaceMessage (
     fun fromList(pigeonVar_list: List<Any?>): DriveSpaceMessage {
       val total = pigeonVar_list[0] as Long
       val choices = pigeonVar_list[1] as Long
-      val details = pigeonVar_list[2] as Long
-      val previews = pigeonVar_list[3] as Long
-      val copies = pigeonVar_list[4] as Long
-      val free = pigeonVar_list[5] as Long?
-      return DriveSpaceMessage(total, choices, details, previews, copies, free)
+      val previews = pigeonVar_list[2] as Long
+      val copies = pigeonVar_list[3] as Long
+      val free = pigeonVar_list[4] as Long?
+      return DriveSpaceMessage(total, choices, previews, copies, free)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       total,
       choices,
-      details,
       previews,
       copies,
       free,
@@ -1109,21 +1106,20 @@ data class DriveSpaceMessage (
       return true
     }
     val other = other as DriveSpaceMessage
-    return SyncPigeonUtils.deepEquals(this.total, other.total) && SyncPigeonUtils.deepEquals(this.choices, other.choices) && SyncPigeonUtils.deepEquals(this.details, other.details) && SyncPigeonUtils.deepEquals(this.previews, other.previews) && SyncPigeonUtils.deepEquals(this.copies, other.copies) && SyncPigeonUtils.deepEquals(this.free, other.free)
+    return SyncPigeonUtils.deepEquals(this.total, other.total) && SyncPigeonUtils.deepEquals(this.choices, other.choices) && SyncPigeonUtils.deepEquals(this.previews, other.previews) && SyncPigeonUtils.deepEquals(this.copies, other.copies) && SyncPigeonUtils.deepEquals(this.free, other.free)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + SyncPigeonUtils.deepHash(this.total)
     result = 31 * result + SyncPigeonUtils.deepHash(this.choices)
-    result = 31 * result + SyncPigeonUtils.deepHash(this.details)
     result = 31 * result + SyncPigeonUtils.deepHash(this.previews)
     result = 31 * result + SyncPigeonUtils.deepHash(this.copies)
     result = 31 * result + SyncPigeonUtils.deepHash(this.free)
     return result
   }
   override fun toString(): String {
-    return "DriveSpaceMessage(total=$total, choices=$choices, details=$details, previews=$previews, copies=$copies, free=$free)"
+    return "DriveSpaceMessage(total=$total, choices=$choices, previews=$previews, copies=$copies, free=$free)"
   }
 }
 private open class SyncPigeonCodec : StandardMessageCodec() {

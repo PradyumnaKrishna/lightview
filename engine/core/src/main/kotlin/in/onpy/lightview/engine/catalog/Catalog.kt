@@ -11,7 +11,6 @@ import `in`.onpy.lightview.engine.catalog.db.Scan_run
 import `in`.onpy.lightview.engine.catalog.db.Source_object
 import `in`.onpy.lightview.engine.catalog.db.Work_attempt
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
-import `in`.onpy.lightview.engine.kept.db.KeptDatabase
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.store.KeptStore
@@ -39,7 +38,7 @@ fun openCatalog(driver: SqlDriver): CatalogDatabase {
     ).also { ensureSchema(driver, CatalogSchema) }
 }
 
-fun openKept(driver: SqlDriver): KeptStore = KeptStore(KeptDatabase(driver).also { ensureSchema(driver, KeptSchema) })
+fun openKept(driver: SqlDriver): KeptStore = KeptStore(driver.also { ensureSchema(it, KeptSchema) })
 
 fun openUser(driver: SqlDriver): UserDatabase = UserDatabase(driver).also { ensureSchema(driver, UserSchema) }
 

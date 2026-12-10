@@ -89,7 +89,7 @@ int _deepHash(Object? value) {
 }
 
 /// Syncing choices has no switch and runs on any network.
-enum DataKindMessage { opened, check, details, previews, backup }
+enum DataKindMessage { opened, check, previews, backup }
 
 enum NowActionMessage { check, readDetails, downloadPreviews, sync }
 

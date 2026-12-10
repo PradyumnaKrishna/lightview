@@ -229,7 +229,7 @@ class GroundTruthTest {
             println(
                 "Header reads: ${budget.usedToday() / 1024} KiB for $files files ($perFile bytes each); files total ${totalBytes / 1024} KiB",
             )
-            // Whole PNG/GIF/WebP files and one 2.8 MB XMP-laden JPEG dominate; still far below full downloads.
+            // Whole WebP files dominate; still far below full downloads.
             kotlin.test.assertTrue(
                 budget.usedToday() < totalBytes / 10,
                 "header reads should be a small fraction of file sizes",

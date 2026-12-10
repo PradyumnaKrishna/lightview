@@ -179,7 +179,6 @@ private fun DataKindMessage.toEngine() =
     when (this) {
         DataKindMessage.OPENED -> DataKind.Opened
         DataKindMessage.CHECK -> DataKind.Check
-        DataKindMessage.DETAILS -> DataKind.Details
         DataKindMessage.PREVIEWS -> DataKind.Previews
         DataKindMessage.BACKUP -> DataKind.Backup
     }
@@ -188,7 +187,6 @@ private fun DataKind.toMessage() =
     when (this) {
         DataKind.Opened -> DataKindMessage.OPENED
         DataKind.Check -> DataKindMessage.CHECK
-        DataKind.Details -> DataKindMessage.DETAILS
         DataKind.Previews -> DataKindMessage.PREVIEWS
         DataKind.Backup -> DataKindMessage.BACKUP
     }

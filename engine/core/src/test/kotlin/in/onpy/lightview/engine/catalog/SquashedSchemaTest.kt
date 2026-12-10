@@ -43,7 +43,7 @@ class SquashedSchemaTest {
     fun `an older catalog, user or derived file is replaced at open while kept data stays`() {
         val fingerprint = Fingerprint.of(3, byteArrayOf(1, 2, 3))
         jdbc("kept.db").let { driver ->
-            openKept(driver).putRead("k1", fingerprint, mapOf(0L to byteArrayOf(1, 2, 3)), 1, ByteArray(0), null)
+            openKept(driver).putRead("k1", fingerprint, 3, 1, ByteArray(0), null)
             driver.close()
         }
         // The newest catalog a build before the squash wrote.

@@ -14,7 +14,6 @@ import java.nio.ByteBuffer
  */
 class BlockFile(
     override val size: Long,
-    private val kept: Map<Long, ByteArray> = emptyMap(),
     private val holdBytes: Int? = null,
     private val passLargeReads: Boolean = false,
     private val open: () -> SourceFile,
@@ -35,18 +34,8 @@ class BlockFile(
     override fun read(position: Long, dst: ByteBuffer): Int {
         if (position >= size) return -1
         val index = position / BLOCK
-        val held = kept[index] ?: fetched[index]
-        if (held == null && passLargeReads && dst.remaining() >= BLOCK) {
-            // Straight through, stopping where a kept block can serve the rest locally.
-            val nextKept =
-                kept.keys
-                    .filter { it > index }
-                    .minOrNull()
-                    ?.times(BLOCK) ?: size
-            if (nextKept - position >= dst.remaining()) return opened().read(position, dst)
-            val upToKept = dst.slice().limit((nextKept - position).toInt())
-            return opened().read(position, upToKept).also { if (it > 0) dst.position(dst.position() + it) }
-        }
+        val held = fetched[index]
+        if (held == null && passLargeReads && dst.remaining() >= BLOCK) return opened().read(position, dst)
         val block = held ?: fetch(index, last = (position + dst.remaining() - 1) / BLOCK)
         val offset = (position - index * BLOCK).toInt()
         val n = minOf(dst.remaining(), block.size - offset)
@@ -56,12 +45,12 @@ class BlockFile(
     }
 
     @Synchronized
-    fun block(index: Long): ByteArray = kept[index] ?: fetched[index] ?: fetch(index, last = index)
+    fun block(index: Long): ByteArray = fetched[index] ?: fetch(index, last = index)
 
     private fun fetch(first: Long, last: Long): ByteArray {
         val end = minOf(last, first + MAX_RUN - 1, (size - 1) / BLOCK)
         var count = 1L
-        while (first + count <= end && (first + count) !in kept && (first + count) !in fetched) count++
+        while (first + count <= end && (first + count) !in fetched) count++
         val start = first * BLOCK
         val length = (minOf(size, (first + count) * BLOCK) - start).toInt()
         val run = opened().readUpTo(start, length)

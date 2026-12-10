@@ -140,8 +140,8 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         return StorageMessage(
             previews = use.previewBytes,
             thumbnails = use.thumbnailBytes,
-            details = use.detailBytes,
-            catalog = use.catalogBytes,
+            // Kept data counts with the library, which is rebuilt from it.
+            catalog = use.catalogBytes + use.keptBytes,
             originalCache = use.originalCacheBytes,
             models = use.modelBytes,
             analysis = use.analysisBytes,

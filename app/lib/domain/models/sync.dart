@@ -153,4 +153,4 @@ final class DeleteDriveDataFailed extends DeleteDriveData {
 
 /// In bytes; all but [total] are 0 before this device has joined. [free] is null when Drive
 /// gives no limit or won't say.
-typedef DriveSpace = ({int total, int choices, int details, int previews, int copies, int? free});
+typedef DriveSpace = ({int total, int choices, int previews, int copies, int? free});

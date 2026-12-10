@@ -266,10 +266,9 @@ class FakeEngine
   Future<StorageUse> storage() async => {
     StoragePart.previews: 1800000000,
     StoragePart.thumbnails: 200000000,
-    StoragePart.details: 1100000000,
     StoragePart.models: Feature.values.fold(0, (sum, f) => sum + smartFeatures.bytesOnPhone(f)),
     StoragePart.analysis: Feature.values.any((f) => smartFeatures.bytesOnPhone(f) > 0) ? _analysisBytes : 0,
-    StoragePart.catalog: 42000000,
+    StoragePart.catalog: 60000000,
     StoragePart.originalCache: _originalCache,
     StoragePart.other: 3000000,
   };
@@ -1029,14 +1028,7 @@ class FakeEngine
 
   bool driveReachable = true;
 
-  DriveSpace driveSpaceGives = (
-    total: 412 << 20,
-    choices: 2 << 20,
-    details: 310 << 20,
-    previews: 0,
-    copies: 100 << 20,
-    free: 9 << 30,
-  );
+  DriveSpace driveSpaceGives = (total: 105 << 20, choices: 2 << 20, previews: 0, copies: 100 << 20, free: 9 << 30);
 
   @override
   Future<DriveSpace?> driveSpace() async => driveReachable ? driveSpaceGives : null;

@@ -17,18 +17,18 @@ class PhoneStorage(private val root: File, private val originals: OriginalCache)
                         file.name == name || file.name.startsWith("$name-")
                     }.orEmpty()
                     .sumOf { it.length() }
-            val details = database("kept.db")
+            val kept = database("kept.db")
             val catalog = database("catalog.db")
             val models = sizeOf(File(root, MODELS))
             val analysis = database("derived.db")
             StorageUse(
                 previewBytes = previews,
                 thumbnailBytes = thumbnails,
-                detailBytes = details,
+                keptBytes = kept,
                 catalogBytes = catalog,
                 modelBytes = models,
                 analysisBytes = analysis,
-                otherBytes = sizeOf(root) - previews - thumbnails - details - catalog - models - analysis,
+                otherBytes = sizeOf(root) - previews - thumbnails - kept - catalog - models - analysis,
                 originalCacheBytes = originals.cachedBytes(),
             )
         }
@@ -45,7 +45,7 @@ class PhoneStorage(private val root: File, private val originals: OriginalCache)
 data class StorageUse(
     val previewBytes: Long,
     val thumbnailBytes: Long,
-    val detailBytes: Long,
+    val keptBytes: Long,
     val catalogBytes: Long,
     val modelBytes: Long,
     val analysisBytes: Long,

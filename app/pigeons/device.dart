@@ -20,7 +20,6 @@ class StorageMessage {
   StorageMessage({
     required this.previews,
     required this.thumbnails,
-    required this.details,
     required this.catalog,
     required this.originalCache,
     required this.models,
@@ -29,7 +28,6 @@ class StorageMessage {
   });
   int previews;
   int thumbnails;
-  int details;
   int catalog;
   int originalCache;
   int models;

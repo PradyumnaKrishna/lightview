@@ -1,0 +1,8 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Raw header blocks are no longer kept: the tag dumps hold what the catalog is rebuilt from, and
+-- a reader change reads the headers it needs again. Dropping a gigabyte of them here would hold up
+-- start, so the local stage empties the table instead (KeptStore.compact).
+CREATE TABLE embedded_preview (
+    content_key TEXT NOT NULL PRIMARY KEY,
+    data BLOB NOT NULL
+);

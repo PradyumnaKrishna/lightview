@@ -13,7 +13,7 @@ import java.util.UUID
 enum class BackupLevel(val wire: String) {
     Data("data"),
 
-    /** Carries thumbnails only when they can't be rebuilt from the kept header blocks. */
+    /** Carries tiles, which nothing in it could rebuild. */
     Details("details"),
 
     Complete("complete"),

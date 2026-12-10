@@ -8,14 +8,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
+ * Files written before tag dumps stood alone also name header blocks, which are ignored.
+ *
  * @property file where the writer last listed the content: a hint for matching, never its identity.
- * @property blocks indexes of the header blocks in `header.bin`, in order.
  */
 data class ContentRecord(
     val fingerprint: Fingerprint,
     val size: Long,
     val file: File? = null,
-    val blocks: List<Long> = emptyList(),
     val tags: Tags? = null,
     val thumbnail: Thumbnail? = null,
     val preview: Preview? = null,
@@ -45,7 +45,6 @@ data class ContentRecord(
                             .put("modifiedAt", it.modifiedAt),
                     )
                 }
-                if (blocks.isNotEmpty()) put("header", JSONObject().put("blocks", JSONArray(blocks)))
                 tags?.let {
                     put(
                         "tags",
@@ -88,10 +87,6 @@ data class ContentRecord(
                                 it.getLong("modifiedAt"),
                             )
                         },
-                    blocks =
-                        root.optJSONObject("header")?.optJSONArray("blocks")?.let { all ->
-                            List(all.length()) { all.getLong(it) }
-                        } ?: emptyList(),
                     tags = root.optJSONObject("tags")?.let { Tags(it.getLong("extractor"), it.text("error")) },
                     thumbnail =
                         root

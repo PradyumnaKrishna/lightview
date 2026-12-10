@@ -167,6 +167,18 @@ XMP
   ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=1600x1200 -frames:v 1 "$g/misc/scan.tif"
   tag "-DateTimeOriginal=2024:03:03 15:30:00" -Make=Scanner "$g/misc/scan.tif"
 
+  # Image data in pieces smaller than a crypt block, which a walk through them would read whole:
+  # megabytes of extended XMP (as depth and panorama cameras write), PNG chunks and GIF frames.
+  photo "$g/misc/depth-map.jpg" 1600x1200
+  photo "$g/misc/depth-source.tmp.jpg" 4032x3024
+  tag "-DateTimeOriginal=2024:05:05 10:00:00" -XMP-GDepth:Mime=image/jpeg \
+    "-XMP-GDepth:DepthImage<=$g/misc/depth-source.tmp.jpg" -XMP-GImage:ImageMimeType=image/jpeg \
+    "-XMP-GImage:ImageData<=$g/misc/depth-source.tmp.jpg" "$g/misc/depth-map.jpg"
+  rm "$g/misc/depth-source.tmp.jpg"
+  ffmpeg -loglevel error -y -f lavfi -i "nullsrc=size=1024x1024,geq=lum=random(1)*255:cb=128:cr=128" \
+    -frames:v 1 -pix_fmt gray "$g/misc/noise.png"
+  ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x240:rate=10 -t 15 "$g/misc/long-animation.gif"
+
   # Unreadable: a truncated JPEG
   photo "$g/misc/truncated.jpg"
   head -c 20000 "$g/misc/truncated.jpg" > "$g/misc/truncated.tmp" && mv "$g/misc/truncated.tmp" "$g/misc/truncated.jpg"

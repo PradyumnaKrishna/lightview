@@ -28,8 +28,8 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 
 /**
- * Prefers a kept tag dump, then kept header blocks, and reads the original only when neither
- * will do. Kept data is written before catalog data, so a crash between them costs no re-download.
+ * Prefers a kept tag dump, and reads the original's headers only without a current one. Kept data
+ * is written before catalog data, so a crash between them costs no re-download.
  * A file whose reads always stall fails as its own, so it is finally set aside instead of
  * holding up every pass.
  *
@@ -127,34 +127,22 @@ class MetadataProcessor(
         val readFromSource: Boolean,
     )
 
-    private class TagRead(val tags: RawTags, val error: String?, val firstBlock: ByteArray)
+    private class TagRead(val tags: RawTags, val error: String?, val firstBlock: ByteArray, val embedded: ByteArray?)
 
     private fun planOf(item: Pending): Stage.Plan<Result> {
         // Kept stores are keyed by the file, never by the asset, so a rebuilt catalog
         // finds them again; the `asset_content` view owns the key rule.
         val contentKey = item.content_key
-        val dump = kept.dump(contentKey)
-        // A current dump is reused only with its first block kept, for the fingerprint.
-        val keptFirst =
-            if (dump?.extractor_version ==
-                derivations.extractor
-            ) {
-                kept.firstBlock(contentKey, item.size)
-            } else {
-                null
-            }
-        if (dump != null && keptFirst != null) {
-            val fingerprint = Fingerprint.of(item.size, keptFirst)
+        val dump = kept.dump(contentKey)?.takeIf(derivations::reuses)
+        val fingerprint = dump?.let { kept.fingerprint(contentKey) }
+        if (dump != null && fingerprint != null) {
             return Stage.Plan.Ready(
                 derived(item, contentKey, RawTags.decode(dump.tags), dump.error, fingerprint, readFromSource = false),
             )
         }
-        val cached = kept.blocks(contentKey)
-        // Even with kept blocks, a newer extractor may need more of the file. Most
-        // headers sit in the first block; a read that needs more grows the reservation.
-        val unkept = item.size - cached.values.sumOf { it.size.toLong() }
-        return Stage.Plan.Read(minOf(unkept, BlockFile.BLOCK.toLong())) { source, _ ->
-            val file = BlockFile(item.size, cached) { source.open(item.locator) }
+        // Most headers sit in the first block; a read that needs more grows the reservation.
+        return Stage.Plan.Read(minOf(item.size, BlockFile.BLOCK.toLong())) { source, _ ->
+            val file = BlockFile(item.size) { source.open(item.locator) }
             val read = readTags(file, item.size)
             Stage.Fetched.Got { keep(item, file, read) }
         }
@@ -163,13 +151,12 @@ class MetadataProcessor(
     /** Touches no database, so reads can run side by side. Nothing is kept on a source failure. */
     private fun readTags(file: BlockFile, size: Long): TagRead =
         file.use {
-            val (tags, error) =
-                when (val read = TagReader.read(it, maxReadBytes)) {
-                    is TagReadResult.Read -> read.tags to null
-                    is TagReadResult.Unreadable -> RawTags(emptyMap()) to read.reason
-                    is TagReadResult.SourceFailed -> throw read.failure
-                }
-            TagRead(tags, error, if (size == 0L) ByteArray(0) else it.block(0))
+            val first = if (size == 0L) ByteArray(0) else it.block(0)
+            when (val read = TagReader.read(it, maxReadBytes)) {
+                is TagReadResult.Read -> TagRead(read.tags, null, first, read.embedded)
+                is TagReadResult.Unreadable -> TagRead(RawTags(emptyMap()), read.reason, first, null)
+                is TagReadResult.SourceFailed -> throw read.failure
+            }
         }
 
     /** On the runner's coroutine. */
@@ -179,10 +166,11 @@ class MetadataProcessor(
             kept.putRead(
                 item.content_key,
                 fingerprint,
-                file.fetched,
+                file.fetched.values.sumOf { it.size.toLong() },
                 derivations.extractor,
                 read.tags.encode(),
                 read.error,
+                read.embedded,
             )
         return derived(item, id, read.tags, read.error, fingerprint, readFromSource = file.fetched.isNotEmpty())
     }

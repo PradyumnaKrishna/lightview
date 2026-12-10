@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'settings.dart';
 
-enum StoragePart { previews, thumbnails, details, models, analysis, catalog, originalCache, other }
+enum StoragePart { previews, thumbnails, models, analysis, catalog, originalCache, other }
 
 typedef StorageUse = Map<StoragePart, int>;
 

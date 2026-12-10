@@ -8,7 +8,7 @@ Archive is a bin for cloud items. An archived item leaves the timeline, folders,
 
 ## After 30 days
 
-30 days after an item was archived, its preview leaves the phone, with the header blocks read past the first. The grid tile stays, so the page still shows it, and so do the mark, what analysis found and what the catalog is rebuilt from, so a rebuild needs no download. The time counts from the mark, so archiving again on another device starts it again. Items archived before this rule came in count from the upgrade, so nothing left at once.
+30 days after an item was archived, its preview leaves the phone. The grid tile stays, so the page still shows it, and so do the mark, what analysis found and what the catalog is rebuilt from, so a rebuild needs no download. The time counts from the mark, so archiving again on another device starts it again. Items archived before this rule came in count from the upgrade, so nothing left at once.
 
 Unarchiving a cleaned-up item downloads its preview again in the background, within the daily limit and whatever the preview setting, as it was there before. Opening a cleaned-up item in the viewer while it stays archived downloads its preview as for any item without one, and the next clean-up removes it again.
 

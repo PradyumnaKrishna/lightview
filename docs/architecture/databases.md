@@ -9,7 +9,7 @@ All of it is in no-backup storage, so Android's own backup never copies it.
 | Store | Schema | Holds | If lost |
 |---|---|---|---|
 | `catalog.db` | `CatalogSchema` | listings, metadata, preview and work state, a mirror of the user's choices for queries | rebuilt from one listing plus kept data, with no content downloads |
-| `kept.db` | `KeptSchema` | what cost bandwidth: header blocks, tag dumps, master records | downloaded again within the daily limit, unless a backup or sync has it |
+| `kept.db` | `KeptSchema` | what cost bandwidth: tag dumps, the fingerprints of contents, master records, and embedded thumbnails of items with no preview yet | downloaded again within the daily limit, unless a backup or sync has it |
 | `user.db` | `UserSchema` | the user's choices (marks, people, folders), sync state | gone, unless a backup or sync has it |
 | `derived.db` | `DerivedSchema` | what analysis found: faces, vectors, groups | re-analysed from kept masters; no downloads, but hours of work |
 

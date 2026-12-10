@@ -175,14 +175,12 @@ class DriveSpaceMessage {
   DriveSpaceMessage({
     required this.total,
     required this.choices,
-    required this.details,
     required this.previews,
     required this.copies,
     this.free,
   });
   int total;
   int choices;
-  int details;
   int previews;
   int copies;
   int? free;

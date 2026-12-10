@@ -106,7 +106,8 @@ refused. A device finding its own entry ahead of its count starts a new stream.
 At sync level `details` or `complete` (`EngineSettings.syncBackup`, default `data`), a device uploads items.
 
 - **Item**: one content's data of one kind, a small ZIP in the backup's `content/<fingerprint>/` layout. Kind `details`
-  holds the record, header blocks, tag dump, and the thumbnail when made from a preview; kind `preview` holds a record
+  holds the record, tag dump and thumbnail (items uploaded by older versions also hold header blocks, which readers
+  ignore); kind `preview` holds a record
   and `preview.webp`. Its ID is the first 32 hex of HMAC-SHA256(item key, fingerprint ‖ 0x00 ‖ kind ‖ 0x00 ‖ item
   version, 1 for both kinds). Items never change.
 - **Pack** `pack/<stream>/<n>`: items of one kind and capture month, up to about 32 MiB, concatenated and padded with

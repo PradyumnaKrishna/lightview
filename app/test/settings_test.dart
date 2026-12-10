@@ -394,7 +394,7 @@ void main() {
 
     await tap(tester, row);
     expect(
-      find.descendant(of: find.byType(AlertDialog), matching: find.text(formatBytes(l10n, space.details))),
+      find.descendant(of: find.byType(AlertDialog), matching: find.text(formatBytes(l10n, space.copies))),
       findsOneWidget,
     );
   });

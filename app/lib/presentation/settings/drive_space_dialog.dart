@@ -15,7 +15,6 @@ Future<void> showDriveSpace(BuildContext context, DriveSpace? s, {VoidCallback? 
   final parts = [
     if (s != null) ...[
       (l10n.backupSpaceCollections, s.choices),
-      (l10n.backupSpaceDetails, s.details),
       (l10n.backupSpacePreviews, s.previews),
       (l10n.backupSpaceRestorePoints, s.copies),
     ],

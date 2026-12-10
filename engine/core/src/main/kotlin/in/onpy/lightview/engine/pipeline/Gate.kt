@@ -15,12 +15,12 @@ enum class StageId(val needs: Needs) {
     Walk(Needs(setOf(DataKind.Check))),
 
     /** Split from previews so each follows its own mobile-data switch. */
-    FetchDetails(Needs(setOf(DataKind.Details), budgeted = true)),
+    FetchDetails(Needs(setOf(DataKind.Check), budgeted = true)),
 
     /** After [FetchDetails]: a preview merges only into kept content. */
     FetchPreviews(Needs(setOf(DataKind.Previews), budgeted = true)),
 
-    Details(Needs(setOf(DataKind.Details), budgeted = true)),
+    Details(Needs(setOf(DataKind.Check), budgeted = true)),
 
     Local(Needs(network = false)),
 
@@ -57,9 +57,8 @@ data class Needs(
 enum class DataKind {
     Opened,
 
+    /** Listing folders and reading the headers of the files found. */
     Check,
-
-    Details,
 
     Previews,
 

@@ -10,7 +10,7 @@ Neither backups nor sync carry the catalog, which a walk rebuilds, or any creden
 
 ## Backup files
 
-`LibraryBackup` writes a ZIP at one of three `BackupLevel`s: `data` (choices and folders), `details` (plus each content's kept header blocks and tag dump) or `complete` (plus each master preview). The higher levels let a new phone skip downloading originals. Android's `Backups` saves the file to the phone's Downloads folder.
+`LibraryBackup` writes a ZIP at one of three `BackupLevel`s: `data` (choices and folders), `details` (plus each content's tag dump and thumbnail) or `complete` (plus each master preview). The higher levels let a new phone skip downloading originals. Android's `Backups` saves the file to the phone's Downloads folder.
 
 A backup is encrypted by default with `BackupCipher`, a streaming AES-256-GCM format, so a backup of gigabytes needs one segment of memory, and a truncated or altered file reads as damaged rather than as a shorter backup. The passphrase is drawn by the app, never chosen by the user, so its strength is known. `BackupKeys` keeps two things apart: the derived key, readable in the background so scheduled work needs no prompt, and the passphrase itself, readable only shortly after the user unlocks the phone.
 

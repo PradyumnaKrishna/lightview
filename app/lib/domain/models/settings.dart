@@ -15,7 +15,7 @@ enum DailyLimit {
 
 /// Hotspots and metered Wi-Fi count as mobile data. Syncing collections has no switch: it is a
 /// few KB and runs on any network.
-enum DataKind { opened, check, details, previews, backup }
+enum DataKind { opened, check, previews, backup }
 
 enum NowAction { check, readDetails, downloadPreviews, sync }
 

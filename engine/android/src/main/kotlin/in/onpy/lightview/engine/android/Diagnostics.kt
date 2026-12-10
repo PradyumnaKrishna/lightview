@@ -65,7 +65,7 @@ internal suspend fun diagnosticsReport(
                     "Previews (kept): ${bytes(storage.previewBytes)}",
                     "Originals (cache): ${bytes(storage.originalCacheBytes)}",
                     "Thumbnails: ${bytes(storage.thumbnailBytes)}",
-                    "Photo details (kept): ${bytes(storage.detailBytes)}",
+                    "Kept data: ${bytes(storage.keptBytes)}",
                     "Catalog: ${bytes(storage.catalogBytes)}",
                     "Models: ${bytes(storage.modelBytes)}",
                     "Analysis: ${bytes(storage.analysisBytes)}",

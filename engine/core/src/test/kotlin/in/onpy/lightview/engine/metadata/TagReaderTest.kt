@@ -3,7 +3,10 @@ package `in`.onpy.lightview.engine.metadata
 
 import `in`.onpy.lightview.engine.io.BlockFile
 import `in`.onpy.lightview.engine.preview.InMemoryFile
+import `in`.onpy.lightview.engine.source.LocalFolderSource
 import `in`.onpy.lightview.engine.source.SourceFile
+import org.junit.jupiter.api.Assumptions.assumeTrue
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Instant
@@ -73,6 +76,20 @@ class TagReaderTest {
         TagReader.read(BlockFile(file.size) { file })
 
         assertTrue(fetched <= BlockFile.BLOCK, "fetched $fetched bytes")
+    }
+
+    @Test
+    fun `image data in pieces smaller than a block is not walked through`() {
+        val folder = File(System.getProperty("lightview.fixtures") ?: ".cache/fixtures", "generated/misc")
+        assumeTrue(folder.resolve("noise.png").isFile, "fixtures not built; run tools/fixtures/build.sh")
+        for (name in listOf("depth-map.jpg", "noise.png", "long-animation.gif")) {
+            val file = LocalFolderSource(folder.toPath()).open(name)
+            val blocks = BlockFile(file.size) { file }
+
+            assertIs<TagReadResult.Read>(TagReader.read(blocks))
+
+            assertTrue(blocks.fetched.size <= 2, "$name fetched ${blocks.fetched.size} blocks")
+        }
     }
 
     @Test

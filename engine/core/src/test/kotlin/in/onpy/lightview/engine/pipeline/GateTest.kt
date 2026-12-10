@@ -76,10 +76,10 @@ class GateTest {
     @Test
     fun `fetching from Drive follows each kind's own mobile-data switch`() {
         val hotspot = ready.copy(metered = true)
-        val details = rules.copy(onMobile = setOf(DataKind.Details))
+        val check = rules.copy(onMobile = setOf(DataKind.Check))
 
-        assertNull(Gate.waitFor(StageId.FetchDetails.needs, hotspot, details))
-        assertEquals(Wait.Wifi, Gate.waitFor(StageId.FetchPreviews.needs, hotspot, details))
+        assertNull(Gate.waitFor(StageId.FetchDetails.needs, hotspot, check))
+        assertEquals(Wait.Wifi, Gate.waitFor(StageId.FetchPreviews.needs, hotspot, check))
     }
 
     @Test

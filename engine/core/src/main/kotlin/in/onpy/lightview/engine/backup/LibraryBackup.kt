@@ -42,14 +42,12 @@ class LibraryBackup(
     fun sizes(): Map<BackupLevel, Long> {
         val choices = user.log().size.toLong() * OP_BYTES
         val totals = kept.backupBytes()
-        val thumbnails =
-            masterThumbnails().entries.sumOf { (key, version) ->
-                previews.thumbnail(key, TIER, version).length()
-            }
+
+        fun bytes(tiles: Map<String, Tile>) = tiles.entries.sumOf { (key, tile) -> tile.file(key).length() }
         return mapOf(
             BackupLevel.Data to choices,
-            BackupLevel.Details to choices + totals.details + thumbnails,
-            BackupLevel.Complete to choices + totals.details + totals.previews,
+            BackupLevel.Details to choices + totals.details + bytes(tiles(BackupLevel.Details)),
+            BackupLevel.Complete to choices + totals.details + totals.previews + bytes(tiles(BackupLevel.Complete)),
         )
     }
 
@@ -112,16 +110,30 @@ class LibraryBackup(
                     { it.content_key },
                     { it.stage },
                 ),
-            // Rebuilt from the preview when the backup has one, so carried only without it.
-            thumbnails = if (level == BackupLevel.Details) masterThumbnails() else emptyMap(),
+            thumbnails = tiles(level),
         )
 
     internal class Plan(
         val level: BackupLevel,
         val files: Map<String, ContentRecord.File>,
         val ignored: Map<String, List<String>>,
-        val thumbnails: Map<String, Long>,
+        val thumbnails: Map<String, Tile>,
     )
+
+    internal inner class Tile(val tier: String, val version: Long) {
+        fun file(key: String): File = previews.thumbnail(key, tier, version)
+    }
+
+    /** Rebuilt from the preview when the backup has one, so carried only without it. */
+    private fun tiles(level: BackupLevel): Map<String, Tile> {
+        if (level == BackupLevel.Data) return emptyMap()
+        val made = if (level == BackupLevel.Complete) kept.madeMasterIds() else emptySet()
+        return catalog.backupQueries
+            .tiles()
+            .executeAsList()
+            .filter { it.content_key !in made }
+            .associate { it.content_key to Tile(it.thumb_tier!!, it.thumb_version!!) }
+    }
 
     private fun writeContent(
         zip: ZipOutputStream,
@@ -130,7 +142,6 @@ class LibraryBackup(
         data: KeptStore.Kept,
         plan: Plan,
     ): Boolean {
-        val blocks = data.blocks
         val dump = data.dump
         val master = data.master
         val previewFile =
@@ -139,21 +150,15 @@ class LibraryBackup(
                     previews.master(id),
                 )
             }
-        val thumbnail =
-            plan.thumbnails[id]?.let { version ->
-                readOrNull(previews.thumbnail(id, TIER, version))?.let {
-                    version to
-                        it
-                }
-            }
+        val tile = plan.thumbnails[id]?.takeIf { previewFile == null }
+        val thumbnail = tile?.let { readOrNull(it.file(id)) }
         val record =
             ContentRecord(
                 fingerprint = fingerprint,
                 size = sizeOf(id),
                 file = plan.files[id],
-                blocks = blocks.keys.toList(),
                 tags = dump?.let { ContentRecord.Tags(it.extractor_version, it.error) },
-                thumbnail = thumbnail?.let { ContentRecord.Thumbnail(TIER, it.first) },
+                thumbnail = thumbnail?.let { ContentRecord.Thumbnail(tile.tier, tile.version) },
                 // A failure is carried at every level, so a restore does not download the original only to fail again.
                 preview =
                     master?.takeIf { it.failure != null || previewFile != null }?.let {
@@ -163,13 +168,8 @@ class LibraryBackup(
             )
         val dir = "$CONTENT${fingerprint.hex}/"
         zip.deflated("$dir$RECORD", record.encode().toByteArray())
-        if (blocks.isNotEmpty()) {
-            zip.putNextEntry(ZipEntry("$dir$HEADER"))
-            blocks.values.forEach(zip::write)
-            zip.closeEntry()
-        }
         dump?.let { zip.stored("$dir$TAGS", it.tags) }
-        thumbnail?.let { zip.stored("$dir$THUMBNAIL", it.second) }
+        thumbnail?.let { zip.stored("$dir$THUMBNAIL", it) }
         previewFile?.let { zip.stored("$dir$PREVIEW", it) }
         return previewFile != null
     }
@@ -272,10 +272,6 @@ class LibraryBackup(
                 }
                 val content = current?.takeIf { it.record.fingerprint.hex == hex } ?: continue
                 when (part) {
-                    HEADER -> {
-                        content.header = zip.readBytes().also { batchBytes += it.size }
-                    }
-
                     TAGS -> {
                         content.tags = zip.readBytes().also { batchBytes += it.size }
                     }
@@ -310,9 +306,8 @@ class LibraryBackup(
     fun items(): Items = Items()
 
     inner class Items internal constructor() {
-        // Thumbnails made from a preview always go with the details: a device that takes no
-        // previews could not make them.
-        private val plan = plan(BackupLevel.Details).let { Plan(it.level, it.files, it.ignored, masterThumbnails()) }
+        // Tiles always go with the details: a device that takes no previews could not make them.
+        private val plan = plan(BackupLevel.Details)
 
         val sources: List<ItemSource> =
             run {
@@ -392,7 +387,6 @@ class LibraryBackup(
     }
 
     private class Content(val record: ContentRecord) {
-        var header: ByteArray? = null
         var tags: ByteArray? = null
         var thumbnail: ByteArray? = null
         var preview: ByteArray? = null
@@ -403,10 +397,10 @@ class LibraryBackup(
         if (batch.isEmpty()) return 0
         val now = clock.millis()
         val keptAs = batch.associateWith { kept.idFor(it.record.fingerprint) }
-        // A preview item alone (no header, no tags) only adds to content kept already.
+        // A preview item alone (no tags) only adds to content kept already.
         val keyed =
             batch
-                .filter { keptAs[it] == null && (it.record.blocks.isNotEmpty() || it.record.tags != null) }
+                .filter { keptAs[it] == null && it.record.tags != null }
                 .map { keyFor(it.record) to it }
         for ((key, content) in keyed) {
             content.preview?.let { previews.write(previews.master(key), it) }
@@ -442,19 +436,9 @@ class LibraryBackup(
 
     private fun restoredData(key: String, content: Content): KeptStore.Restored {
         val record = content.record
-        val header = content.header ?: ByteArray(0)
-        // Each block is BLOCK bytes, but the file's last; the record lists them in order.
-        val blocks =
-            record.blocks
-                .withIndex()
-                .associate { (i, index) ->
-                    val start = i * KeptStore.BLOCK
-                    index to header.copyOfRange(minOf(start, header.size), minOf(start + KeptStore.BLOCK, header.size))
-                }.filterValues { it.isNotEmpty() }
         return KeptStore.Restored(
             key = key,
             fingerprint = record.fingerprint,
-            blocks = blocks,
             dump = record.tags?.let { tags -> content.tags?.let { KeptStore.Dump(tags.extractor, it, tags.error) } },
             master = masterOf(key, content),
         )
@@ -530,22 +514,14 @@ class LibraryBackup(
             )
         }
 
-    private fun masterThumbnails(): Map<String, Long> =
-        catalog.backupQueries
-            .masterThumbnails()
-            .executeAsList()
-            .associate { it.content_key to it.thumb_version!! }
-
     private companion object {
         const val MANIFEST = "manifest.json"
         const val CHOICES = "choices.json"
         const val CONTENT = "content/"
         const val RECORD = "record.json"
-        const val HEADER = "header.bin"
         const val TAGS = "tags.gz"
         const val THUMBNAIL = "thumbnail.webp"
         const val PREVIEW = "preview.webp"
-        const val TIER = PreviewProcessor.TIER_MASTER
         const val CRYPT_KIND = "drive-crypt"
         const val BUFFER = 64 * 1024
         const val BATCH = 200

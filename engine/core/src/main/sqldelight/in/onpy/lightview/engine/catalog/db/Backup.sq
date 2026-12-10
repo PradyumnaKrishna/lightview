@@ -16,8 +16,8 @@ ignoredProblems:
 SELECT stage, content_key FROM problem_ignored;
 
 -- Thumbnails rendered from a master: without the master, nothing on the phone rebuilds them.
-masterThumbnails:
-SELECT content_key, thumb_version FROM preview_state WHERE thumb_tier = 'master' AND thumb_version IS NOT NULL;
+tiles:
+SELECT content_key, thumb_tier, thumb_version FROM preview_state WHERE thumb_tier IS NOT NULL AND thumb_version IS NOT NULL;
 
 restoreThumbnail:
 INSERT INTO preview_state(content_key, thumb_version, thumb_tier) VALUES (?, ?, ?)

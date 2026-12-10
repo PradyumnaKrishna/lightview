@@ -117,7 +117,6 @@ class StorageMessage {
   StorageMessage({
     required this.previews,
     required this.thumbnails,
-    required this.details,
     required this.catalog,
     required this.originalCache,
     required this.models,
@@ -128,8 +127,6 @@ class StorageMessage {
   int previews;
 
   int thumbnails;
-
-  int details;
 
   int catalog;
 
@@ -142,7 +139,7 @@ class StorageMessage {
   int other;
 
   List<Object?> _toList() {
-    return <Object?>[previews, thumbnails, details, catalog, originalCache, models, analysis, other];
+    return <Object?>[previews, thumbnails, catalog, originalCache, models, analysis, other];
   }
 
   Object encode() {
@@ -154,12 +151,11 @@ class StorageMessage {
     return StorageMessage(
       previews: result[0]! as int,
       thumbnails: result[1]! as int,
-      details: result[2]! as int,
-      catalog: result[3]! as int,
-      originalCache: result[4]! as int,
-      models: result[5]! as int,
-      analysis: result[6]! as int,
-      other: result[7]! as int,
+      catalog: result[2]! as int,
+      originalCache: result[3]! as int,
+      models: result[4]! as int,
+      analysis: result[5]! as int,
+      other: result[6]! as int,
     );
   }
 
@@ -174,7 +170,6 @@ class StorageMessage {
     }
     return _deepEquals(previews, other.previews) &&
         _deepEquals(thumbnails, other.thumbnails) &&
-        _deepEquals(details, other.details) &&
         _deepEquals(catalog, other.catalog) &&
         _deepEquals(originalCache, other.originalCache) &&
         _deepEquals(models, other.models) &&
@@ -188,7 +183,7 @@ class StorageMessage {
 
   @override
   String toString() {
-    return 'StorageMessage(previews: $previews, thumbnails: $thumbnails, details: $details, catalog: $catalog, originalCache: $originalCache, models: $models, analysis: $analysis, other: $other)';
+    return 'StorageMessage(previews: $previews, thumbnails: $thumbnails, catalog: $catalog, originalCache: $originalCache, models: $models, analysis: $analysis, other: $other)';
   }
 }
 

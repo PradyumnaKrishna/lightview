@@ -900,7 +900,6 @@
   "settingsDataMobileSubtitle": "Off means Wi-Fi only",
   "settingsDataOpened": "Photos you open",
   "settingsDataCheck": "Finding new photos",
-  "settingsDataDetails": "Photo details",
   "settingsDataPreviews": "Previews",
   "settingsDataBackup": "Backup",
   "settingsDataChargingTitle": "Only while charging",
@@ -967,7 +966,7 @@
   "@settingsStorageUsedBy": {
     "description": "Under the total size in the storage ring."
   },
-  "settingsStoragePart": "{part, select, previews{Previews} thumbnails{Thumbnails} details{Photo details} catalog{Catalog} originalCache{Original cache} models{Models} analysis{Analysis} other{Other}}",
+  "settingsStoragePart": "{part, select, previews{Previews} thumbnails{Thumbnails} catalog{Catalog} originalCache{Original cache} models{Models} analysis{Analysis} other{Other}}",
   "@settingsStoragePart": {
     "description": "A part of what Light View keeps on the phone.",
     "placeholders": {
@@ -1206,7 +1205,6 @@
     }
   },
   "backupSpaceCollections": "Collections",
-  "backupSpaceDetails": "Photo details",
   "backupSpacePreviews": "Previews",
   "backupSpaceRestorePoints": "Restore points",
   "backupSpaceCantTell": "Can't tell what Light View takes in Drive now.",
@@ -2414,7 +2412,7 @@
   "askMobileDataTitle": "Use mobile data?",
   "askMobileDataAction": "Use mobile data",
   "askMobileDataCancel": "Wi-Fi only",
-  "askMobileDataKind": "{kind, select, opened{opening photos} check{finding new photos} details{photo details} previews{previews} other{backing up details and previews}}",
+  "askMobileDataKind": "{kind, select, opened{opening photos} check{finding new photos} previews{previews} other{backing up details and previews}}",
   "@askMobileDataKind": {
     "description": "A kind of work kept to Wi-Fi, inside the mobile data question.",
     "placeholders": {

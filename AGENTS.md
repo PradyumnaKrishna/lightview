@@ -15,7 +15,7 @@ Only **bug fixes** and **performance improvements** are accepted for now. Don't 
 1. **The user's media is never modified.** No upload, write, rename, move, delete or mkdir path in any layer. `MediaSource` has no write operations by design, files open in mode `"r"`, and the media token has read-only scope.
    - The one place the app writes is the storage service's hidden app folder (Drive's `appDataFolder`), from `engine/core/.../sync/` only, with a token of its own limited to that folder. Everything written there is sealed with the library's key first. `ReadOnlyArchitectureTest` enforces both.
 2. **No personal data.** Never ask for anyone's photos, account, `rclone.conf` or phone. Use public samples and generated fixtures (`tools/fixtures/build.sh`, `tools/fixtures/crypt.sh`), the emulator and the fake Drive in the core's test fixtures (`FakeDrive`). Reproduce a real-world bug with a new generated fixture.
-3. **Download once, rebuild locally.** Anything that cost bandwidth lives in the kept stores (header blocks, tag dumps, master previews), keyed by the file rather than by catalog IDs. Schema, rule, thumbnail and model changes must re-derive from kept data with no downloads. A change that needs a re-download must be explicit and stay within the daily data limit.
+3. **Download once, rebuild locally.** What cost bandwidth and is needed again lives in the kept stores (tag dumps, master previews, and an embedded thumbnail until the preview is made), keyed by the file rather than by catalog IDs. Schema, rule, thumbnail and model changes must re-derive from kept data with no downloads. A reader change is the one routine exception: it reads the headers of the file types it affects again. Any change that needs a re-download must be explicit and stay within the daily data limit.
 4. **Never infer deletion from one listing.** Only a complete walk can mark files missing. Missing files are hidden, never deleted by inference: they leave the phone, with kept data no present file uses, only when the user deletes them or 30 days after a complete walk found them gone. Archiving is the user's choice too: 30 days after it, an archived item's preview leaves the phone, and unarchiving downloads it again. The user's choices always stay.
 
 ## Code design
@@ -45,11 +45,13 @@ The catalog (`catalog.db`) and what smart features found (`derived.db`) are rebu
 
 Bump these after changing their output; re-derivation then needs no downloads:
 
-- `TagReader.EXTRACTOR_VERSION` when extraction output changes;
 - `MediaRules.RULES_VERSION` when rule output changes;
 - `Analysis.FACES_VERSION` and `Analysis.IMAGE_VERSION` when pre-processing for faces or image vectors changes (a new model pack version re-derives by itself).
 
-`Previews.DECODER_VERSION` is the exception: bump it when the preview codec can decode more. Only originals that failed under an older version are downloaded again, within the daily limit.
+Two download again, within the daily limit:
+
+- `TagReader.EXTRACTOR_VERSION` when extraction output changes, with the file types it affects listed in `TagReader.EXTRACTOR_CHANGES`: only their headers are read again;
+- `Previews.DECODER_VERSION` when the preview codec can decode more: only originals that failed under an older version are downloaded again.
 
 ## Databases
 

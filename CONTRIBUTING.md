@@ -34,7 +34,7 @@ A pull request should:
 
 - **The user's media is never modified.** No code path may upload, rename, move or delete files in the user's library.
 - **No personal data in the repository or in tests.** Use the public samples and generated fixtures (`tools/fixtures/build.sh`, `tools/fixtures/crypt.sh`).
-- **Download once, rebuild on the phone.** Anything that cost bandwidth is kept; schema, rule, thumbnail and model changes must re-derive from kept data with no downloads.
+- **Download once, rebuild on the phone.** What cost bandwidth and is needed again is kept; schema, rule, thumbnail and model changes must re-derive from kept data with no downloads. A reader change reads again only the headers of the file types it affects.
 - **Nothing is deleted on the strength of one listing.** Only a complete walk of a folder can mark files missing.
 
 ## Development setup
@@ -47,7 +47,7 @@ tools/check.sh --changed     # what your last commit can break: after each commi
 tools/check.sh               # every check that needs no device: before handing changes over
 ```
 
-Tests that compare metadata extraction with ExifTool need the fixtures: run `tools/fixtures/build.sh` once. If you change how metadata is extracted or interpreted, bump `TagReader.EXTRACTOR_VERSION` or `MediaRules.RULES_VERSION` so existing catalogs re-derive. Neither causes downloads.
+Tests that compare metadata extraction with ExifTool need the fixtures: run `tools/fixtures/build.sh` once. If you change how metadata is interpreted, bump `MediaRules.RULES_VERSION` so existing catalogs re-derive with no downloads. If you change how it is extracted, bump `TagReader.EXTRACTOR_VERSION` and name the file types affected in `TagReader.EXTRACTOR_CHANGES`: only their headers are read again, within the daily data limit.
 
 ## Conventions
 

@@ -60,7 +60,6 @@ class DataBatteryPage extends ConsumerWidget {
               GroupTitle(l10n.settingsDataMobileTitle, subtitle: l10n.settingsDataMobileSubtitle),
               mobile(l10n.settingsDataOpened, DataKind.opened),
               mobile(l10n.settingsDataCheck, DataKind.check),
-              mobile(l10n.settingsDataDetails, DataKind.details),
               mobile(l10n.settingsDataPreviews, DataKind.previews),
               mobile(l10n.settingsDataBackup, DataKind.backup),
               GroupTitle(l10n.settingsDataChargingTitle),

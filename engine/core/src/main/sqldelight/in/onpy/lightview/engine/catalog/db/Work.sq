@@ -29,8 +29,8 @@ WHERE (ps.asset_id IS NULL OR ps.content_size != ac.size OR ps.content_modified_
   AND ac.content_key NOT IN (SELECT content_key FROM preview_state WHERE master = 'cleaned')
   AND ac.asset_id NOT IN (SELECT a.id FROM asset a JOIN skipped_object s ON s.id = a.source_object_id);
 
--- Later stages wait for this: it keeps the header blocks they reuse and the capture date they
--- are ordered by.
+-- Later stages wait for this: it keeps the embedded thumbnail tiles come from and the capture
+-- date they are ordered by.
 CREATE VIEW metadata_done AS
 SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.name, ac.content_key, ac.orientation, ac.local_date_time
 FROM asset_content ac

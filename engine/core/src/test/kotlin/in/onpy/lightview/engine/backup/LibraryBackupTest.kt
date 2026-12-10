@@ -135,6 +135,51 @@ class LibraryBackupTest {
             )
         }
 
+    /** As backups carried the header blocks kept beside each dump. */
+    private fun withHeaderBlocks(file: ByteArray): ByteArray =
+        ByteArrayOutputStream()
+            .also { out ->
+                ZipOutputStream(out).use { zip ->
+                    ZipInputStream(file.inputStream()).use { input ->
+                        generateSequence { input.nextEntry }.forEach { entry ->
+                            var bytes = input.readBytes()
+                            if (entry.name.endsWith("/record.json")) {
+                                bytes =
+                                    bytes
+                                        .decodeToString()
+                                        .replaceFirst(
+                                            "{",
+                                            """{"header":{"blocks":[0]},""",
+                                        ).toByteArray()
+                                zip.putNextEntry(ZipEntry(entry.name.replace("record.json", "header.bin")))
+                                zip.write(ByteArray(1000))
+                                zip.closeEntry()
+                            }
+                            zip.putNextEntry(ZipEntry(entry.name))
+                            zip.write(bytes)
+                            zip.closeEntry()
+                        }
+                    }
+                }
+            }.toByteArray()
+
+    @Test
+    fun `a backup with header blocks restores its details without them`() =
+        runTest {
+            val old = PipelineHarness()
+            old.indexed("a.jpg", "b.jpg")
+            val file = withHeaderBlocks(old.write(BackupLevel.Details))
+
+            val new = PipelineHarness(source = old.source)
+            val restored = new.restore(file)
+            new.list()
+            val opens = old.source.opens
+            new.readDetails()
+
+            assertEquals(2, restored.contents)
+            assertEquals(opens, old.source.opens)
+        }
+
     @Test
     fun `a file moved since the backup takes its restored preview after one header read`() =
         runTest {
