@@ -266,7 +266,12 @@ class LightViewEngine internal constructor(
             log = EngineLog,
         )
 
-    val choices = Choices(database, userData, sync::requestSoon)
+    // Local work brings back what archiving cleaned up from an item unarchived.
+    val choices =
+        Choices(database, userData) {
+            sync.requestSoon()
+            work.ask(StageId.Local)
+        }
 
     val smartFeatures: SmartFeaturesOnPhone =
         SmartFeaturesOnPhone(
@@ -449,6 +454,7 @@ class LightViewEngine internal constructor(
             clock,
             userData::hidesFolders,
             derivedStore::forget,
+            userData::archivedBefore,
         )
 
     suspend fun repair(target: RepairTarget, kinds: Set<RepairKind>): Int {

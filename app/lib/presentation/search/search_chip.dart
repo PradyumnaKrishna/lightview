@@ -132,7 +132,6 @@ extension on SearchChip {
     String join(Iterable<String> names) =>
         names.reduce((a, b) => held.mode == SearchMode.all ? l10n.searchAllOf(a, b) : l10n.searchAnyOf(a, b));
     String worded(String joined) => switch (held.clause) {
-      Clause(mode: SearchMode.none, values: [MarkFilter(mark: SearchMark.archived)]) => l10n.searchNotArchived,
       Clause(mode: SearchMode.none) => l10n.searchNoneOf(joined),
       _ => joined,
     };

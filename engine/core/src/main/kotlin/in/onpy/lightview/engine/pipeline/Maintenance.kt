@@ -9,6 +9,7 @@ import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.store.KeptStore
+import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.work.Derivations
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -55,6 +56,7 @@ data class RepairOffer(
  *
  * @param previewWindow null when no previews are outside the preview setting.
  * @param hidesFolders a hidden folder's files aren't in the catalog, so no kept data is freed meanwhile.
+ * @param archivedBefore the fingerprints archived before a time, in epoch millis.
  */
 class Maintenance(
     private val db: CatalogDatabase,
@@ -66,6 +68,7 @@ class Maintenance(
     private val clock: Clock,
     private val hidesFolders: () -> Boolean,
     private val forgetAnalysis: (contentKeys: List<String>) -> Unit,
+    private val archivedBefore: (Long) -> List<Fingerprint>,
 ) {
     suspend fun offers(target: RepairTarget): List<RepairOffer> =
         when (target) {
@@ -230,6 +233,40 @@ class Maintenance(
         return outcome
     }
 
+    /**
+     * Content archived [ARCHIVED_FOR] loses its master and the header blocks past the first. Its
+     * tile stays, and so do the user's mark, what analysis found (so unarchiving needs no analysis
+     * again) and the tag dump and first block (so a catalog rebuild needs no download). Content
+     * unarchived since has its preview downloaded again, within the daily limit, as work then does.
+     *
+     * @return the content cleaned up or brought back.
+     */
+    suspend fun settleArchive(): Int =
+        withContext(Dispatchers.IO) {
+            // The catalog first: a crash after it leaves only kept data no row names.
+            val (back, cleaned) =
+                db.transactionWithResult {
+                    val back = db.previewQueries.unarchivedCleaned().executeAsList()
+                    back.chunked(IN_CHUNK).forEach { db.previewQueries.restoreCleaned(it) }
+                    val cleaned = archiveDue()
+                    cleaned.chunked(IN_CHUNK).forEach { db.previewQueries.cleanArchived(it) }
+                    back to cleaned
+                }
+            kept.forgetArchived(cleaned, files::master)
+            back.size + cleaned.size
+        }
+
+    fun anyUnarchived(): Boolean = db.previewQueries.anyUnarchived().executeAsOne()
+
+    fun anyArchiveDue(): Boolean = archiveDue().isNotEmpty()
+
+    private fun archiveDue(): List<String> =
+        archivedBefore(clock.instant().minus(ARCHIVED_FOR).toEpochMilli())
+            .map { it.hex }
+            .chunked(IN_CHUNK)
+            .flatMap { db.previewQueries.archivedContent(it).executeAsList() }
+            .distinct()
+
     private fun extraPreviews(window: Long?): List<String> =
         window?.let { db.previewQueries.mastersBefore(it).executeAsList() } ?: emptyList()
 
@@ -243,6 +280,9 @@ class Maintenance(
     companion object {
         /** Drive's trash keeps files 30 days, and most that return do so within them. */
         val GONE_FOR: Duration = Duration.ofDays(30)
+
+        /** Archive is a bin: a month to take a choice back before the phone lets the item go. */
+        val ARCHIVED_FOR: Duration = Duration.ofDays(30)
     }
 }
 

@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- Hidden items show only on the Hidden page; archived ones leave the timeline but stay elsewhere.
+-- Hidden items show only on the Hidden page, archived ones only on the Archive page.
 
 -- live_video: the still's Live Photo video is present, so it can play. A still whose video was
 -- never added carries the ID but is a plain photo.
@@ -32,8 +32,8 @@ JOIN asset_content ac ON ac.asset_id = t.id
 LEFT JOIN preview_state p ON p.content_key = ac.content_key;
 
 -- The photos search and its names leave out: missing, skipped, the video half of a Live Photo,
--- hidden. Few, so a query that only counts can drop them from every row rather than build each
--- photo shown.
+-- hidden, archived. Usually few, so a query that only counts can drop them from every row rather
+-- than build each photo shown.
 CREATE VIEW unshown_asset AS
 SELECT a.id FROM source_object so JOIN asset a ON a.source_object_id = so.id WHERE so.missing_since IS NOT NULL
 UNION ALL SELECT a.id FROM asset a WHERE a.source_object_id IN (SELECT id FROM skipped_object)
@@ -43,10 +43,10 @@ UNION ALL SELECT vm.asset_id FROM asset_metadata vm CROSS JOIN asset va ON va.id
     WHERE still.live_photo_id = vm.live_photo_id AND sa.kind = 'image'
   )
 UNION ALL SELECT ps.asset_id FROM user_mark um JOIN processing_state ps ON ps.fingerprint = um.fingerprint
-  WHERE um.kind = 'hidden';
+  WHERE um.kind IN ('hidden', 'archived');
 
--- What search reads: the timeline's photos less hidden ones, from the base tables alone, so
--- neither previews nor a pass's progress move it.
+-- What search reads: the timeline's photos, from the base tables alone, so neither previews nor
+-- a pass's progress move it.
 CREATE VIEW shown_asset AS
 SELECT a.id, a.kind, a.local_date_time, so.name, so.parent_path, ac.content_key, ps.fingerprint,
        m.width, m.height, m.make, m.model, m.latitude, m.motion_video_length, m.live_photo_id
@@ -69,9 +69,9 @@ SELECT date(b.local_date_time / 1000.0, 'unixepoch') AS day, count(*) AS count,
          ) % 1000003) AS signature
 FROM browse_item b
 JOIN asset a ON a.id = b.id
-WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden = 0 AND b.archived = 0 ELSE b.hidden = 0 END
+WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'archived' THEN b.hidden = 0 AND b.archived = 1
+                 ELSE b.hidden = 0 AND b.archived = 0 END
   AND (:mark IS NOT 'favorite' OR b.favorite = 1)
-  AND (:mark IS NOT 'archived' OR b.archived = 1)
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
   AND (:path IS NULL OR b.parent_path = :path)
   AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
@@ -87,9 +87,9 @@ LIMIT 1 OFFSET :offset;
 
 inRange:
 SELECT b.* FROM browse_item b
-WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden = 0 AND b.archived = 0 ELSE b.hidden = 0 END
+WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'archived' THEN b.hidden = 0 AND b.archived = 1
+                 ELSE b.hidden = 0 AND b.archived = 0 END
   AND (:mark IS NOT 'favorite' OR b.favorite = 1)
-  AND (:mark IS NOT 'archived' OR b.archived = 1)
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
   AND (:path IS NULL OR b.parent_path = :path)
   AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
@@ -97,7 +97,7 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden =
 ORDER BY b.local_date_time DESC, b.id;
 
 shownWithIds:
-SELECT * FROM browse_item WHERE id IN ? AND hidden = 0;
+SELECT * FROM browse_item WHERE id IN ? AND hidden = 0 AND archived = 0;
 
 details:
 SELECT t.*, so.locator, so.modified_at, ps.error, pl.city, pl.region, pl.country
@@ -110,9 +110,9 @@ WHERE t.id = ?;
 
 scoped:
 SELECT * FROM browse_item
-WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'timeline' THEN hidden = 0 AND archived = 0 ELSE hidden = 0 END
+WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'archived' THEN hidden = 0 AND archived = 1
+                 ELSE hidden = 0 AND archived = 0 END
   AND (:mark IS NOT 'favorite' OR favorite = 1)
-  AND (:mark IS NOT 'archived' OR archived = 1)
   AND (:sourceId IS NULL OR source_id = :sourceId)
   AND (:path IS NULL OR parent_path = :path)
   AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
@@ -121,9 +121,9 @@ LIMIT :limit OFFSET :offset;
 
 scopedCount:
 SELECT count(*) FROM browse_item
-WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'timeline' THEN hidden = 0 AND archived = 0 ELSE hidden = 0 END
+WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'archived' THEN hidden = 0 AND archived = 1
+                 ELSE hidden = 0 AND archived = 0 END
   AND (:mark IS NOT 'favorite' OR favorite = 1)
-  AND (:mark IS NOT 'archived' OR archived = 1)
   AND (:sourceId IS NULL OR source_id = :sourceId)
   AND (:path IS NULL OR parent_path = :path)
   AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId));
@@ -145,4 +145,4 @@ WHERE t.id IN ?;
 
 years:
 SELECT DISTINCT CAST(strftime('%Y', local_date_time / 1000, 'unixepoch') AS INTEGER) AS year
-FROM timeline_asset WHERE hidden = 0 ORDER BY year DESC;
+FROM timeline_asset WHERE hidden = 0 AND archived = 0 ORDER BY year DESC;

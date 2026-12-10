@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- Rebuildable. Hidden photos stay in it; every query that shows people leaves them out.
+-- Rebuildable. Hidden and archived photos stay in it; every query that shows people leaves them out.
 
 -- Groups nobody named yet show once they hold faces from two photos ('group:' and the group's ID).
 CREATE TABLE people_person (
@@ -70,7 +70,7 @@ UPDATE people_face SET person_id = :person, how = :how WHERE face_key = :key;
 visibleFaces:
 SELECT f.face_key, f.fingerprint, f.x0, f.y0, f.x1, f.y1, f.score, f.person_id, f.how, min(t.id) AS item_id
 FROM people_face f
-JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0
+JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0 AND t.archived = 0
 WHERE f.person_id IS NOT NULL
 GROUP BY f.face_key;
 
@@ -83,7 +83,7 @@ SELECT * FROM people_face;
 visibleFacesOf:
 SELECT f.face_key, f.fingerprint, f.x0, f.y0, f.x1, f.y1, f.score, f.person_id, f.how, min(t.id) AS item_id
 FROM people_face f
-JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0
+JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0 AND t.archived = 0
 WHERE f.person_id = :personId
 GROUP BY f.face_key;
 
@@ -91,7 +91,7 @@ facesIn:
 SELECT f.face_key, f.x0, f.y0, f.x1, f.y1, f.person_id, f.how, p.name, p.hidden AS person_hidden,
        t.width, t.height, t.orientation
 FROM people_face f
-JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.id = :itemId AND t.hidden = 0
+JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.id = :itemId AND t.hidden = 0 AND t.archived = 0
 LEFT JOIN people_person p ON p.id = f.person_id
 ORDER BY f.x0, f.y0;
 
@@ -102,7 +102,7 @@ ORDER BY score DESC, face_key;
 visibleFacesWithKeys:
 SELECT f.face_key, f.fingerprint, f.x0, f.y0, f.x1, f.y1, f.score, f.person_id, f.how, min(t.id) AS item_id
 FROM people_face f
-JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0
+JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0 AND t.archived = 0
 WHERE f.face_key IN :keys
 GROUP BY f.face_key;
 

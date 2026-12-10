@@ -52,17 +52,13 @@ extension SearchKindLook on SearchKind {
 /// calls it.
 extension SearchFilterLook on SearchFilter {
   ({IconData icon, String name}) look(AppLocalizations l10n, String? name) => (
-    icon: switch (this) {
-      MarkFilter(mark: SearchMark.archived) => Icons.archive_outlined,
-      _ => kind.look(l10n).icon,
-    },
+    icon: kind.look(l10n).icon,
     name: switch (this) {
       PersonFilter() => name ?? l10n.peopleNotNamedYet,
       PlaceFilter(:final id) => name ?? id,
       CameraFilter(name: final camera) => camera,
       TypeFilter(:final type) => l10n.searchTypeName(type.name),
       MarkFilter(mark: SearchMark.favorite) => l10n.searchFavorites,
-      MarkFilter(mark: SearchMark.archived) => l10n.searchArchived,
       DaysFilter(:final from, :final to) => _days(l10n, from, to),
       SeasonFilter(:final season, year: null) => l10n.searchSeason(season.name),
       SeasonFilter(:final season, :final year?) => l10n.searchSeasonOfYear(season.name, year),
@@ -277,26 +273,14 @@ Future<Picked?> pickTypes(BuildContext context, Set<SearchFilter> current) => sh
   },
 );
 
-/// Favorites to hold the photos to, and archived ones to hold them to or leave out; marks chosen
-/// together hold together. [current] and [leftOut] are the marks in force and left out.
-Future<Picked?> pickMarks(
-  BuildContext context, {
-  required Set<SearchFilter> current,
-  required Set<SearchFilter> leftOut,
-}) {
+/// Favorites to hold the photos to. [current] are the marks in force.
+Future<Picked?> pickMarks(BuildContext context, {required Set<SearchFilter> current}) {
   const favorite = MarkFilter(SearchMark.favorite);
-  const archived = MarkFilter(SearchMark.archived);
-  Pick pick(MarkFilter mark) => (value: mark, label: null);
   return showSheet<Picked>(
     context,
     builder: (context) {
       final l10n = context.l10n;
       var favorites = current.contains(favorite);
-      var archive = current.contains(archived)
-          ? SearchMode.all
-          : leftOut.contains(archived)
-          ? SearchMode.none
-          : null;
       return StatefulBuilder(
         builder: (context, setState) => Column(
           mainAxisSize: MainAxisSize.min,
@@ -314,16 +298,6 @@ Future<Picked?> pickMarks(
                     selected: favorites,
                     onSelected: (on) => setState(() => favorites = on),
                   ),
-                  for (final (mode, label) in [
-                    (SearchMode.all, l10n.searchArchived),
-                    (SearchMode.none, l10n.searchNotArchived),
-                  ])
-                    FilterPill(
-                      icon: Icons.archive_outlined,
-                      label: label,
-                      selected: archive == mode,
-                      onSelected: (on) => setState(() => archive = on ? mode : null),
-                    ),
                 ],
               ),
             ),
@@ -332,10 +306,7 @@ Future<Picked?> pickMarks(
               trailing: AppButton(
                 onPressed: () => Navigator.pop(
                   context,
-                  MarksChosen(
-                    held: [if (favorites) pick(favorite), if (archive == SearchMode.all) pick(archived)],
-                    leftOut: [if (archive == SearchMode.none) pick(archived)],
-                  ),
+                  MarksChosen(held: [if (favorites) (value: favorite, label: null)], leftOut: const []),
                 ),
                 label: l10n.searchApply,
               ),

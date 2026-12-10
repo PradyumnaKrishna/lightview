@@ -105,7 +105,7 @@ update:
 UPDATE library_source SET kind = :kind, display_name = :name WHERE id = :id;
 
 -- Paths below a folder sort from path || '/' to just before path || '0'; not LIKE, as '_' and '%'
--- are common in names.
+-- are common in names. Hidden and archived files leave the count, as they leave the folder's page.
 filesBelow:
 SELECT so.parent_path,
        CAST(sum(so.kind = 'image') AS INTEGER) AS photos,
@@ -119,6 +119,11 @@ FROM source_object so
 WHERE so.source_id = :sourceId AND so.missing_since IS NULL
   AND CASE WHEN :path = '' THEN so.parent_path != ''
            ELSE so.parent_path >= :path || '/' AND so.parent_path < :path || '0' END
+  AND NOT EXISTS (
+      SELECT 1 FROM asset a
+      JOIN processing_state ps ON ps.asset_id = a.id
+      JOIN user_mark um ON um.fingerprint = ps.fingerprint
+      WHERE a.source_object_id = so.id AND um.kind IN ('hidden', 'archived'))
 GROUP BY so.parent_path;
 
 lastInsertedId:

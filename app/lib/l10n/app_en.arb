@@ -2403,7 +2403,7 @@
   "libraryFavoritesEmptyTitle": "No favorites yet",
   "libraryFavoritesEmptyMessage": "Tap the heart on a photo to add it here.",
   "libraryArchiveEmptyTitle": "Nothing archived",
-  "libraryArchiveEmptyMessage": "Archived photos leave the timeline but stay in folders and search.",
+  "libraryArchiveEmptyMessage": "Archived photos leave the timeline, search, People and folders. After 30 days their previews leave this phone; the files in Drive stay.",
   "libraryHiddenUnlockReason": "Show hidden items",
   "@libraryHiddenUnlockReason": {
     "description": "Shown in Android's screen-lock prompt when Hidden opens."
@@ -2459,14 +2459,6 @@
   "searchRecentlyTaken": "Recently taken",
   "searchVideos": "Videos",
   "searchFavorites": "Favorites",
-  "searchArchived": "Archived",
-  "@searchArchived": {
-    "description": "A search chip for archived photos, e.g. from the words 'not archived'."
-  },
-  "searchNotArchived": "Not archived",
-  "@searchNotArchived": {
-    "description": "A chip, and a choice in the Favorites picker, leaving archived photos out."
-  },
   "searchFilter": "Filter",
   "@searchFilter": {
     "description": "A small chip after the filters in force, opening the kinds to filter by."

@@ -82,6 +82,12 @@ class KeptStore(private val database: KeptDatabase) {
         keys.forEach { masterFile(it).delete() }
     }
 
+    /** On the user's word only: archived long enough. */
+    fun forgetArchived(keys: Collection<String>, masterFile: (String) -> File) {
+        keys.chunked(IN_CHUNK).forEach { q.forgetArchived(it) }
+        keys.forEach { masterFile(it).delete() }
+    }
+
     fun idFor(fingerprint: Fingerprint): String? = q.contentFor(fingerprint.hex).executeAsOneOrNull()
 
     // The first ID recorded wins.

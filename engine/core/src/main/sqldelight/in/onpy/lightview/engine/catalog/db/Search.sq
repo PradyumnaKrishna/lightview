@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- Search's tables and reads; SearchIndex and SearchDocs own them. Each photo once, never a hidden one.
+-- Search's tables and reads; SearchIndex and SearchDocs own them. Each photo once, never a hidden
+-- or archived one.
 
 -- One document per item: the words a search matches, as Text.kt's docText gives them. A stable
 -- docid, as asset's key is text and its rowid may change on VACUUM.
@@ -71,7 +72,7 @@ END;
 -- null, '' or 0: each costs time on every row, so only those the clauses need are read.
 -- types: bit 0 photo, 1 video, 2 motion photo, 3 Live Photo, 4 raw, 5 screenshot, 6 panorama
 -- (MediaType's order), each worked out only when :typeBits asks for it (the Live Photo and file
--- name tests cost on every row); marks: bit 0 favorite, 1 archived (OwnerMark's order), with
+-- name tests cost on every row); marks: bit 0 favorite (OwnerMark's order), with
 -- :withMarks; tile: what a photo's tile shows. The unary plus sorts the rows found
 -- rather than walking the date index with the whole row built for each.
 candidates:
@@ -85,8 +86,7 @@ SELECT c.id, c.content_key, c.local_date_time,
        CASE WHEN :withCameras THEN c.camera ELSE '' END AS camera,
        c.types,
        CASE WHEN :withMarks THEN
-         EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = c.fingerprint AND um.kind = 'favorite')
-         | (EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = c.fingerprint AND um.kind = 'archived') << 1)
+         CAST(EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = c.fingerprint AND um.kind = 'favorite') AS INTEGER)
        ELSE 0 END AS marks,
        CASE WHEN :withTiles THEN
          EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = c.fingerprint AND um.kind = 'favorite') || ':' ||

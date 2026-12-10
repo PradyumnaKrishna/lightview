@@ -14,7 +14,8 @@ LEFT JOIN processing_state ps ON ps.asset_id = a.id
 LEFT JOIN asset_metadata m ON m.asset_id = a.id
 WHERE so.missing_since IS NULL;
 
--- thumb_tier NULL: no local source had a usable image, so the item waits for its master.
+-- thumb_tier NULL: no local source had a usable image, so the item waits for its master. master:
+-- 'kept', 'undecodable', or 'cleaned' when archiving took it off the phone.
 CREATE TABLE preview_state (
     content_key TEXT NOT NULL PRIMARY KEY,
     thumb_version INTEGER,
@@ -64,14 +65,16 @@ setMaster:
 INSERT INTO preview_state(content_key, master) VALUES (:contentKey, :master)
 ON CONFLICT(content_key) DO UPDATE SET master = excluded.master;
 
--- A photo is read whole; a video only for one frame.
+-- A photo is read whole; a video only for one frame. Archived items get no preview.
 masterEstimate:
 SELECT CAST(count(*) AS INTEGER) AS items,
        CAST(coalesce(sum(CASE WHEN ac.kind = 'image' THEN ac.size ELSE 0 END), 0) AS INTEGER) AS photo_bytes,
        CAST(coalesce(sum(ac.kind = 'video'), 0) AS INTEGER) AS videos
 FROM asset_content ac
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
-WHERE p.master IS NULL AND ac.local_date_time >= :since;
+LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
+WHERE p.master IS NULL AND ac.local_date_time >= :since
+  AND NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived');
 
 forgetMasters:
 UPDATE preview_state SET master = NULL WHERE content_key IN ? AND master = 'undecodable';
@@ -87,8 +90,10 @@ rederiveDetails:
 UPDATE processing_state SET extractor_version = 0 WHERE asset_id IN ?;
 
 -- Version 0: due again, and the new thumbnail gets a new file name, so no cache shows the old.
+-- A cleaned-up tile is never made again, so it keeps its version and file.
 rederiveThumbnails:
-UPDATE preview_state SET thumb_version = 0 WHERE content_key IN ? AND thumb_version IS NOT NULL;
+UPDATE preview_state SET thumb_version = 0
+WHERE content_key IN ? AND thumb_version IS NOT NULL AND master IS NOT 'cleaned';
 
 -- The kept row and file stay until a new one replaces them.
 masterAgain:
@@ -109,8 +114,8 @@ SELECT g.id, g.content_key,
         OR EXISTS (SELECT 1 FROM asset_content ac JOIN processing_state p ON p.asset_id = ac.asset_id
                    WHERE p.fingerprint = g.fingerprint)) AS in_use,
        (EXISTS (SELECT 1 FROM metadata_due d WHERE d.size = g.size)
-        OR EXISTS (SELECT 1 FROM source_object so JOIN skipped_object s ON s.id = so.id
-                   WHERE so.size = g.size AND so.missing_since IS NULL)) AS may_be_in_use
+        OR g.size IN (SELECT so.size FROM source_object so JOIN skipped_object s ON s.id = so.id
+                      WHERE so.missing_since IS NULL)) AS may_be_in_use
 FROM (
     SELECT so.id,
            coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
@@ -145,6 +150,48 @@ WHERE content_key IN ? AND thumb_tier IS NOT NULL AND thumb_version IS NOT NULL;
 forgetPreviewState {
     DELETE FROM master_again WHERE content_key IN :keys;
     DELETE FROM preview_state WHERE content_key IN :keys;
+}
+
+-- Content only archived files hold, among those of :fingerprints, with its tile made and its
+-- master, if any, kept. It stays while a present file not archived holds it, or one of the same
+-- size not read yet may. The held keys are listed once rather than looked up per row, which
+-- scanned the library for each.
+archivedContent:
+SELECT DISTINCT ac.content_key FROM asset_content ac
+JOIN processing_state ps ON ps.asset_id = ac.asset_id
+JOIN preview_state p ON p.content_key = ac.content_key
+WHERE ps.fingerprint IN :fingerprints AND p.thumb_tier IS NOT NULL AND coalesce(p.master, 'kept') = 'kept'
+  AND ac.content_key NOT IN (
+    SELECT o.content_key FROM asset_content o LEFT JOIN processing_state ops ON ops.asset_id = o.asset_id
+    WHERE NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ops.fingerprint AND um.kind = 'archived'))
+  AND NOT EXISTS (SELECT 1 FROM metadata_due d WHERE d.size = ac.size AND d.content_key != ac.content_key);
+
+cleanArchived {
+    UPDATE preview_state SET master = 'cleaned' WHERE content_key IN :keys;
+    DELETE FROM master_again WHERE content_key IN :keys;
+}
+
+-- Cleaned content a present file not archived holds again.
+unarchivedCleaned:
+SELECT DISTINCT ac.content_key FROM asset_content ac
+JOIN preview_state p ON p.content_key = ac.content_key AND p.master = 'cleaned'
+LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
+WHERE NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived');
+
+-- Asked at every step of a run; with nothing cleaned, as is usual, it reads preview_state alone.
+anyUnarchived:
+SELECT CASE WHEN EXISTS (SELECT 1 FROM preview_state WHERE master = 'cleaned')
+            THEN EXISTS (SELECT 1 FROM asset_content ac
+                         JOIN preview_state p ON p.content_key = ac.content_key AND p.master = 'cleaned'
+                         LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
+                         WHERE NOT EXISTS (SELECT 1 FROM user_mark um
+                                           WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived'))
+            ELSE 0 END;
+
+-- Its preview is downloaded again, whatever the preview setting, as it was there before.
+restoreCleaned {
+    UPDATE preview_state SET master = NULL WHERE content_key IN :keys AND master = 'cleaned';
+    INSERT OR IGNORE INTO master_again(content_key) SELECT content_key FROM preview_state WHERE content_key IN :keys;
 }
 
 forgetKeptMastersOf:

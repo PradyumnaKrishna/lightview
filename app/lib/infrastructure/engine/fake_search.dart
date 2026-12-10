@@ -124,11 +124,11 @@ class FakeSearch implements SearchClient {
 
   @override
   Future<List<int>> years() async =>
-      {for (final f in _engine._items.where((f) => !f.hidden)) f.item.capturedAt.year}.toList();
+      {for (final f in _engine._items.where((f) => f.shown)) f.item.capturedAt.year}.toList();
 
   List<(String, int)> _counts(String Function(_Fake) of) {
     final counts = <String, int>{};
-    for (final f in _engine._items.where((f) => !f.hidden)) {
+    for (final f in _engine._items.where((f) => f.shown)) {
       counts[of(f)] = (counts[of(f)] ?? 0) + 1;
     }
     return [for (final e in counts.entries) (e.key, e.value)]..sort((a, b) => b.$2.compareTo(a.$2));
@@ -148,7 +148,7 @@ class FakeSearch implements SearchClient {
   }
 
   /// The engine's search rules: every clause, and every word starting a word of the name, folder,
-  /// camera or place names; never hidden, archived included.
+  /// camera or place names; never hidden or archived.
   bool Function(_Fake) _matcher(List<Clause> clauses, [String words = '']) {
     final separators = RegExp(r'[\s/_\-.,]+');
     final terms = words.toLowerCase().split(separators).where((w) => w.isNotEmpty).toList();
@@ -160,7 +160,6 @@ class FakeSearch implements SearchClient {
         CameraFilter(:final name) => f.camera == name,
         TypeFilter(:final type) => f.types.contains(type),
         MarkFilter(mark: SearchMark.favorite) => f.item.isFavorite,
-        MarkFilter(mark: SearchMark.archived) => f.archived,
         DaysFilter(:final from, :final to) => !day.isBefore(from) && !day.isAfter(to),
         MonthFilter(:final month, :final year) => day.month == month.index + 1 && (year == null || day.year == year),
         // The fake has no seasons: nothing tests one.
@@ -169,7 +168,7 @@ class FakeSearch implements SearchClient {
     }
 
     return (f) {
-      if (f.hidden) return false;
+      if (!f.shown) return false;
       for (final c in clauses) {
         final held = switch (c.mode) {
           SearchMode.all => c.values.every((v) => holds(f, v)),

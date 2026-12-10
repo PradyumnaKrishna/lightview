@@ -1,0 +1,14 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Archived photos leave search and its names, as hidden ones do.
+DROP VIEW unshown_asset;
+
+CREATE VIEW unshown_asset AS
+SELECT a.id FROM source_object so JOIN asset a ON a.source_object_id = so.id WHERE so.missing_since IS NOT NULL
+UNION ALL SELECT a.id FROM asset a WHERE a.source_object_id IN (SELECT id FROM skipped_object)
+UNION ALL SELECT vm.asset_id FROM asset_metadata vm CROSS JOIN asset va ON va.id = vm.asset_id
+  WHERE vm.live_photo_id IS NOT NULL AND va.kind = 'video' AND EXISTS (
+    SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
+    WHERE still.live_photo_id = vm.live_photo_id AND sa.kind = 'image'
+  )
+UNION ALL SELECT ps.asset_id FROM user_mark um JOIN processing_state ps ON ps.fingerprint = um.fingerprint
+  WHERE um.kind IN ('hidden', 'archived');

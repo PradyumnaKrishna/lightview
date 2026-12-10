@@ -14,7 +14,7 @@ import 'package:pigeon/pigeon.dart';
 enum MediaTypeMessage { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
 
 /// In the engine's order: the host maps a mark by its position.
-enum OwnerMarkMessage { favorite, archived }
+enum OwnerMarkMessage { favorite }
 
 /// [all]: every value holds (people together); [any]: one of them; [none]: none of them.
 enum ModeMessage { all, any, none }

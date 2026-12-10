@@ -179,7 +179,7 @@ Future<void> openFilter(BuildContext context, WidgetRef ref, SearchKind kind) as
     SearchKind.dates => pickDate(context, years: yearsProvider, current: current),
     SearchKind.type => pickTypes(context, current),
     SearchKind.person => pickPeople(context, chosen: state.inForce(kind), mode: state.modeOf(kind)),
-    SearchKind.mark => pickMarks(context, current: current, leftOut: {for (final p in state.leftOut(kind)) p.value}),
+    SearchKind.mark => pickMarks(context, current: current),
   };
   switch (picked) {
     case Chosen(:final picks, :final mode):

@@ -1,0 +1,9 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Archiving now removes an item's data from the phone after 30 days. Items archived before count
+-- from now, so nothing leaves at once.
+CREATE TABLE archive_since (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
+    at INTEGER NOT NULL
+);
+
+INSERT INTO archive_since VALUES (0, CAST(strftime('%s', 'now') AS INTEGER) * 1000);

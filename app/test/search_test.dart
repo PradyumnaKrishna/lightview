@@ -447,18 +447,16 @@ void main() {
     expect(find.text('Screenshots'), findsOneWidget);
   });
 
-  testWidgets('Favorites holds the photos to favorites and can leave archived ones out', (tester) async {
+  testWidgets('Favorites holds the photos to favorites', (tester) async {
     await openSearch(tester);
     await tester.tap(find.text('Favorites').first);
     await tester.pumpAndSettle();
     final sheet = find.byType(BottomSheet);
     await tester.tap(find.descendant(of: sheet, matching: find.text('Favorites')));
-    await tester.tap(find.descendant(of: sheet, matching: find.text('Not archived')));
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
 
     expect(chip('Favorites'), findsOneWidget);
-    expect(chip('Not archived'), findsOneWidget);
     expect(lit(tester, SearchKind.mark), [const MarkFilter(SearchMark.favorite)]);
   });
 

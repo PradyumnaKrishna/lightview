@@ -218,8 +218,7 @@ enum class MediaTypeMessage(val raw: Int) {
 
 /** In the engine's order: the host maps a mark by its position. */
 enum class OwnerMarkMessage(val raw: Int) {
-  FAVORITE(0),
-  ARCHIVED(1);
+  FAVORITE(0);
 
   companion object {
     fun ofRaw(raw: Int): OwnerMarkMessage? {

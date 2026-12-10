@@ -57,7 +57,7 @@ sealed interface Filter {
 enum class Kind { Person, Place, Dates, Camera, Type, Mark }
 
 /** A mark the owner sets on photos that a search can hold photos to. */
-enum class OwnerMark { Favorite, Archived }
+enum class OwnerMark { Favorite, }
 
 enum class Season { Spring, Summer, Monsoon, Autumn, Winter }
 

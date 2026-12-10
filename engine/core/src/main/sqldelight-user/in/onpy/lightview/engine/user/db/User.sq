@@ -9,6 +9,15 @@ CREATE TABLE mark (
     PRIMARY KEY (fingerprint, kind)
 );
 
+-- Archived items leave the phone 30 days after the later of their mark and this time (epoch
+-- millis): marks set before archiving removed anything count from the upgrade that began it.
+CREATE TABLE archive_since (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
+    at INTEGER NOT NULL
+);
+
+INSERT INTO archive_since VALUES (0, 0);
+
 -- The catalog mirror records the generation it copied, so a mirror that missed a write is refilled.
 CREATE TABLE generation (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
@@ -130,6 +139,10 @@ UPDATE generation SET value = value + 1;
 
 marks:
 SELECT fingerprint, kind, marked_at FROM mark;
+
+archivedBefore:
+SELECT m.fingerprint FROM mark m JOIN archive_since s
+WHERE m.kind = 'archived' AND max(m.marked_at, s.at) < :before;
 
 marksFor:
 SELECT fingerprint, kind, marked_at FROM mark WHERE fingerprint IN ?;

@@ -123,8 +123,6 @@ internal class Vocabulary(val entries: List<Entry>) {
                 "favorites" to OwnerMark.Favorite,
                 "favourite" to OwnerMark.Favorite,
                 "favourites" to OwnerMark.Favorite,
-                "archived" to OwnerMark.Archived,
-                "archive" to OwnerMark.Archived,
             )
 
         fun of(names: Names): Vocabulary {

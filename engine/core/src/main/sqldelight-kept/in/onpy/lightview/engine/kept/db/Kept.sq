@@ -145,5 +145,12 @@ forgetContent {
     DELETE FROM restored WHERE content_id IN :keys;
 }
 
+-- The tag dump and first block stay, as the catalog is rebuilt from them with no download. So
+-- does a failed master: nothing would download it again only to fail.
+forgetArchived {
+    DELETE FROM block WHERE content_key IN :keys AND block_index > 0;
+    DELETE FROM master WHERE content_key IN :keys AND failure IS NULL;
+}
+
 forgetMastersOf:
 DELETE FROM master WHERE content_key IN ? AND failure IS NULL;

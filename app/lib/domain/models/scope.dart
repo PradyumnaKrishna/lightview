@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 /// What a grid shows. Equal by value, so two equal scopes are one key for providers. Hidden items
-/// appear only in [HiddenScope]; archived ones leave only the timeline.
+/// appear only in [HiddenScope], archived ones only in [ArchivedScope].
 sealed class Scope {
   const Scope();
 }

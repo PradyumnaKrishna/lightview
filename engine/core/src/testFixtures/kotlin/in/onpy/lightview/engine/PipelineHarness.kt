@@ -189,6 +189,7 @@ class PipelineHarness(
             clock,
             hidesFolders = { UserData(user, catalog.db, clock).hidesFolders() },
             forgetAnalysis = store::forget,
+            archivedBefore = { UserData(user, catalog.db, clock).archivedBefore(it) },
         )
 
     suspend fun indexed(vararg names: String) {

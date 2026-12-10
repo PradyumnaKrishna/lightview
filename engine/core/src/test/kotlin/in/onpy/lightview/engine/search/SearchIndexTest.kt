@@ -137,22 +137,17 @@ class SearchIndexTest {
         }
 
     @Test
-    fun `favourites and archived photos are searched by their words, and left out after not`() =
+    fun `favourites are searched by their word, and archived photos never show`() =
         runTest {
             source.put("loved.jpg", testJpeg("2025:07:14 18:32:10"))
             source.put("old.jpg", testJpeg("2025:07:15 18:32:10"))
-            source.put("plain.jpg", testJpeg("2025:07:16 18:32:10"))
             Scanner(catalog.db).scan(catalog.sourceId, source)
             readDetails(catalog, source, user = choices)
-            choices.mark(setOf(fingerprintOf("loved.jpg")), Mark.Favorite, on = true)
+            val both = setOf(fingerprintOf("loved.jpg"), fingerprintOf("old.jpg"))
+            choices.mark(both, Mark.Favorite, on = true)
             choices.mark(setOf(fingerprintOf("old.jpg")), Mark.Archived, on = true)
 
             assertEquals(listOf("loved.jpg"), search("favourites"))
-            assertEquals(listOf("plain.jpg", "loved.jpg"), search("not archived"))
-            assertEquals(
-                listOf("old.jpg"),
-                library.items(ItemQuery.Search(listOf(Clause(Filter.Mark(OwnerMark.Archived))))).map { it.name },
-            )
         }
 
     @Test

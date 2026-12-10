@@ -138,6 +138,9 @@ class UserData(
             .filter { it.kind == mark.dbValue }
             .mapTo(mutableSetOf()) { Fingerprint(it.fingerprint) }
 
+    /** Archived before [time], in epoch millis; see `archive_since` for marks older than archiving's clean-up. */
+    fun archivedBefore(time: Long): List<Fingerprint> = choices.archivedBefore(time).executeAsList().map(::Fingerprint)
+
     /**
      * A file edited in place keeps its marks. Operation IDs are fixed by the pair, so repeating it adds
      * nothing; [from]'s marks stay until [releaseUnreferenced].

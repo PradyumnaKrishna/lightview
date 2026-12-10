@@ -240,7 +240,11 @@ class LibraryStages(
 
             override suspend fun pending(): Pipeline.Pending? {
                 val left = thumbnailsLeft()
-                return if (left > 0 || localDue || lookForLocal()) Pipeline.Pending(left) else null
+                return if (left > 0 || localDue || maintenance.anyUnarchived() || lookForLocal()) {
+                    Pipeline.Pending(left)
+                } else {
+                    null
+                }
             }
 
             /** Local work no walk or read marks due, such as places left by a slice the process died in. */
@@ -251,6 +255,7 @@ class LibraryStages(
                 val found =
                     PlaceProcessor(database, loadPlaces = ::places).anyPending() ||
                         maintenance.anyLongGone() ||
+                        maintenance.anyArchiveDue() ||
                         kept.restoredSince() != null
                 if (found) localDue = true
                 return found
@@ -259,6 +264,7 @@ class LibraryStages(
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 localDue = false
                 maintenance.deleteLongGone()
+                maintenance.settleArchive()
                 PlaceProcessor(database, loadPlaces = ::places).process(keepGoing)
                 // After details and places, so the first search after indexing has its words ready.
                 SearchDocs(database).refresh()

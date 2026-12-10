@@ -10,6 +10,7 @@ import `in`.onpy.lightview.engine.user.UserData
 import java.io.File
 import java.nio.file.Files
 import java.sql.DriverManager
+import java.time.Duration
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -51,5 +52,24 @@ class UserMigrationTest {
 
         assertEquals(listOf("fav", "folder"), choices.log().map { it.id })
         assertEquals(setOf(a), choices.marked(setOf(a), Mark.Favorite))
+    }
+
+    @Test
+    fun `items archived before the upgrade count their 30 days from it`() {
+        val a = Fingerprint("a".repeat(64))
+        val file = File(folder, "user.db")
+        File("src/main/sqldelight-user/databases/2.db").copyTo(file)
+        DriverManager.getConnection("jdbc:sqlite:${file.path}").use { c ->
+            c.createStatement().use {
+                it.execute("PRAGMA user_version = ${SquashedSchema.SQUASHED + 2}")
+                it.execute("INSERT INTO mark VALUES ('${a.hex}', 'archived', 1)")
+            }
+        }
+
+        val choices = UserData(openUser(JdbcSqliteDriver("jdbc:sqlite:${file.path}")), TestCatalog().db, MutableClock())
+
+        val monthAgo = System.currentTimeMillis() - Duration.ofDays(30).toMillis()
+        assertEquals(emptyList(), choices.archivedBefore(monthAgo))
+        assertEquals(listOf(a), choices.archivedBefore(System.currentTimeMillis() + 1000))
     }
 }

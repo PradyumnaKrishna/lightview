@@ -141,7 +141,7 @@ class LibraryTest {
     }
 
     @Test
-    fun `a hidden photo counts for no one in People, and leaves the person's photos`() =
+    fun `a hidden or archived photo counts for no one in People, and leaves the person's photos`() =
         runBlocking {
             listOf("a", "b", "c").forEachIndexed {
                 hour,
@@ -166,13 +166,26 @@ class LibraryTest {
                     People_face("$fp:100,100,300,300", fp, fp, 100, 100, 300, 300, 0.9, "asha", "grouped", null),
                 )
             }
-            pipeline.catalog
-                .userData(
-                    pipeline.user,
-                ).mark(setOf(Fingerprint(fingerprints.getValue("c"))), Mark.Hidden, on = true)
+            val choices = pipeline.catalog.userData(pipeline.user)
+            choices.mark(setOf(Fingerprint(fingerprints.getValue("c"))), Mark.Hidden, on = true)
+            choices.mark(setOf(Fingerprint(fingerprints.getValue("b"))), Mark.Archived, on = true)
 
-            assertEquals(2, library.people().single().photos)
-            assertEquals(2, library.count(ItemQuery.Person("asha")))
+            assertEquals(1, library.people().single().photos)
+            assertEquals(1, library.count(ItemQuery.Person("asha")))
+        }
+
+    @Test
+    fun `an archived photo shows only on the Archive page`() =
+        runBlocking {
+            pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
+            pipeline.source.put("b.jpg", testJpeg("2025:07:15 10:00:00"))
+            pipeline.list()
+            pipeline.readDetails()
+            pipeline.catalog.userData(pipeline.user).mark(setOf(fingerprintOf("b.jpg")), Mark.Archived, on = true)
+
+            assertEquals(listOf("a.jpg"), library.items(ItemQuery.Timeline).map { it.name })
+            assertEquals(1, library.count(ItemQuery.Folder(pipeline.catalog.sourceId, "")))
+            assertEquals(listOf("b.jpg"), library.items(ItemQuery.Archived).map { it.name })
         }
 
     @Test

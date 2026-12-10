@@ -90,7 +90,7 @@ class Library(
                     .executeAsOneOrNull()
                     ?.let { Math.floorDiv(it, DAY_MILLIS) * DAY_MILLIS }
             db.browseQueries
-                .days(Shelf.Timeline.stored, null, null, null, since)
+                .days(Shelf.Shown.stored, null, null, null, since)
                 .executeAsList()
                 .map(Days::toBucket)
         }
@@ -100,7 +100,7 @@ class Library(
         flow {
             // Each query's first emission is the current state, not a change, so a page loads once.
             combine(
-                db.browseQueries.days(Shelf.Timeline.stored, null, null, null, null).asFlow(),
+                db.browseQueries.days(Shelf.Shown.stored, null, null, null, null).asFlow(),
                 db.peopleQueries.persons().asFlow(),
             ) { _, _ -> }
                 .conflate()
@@ -221,13 +221,12 @@ class Library(
             }
         }
 
-    /** Which of a scope's photos Browse.sq's `:mark` keeps: [Any], every one shown. */
+    /** Which of a scope's photos Browse.sq's `:mark` keeps: [Shown], every one neither hidden nor archived. */
     private enum class Shelf(val stored: String) {
-        Timeline("timeline"),
+        Shown(""),
         Favorites("favorite"),
         Archived("archived"),
         Hidden("hidden"),
-        Any(""),
     }
 
     private data class ScopeArgs(val shelf: Shelf, val folder: Pair<Long, String>? = null, val person: String? = null)
@@ -235,11 +234,11 @@ class Library(
     private fun <T> scoped(query: ItemQuery.Scope, read: (ScopeArgs) -> T): T =
         when (query) {
             ItemQuery.Timeline -> {
-                read(ScopeArgs(Shelf.Timeline))
+                read(ScopeArgs(Shelf.Shown))
             }
 
             is ItemQuery.Folder -> {
-                read(ScopeArgs(Shelf.Any, folder = query.sourceId to query.path))
+                read(ScopeArgs(Shelf.Shown, folder = query.sourceId to query.path))
             }
 
             ItemQuery.Favorites -> {
@@ -258,7 +257,7 @@ class Library(
                 moves.read { moved, _ ->
                     read(
                         ScopeArgs(
-                            Shelf.Any,
+                            Shelf.Shown,
                             person =
                                 moved[query.id] ?: query.id,
                         ),
@@ -338,7 +337,7 @@ class Library(
             }
         }
 
-    /** In [ids]' order, leaving out items hidden or gone since. */
+    /** In [ids]' order, leaving out items hidden, archived or gone since. */
     suspend fun itemsOf(ids: List<String>): List<TimelineItem> =
         withContext(Dispatchers.IO) { shown(ids).map { it.toItem() } }
 

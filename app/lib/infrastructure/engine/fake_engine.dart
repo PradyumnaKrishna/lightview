@@ -123,13 +123,13 @@ class FakeEngine
   final Map<LibraryScope, List<LibraryDay>> _days = {};
 
   bool Function(_Fake) _filter(LibraryScope scope) => switch (scope) {
-    TimelineScope() => (f) => !f.hidden && !f.archived,
-    FavoritesScope() => (f) => !f.hidden && f.item.isFavorite,
+    TimelineScope() => (f) => f.shown,
+    FavoritesScope() => (f) => f.shown && f.item.isFavorite,
     ArchivedScope() => (f) => !f.hidden && f.archived,
     HiddenScope() => (f) => f.hidden,
     // The fake's one tree is library folder 1's.
-    FolderScope(:final sourceId, :final path) => (f) => !f.hidden && sourceId == 1 && f.folder == path,
-    PersonScope(:final id) => (f) => !f.hidden && people.holds(id, f.item.id),
+    FolderScope(:final sourceId, :final path) => (f) => f.shown && sourceId == 1 && f.folder == path,
+    PersonScope(:final id) => (f) => f.shown && people.holds(id, f.item.id),
   };
 
   AppSettings _settings = const AppSettings(
@@ -1410,6 +1410,8 @@ class _Fake {
   MediaItem item;
   bool archived;
   bool hidden;
+
+  bool get shown => !hidden && !archived;
   final String folder;
   final int bytes;
   final String name;

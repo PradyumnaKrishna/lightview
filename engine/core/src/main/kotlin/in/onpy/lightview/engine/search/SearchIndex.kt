@@ -195,7 +195,7 @@ class SearchIndex(
 
     private val browseChanges by lazy {
         TableChanges(
-            db.browseQueries.days("timeline", null, null, null, null),
+            db.browseQueries.days("", null, null, null, null),
             db.searchQueries.vocabularyPeople(),
             db.searchQueries.vocabularyPlaces(),
         )
@@ -432,5 +432,4 @@ private val OwnerMark.stored
     get() =
         when (this) {
             OwnerMark.Favorite -> Mark.Favorite
-            OwnerMark.Archived -> Mark.Archived
         }.dbValue

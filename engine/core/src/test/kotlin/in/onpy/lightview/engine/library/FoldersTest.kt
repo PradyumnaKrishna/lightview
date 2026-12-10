@@ -2,20 +2,23 @@
 package `in`.onpy.lightview.engine.library
 
 import `in`.onpy.lightview.engine.FakeMediaSource
-import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.io.SecretStore
 import `in`.onpy.lightview.engine.source.Token
 import `in`.onpy.lightview.engine.source.TokenProvider
+import `in`.onpy.lightview.engine.user.Fingerprint
+import `in`.onpy.lightview.engine.user.Mark
+import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 class FoldersTest {
-    private val catalog = TestCatalog()
+    private val pipeline = PipelineHarness()
     private val folders =
         Folders(
-            catalog.db,
-            catalog.userData(),
+            pipeline.catalog.db,
+            pipeline.choices,
             changed = {},
             secrets = NoSecret,
             tokens = SignedOut,
@@ -37,6 +40,25 @@ class FoldersTest {
 
         assertFalse(folders.exists(id))
     }
+
+    @Test
+    fun `a folder's tile counts only the photos its page shows`() =
+        runBlocking {
+            pipeline.indexed("trip/a.jpg", "trip/b.jpg", "trip/c.jpg")
+            val fingerprint = { locator: String ->
+                Fingerprint(
+                    pipeline.catalog.db.assetMetadataQueries
+                        .fingerprintsOf(listOf(pipeline.catalog.assetAt(locator)!!.id))
+                        .executeAsOne()
+                        .fingerprint!!,
+                )
+            }
+
+            pipeline.choices.mark(setOf(fingerprint("trip/a.jpg")), Mark.Archived, true)
+            pipeline.choices.mark(setOf(fingerprint("trip/b.jpg")), Mark.Hidden, true)
+
+            assertEquals(1, folders.subfolders(pipeline.catalog.sourceId, "").single().photos)
+        }
 
     private object NoSecret : SecretStore {
         override fun save(text: String) = Unit

@@ -7,7 +7,7 @@ enum SearchType { photos, videos, motionPhotos, livePhotos, raw, screenshots, pa
 enum SearchKind { person, place, dates, camera, type, mark }
 
 /// A mark the owner sets on photos that a search can hold photos to.
-enum SearchMark { favorite, archived }
+enum SearchMark { favorite }
 
 /// [all]: every value holds (people together); [any]: one of them ("goa or kerala"); [none]: none of
 /// them ("not screenshots").
