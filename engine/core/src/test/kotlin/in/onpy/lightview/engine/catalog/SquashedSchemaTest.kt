@@ -46,7 +46,8 @@ class SquashedSchemaTest {
             openKept(driver).putRead("k1", fingerprint, mapOf(0L to byteArrayOf(1, 2, 3)), 1, ByteArray(0), null)
             driver.close()
         }
-        write("catalog.db", SquashedSchema.CATALOG_SQUASHED)
+        // The newest catalog a build before the squash wrote.
+        write("catalog.db", 2009)
         listOf("user.db", "derived.db").forEach { write(it, SquashedSchema.SQUASHED) }
 
         discard(CatalogSchema, "catalog.db")
@@ -64,6 +65,18 @@ class SquashedSchemaTest {
             assertEquals(schema.version, storedVersion(File(folder, name)), name)
         }
         assertEquals("k1", openKept(jdbc("kept.db")).idFor(fingerprint))
+    }
+
+    @Test
+    fun `a fresh catalog is past the squash point, so it is kept at the next open`() {
+        jdbc("catalog.db").let { driver ->
+            openCatalog(driver)
+            driver.close()
+        }
+
+        discard(CatalogSchema, "catalog.db")
+
+        assertEquals(SquashedSchema.CATALOG_SQUASHED + 1, storedVersion(File(folder, "catalog.db")))
     }
 
     @Test

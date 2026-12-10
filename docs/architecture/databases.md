@@ -32,13 +32,15 @@ Open each database only through `openCatalog`, `openKept`, `openUser` or `openDe
 
 A `user.db` lost this way takes the user's choices with it, unless a backup or sync has them.
 
+The catalog's migrations are squashed back into its `.sq` files from time to time: its migrations and snapshots are deleted, `CATALOG_SQUASHED` is raised past every version a build wrote, and the next change starts again at `1.sqm`. Each squash rebuilds every phone's catalog once, from kept data and `user.db`, with no downloads.
+
 ## Where the schemas live
 
 Each database has its own SQLDelight source set under `engine/core/src/main/`:
 
 | Database | Source set | Migrations and snapshots |
 |---|---|---|
-| `CatalogDatabase` | `sqldelight/` | `.sqm` migrations and snapshots in `databases/`, verified |
+| `CatalogDatabase` | `sqldelight/` | a snapshot in `databases/`, verified |
 | `KeptDatabase` | `sqldelight-kept/` | a snapshot in `databases/`, verified |
 | `UserDatabase` | `sqldelight-user/` | a single starting schema |
 | `DerivedDatabase` | `sqldelight-derived/` | `.sqm` migrations and snapshots in `databases/`, verified |

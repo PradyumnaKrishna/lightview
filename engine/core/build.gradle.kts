@@ -20,8 +20,8 @@ sqldelight {
             packageName.set("in.onpy.lightview.engine.catalog.db")
             srcDirs("src/main/sqldelight")
             // Migrations from 1.sqm on, each snapshot verified; a file at or below
-            // SquashedSchema.CATALOG_SQUASHED is replaced at open. In time, squash them back
-            // into the .sq files, delete the snapshots and raise CATALOG_SQUASHED past them.
+            // SquashedSchema.CATALOG_SQUASHED is replaced at open, so squashing them back into
+            // the .sq files means deleting them and their snapshots and raising it past them.
             schemaOutputDirectory.set(file("src/main/sqldelight/databases"))
             verifyMigrations.set(true)
             // minSdk 31 ships SQLite 3.32; the 3.24 dialect is a safe floor (no DROP COLUMN, 3.35).

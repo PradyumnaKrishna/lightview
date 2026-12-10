@@ -20,6 +20,17 @@ This guide shows you how to change the schema of one of the engine's four databa
 
 `kept.db` is never replaced, so its migrations must keep every row: add tables and columns, never drop what was kept.
 
+## Squash the catalog's migrations
+
+The catalog is rebuildable, so its migrations can be folded back into the `.sq` files once a release has shipped them:
+
+1. Find the highest catalog `user_version` any build wrote: for each commit on every branch, its `CATALOG_SQUASHED` plus its highest catalog `.sqm` number plus one. Development builds may have had migrations that were folded together before release.
+2. Delete the catalog's `.sqm` files and every snapshot in `sqldelight/databases/`; the `.sq` files already hold the current schema.
+3. Raise `SquashedSchema.CATALOG_SQUASHED` to that version or past it, and update its KDoc.
+4. Generate the new `1.db` snapshot with `./gradlew :engine:core:generateMainCatalogDatabaseSchema`, then run `./gradlew :engine:core:check`.
+
+Every phone rebuilds its catalog once at first open, from kept data and `user.db`, with no downloads. Never squash `kept.db` or `user.db` this way.
+
 ## Change the user database
 
 `UserDatabase` is a single starting schema, with no migrations or snapshots. Its first change sets it up like the others:
