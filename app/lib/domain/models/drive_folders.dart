@@ -148,7 +148,7 @@ final class ScanFailed extends ScanState {
 
 enum RemoveFolderResult { removed, notFound }
 
-/// [invalidName] when the trimmed name isn't 1 to 100 characters (album names' rule).
+/// [invalidName] when the trimmed name isn't 1 to 100 characters.
 enum RenameFolderResult { renamed, notFound, invalidName }
 
 /// [id] is the engine's source ID, not Drive's. [photos] and [videos] leave out subfolders

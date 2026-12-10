@@ -5,7 +5,7 @@ import app.cash.sqldelight.db.QueryResult
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.testUser
-import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.UserData
 import java.time.Duration
 import kotlin.random.Random
@@ -100,7 +100,7 @@ class FolderSimulationTest {
         val choices = device.choices
         when (random.nextInt(10)) {
             0 -> choices.addFolder(KIND, ROOTS.random(random), "Folder ${random.nextInt(100)}", cryptCheck = null)
-            1 -> key?.let { choices.renameFolder(it, AlbumName.parse("Name ${random.nextInt(100)}")!!) }
+            1 -> key?.let { choices.renameFolder(it, DisplayName.parse("Name ${random.nextInt(100)}")!!) }
             2 -> key?.let { choices.removeFolder(it, fromLibrary = random.nextBoolean()) }
             3 -> key?.let { choices.showFolder(it) }
             4 -> key?.let { choices.skipHere(it, PATHS.random(random), random.nextBoolean()) }

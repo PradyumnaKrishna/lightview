@@ -22,11 +22,6 @@ class ArchivedQueryMessage extends ItemQueryMessage {}
 
 class HiddenQueryMessage extends ItemQueryMessage {}
 
-class AlbumQueryMessage extends ItemQueryMessage {
-  AlbumQueryMessage({required this.id});
-  String id;
-}
-
 /// [path] below the library folder; "" for the library folder itself.
 class FolderQueryMessage extends ItemQueryMessage {
   FolderQueryMessage({required this.sourceId, required this.path});
@@ -78,15 +73,6 @@ class ItemMessage {
   String? thumbnailPath;
 }
 
-class AlbumMessage {
-  AlbumMessage({required this.id, required this.name, required this.count});
-
-  String id;
-  String name;
-  int count;
-  String? coverId;
-}
-
 class SummaryMessage {
   SummaryMessage({required this.count, required this.videos, required this.bytes, required this.favorites});
 
@@ -109,9 +95,6 @@ abstract class LibraryApi {
 
   @async
   List<ItemMessage> between(ItemQueryMessage query, int fromDay, int untilDay);
-
-  @async
-  List<AlbumMessage> albums();
 
   @async
   SummaryMessage summary(List<String> ids);

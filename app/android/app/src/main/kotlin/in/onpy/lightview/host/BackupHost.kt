@@ -143,7 +143,6 @@ internal class BackupHost(
             is RestoreResult.Restored -> {
                 RestoredMessage(
                     marks = restored.choices.marksAdded.toLong(),
-                    albums = restored.choices.albumsAdded.toLong(),
                     inLibrary = restored.choices.matched.toLong(),
                     waiting = restored.choices.waiting.toLong(),
                     contents = restored.contents.toLong(),

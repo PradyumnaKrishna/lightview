@@ -5,8 +5,7 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 
 /**
  * The FTS4 documents search matches words against, one per item: its name, folder, camera, lens,
- * description, place names (the cities it lies inside too) and album names. Writers only mark
- * the items they touch (`search_dirty`, by triggers); [refresh] writes the marked items' documents
+ * description and place names (the cities it lies inside too). Writers only mark the items they touch (`search_dirty`, by triggers); [refresh] writes the marked items' documents
  * whose words changed, and their index, in one batch, before a search matches words and after the
  * place pass.
  */

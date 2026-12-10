@@ -93,7 +93,7 @@ final class RestoreRefused extends Restore {
 }
 
 /// [waiting] fingerprints attach as indexing finds them; [skipped] damaged entries were left out.
-typedef RestoreReport = ({int marks, int albums, int inLibrary, int waiting, int contents, int skipped});
+typedef RestoreReport = ({int marks, int inLibrary, int waiting, int contents, int skipped});
 
 sealed class PassphraseRead {
   const PassphraseRead();

@@ -119,7 +119,6 @@ class PigeonBackup implements BackupClient {
     return switch (restored) {
       final pigeon.RestoredMessage m => Restored((
         marks: m.marks,
-        albums: m.albums,
         inLibrary: m.inLibrary,
         waiting: m.waiting,
         contents: m.contents,

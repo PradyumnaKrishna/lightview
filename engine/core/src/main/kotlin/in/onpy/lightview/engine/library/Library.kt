@@ -4,7 +4,6 @@ package `in`.onpy.lightview.engine.library
 import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.catalog.DAY_MILLIS
 import `in`.onpy.lightview.engine.catalog.IN_CHUNK
-import `in`.onpy.lightview.engine.catalog.db.AlbumCovers
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Days
@@ -70,9 +69,9 @@ class Library(
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (shelf, folder, album, person) ->
+                    scoped(query) { (shelf, folder, person) ->
                         db.browseQueries
-                            .days(shelf.stored, folder?.first, folder?.second, album, person, null)
+                            .days(shelf.stored, folder?.first, folder?.second, person, null)
                             .executeAsList()
                             .map(Days::toBucket)
                     }
@@ -91,7 +90,7 @@ class Library(
                     .executeAsOneOrNull()
                     ?.let { Math.floorDiv(it, DAY_MILLIS) * DAY_MILLIS }
             db.browseQueries
-                .days(Shelf.Timeline.stored, null, null, null, null, since)
+                .days(Shelf.Timeline.stored, null, null, null, since)
                 .executeAsList()
                 .map(Days::toBucket)
         }
@@ -101,10 +100,9 @@ class Library(
         flow {
             // Each query's first emission is the current state, not a change, so a page loads once.
             combine(
-                db.browseQueries.days(Shelf.Timeline.stored, null, null, null, null, null).asFlow(),
-                db.browseQueries.albums().asFlow(),
+                db.browseQueries.days(Shelf.Timeline.stored, null, null, null, null).asFlow(),
                 db.peopleQueries.persons().asFlow(),
-            ) { _, _, _ -> }
+            ) { _, _ -> }
                 .conflate()
                 .collect {
                     emit(Unit)
@@ -146,13 +144,12 @@ class Library(
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (shelf, folder, album, person) ->
+                    scoped(query) { (shelf, folder, person) ->
                         db.browseQueries
                             .inRange(
                                 shelf.stored,
                                 folder?.first,
                                 folder?.second,
-                                album,
                                 person,
                                 from.startMillis(),
                                 until.startMillis(),
@@ -193,9 +190,9 @@ class Library(
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (shelf, folder, album, person) ->
+                    scoped(query) { (shelf, folder, person) ->
                         db.browseQueries
-                            .scoped(shelf.stored, folder?.first, folder?.second, album, person, limit, offset)
+                            .scoped(shelf.stored, folder?.first, folder?.second, person, limit, offset)
                             .executeAsList()
                             .map { it.toItem() }
                     }
@@ -211,13 +208,12 @@ class Library(
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (shelf, folder, album, person) ->
+                    scoped(query) { (shelf, folder, person) ->
                         db.browseQueries
                             .scopedCount(
                                 shelf.stored,
                                 folder?.first,
                                 folder?.second,
-                                album,
                                 person,
                             ).executeAsOne()
                     }
@@ -234,12 +230,7 @@ class Library(
         Any(""),
     }
 
-    private data class ScopeArgs(
-        val shelf: Shelf,
-        val folder: Pair<Long, String>? = null,
-        val album: String? = null,
-        val person: String? = null,
-    )
+    private data class ScopeArgs(val shelf: Shelf, val folder: Pair<Long, String>? = null, val person: String? = null)
 
     private fun <T> scoped(query: ItemQuery.Scope, read: (ScopeArgs) -> T): T =
         when (query) {
@@ -263,10 +254,6 @@ class Library(
                 read(ScopeArgs(Shelf.Hidden))
             }
 
-            is ItemQuery.Album -> {
-                read(ScopeArgs(Shelf.Any, album = query.id))
-            }
-
             is ItemQuery.Person -> {
                 moves.read { moved, _ ->
                     read(
@@ -276,20 +263,6 @@ class Library(
                                 moved[query.id] ?: query.id,
                         ),
                     )
-                }
-            }
-        }
-
-    suspend fun albums(): List<AlbumSummary> =
-        withContext(Dispatchers.IO) {
-            db.transactionWithResult {
-                val covers =
-                    db.browseQueries
-                        .albumCovers()
-                        .executeAsList()
-                        .associate { it.album_id to it.toItem() }
-                db.browseQueries.albums().executeAsList().map { album ->
-                    AlbumSummary(id = album.id, name = album.name, count = album.count, cover = covers[album.id])
                 }
             }
         }
@@ -443,74 +416,21 @@ class Library(
         }
 
     private fun Browse_item.toItem() =
-        item(
-            id,
-            kind,
-            local_date_time,
-            name,
-            duration_ms,
-            width,
-            height,
-            orientation,
-            motion_video_length,
-            live_video,
-            content_key,
-            thumb_tier,
-            thumb_version,
-            favorite,
-            fingerprint,
+        TimelineItem(
+            id = id,
+            isVideo = kind == MediaKind.Video,
+            localDateTime = wallClock(local_date_time),
+            name = name,
+            durationMs = duration_ms,
+            width = width,
+            height = height,
+            orientation = orientation,
+            isMotionPhoto = motion_video_length != null,
+            isLivePhoto = live_video,
+            thumbnailPath = thumb_tier?.let { files.thumbnail(content_key, it, thumb_version!!).path },
+            isFavorite = favorite,
+            markable = fingerprint != null,
         )
-
-    private fun AlbumCovers.toItem() =
-        item(
-            id,
-            kind,
-            local_date_time,
-            name,
-            duration_ms,
-            width,
-            height,
-            orientation,
-            motion_video_length,
-            live_video,
-            content_key,
-            thumb_tier,
-            thumb_version,
-            favorite,
-            fingerprint,
-        )
-
-    private fun item(
-        id: String,
-        kind: MediaKind,
-        localDateTime: Long,
-        name: String,
-        durationMs: Long?,
-        width: Long?,
-        height: Long?,
-        orientation: Long?,
-        motionVideoLength: Long?,
-        liveVideo: Boolean,
-        contentKey: String,
-        thumbTier: String?,
-        thumbVersion: Long?,
-        favorite: Boolean,
-        fingerprint: String?,
-    ) = TimelineItem(
-        id = id,
-        isVideo = kind == MediaKind.Video,
-        localDateTime = wallClock(localDateTime),
-        name = name,
-        durationMs = durationMs,
-        width = width,
-        height = height,
-        orientation = orientation,
-        isMotionPhoto = motionVideoLength != null,
-        isLivePhoto = liveVideo,
-        thumbnailPath = thumbTier?.let { files.thumbnail(contentKey, it, thumbVersion!!).path },
-        isFavorite = favorite,
-        markable = fingerprint != null,
-    )
 
     private fun wallClock(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC)
 }
@@ -550,8 +470,6 @@ data class TimelineItem(
 
     val shownHeight: Long? get() = if (turned) width else height
 }
-
-data class AlbumSummary(val id: String, val name: String, val count: Long, val cover: TimelineItem?)
 
 /** The box is in thousandths of the upright photo's width and height. */
 data class ItemFace(val itemId: String, val key: String, val x0: Long, val y0: Long, val x1: Long, val y1: Long)
@@ -623,8 +541,6 @@ sealed interface ItemQuery {
 
     /** The app shows these only after the device credential. */
     data object Hidden : Scope
-
-    data class Album(val id: String) : Scope
 
     /** An ID that was merged or named resolves to where it moved. */
     data class Person(val id: String) : Scope

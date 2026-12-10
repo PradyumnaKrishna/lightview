@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import '../../domain/models/activity.dart';
-import '../../domain/models/album.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/export.dart';
@@ -33,8 +32,6 @@ abstract interface class LibraryClient {
 
   /// [from] is included and [until] excluded; days are wall-clock dates in UTC fields.
   Future<List<MediaItem>> itemsBetween(LibraryScope scope, DateTime from, DateTime until);
-
-  Future<List<AlbumSummary>> albums();
 
   /// Null for no items.
   Future<SelectionSummary?> summary(Set<String> ids);
@@ -94,21 +91,6 @@ abstract interface class ChoicesClient {
   /// [changed] is exactly what Undo must reverse; [notReady] items have no details yet and stayed
   /// as they were.
   Future<({Set<String> changed, Set<String> notReady})> setMark(Set<String> ids, Mark mark, {required bool on});
-
-  /// [notReady] items have no details yet and were left out.
-  Future<({AlbumChange change, Set<String> notReady})> addToAlbum(String albumId, Set<String> ids);
-
-  Future<AlbumChange> removeFromAlbum(String albumId, Set<String> ids);
-
-  /// Null when the engine refused the name (1–100 characters once trimmed).
-  Future<String?> createAlbum(String name);
-
-  Future<AlbumChange> renameAlbum(String id, String name);
-
-  Future<AlbumChange> deleteAlbum(String id);
-
-  /// A null [itemId] goes back to the newest item.
-  Future<AlbumChange> setAlbumCover(String id, String? itemId);
 }
 
 abstract interface class SettingsClient {

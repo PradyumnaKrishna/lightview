@@ -20,7 +20,7 @@ class PersonChoicesTest {
 
     @Test
     fun `a named person with their faces comes back whole from another phone's log`() {
-        val asha = here.people.create(listOf(face1), AlbumName.parse("Asha"))
+        val asha = here.people.create(listOf(face1), DisplayName.parse("Asha"))
         here.people.decide(asha, listOf(face2), confirmed = false)
         here.people.ignore(FaceKey(face2.fingerprint, FaceBox(0, 0, 10, 10)), ignored = true)
 
@@ -87,7 +87,7 @@ class PersonChoicesTest {
 
     @Test
     fun `a face confirmed on a person merged elsewhere counts for the person it went to`() {
-        val asha = here.people.create(listOf(face1), AlbumName.parse("Asha"))
+        val asha = here.people.create(listOf(face1), DisplayName.parse("Asha"))
         val other = here.people.create(listOf(face2))
         val there = store()
         there.mergeLog(here.log())
@@ -105,8 +105,8 @@ class PersonChoicesTest {
 
     @Test
     fun `undoing a merge brings the person back as it was`() {
-        val asha = here.people.create(listOf(face1), AlbumName.parse("Asha"))
-        val other = here.people.create(listOf(face2), AlbumName.parse("Ravi"))
+        val asha = here.people.create(listOf(face1), DisplayName.parse("Asha"))
+        val other = here.people.create(listOf(face2), DisplayName.parse("Ravi"))
         val before = here.people.folded()
 
         val undo = here.people.merge(asha, listOf(other))!!
@@ -117,7 +117,7 @@ class PersonChoicesTest {
 
     @Test
     fun `undoing not them leaves no choice about a face grouping had placed`() {
-        val asha = here.people.create(listOf(face1), AlbumName.parse("Asha"))
+        val asha = here.people.create(listOf(face1), DisplayName.parse("Asha"))
         val before = here.people.folded()
 
         val undo = here.people.answer(asha, emptyList(), listOf(face2))!!

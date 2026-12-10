@@ -223,8 +223,7 @@ enum class SyncIntentKindMessage(val raw: Int) {
   REMOVE(1),
   CHANGE_KEY(2),
   RESTORE(3),
-  REVERT(4),
-  DELETE_ALL(5);
+  DELETE_ALL(4);
 
   companion object {
     fun ofRaw(raw: Int): SyncIntentKindMessage? {
@@ -1392,8 +1391,6 @@ interface SyncApi {
   suspend fun copies(): List<SyncCopyMessage>
   /** Null once asked, else why not. */
   suspend fun restoreCopy(id: String): SyncProblemMessage?
-  /** Applied as new changes that sync. Null once asked, else why not. */
-  suspend fun revertChoices(id: String): SyncProblemMessage?
   /** Pending or failed; what it already did stays done. */
   suspend fun cancelIntent(id: Long)
   /** Null when Drive can't be asked now (offline, or no leave for the folder yet). */
@@ -1590,25 +1587,6 @@ interface SyncApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.restoreCopy(idArg))
-              } catch (exception: Throwable) {
-                SyncPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SyncApi.revertChoices$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val idArg = args[0] as String
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.revertChoices(idArg))
               } catch (exception: Throwable) {
                 SyncPigeonUtils.wrapError(exception)
               }

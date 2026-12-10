@@ -26,7 +26,7 @@ import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.TokenProvider
 import `in`.onpy.lightview.engine.source.check
-import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.LibraryFolder
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.folderKey
@@ -215,7 +215,7 @@ class Folders(
         return AddFolderResult.Added(sourceId)
     }
 
-    fun rename(sourceId: Long, name: AlbumName): Boolean {
+    fun rename(sourceId: Long, name: DisplayName): Boolean {
         val key = keyOf(sourceId) ?: return false
         return userData.renameFolder(key, name).also { if (it) changed() }
     }

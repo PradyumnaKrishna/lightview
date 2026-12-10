@@ -10,7 +10,7 @@ All of it is in no-backup storage, so Android's own backup never copies it.
 |---|---|---|---|
 | `catalog.db` | `CatalogSchema` | listings, metadata, preview and work state, a mirror of the user's choices for queries | rebuilt from one listing plus kept data, with no content downloads |
 | `kept.db` | `KeptSchema` | what cost bandwidth: header blocks, tag dumps, master records | downloaded again within the daily limit, unless a backup or sync has it |
-| `user.db` | `UserSchema` | the user's choices (marks, albums, people, folders), sync state | gone, unless a backup or sync has it |
+| `user.db` | `UserSchema` | the user's choices (marks, people, folders), sync state | gone, unless a backup or sync has it |
 | `derived.db` | `DerivedSchema` | what analysis found: faces, vectors, groups | re-analysed from kept masters; no downloads, but hours of work |
 
 Files beside the databases follow the same split: master previews are kept, thumbnails are rebuilt, and cached originals are downloaded again when viewed. Downloaded models live in `models/` and are downloaded again on demand.
@@ -40,9 +40,9 @@ Each database has its own SQLDelight source set under `engine/core/src/main/`:
 
 | Database | Source set | Migrations and snapshots |
 |---|---|---|
-| `CatalogDatabase` | `sqldelight/` | a snapshot in `databases/`, verified |
+| `CatalogDatabase` | `sqldelight/` | `.sqm` migrations and snapshots in `databases/`, verified |
 | `KeptDatabase` | `sqldelight-kept/` | a snapshot in `databases/`, verified |
-| `UserDatabase` | `sqldelight-user/` | a single starting schema |
+| `UserDatabase` | `sqldelight-user/` | `.sqm` migrations and snapshots in `databases/`, verified |
 | `DerivedDatabase` | `sqldelight-derived/` | `.sqm` migrations and snapshots in `databases/`, verified |
 
 To change a schema, follow [database-migrations.md](../developer/database-migrations.md).

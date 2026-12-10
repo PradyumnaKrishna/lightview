@@ -138,18 +138,6 @@ class _SelectionSheet extends ConsumerWidget {
             label: allFavorites ? l10n.timelineSelectionUnfavorite : l10n.commonFavorite,
             onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.favorite, on: !allFavorites)),
           ),
-          if (scope case AlbumScope(:final id))
-            (
-              icon: Icons.remove_circle_outline,
-              label: l10n.commonRemove,
-              onPressed: act((ids) => removeFromAlbum(context, ref, id, ids)),
-            )
-          else
-            (
-              icon: Icons.library_add_outlined,
-              label: l10n.timelineSelectionAlbum,
-              onPressed: act((ids) => addToAlbum(context, ref, ids)),
-            ),
         ],
         (
           icon: hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,

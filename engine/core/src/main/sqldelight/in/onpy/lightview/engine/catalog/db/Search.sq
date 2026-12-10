@@ -63,38 +63,6 @@ CREATE TRIGGER search_dirty_area_ad AFTER DELETE ON asset_area BEGIN
     INSERT OR IGNORE INTO search_dirty VALUES (old.asset_id);
 END;
 
--- Albums hold fingerprints, so an item's albums change with its fingerprint too.
-CREATE TRIGGER search_dirty_state_ai AFTER INSERT ON processing_state BEGIN
-    INSERT OR IGNORE INTO search_dirty VALUES (new.asset_id);
-END;
-
-CREATE TRIGGER search_dirty_state_au AFTER UPDATE OF fingerprint ON processing_state BEGIN
-    INSERT OR IGNORE INTO search_dirty VALUES (new.asset_id);
-END;
-
-CREATE TRIGGER search_dirty_album_item_ai AFTER INSERT ON user_album_item BEGIN
-    INSERT OR IGNORE INTO search_dirty SELECT asset_id FROM processing_state WHERE fingerprint = new.fingerprint;
-END;
-
-CREATE TRIGGER search_dirty_album_item_ad AFTER DELETE ON user_album_item BEGIN
-    INSERT OR IGNORE INTO search_dirty SELECT asset_id FROM processing_state WHERE fingerprint = old.fingerprint;
-END;
-
-CREATE TRIGGER search_dirty_album_ai AFTER INSERT ON user_album BEGIN
-    INSERT OR IGNORE INTO search_dirty SELECT ps.asset_id FROM user_album_item ai
-    JOIN processing_state ps ON ps.fingerprint = ai.fingerprint WHERE ai.album_id = new.id;
-END;
-
-CREATE TRIGGER search_dirty_album_au AFTER UPDATE OF name ON user_album BEGIN
-    INSERT OR IGNORE INTO search_dirty SELECT ps.asset_id FROM user_album_item ai
-    JOIN processing_state ps ON ps.fingerprint = ai.fingerprint WHERE ai.album_id = new.id;
-END;
-
-CREATE TRIGGER search_dirty_album_ad AFTER DELETE ON user_album BEGIN
-    INSERT OR IGNORE INTO search_dirty SELECT ps.asset_id FROM user_album_item ai
-    JOIN processing_state ps ON ps.fingerprint = ai.fingerprint WHERE ai.album_id = old.id;
-END;
-
 -- Every photo the clauses may keep, newest first, with what SearchIndex.holding needs to settle them. A
 -- place matches by its ID at any level: a city by the photos named after it or inside its area
 -- (or, with :ring, near it too), a country, region or district by their codes. matches_words and
@@ -221,15 +189,12 @@ SELECT d.asset_id, sd.docid, sd.text AS indexed,
        coalesce(m.lens, '') || ' ' || coalesce(m.description, '') || ' ' || coalesce(pl.city, '') || ' ' ||
        coalesce(pl.region, '') || ' ' || coalesce(pl.country, '') || ' ' ||
        coalesce((SELECT group_concat(p.name, ' ') FROM asset_area aa JOIN place p ON p.id = aa.place_id
-                 WHERE aa.asset_id = d.asset_id AND aa.inside = 1), '') || ' ' ||
-       coalesce((SELECT group_concat(al.name, ' ') FROM user_album_item ai JOIN user_album al ON al.id = ai.album_id
-                 WHERE ai.fingerprint = ps.fingerprint), '') AS text
+                 WHERE aa.asset_id = d.asset_id AND aa.inside = 1), '') AS text
 FROM search_dirty d
 LEFT JOIN search_doc sd ON sd.asset_id = d.asset_id
 LEFT JOIN asset a ON a.id = d.asset_id
 LEFT JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN asset_metadata m ON m.asset_id = d.asset_id
-LEFT JOIN processing_state ps ON ps.asset_id = d.asset_id
 LEFT JOIN asset_place pl ON pl.asset_id = d.asset_id;
 
 -- Before a document changes: FTS4 reads its old words from search_doc to drop them.

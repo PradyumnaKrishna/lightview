@@ -4,8 +4,6 @@ package `in`.onpy.lightview.host
 import `in`.onpy.lightview.engine.library.DayBucket
 import `in`.onpy.lightview.engine.library.ItemQuery
 import `in`.onpy.lightview.engine.library.TimelineItem
-import `in`.onpy.lightview.host.library.AlbumMessage
-import `in`.onpy.lightview.host.library.AlbumQueryMessage
 import `in`.onpy.lightview.host.library.ArchivedQueryMessage
 import `in`.onpy.lightview.host.library.DayMessage
 import `in`.onpy.lightview.host.library.FavoritesQueryMessage
@@ -34,9 +32,6 @@ internal class LibraryHost(private val engine: EngineCalls) : LibraryApi {
                 .map { it.toMessage() }
         }
 
-    override suspend fun albums(): List<AlbumMessage> =
-        engine { library.albums().map { AlbumMessage(it.id, it.name, it.count, it.cover?.id) } }
-
     override suspend fun summary(ids: List<String>): SummaryMessage =
         engine {
             val s = library.summary(ids)
@@ -52,7 +47,6 @@ internal class LibraryHost(private val engine: EngineCalls) : LibraryApi {
             is FavoritesQueryMessage -> ItemQuery.Favorites
             is ArchivedQueryMessage -> ItemQuery.Archived
             is HiddenQueryMessage -> ItemQuery.Hidden
-            is AlbumQueryMessage -> ItemQuery.Album(id)
             is FolderQueryMessage -> ItemQuery.Folder(sourceId, path)
             is PersonQueryMessage -> ItemQuery.Person(id)
         }

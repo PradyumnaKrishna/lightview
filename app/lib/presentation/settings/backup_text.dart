@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-/// "Collections" for what the user made (albums, favorites, archive and hidden), and
+/// "Collections" for what the user made (favorites, archive and hidden), and
 /// "sync" only for keeping them the same on every device; "backup" only for photo details
 /// and previews kept in Drive, and for a backup file.
 library;

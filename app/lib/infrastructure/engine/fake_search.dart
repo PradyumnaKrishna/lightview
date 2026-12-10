@@ -148,7 +148,7 @@ class FakeSearch implements SearchClient {
   }
 
   /// The engine's search rules: every clause, and every word starting a word of the name, folder,
-  /// camera, place or album names; never hidden, archived included.
+  /// camera or place names; never hidden, archived included.
   bool Function(_Fake) _matcher(List<Clause> clauses, [String words = '']) {
     final separators = RegExp(r'[\s/_\-.,]+');
     final terms = words.toLowerCase().split(separators).where((w) => w.isNotEmpty).toList();
@@ -179,8 +179,7 @@ class FakeSearch implements SearchClient {
         if (!held) return false;
       }
       if (terms.isEmpty) return true;
-      final text =
-          ' ${[f.name, f.folder, f.camera, f.place, ...f.albums].join(' ').toLowerCase().replaceAll(separators, ' ')}';
+      final text = ' ${[f.name, f.folder, f.camera, f.place].join(' ').toLowerCase().replaceAll(separators, ' ')}';
       return terms.every((t) => text.contains(' $t'));
     };
   }

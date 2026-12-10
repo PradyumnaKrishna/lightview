@@ -8,21 +8,6 @@ CREATE TABLE user_mark (
     PRIMARY KEY (fingerprint, kind)
 );
 
-CREATE TABLE user_album (
-    id TEXT NOT NULL PRIMARY KEY,
-    name TEXT NOT NULL,
-    cover TEXT,
-    updated_at INTEGER NOT NULL
-);
-
-CREATE TABLE user_album_item (
-    album_id TEXT NOT NULL,
-    fingerprint TEXT NOT NULL,
-    PRIMARY KEY (album_id, fingerprint)
-);
-
-CREATE INDEX user_album_item_fingerprint ON user_album_item(fingerprint);
-
 CREATE TABLE user_mirror (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
     generation INTEGER NOT NULL
@@ -40,31 +25,13 @@ UPDATE user_mirror SET generation = ?;
 clearMarks:
 DELETE FROM user_mark;
 
-clearAlbums:
-DELETE FROM user_album;
-
-clearAlbumItems:
-DELETE FROM user_album_item;
-
 putMark:
 INSERT OR REPLACE INTO user_mark(fingerprint, kind) VALUES (?, ?);
 
 removeMarksFor:
 DELETE FROM user_mark WHERE fingerprint IN ?;
 
-putAlbum:
-INSERT OR REPLACE INTO user_album VALUES ?;
-
-removeAlbum:
-DELETE FROM user_album WHERE id = ?;
-
-putAlbumItem:
-INSERT OR REPLACE INTO user_album_item VALUES ?;
-
-removeItemsOfAlbum:
-DELETE FROM user_album_item WHERE album_id = ?;
-
--- Never shared, saved or added to albums (privacy).
+-- Never shared or saved (privacy).
 hiddenAmong:
 SELECT ps.asset_id FROM processing_state ps
 JOIN user_mark um ON um.fingerprint = ps.fingerprint AND um.kind = 'hidden'

@@ -74,7 +74,6 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden =
   AND (:mark IS NOT 'archived' OR b.archived = 1)
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
   AND (:path IS NULL OR b.parent_path = :path)
-  AND (:albumId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
   AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
   AND (:since IS NULL OR b.local_date_time >= :since)
 GROUP BY day
@@ -93,7 +92,6 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'timeline' THEN b.hidden =
   AND (:mark IS NOT 'archived' OR b.archived = 1)
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
   AND (:path IS NULL OR b.parent_path = :path)
-  AND (:albumId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
   AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
   AND b.local_date_time >= :fromMillis AND b.local_date_time < :toMillis
 ORDER BY b.local_date_time DESC, b.id;
@@ -117,7 +115,6 @@ WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'timeline' THEN hidden = 0 A
   AND (:mark IS NOT 'archived' OR archived = 1)
   AND (:sourceId IS NULL OR source_id = :sourceId)
   AND (:path IS NULL OR parent_path = :path)
-  AND (:albumId IS NULL OR fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
   AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
 ORDER BY local_date_time DESC, id
 LIMIT :limit OFFSET :offset;
@@ -129,24 +126,7 @@ WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'timeline' THEN hidden = 0 A
   AND (:mark IS NOT 'archived' OR archived = 1)
   AND (:sourceId IS NULL OR source_id = :sourceId)
   AND (:path IS NULL OR parent_path = :path)
-  AND (:albumId IS NULL OR fingerprint IN (SELECT fingerprint FROM user_album_item WHERE album_id = :albumId))
   AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId));
-
-albums:
-SELECT al.id, al.name, al.cover, al.updated_at,
-       (SELECT count(*) FROM browse_item b JOIN user_album_item ai ON ai.fingerprint = b.fingerprint
-        WHERE ai.album_id = al.id AND b.hidden = 0) AS count
-FROM user_album al
-ORDER BY al.updated_at DESC, al.name;
-
-albumCovers:
-SELECT al.id AS album_id, b.* FROM user_album al, browse_item b
-WHERE b.id = (
-    SELECT c.id FROM browse_item c JOIN user_album_item ai ON ai.fingerprint = c.fingerprint
-    WHERE ai.album_id = al.id AND c.hidden = 0
-    ORDER BY (c.fingerprint = (SELECT cover FROM user_album WHERE id = ai.album_id)) DESC, c.local_date_time DESC
-    LIMIT 1
-);
 
 cameras:
 SELECT trim(coalesce(make, '') || ' ' || coalesce(model, '')) AS camera, count(*) AS count

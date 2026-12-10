@@ -195,7 +195,7 @@ class SearchIndex(
 
     private val browseChanges by lazy {
         TableChanges(
-            db.browseQueries.days("timeline", null, null, null, null, null),
+            db.browseQueries.days("timeline", null, null, null, null),
             db.searchQueries.vocabularyPeople(),
             db.searchQueries.vocabularyPlaces(),
         )

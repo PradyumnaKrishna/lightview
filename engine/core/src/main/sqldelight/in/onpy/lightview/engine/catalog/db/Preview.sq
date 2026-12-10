@@ -127,7 +127,7 @@ goneUnsettled:
 SELECT EXISTS (SELECT 1 FROM scan_run WHERE status = 'running') AS walking,
        EXISTS (SELECT 1 FROM scan_run WHERE held_missing IS NOT NULL) AS held;
 
--- Never favorites or album photos, nor ones asked for again.
+-- Never favorites, nor ones asked for again.
 mastersBefore:
 SELECT ac.content_key FROM asset_content ac
 JOIN preview_state p ON p.content_key = ac.content_key
@@ -135,7 +135,6 @@ LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
 WHERE p.master = 'kept'
   AND ac.content_key NOT IN (SELECT content_key FROM master_again)
   AND NOT EXISTS (SELECT 1 FROM user_mark m WHERE m.fingerprint = ps.fingerprint AND m.kind = 'favorite')
-  AND NOT EXISTS (SELECT 1 FROM user_album_item i WHERE i.fingerprint = ps.fingerprint)
 GROUP BY ac.content_key
 HAVING max(ac.local_date_time) < :since;
 

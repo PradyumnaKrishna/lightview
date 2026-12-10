@@ -4,7 +4,7 @@ Guidance for coding agents working on Light View. People should start with [READ
 
 ## What this is
 
-An Android gallery that builds previews of a remote photo and video library on the phone, with smart features that run there too. It indexes a library kept in cloud storage (Google Drive folders today, plain or encrypted with rclone crypt) and keeps everything it shows on the phone: the catalog, metadata, previews, albums, faces and search. A library, once indexed, works without a connection.
+An Android gallery that builds previews of a remote photo and video library on the phone, with smart features that run there too. It indexes a library kept in cloud storage (Google Drive folders today, plain or encrypted with rclone crypt) and keeps everything it shows on the phone: the catalog, metadata, previews, faces and search. A library, once indexed, works without a connection.
 
 ## Contributions
 
@@ -53,7 +53,7 @@ Bump these after changing their output; re-derivation then needs no downloads:
 
 ## Databases
 
-Open every database through `CatalogSchema`, `KeptSchema`, `UserSchema` or `DerivedSchema`. A catalog, kept-store or derived change needs a new `.sqm` migration beside the `.sq` files, numbered on from the last, then a new snapshot (`./gradlew :engine:core:generateMain<Catalog|Kept|Derived>DatabaseSchema`, run on its own); `:engine:core:check` verifies that migrating every snapshot gives the current schema. `user.db` is a single starting schema with no snapshots yet: its first change sets it up the same way. Steps: [docs/developer/database-migrations.md](docs/developer/database-migrations.md).
+Open every database through `CatalogSchema`, `KeptSchema`, `UserSchema` or `DerivedSchema`. A schema change needs a new `.sqm` migration beside the `.sq` files, numbered on from the last, then a new snapshot (`./gradlew :engine:core:generateMain<Catalog|Kept|User|Derived>DatabaseSchema`, run on its own); `:engine:core:check` verifies that migrating every snapshot gives the current schema. Migrations of `kept.db` and `user.db` keep every row a removed feature did not hold. Steps: [docs/developer/database-migrations.md](docs/developer/database-migrations.md).
 
 ## Commands
 

@@ -235,7 +235,7 @@ class _RestoreDialogState extends State<_RestoreDialog> {
 }
 
 String _report(AppLocalizations l10n, RestoreReport r) => [
-  l10n.backupReport(r.albums, r.marks, r.inLibrary, r.waiting),
+  l10n.backupReport(r.marks, r.inLibrary, r.waiting),
   if (r.contents > 0) l10n.backupReportDetails(r.contents),
   if (r.skipped > 0) l10n.backupReportSkipped(r.skipped),
 ].join(' ');

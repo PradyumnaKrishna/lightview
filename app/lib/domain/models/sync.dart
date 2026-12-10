@@ -24,7 +24,7 @@ enum SyncProblem {
   bool get needsOwner => this != offline && this != unknown;
 }
 
-enum SyncIntentKind { turnOn, remove, changeKey, restore, revert, deleteAll }
+enum SyncIntentKind { turnOn, remove, changeKey, restore, deleteAll }
 
 /// A [failed] intent is never tried again and stays until cancelled; others retry on their own.
 /// [left] is null for other kinds and before the first count.

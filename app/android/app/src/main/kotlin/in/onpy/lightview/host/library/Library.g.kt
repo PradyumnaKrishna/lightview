@@ -327,43 +327,6 @@ class HiddenQueryMessage  : ItemQueryMessage() {
   }
 }
 
-/** Generated class from Pigeon that represents data sent in messages. */
-data class AlbumQueryMessage (
-  val id: String
-) : ItemQueryMessage()
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): AlbumQueryMessage {
-      val id = pigeonVar_list[0] as String
-      return AlbumQueryMessage(id)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      id,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as AlbumQueryMessage
-    return LibraryPigeonUtils.deepEquals(this.id, other.id)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.id)
-    return result
-  }
-  override fun toString(): String {
-    return "AlbumQueryMessage(id=$id)"
-  }
-}
-
 /**
  * [path] below the library folder; "" for the library folder itself.
  *
@@ -582,55 +545,6 @@ data class ItemMessage (
 }
 
 /** Generated class from Pigeon that represents data sent in messages. */
-data class AlbumMessage (
-  val id: String,
-  val name: String,
-  val count: Long,
-  val coverId: String? = null
-)
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): AlbumMessage {
-      val id = pigeonVar_list[0] as String
-      val name = pigeonVar_list[1] as String
-      val count = pigeonVar_list[2] as Long
-      val coverId = pigeonVar_list[3] as String?
-      return AlbumMessage(id, name, count, coverId)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      id,
-      name,
-      count,
-      coverId,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as AlbumMessage
-    return LibraryPigeonUtils.deepEquals(this.id, other.id) && LibraryPigeonUtils.deepEquals(this.name, other.name) && LibraryPigeonUtils.deepEquals(this.count, other.count) && LibraryPigeonUtils.deepEquals(this.coverId, other.coverId)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.id)
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.name)
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.count)
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.coverId)
-    return result
-  }
-  override fun toString(): String {
-    return "AlbumMessage(id=$id, name=$name, count=$count, coverId=$coverId)"
-  }
-}
-
-/** Generated class from Pigeon that represents data sent in messages. */
 data class SummaryMessage (
   val count: Long,
   val videos: Long,
@@ -711,35 +625,25 @@ private open class LibraryPigeonCodec : StandardMessageCodec() {
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          AlbumQueryMessage.fromList(it)
+          FolderQueryMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderQueryMessage.fromList(it)
+          PersonQueryMessage.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PersonQueryMessage.fromList(it)
+          DayMessage.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DayMessage.fromList(it)
-        }
-      }
-      137.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
           ItemMessage.fromList(it)
         }
       }
-      138.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          AlbumMessage.fromList(it)
-        }
-      }
-      139.toByte() -> {
+      137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           SummaryMessage.fromList(it)
         }
@@ -765,32 +669,24 @@ private open class LibraryPigeonCodec : StandardMessageCodec() {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is AlbumQueryMessage -> {
+      is FolderQueryMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is FolderQueryMessage -> {
+      is PersonQueryMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is PersonQueryMessage -> {
+      is DayMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is DayMessage -> {
+      is ItemMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is ItemMessage -> {
-        stream.write(137)
-        writeValue(stream, value.toList())
-      }
-      is AlbumMessage -> {
-        stream.write(138)
-        writeValue(stream, value.toList())
-      }
       is SummaryMessage -> {
-        stream.write(139)
+        stream.write(137)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -805,7 +701,6 @@ interface LibraryApi {
   /** Whole days, covering at least the [items] newest items. */
   suspend fun newestDays(items: Long): List<DayMessage>
   suspend fun between(query: ItemQueryMessage, fromDay: Long, untilDay: Long): List<ItemMessage>
-  suspend fun albums(): List<AlbumMessage>
   suspend fun summary(ids: List<String>): SummaryMessage
   /** In [ids]' order, leaving out items hidden or gone since. */
   suspend fun itemsOf(ids: List<String>): List<ItemMessage>
@@ -868,23 +763,6 @@ interface LibraryApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.between(queryArg, fromDayArg, untilDayArg))
-              } catch (exception: Throwable) {
-                LibraryPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.LibraryApi.albums$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.albums())
               } catch (exception: Throwable) {
                 LibraryPigeonUtils.wrapError(exception)
               }

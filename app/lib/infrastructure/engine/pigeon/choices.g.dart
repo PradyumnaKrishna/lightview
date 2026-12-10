@@ -90,20 +90,16 @@ int _deepHash(Object? value) {
 
 enum MarkMessage { favorite, archived, hidden }
 
-enum AlbumOutcome { done, notFound, invalidName, notReady }
-
-/// [changed]: items whose mark moved (empty for albums); [notReady]: items without details, left unchanged.
+/// [changed]: items whose mark moved; [notReady]: items without details, left unchanged.
 class ItemsChangeMessage {
-  ItemsChangeMessage({required this.outcome, required this.changed, required this.notReady});
-
-  AlbumOutcome outcome;
+  ItemsChangeMessage({required this.changed, required this.notReady});
 
   List<String> changed;
 
   List<String> notReady;
 
   List<Object?> _toList() {
-    return <Object?>[outcome, changed, notReady];
+    return <Object?>[changed, notReady];
   }
 
   Object encode() {
@@ -113,9 +109,8 @@ class ItemsChangeMessage {
   static ItemsChangeMessage decode(Object result) {
     result as List<Object?>;
     return ItemsChangeMessage(
-      outcome: result[0]! as AlbumOutcome,
-      changed: (result[1]! as List<Object?>).cast<String>(),
-      notReady: (result[2]! as List<Object?>).cast<String>(),
+      changed: (result[0]! as List<Object?>).cast<String>(),
+      notReady: (result[1]! as List<Object?>).cast<String>(),
     );
   }
 
@@ -128,9 +123,7 @@ class ItemsChangeMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(outcome, other.outcome) &&
-        _deepEquals(changed, other.changed) &&
-        _deepEquals(notReady, other.notReady);
+    return _deepEquals(changed, other.changed) && _deepEquals(notReady, other.notReady);
   }
 
   @override
@@ -139,49 +132,7 @@ class ItemsChangeMessage {
 
   @override
   String toString() {
-    return 'ItemsChangeMessage(outcome: $outcome, changed: $changed, notReady: $notReady)';
-  }
-}
-
-class CreatedAlbumMessage {
-  CreatedAlbumMessage({required this.outcome, this.albumId});
-
-  AlbumOutcome outcome;
-
-  String? albumId;
-
-  List<Object?> _toList() {
-    return <Object?>[outcome, albumId];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static CreatedAlbumMessage decode(Object result) {
-    result as List<Object?>;
-    return CreatedAlbumMessage(outcome: result[0]! as AlbumOutcome, albumId: result[1] as String?);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! CreatedAlbumMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(outcome, other.outcome) && _deepEquals(albumId, other.albumId);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'CreatedAlbumMessage(outcome: $outcome, albumId: $albumId)';
+    return 'ItemsChangeMessage(changed: $changed, notReady: $notReady)';
   }
 }
 
@@ -195,14 +146,8 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is MarkMessage) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is AlbumOutcome) {
-      buffer.putUint8(130);
-      writeValue(buffer, value.index);
     } else if (value is ItemsChangeMessage) {
-      buffer.putUint8(131);
-      writeValue(buffer, value.encode());
-    } else if (value is CreatedAlbumMessage) {
-      buffer.putUint8(132);
+      buffer.putUint8(130);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -216,12 +161,7 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : MarkMessage.values[value];
       case 130:
-        final value = readValue(buffer) as int?;
-        return value == null ? null : AlbumOutcome.values[value];
-      case 131:
         return ItemsChangeMessage.decode(readValue(buffer)!);
-      case 132:
-        return CreatedAlbumMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -257,116 +197,5 @@ class ChoicesApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as ItemsChangeMessage;
-  }
-
-  Future<CreatedAlbumMessage> createAlbum(String name) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ChoicesApi.createAlbum$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[name]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as CreatedAlbumMessage;
-  }
-
-  Future<AlbumOutcome> renameAlbum(String albumId, String name) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ChoicesApi.renameAlbum$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, name]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as AlbumOutcome;
-  }
-
-  Future<AlbumOutcome> deleteAlbum(String albumId) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ChoicesApi.deleteAlbum$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as AlbumOutcome;
-  }
-
-  Future<ItemsChangeMessage> addToAlbum(String albumId, List<String> itemIds) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.ChoicesApi.addToAlbum$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, itemIds]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as ItemsChangeMessage;
-  }
-
-  Future<ItemsChangeMessage> removeFromAlbum(String albumId, List<String> itemIds) async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.light_view.ChoicesApi.removeFromAlbum$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, itemIds]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as ItemsChangeMessage;
-  }
-
-  /// [itemId] null goes back to the album's newest item.
-  Future<AlbumOutcome> setAlbumCover(String albumId, String? itemId) async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.light_view.ChoicesApi.setAlbumCover$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[albumId, itemId]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as AlbumOutcome;
   }
 }

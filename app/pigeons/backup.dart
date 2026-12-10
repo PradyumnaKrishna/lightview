@@ -97,14 +97,12 @@ sealed class RestoreMessage {}
 class RestoredMessage extends RestoreMessage {
   RestoredMessage({
     required this.marks,
-    required this.albums,
     required this.inLibrary,
     required this.waiting,
     required this.contents,
     required this.skipped,
   });
   int marks;
-  int albums;
   int inLibrary;
   int waiting;
   int contents;

@@ -32,18 +32,6 @@ const favoritesScope = FavoritesScope._();
 const archivedScope = ArchivedScope._();
 const hiddenScope = HiddenScope._();
 
-final class AlbumScope extends LibraryScope {
-  const AlbumScope(this.id);
-
-  final String id;
-
-  @override
-  bool operator ==(Object other) => other is AlbumScope && other.id == id;
-
-  @override
-  int get hashCode => Object.hash(AlbumScope, id);
-}
-
 /// [path] below the library folder; "" for the library folder itself.
 final class FolderScope extends LibraryScope {
   const FolderScope(this.sourceId, this.path);
@@ -102,7 +90,6 @@ String encodeScope(Scope scope) => switch (scope) {
   FavoritesScope() => 'favorites',
   ArchivedScope() => 'archived',
   HiddenScope() => 'hidden',
-  AlbumScope(:final id) => 'album:$id',
   FolderScope(:final sourceId, :final path) => 'folder:$sourceId:$path',
   PersonScope(:final id) => 'person:$id',
   SearchScope(:final snapshot) => 'search:$snapshot',
@@ -118,7 +105,6 @@ Scope decodeScope(String? text) {
     ('favorites', null) => favoritesScope,
     ('archived', null) => archivedScope,
     ('hidden', null) => hiddenScope,
-    ('album', final id?) => AlbumScope(id),
     ('folder', final key?) => switch (int.tryParse(key.split(':').first)) {
       final sourceId? when key.contains(':') => FolderScope(sourceId, key.substring(key.indexOf(':') + 1)),
       _ => timelineScope,

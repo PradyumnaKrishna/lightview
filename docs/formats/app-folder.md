@@ -123,8 +123,7 @@ At sync level `details` or `complete` (`EngineSettings.syncBackup`, default `dat
 `copy/<stream>/<seq>`, a device's automatic backup, numbered by its entry's `seq`. Format `lightview-copy`, version 5:
 `stream`, `seq`, `at` (a label), `appVersion`, `level`, `folders` (as in the manifest), `opsNext`, `choices`, `items`.
 
-- `choices`: every key's winning operation, removals included, plus each album's first `album` operation. They cover the
-  device's batches before `opsNext`.
+- `choices`: every key's winning operation, removals included. They cover the device's batches before `opsNext`.
 - `items`: the sorted IDs of every present item holding what the device keeps at `level`, outside condemned packs.
 - **Commit order**: packs and indexes uploaded and checked; the copy written, read back and compared; the entry
   rewritten to list it; then expired copies, covered batches and the device's orphans (unlisted copies up to its `seq`,

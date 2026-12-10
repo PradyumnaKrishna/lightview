@@ -155,27 +155,6 @@
       }
     }
   },
-  "commonNewAlbum": "New album",
-  "commonCreate": "Create",
-  "choicesAddedToAlbum": "{count, plural, =1{Added to {album}} other{Added {count} to {album}}}",
-  "@choicesAddedToAlbum": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      },
-      "album": {
-        "type": "String"
-      }
-    }
-  },
-  "choicesRemovedFromAlbum": "{count, plural, =1{Removed from the album} other{Removed {count} from the album}}",
-  "@choicesRemovedFromAlbum": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "choicesSharePreviews": "{count, plural, =1{Share preview} other{Share previews}}",
   "@choicesSharePreviews": {
     "placeholders": {
@@ -852,7 +831,6 @@
   },
   "viewerPlayMotion": "Play motion",
   "viewerStopMotion": "Stop motion",
-  "viewerAddToAlbum": "Add to album",
   "commonSave": "Save",
   "commonRepairMenu": "Repair…",
   "viewerRepair": "Repair",
@@ -1123,7 +1101,7 @@
   },
   "syncProblemLibraryDeletedUnnamed": "Light View's data in Drive was deleted. Collections here stay.",
   "backupSyncCollections": "Sync collections",
-  "backupSyncCollectionsSubtitle": "Albums, favorites, archive and hidden, the same on all your devices",
+  "backupSyncCollectionsSubtitle": "Favorites, archive and hidden, the same on all your devices",
   "backupTitle": "Backup",
   "@backupTitle": {
     "description": "What this device backs up to Drive beside its synced collections."
@@ -1201,7 +1179,7 @@
   },
   "backupEncrypt": "Encrypt with your recovery key",
   "backupEncryptSubtitle": "Without it, anyone with the file can see hidden items.",
-  "backupLevelDataDetail": "Albums, favorites, archive and hidden · {size}",
+  "backupLevelDataDetail": "Favorites, archive and hidden · {size}",
   "@backupLevelDataDetail": {
     "placeholders": {
       "size": {
@@ -1272,7 +1250,7 @@
   "syncFindKey": "Find it on your other device, in Settings › Backup and sync.",
   "commonContinue": "Continue",
   "syncTurnOnTitle": "Sync your collections?",
-  "syncTurnOnMessage": "Albums, favorites, archive and hidden are kept encrypted in your Drive and stay the same on all your devices. Photos aren't uploaded.",
+  "syncTurnOnMessage": "Favorites, archive and hidden are kept encrypted in your Drive and stay the same on all your devices. Photos aren't uploaded.",
   "syncTurnOffTitle": "Turn off sync here?",
   "syncTurnOffMessage": "Collections stay here and in Drive.",
   "syncTurnOffAction": "Turn off",
@@ -1469,13 +1447,10 @@
       }
     }
   },
-  "backupReport": "Added {albums, plural, =1{1 album} other{{albums} albums}} and {marks, plural, =1{1 other change} other{{marks} other changes}}. {inLibrary, plural, =1{1 is} other{{inLibrary} are}} in the library; {waiting} will attach as indexing finds them.",
+  "backupReport": "Added {marks, plural, =1{1 change} other{{marks} changes}}. {inLibrary, plural, =1{1 is} other{{inLibrary} are}} in the library; {waiting} will attach as indexing finds them.",
   "@backupReport": {
     "description": "What a restore added.",
     "placeholders": {
-      "albums": {
-        "type": "int"
-      },
       "marks": {
         "type": "int"
       },
@@ -2117,8 +2092,8 @@
   "foldersNameLength": "A folder's name needs 1 to 100 characters",
   "foldersRemoveFromLibraryTitle": "Remove from library?",
   "foldersRemoveHereTitle": "Remove from this phone?",
-  "foldersRemoveFromLibraryMessage": "No device will show it. Favorites, albums and backups stay; Drive doesn't change.",
-  "foldersRemoveHereMessage": "Your other devices keep it. Favorites, albums and backups stay.",
+  "foldersRemoveFromLibraryMessage": "No device will show it. Favorites and backups stay; Drive doesn't change.",
+  "foldersRemoveHereMessage": "Your other devices keep it. Favorites and backups stay.",
   "foldersThisFolder": "This folder",
   "foldersGoneCount": "{count} gone from Drive",
   "@foldersGoneCount": {
@@ -2345,10 +2320,6 @@
     }
   },
   "timelineSelectionUnfavorite": "Unfavorite",
-  "timelineSelectionAlbum": "Album",
-  "@timelineSelectionAlbum": {
-    "description": "Adds the selection to an album."
-  },
   "timelineSelectionRepairTitle": "Repair",
   "@timelineSelectionRepairTitle": {
     "description": "The repair sheet's title for selected items."
@@ -2432,26 +2403,7 @@
   "libraryFavoritesEmptyTitle": "No favorites yet",
   "libraryFavoritesEmptyMessage": "Tap the heart on a photo to add it here.",
   "libraryArchiveEmptyTitle": "Nothing archived",
-  "libraryArchiveEmptyMessage": "Archived photos leave the timeline but stay in folders, albums and search.",
-  "libraryAlbums": "Albums",
-  "libraryNoAlbums": "No albums yet",
-  "libraryAlbumName": "Album name",
-  "libraryAlbumGone": "This album no longer exists",
-  "libraryAlbumInvalidName": "Album names are 1 to 100 characters",
-  "libraryAlbumNotReady": "This item's details aren't read yet",
-  "libraryAlbumItems": "{count, plural, =1{1 item} other{{count} items}}",
-  "@libraryAlbumItems": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "libraryAlbumEmpty": "This album is empty",
-  "libraryAlbumRename": "Rename",
-  "libraryAlbumUseNewestCover": "Use newest as cover",
-  "libraryAlbumDelete": "Delete album",
-  "libraryAlbumDeleteMessage": "The photos stay in your library.",
+  "libraryArchiveEmptyMessage": "Archived photos leave the timeline but stay in folders and search.",
   "libraryHiddenUnlockReason": "Show hidden items",
   "@libraryHiddenUnlockReason": {
     "description": "Shown in Android's screen-lock prompt when Hidden opens."
@@ -2495,7 +2447,7 @@
       }
     }
   },
-  "searchHint": "Places, cameras, albums, file names",
+  "searchHint": "Places, cameras, file names",
   "searchClear": "Clear",
   "@searchClear": {
     "description": "Clears the words typed, or a filter in its sheet."
@@ -2565,7 +2517,7 @@
   "searchPhotoSearchCantLoad": "Photo search can't load",
   "searchOpenPhotoSearch": "Open Photo search",
   "searchNothingMatches": "Nothing matches",
-  "searchNothingMatchesMessage": "Words match file names, folders, cameras, places and album names.",
+  "searchNothingMatchesMessage": "Words match file names, folders, cameras and places.",
   "searchNothingMatchesDescribe": "Try other words, or fewer filters.",
   "@searchNothingMatchesDescribe": {
     "description": "Under \"Nothing matches\" when the words were also matched with what is in each photo."

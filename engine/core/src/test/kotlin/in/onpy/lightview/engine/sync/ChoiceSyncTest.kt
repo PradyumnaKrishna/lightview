@@ -12,12 +12,13 @@ import `in`.onpy.lightview.engine.ml.choiceFaces
 import `in`.onpy.lightview.engine.ml.makeEveryChoice
 import `in`.onpy.lightview.engine.ml.mbfProfile
 import `in`.onpy.lightview.engine.testUser
-import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.FaceBox
 import `in`.onpy.lightview.engine.user.FaceKey
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
+import `in`.onpy.lightview.engine.user.logOldAlbum
 import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,11 +58,25 @@ class ChoiceSyncTest {
     }
 
     @Test
+    fun `album operations from a device on an older build are ignored, its other choices kept`() {
+        val old = Device("old")
+        val phone = Device("phone")
+        old.choices.mark(setOf(a), Mark.Favorite, on = true)
+        old.db.logOldAlbum(a, clock.millis())
+
+        old.sync.run()
+        phone.sync.run()
+
+        assertEquals(setOf(a), phone.favorites())
+        assertTrue(phone.choices.log().none { it.field in UserData.RETIRED })
+    }
+
+    @Test
     fun `a person named on one device, and a merge done on the other, reach both`() {
         val phone = Device("phone")
         val tablet = Device("tablet")
         val face = { box: Int -> FaceKey(a, FaceBox(box, box, box + 100, box + 100)) }
-        val asha = phone.choices.people.create(listOf(face(100)), AlbumName.parse("Asha"))
+        val asha = phone.choices.people.create(listOf(face(100)), DisplayName.parse("Asha"))
         val other = phone.choices.people.create(listOf(face(400)))
         phone.sync.run()
         tablet.sync.run()
@@ -146,7 +161,7 @@ class ChoiceSyncTest {
         val tablet = Device("tablet")
         phone.choices.mark(setOf(a), Mark.Favorite, on = true)
         phone.sync.run()
-        tablet.choices.createAlbum(AlbumName.parse("Goa")!!)
+        tablet.choices.mark(setOf(Fingerprint("b".repeat(64))), Mark.Hidden, on = true)
 
         val cancelled = tablet.sync.run(keepGoing = { false })
         assertTrue(cancelled.stopped)

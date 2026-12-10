@@ -76,12 +76,12 @@ class SquashedSchemaTest {
 
         discard(CatalogSchema, "catalog.db")
 
-        assertEquals(SquashedSchema.CATALOG_SQUASHED + 1, storedVersion(File(folder, "catalog.db")))
+        assertEquals(CatalogSchema.version, storedVersion(File(folder, "catalog.db")))
     }
 
     @Test
     fun `a file of the current version is kept, and an empty one is left alone`() {
-        write("user.db", SquashedSchema.SQUASHED + 1)
+        write("user.db", UserSchema.version)
         File(folder, "derived.db").createNewFile()
 
         discard(UserSchema, "user.db")

@@ -9,23 +9,6 @@ CREATE TABLE mark (
     PRIMARY KEY (fingerprint, kind)
 );
 
-CREATE TABLE album (
-    id TEXT NOT NULL PRIMARY KEY,
-    name TEXT NOT NULL,
-    cover TEXT,                        -- fingerprint of the cover item; null: the newest item
-    created_at INTEGER NOT NULL,
-    updated_at INTEGER NOT NULL
-);
-
-CREATE TABLE album_item (
-    album_id TEXT NOT NULL REFERENCES album(id) ON DELETE CASCADE,
-    fingerprint TEXT NOT NULL,
-    added_at INTEGER NOT NULL,
-    PRIMARY KEY (album_id, fingerprint)
-);
-
-CREATE INDEX album_item_fingerprint ON album_item(fingerprint);
-
 -- The catalog mirror records the generation it copied, so a mirror that missed a write is refilled.
 CREATE TABLE generation (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
@@ -151,29 +134,6 @@ SELECT fingerprint, kind, marked_at FROM mark;
 marksFor:
 SELECT fingerprint, kind, marked_at FROM mark WHERE fingerprint IN ?;
 
-albums:
-SELECT * FROM album;
-
-album:
-SELECT * FROM album WHERE id = ?;
-
-putAlbum:
-INSERT OR REPLACE INTO album VALUES ?;
-
-deleteAlbum:
-DELETE FROM album WHERE id = ?;
-
-albumItems:
-SELECT album_id, fingerprint, added_at FROM album_item;
-
-itemsOfAlbum:
-SELECT album_id, fingerprint, added_at FROM album_item WHERE album_id = ?;
-
-hasChoices:
-SELECT EXISTS (SELECT 1 FROM mark WHERE fingerprint = :fingerprint)
-    OR EXISTS (SELECT 1 FROM album_item WHERE fingerprint = :fingerprint)
-    OR EXISTS (SELECT 1 FROM album WHERE cover = :fingerprint);
-
 putOp:
 INSERT OR IGNORE INTO choice_op VALUES ?;
 
@@ -194,11 +154,6 @@ WHERE o.subject = :subject AND o.field = :field
                   WHERE p.subject = o.subject AND p.field = o.field AND p.item = o.item
                     AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))));
 
--- Compaction always keeps an album's first 'album' operation, so its creation time never moves.
-albumSpan:
-SELECT (SELECT min(at) FROM choice_op WHERE subject = :id AND field = 'album') AS first,
-       (SELECT max(at) FROM choice_op WHERE subject = :id) AS last;
-
 keys:
 SELECT DISTINCT subject, field, item FROM choice_op;
 
@@ -211,20 +166,8 @@ INSERT OR REPLACE INTO mark(fingerprint, kind, marked_at) VALUES (?, ?, ?);
 removeMark:
 DELETE FROM mark WHERE fingerprint = ? AND kind = ?;
 
-setAlbumItem:
-INSERT OR REPLACE INTO album_item(album_id, fingerprint, added_at) VALUES (?, ?, ?);
-
-removeItemsOf:
-DELETE FROM album_item WHERE album_id = ?;
-
-albumsCovering:
-SELECT id FROM album WHERE cover = ?;
-
 allOps:
 SELECT * FROM choice_op ORDER BY at, n, id;
-
-albumsHolding:
-SELECT album_id FROM album_item WHERE fingerprint = ?;
 
 syncState:
 SELECT * FROM sync_state;
@@ -293,16 +236,13 @@ SELECT * FROM choice_held WHERE at <= :until ORDER BY at, n;
 released:
 DELETE FROM choice_held WHERE id IN ?;
 
--- Tombstones included, and each album's first 'album' operation for its creation time.
+-- Tombstones included.
 snapshotOps:
 SELECT * FROM choice_op o
 WHERE o.origin != 'local'
-  AND (NOT EXISTS (SELECT 1 FROM choice_op p
-                   WHERE p.subject = o.subject AND p.field = o.field AND p.item = o.item
-                     AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))))
-       OR (o.field = 'album' AND NOT EXISTS (SELECT 1 FROM choice_op p
-                   WHERE p.subject = o.subject AND p.field = 'album'
-                     AND (p.at < o.at OR (p.at = o.at AND (p.n < o.n OR (p.n = o.n AND p.id < o.id)))))));
+  AND NOT EXISTS (SELECT 1 FROM choice_op p
+                  WHERE p.subject = o.subject AND p.field = o.field AND p.item = o.item
+                    AND (p.at > o.at OR (p.at = o.at AND (p.n > o.n OR (p.n = o.n AND p.id > o.id)))));
 
 libraryFolders:
 SELECT * FROM library_folder ORDER BY name;

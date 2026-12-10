@@ -48,7 +48,7 @@ class IntentsTest {
 
     @Test
     fun `an intent that failed for good is not tried again and stays until cancelled`() {
-        val id = intents.revert("copy-1", ClockTime(clock.millis(), 0))
+        val id = intents.restore("copy-1")
 
         intents.failed(id, SyncProblem.Damaged(1))
         clock.advance(Duration.ofDays(1))

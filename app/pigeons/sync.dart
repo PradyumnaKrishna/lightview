@@ -23,7 +23,7 @@ enum SyncProblemMessage {
   unknown,
 }
 
-enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, revert, deleteAll }
+enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, deleteAll }
 
 /// [failed] for good: never tried again, it stays until cancelled. [left]: what a deletion of
 /// Drive's data has left, as last counted.
@@ -229,10 +229,6 @@ abstract class SyncApi {
   /// Null once asked, else why not.
   @async
   SyncProblemMessage? restoreCopy(String id);
-
-  /// Applied as new changes that sync. Null once asked, else why not.
-  @async
-  SyncProblemMessage? revertChoices(String id);
 
   /// Pending or failed; what it already did stays done.
   @async

@@ -231,46 +231,6 @@ class HiddenQueryMessage extends ItemQueryMessage {
   }
 }
 
-class AlbumQueryMessage extends ItemQueryMessage {
-  AlbumQueryMessage({required this.id});
-
-  String id;
-
-  List<Object?> _toList() {
-    return <Object?>[id];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static AlbumQueryMessage decode(Object result) {
-    result as List<Object?>;
-    return AlbumQueryMessage(id: result[0]! as String);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! AlbumQueryMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(id, other.id);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'AlbumQueryMessage(id: $id)';
-  }
-}
-
 /// [path] below the library folder; "" for the library folder itself.
 class FolderQueryMessage extends ItemQueryMessage {
   FolderQueryMessage({required this.sourceId, required this.path});
@@ -510,60 +470,6 @@ class ItemMessage {
   }
 }
 
-class AlbumMessage {
-  AlbumMessage({required this.id, required this.name, required this.count, this.coverId});
-
-  String id;
-
-  String name;
-
-  int count;
-
-  String? coverId;
-
-  List<Object?> _toList() {
-    return <Object?>[id, name, count, coverId];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static AlbumMessage decode(Object result) {
-    result as List<Object?>;
-    return AlbumMessage(
-      id: result[0]! as String,
-      name: result[1]! as String,
-      count: result[2]! as int,
-      coverId: result[3] as String?,
-    );
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! AlbumMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(id, other.id) &&
-        _deepEquals(name, other.name) &&
-        _deepEquals(count, other.count) &&
-        _deepEquals(coverId, other.coverId);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'AlbumMessage(id: $id, name: $name, count: $count, coverId: $coverId)';
-  }
-}
-
 class SummaryMessage {
   SummaryMessage({
     required this.count,
@@ -652,26 +558,20 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is HiddenQueryMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is AlbumQueryMessage) {
+    } else if (value is FolderQueryMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is FolderQueryMessage) {
+    } else if (value is PersonQueryMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is PersonQueryMessage) {
+    } else if (value is DayMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is DayMessage) {
+    } else if (value is ItemMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
-      buffer.putUint8(137);
-      writeValue(buffer, value.encode());
-    } else if (value is AlbumMessage) {
-      buffer.putUint8(138);
-      writeValue(buffer, value.encode());
     } else if (value is SummaryMessage) {
-      buffer.putUint8(139);
+      buffer.putUint8(137);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -690,18 +590,14 @@ class _PigeonCodec extends StandardMessageCodec {
       case 132:
         return HiddenQueryMessage.decode(readValue(buffer)!);
       case 133:
-        return AlbumQueryMessage.decode(readValue(buffer)!);
-      case 134:
         return FolderQueryMessage.decode(readValue(buffer)!);
-      case 135:
+      case 134:
         return PersonQueryMessage.decode(readValue(buffer)!);
-      case 136:
+      case 135:
         return DayMessage.decode(readValue(buffer)!);
-      case 137:
+      case 136:
         return ItemMessage.decode(readValue(buffer)!);
-      case 138:
-        return AlbumMessage.decode(readValue(buffer)!);
-      case 139:
+      case 137:
         return SummaryMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -775,24 +671,6 @@ class LibraryApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<ItemMessage>();
-  }
-
-  Future<List<AlbumMessage>> albums() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.albums$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return (pigeonVar_replyValue! as List<Object?>).cast<AlbumMessage>();
   }
 
   Future<SummaryMessage> summary(List<String> ids) async {

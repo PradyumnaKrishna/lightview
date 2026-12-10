@@ -15,8 +15,6 @@ import '../presentation/health/checks_page.dart';
 import '../presentation/health/gone_page.dart';
 import '../presentation/health/health_page.dart';
 import '../presentation/health/problem_group_page.dart';
-import '../presentation/library/album_page.dart';
-import '../presentation/library/albums_page.dart';
 import '../presentation/library/hidden_page.dart';
 import '../presentation/library/item_grid_page.dart';
 import '../presentation/onboarding/first_run_page.dart';
@@ -182,11 +180,6 @@ GoRouter appRouter() => GoRouter(
           builder: (_, state) => CoverPage(id: state.pathParameters['id']!),
         ),
       ],
-    ),
-    GoRoute(path: Routes.albums, builder: (_, _) => const AlbumsPage()),
-    GoRoute(
-      path: Routes.albumPattern,
-      builder: (_, state) => AlbumPage(id: state.pathParameters['id']!),
     ),
     // Over the shell, so the viewer is full screen; it fades in over the grid.
     GoRoute(

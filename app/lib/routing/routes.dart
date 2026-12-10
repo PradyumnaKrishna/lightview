@@ -81,9 +81,6 @@ abstract final class Routes {
   static const favorites = '/favorites';
   static const archive = '/archive';
   static const hidden = '/hidden';
-  static const albums = '/albums';
-  static String album(String id) => '$albums/${Uri.encodeComponent(id)}';
-  static const albumPattern = '$albums/:id';
 
   /// `at` is where that list had item `id`.
   static String viewerOf(String id, int at, Scope scope) =>

@@ -4,7 +4,7 @@ package `in`.onpy.lightview.engine.ml
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.library.ItemQuery
 import `in`.onpy.lightview.engine.library.Library
-import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.FaceKey
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -54,7 +54,7 @@ class PeopleChangesTest {
             val (h, library) = library(mapOf("a" to 8))
             val group = library.people().single().id
 
-            val named = h.people.rename(group, AlbumName.parse("Asha"))
+            val named = h.people.rename(group, DisplayName.parse("Asha"))
             h.people.refresh()
 
             val asha = assertIs<People.Undoable.Done>(named).id
@@ -69,7 +69,7 @@ class PeopleChangesTest {
             val (h, library) = library(mapOf("a" to 8))
             val group = library.people().single().id
 
-            val named = assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Asha")))
+            val named = assertIs<People.Undoable.Done>(h.people.rename(group, DisplayName.parse("Asha")))
             val shown = library.peopleShown().first()
             h.people.undo(named.undo)
             val undone = library.peopleShown().first()
@@ -85,7 +85,7 @@ class PeopleChangesTest {
         runTest {
             val (h, library) = library(mapOf("a" to 8))
             val group = library.people().single().id
-            assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Asha")))
+            assertIs<People.Undoable.Done>(h.people.rename(group, DisplayName.parse("Asha")))
 
             h.people.removeItems(group, listOf(h.catalog.assetAt("a0.jpg")!!.id))
             h.people.refresh()
@@ -100,7 +100,7 @@ class PeopleChangesTest {
             val shown = library.peopleShown(Duration.ofHours(1)).flowOn(Dispatchers.Default).produceIn(this)
             val group = withTimeout(5_000) { shown.receive() }.people.single().id
 
-            h.people.rename(group, AlbumName.parse("Asha"))
+            h.people.rename(group, DisplayName.parse("Asha"))
 
             assertEquals("Asha", withTimeout(5_000) { shown.receive() }.people.single().name)
             shown.cancel()
@@ -115,12 +115,12 @@ class PeopleChangesTest {
                     .allFaces()
                     .executeAsList()
                     .map { FaceKey.parse(it.face_key)!! }
-            val asha = h.people.newPerson(keys.take(3), AlbumName.parse("Asha"))
+            val asha = h.people.newPerson(keys.take(3), DisplayName.parse("Asha"))
             h.people.decide(asha, keys.drop(3), confirmed = false)
             h.people.refresh()
             val group = library.people().single { it.name == null }.id
 
-            val ravi = assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Ravi"))).id
+            val ravi = assertIs<People.Undoable.Done>(h.people.rename(group, DisplayName.parse("Ravi"))).id
             h.people.refresh()
             assertIs<People.Undoable.Done>(h.people.merge(asha, listOf(ravi)))
             h.people.refresh()
@@ -134,7 +134,7 @@ class PeopleChangesTest {
             val (h, library) = library(mapOf("a" to 8))
             val asha =
                 assertIs<People.Undoable.Done>(
-                    h.people.rename(library.people().single().id, AlbumName.parse("Asha")),
+                    h.people.rename(library.people().single().id, DisplayName.parse("Asha")),
                 ).id
             val started = h.people.regroup()
 
@@ -150,7 +150,7 @@ class PeopleChangesTest {
             val (h, library) = library(mapOf("a" to 8))
             val group = library.people().single().id
 
-            val named = assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Asha")))
+            val named = assertIs<People.Undoable.Done>(h.people.rename(group, DisplayName.parse("Asha")))
             h.people.refresh()
             h.people.undo(named.undo)
             h.people.refresh()
@@ -173,7 +173,7 @@ class PeopleChangesTest {
                     .allFaces()
                     .executeAsList()
                     .map { FaceKey.parse(it.face_key)!! }
-            val asha = h.people.newPerson(keys.take(3), AlbumName.parse("Asha"))
+            val asha = h.people.newPerson(keys.take(3), DisplayName.parse("Asha"))
             h.people.decide(asha, keys.drop(3), confirmed = false)
             h.people.refresh()
             val group = library.people().single { it.name == null }.id
@@ -199,11 +199,11 @@ class PeopleChangesTest {
             val (h, library) = library(mapOf("a" to 8))
             val asha =
                 assertIs<People.Undoable.Done>(
-                    h.people.rename(library.people().single().id, AlbumName.parse("Asha")),
+                    h.people.rename(library.people().single().id, DisplayName.parse("Asha")),
                 ).id
             h.people.refresh()
 
-            h.people.rename(asha, AlbumName.parse("Asha K"))
+            h.people.rename(asha, DisplayName.parse("Asha K"))
             h.people.refresh()
             val renamed = library.people().single()
             h.people.decide(asha, listOf(FaceKey.parse(library.personFaces(asha).first().key)!!), confirmed = false)
@@ -219,7 +219,7 @@ class PeopleChangesTest {
             val (h, library) = library(mapOf("a" to 8))
             val group = library.people().single().id
 
-            val first = assertIs<People.Undoable.Done>(h.people.rename(group, AlbumName.parse("Asha"))).id
+            val first = assertIs<People.Undoable.Done>(h.people.rename(group, DisplayName.parse("Asha"))).id
             val second = assertIs<People.Outcome.Done>(h.people.setHidden(group, true)).id
 
             assertEquals(first, second)
@@ -257,7 +257,7 @@ class PeopleChangesTest {
                     .allFaces()
                     .executeAsList()
                     .map { FaceKey.parse(it.face_key)!! }
-            val asha = h.people.newPerson(keys.take(3), AlbumName.parse("Asha"))
+            val asha = h.people.newPerson(keys.take(3), DisplayName.parse("Asha"))
             h.people.decide(asha, keys.drop(3), confirmed = false)
             h.people.refresh()
             val group = library.people().single { it.name == null }.id

@@ -5,7 +5,6 @@ import 'dart:math';
 import 'package:clock/clock.dart';
 
 import '../../domain/models/activity.dart';
-import '../../domain/models/album.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/drive_folders.dart';
 import '../../domain/models/export.dart';
@@ -123,17 +122,11 @@ class FakeEngine
   final List<_Fake> _items = [];
   final Map<LibraryScope, List<LibraryDay>> _days = {};
 
-  final List<({String id, String name, String? cover})> _albums = [
-    for (final name in ['Goa', 'Family', 'Pets', 'Best of 2024']) (id: name, name: name, cover: null),
-  ];
-  var _created = 0;
-
   bool Function(_Fake) _filter(LibraryScope scope) => switch (scope) {
     TimelineScope() => (f) => !f.hidden && !f.archived,
     FavoritesScope() => (f) => !f.hidden && f.item.isFavorite,
     ArchivedScope() => (f) => !f.hidden && f.archived,
     HiddenScope() => (f) => f.hidden,
-    AlbumScope(:final id) => (f) => !f.hidden && f.albums.contains(id),
     // The fake's one tree is library folder 1's.
     FolderScope(:final sourceId, :final path) => (f) => !f.hidden && sourceId == 1 && f.folder == path,
     PersonScope(:final id) => (f) => !f.hidden && people.holds(id, f.item.id),
@@ -867,7 +860,7 @@ class FakeEngine
   Future<Restore> restore(PickedFile file, {String? passphrase}) async {
     if (restoreRefusal case final refusal?) return RestoreRefused(RefusedFile(refusal));
     restored = true;
-    return const Restored((marks: 120, albums: 4, inLibrary: 118, waiting: 2, contents: 15700, skipped: 0));
+    return const Restored((marks: 120, inLibrary: 118, waiting: 2, contents: 15700, skipped: 0));
   }
 
   BackupRefusal? restoreRefusal;
@@ -1260,20 +1253,6 @@ class FakeEngine
   }
 
   @override
-  Future<List<AlbumSummary>> albums() async => [
-    for (final album in _albums)
-      () {
-        final items = _items.where(_filter(AlbumScope(album.id))).toList();
-        return AlbumSummary(
-          id: album.id,
-          name: album.name,
-          count: items.length,
-          coverId: album.cover ?? items.firstOrNull?.item.id,
-        );
-      }(),
-  ];
-
-  @override
   Future<({Set<String> changed, Set<String> notReady})> setMark(Set<String> ids, Mark mark, {required bool on}) async {
     final changed = <String>{};
     final notReady = {
@@ -1300,28 +1279,6 @@ class FakeEngine
     return (changed: changed, notReady: notReady);
   }
 
-  @override
-  Future<({AlbumChange change, Set<String> notReady})> addToAlbum(String albumId, Set<String> ids) async {
-    final album = _albums.where((a) => a.id == albumId).firstOrNull;
-    if (album == null) return (change: AlbumChange.gone, notReady: const <String>{});
-    for (final f in _items.where((f) => ids.contains(f.item.id))) {
-      f.albums.add(album.name);
-    }
-    _libraryChanged();
-    return (change: AlbumChange.done, notReady: const <String>{});
-  }
-
-  @override
-  Future<AlbumChange> removeFromAlbum(String albumId, Set<String> ids) async {
-    final album = _albums.where((a) => a.id == albumId).firstOrNull;
-    if (album == null) return AlbumChange.gone;
-    for (final f in _items.where((f) => ids.contains(f.item.id))) {
-      f.albums.remove(album.name);
-    }
-    _libraryChanged();
-    return AlbumChange.done;
-  }
-
   void _libraryChanged() {
     _days.clear();
     setStatus(
@@ -1342,38 +1299,6 @@ class FakeEngine
         network: _status.network,
       ),
     );
-  }
-
-  @override
-  Future<String?> createAlbum(String name) async {
-    final id = 'new-${_created++}';
-    _albums.insert(0, (id: id, name: name, cover: null));
-    return id;
-  }
-
-  @override
-  Future<AlbumChange> renameAlbum(String id, String name) async =>
-      _update(id, (a) => (id: a.id, name: name, cover: a.cover));
-
-  @override
-  Future<AlbumChange> deleteAlbum(String id) async {
-    final before = _albums.length;
-    _albums.removeWhere((a) => a.id == id);
-    return _albums.length < before ? AlbumChange.done : AlbumChange.gone;
-  }
-
-  @override
-  Future<AlbumChange> setAlbumCover(String id, String? itemId) async =>
-      _update(id, (a) => (id: a.id, name: a.name, cover: itemId));
-
-  AlbumChange _update(
-    String id,
-    ({String id, String name, String? cover}) Function(({String id, String name, String? cover})) change,
-  ) {
-    final i = _albums.indexWhere((a) => a.id == id);
-    if (i < 0) return AlbumChange.gone;
-    _albums.insert(0, change(_albums.removeAt(i)));
-    return AlbumChange.done;
   }
 
   @override
@@ -1451,12 +1376,6 @@ class FakeEngine
       item,
       archived: seed % 41 == 0,
       hidden: seed % 53 == 0,
-      albums: {
-        if (day.month == 12 && count > 15) 'Goa',
-        if (seed % 23 == 0) 'Family',
-        if (seed % 31 == 0) 'Pets',
-        if (day.year == 2024 && seed % 13 == 0) 'Best of 2024',
-      },
       // A month's first day sits in its year folder, so a year holds photos beside its months.
       folder: day.day == 1 ? '${day.year}' : '${day.year}/${_monthNames[day.month - 1]}',
       bytes: video ? 20000000 + seed % 180000000 : 2500000 + seed % 4000000,
@@ -1480,7 +1399,6 @@ class _Fake {
     this.item, {
     required this.archived,
     required this.hidden,
-    required this.albums,
     required this.folder,
     required this.bytes,
     required this.name,
@@ -1492,7 +1410,6 @@ class _Fake {
   MediaItem item;
   bool archived;
   bool hidden;
-  final Set<String> albums;
   final String folder;
   final int bytes;
   final String name;

@@ -3,10 +3,6 @@ package `in`.onpy.lightview.engine.user
 
 import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.catalog.db.User_album
-import `in`.onpy.lightview.engine.catalog.db.User_album_item
-import `in`.onpy.lightview.engine.user.PersonChoices.Companion.PERSON_FACE
-import `in`.onpy.lightview.engine.user.db.Album
 import `in`.onpy.lightview.engine.user.db.Choice_clock
 import `in`.onpy.lightview.engine.user.db.Choice_held
 import `in`.onpy.lightview.engine.user.db.Choice_op
@@ -25,17 +21,17 @@ enum class Mark(val dbValue: String) {
     Hidden("hidden"),
 }
 
+data class MarkEntry(val fingerprint: Fingerprint, val mark: Mark, val markedAt: Long)
+
 @JvmInline
-value class AlbumName private constructor(val value: String) {
+value class DisplayName private constructor(val value: String) {
     companion object {
         const val MAX_LENGTH = 100
 
-        fun parse(raw: String): AlbumName? =
-            raw.trim().takeIf { it.isNotEmpty() && it.length <= MAX_LENGTH }?.let(::AlbumName)
+        fun parse(raw: String): DisplayName? =
+            raw.trim().takeIf { it.isNotEmpty() && it.length <= MAX_LENGTH }?.let(::DisplayName)
     }
 }
-
-enum class AlbumResult { Done, NotFound }
 
 /** [cryptCheck] tells whether a crypt config opens the folder; [shown] is this device's own choice. */
 data class LibraryFolder(
@@ -83,7 +79,7 @@ class UserData(
 
     /**
      * [id] and [at] are null for local operations, which get both here. Ones from elsewhere keep theirs so an
-     * operation has one ID everywhere; a revert keeps its [at], and an undoable change sets [id] to know it.
+     * operation has one ID everywhere, and an undoable change sets [id] to know it.
      */
     internal data class Op(
         val subject: String,
@@ -142,40 +138,15 @@ class UserData(
             .filter { it.kind == mark.dbValue }
             .mapTo(mutableSetOf()) { Fingerprint(it.fingerprint) }
 
-    fun createAlbum(name: AlbumName): String {
-        val id = UUID.randomUUID().toString()
-        write(listOf(Op(id, ALBUM, value = ON), Op(id, NAME, value = name.value)), copy = { copyAlbum(id) })
-        return id
-    }
-
-    fun renameAlbum(id: String, name: AlbumName): AlbumResult = albumWrite(id, listOf(Op(id, NAME, value = name.value)))
-
-    /** Items stay in the log, so undeleting the album brings them back. */
-    fun deleteAlbum(id: String): AlbumResult = albumWrite(id, listOf(Op(id, ALBUM, value = OFF)))
-
-    fun addToAlbum(id: String, fingerprints: Set<Fingerprint>): AlbumResult =
-        albumWrite(id, fingerprints.map { Op(id, ITEM, it.hex, ON) })
-
-    fun removeFromAlbum(id: String, fingerprints: Set<Fingerprint>): AlbumResult =
-        albumWrite(id, fingerprints.map { Op(id, ITEM, it.hex, OFF) })
-
-    /** Null goes back to the newest item. */
-    fun setAlbumCover(id: String, cover: Fingerprint?): AlbumResult =
-        albumWrite(id, listOf(Op(id, COVER, value = cover?.hex)))
-
     /**
-     * A file edited in place keeps its marks and albums. Operation IDs are fixed by the pair, so repeating
-     * it adds nothing; [from]'s choices stay until [releaseUnreferenced].
+     * A file edited in place keeps its marks. Operation IDs are fixed by the pair, so repeating it adds
+     * nothing; [from]'s marks stay until [releaseUnreferenced].
      */
     fun carryOver(from: Fingerprint, to: Fingerprint) =
         synchronized(lock) {
-            if (from == to || !choices.hasChoices(from.hex).executeAsOne()) return@synchronized
-            val (marks, albums) = choicesOf(from.hex)
-            val ops =
-                marks.map { Op(to.hex, it, value = ON, id = carried(from, to, it)) } +
-                    albums.items.map { Op(it, ITEM, to.hex, ON, id = carried(from, to, "item:$it")) } +
-                    albums.covers.map { Op(it, COVER, value = to.hex, id = carried(from, to, "cover:$it")) }
-            write(ops, copy = { copyChoicesOf(listOf(from.hex, to.hex), albums.items + albums.covers) })
+            if (from == to) return@synchronized
+            val ops = marksOf(from.hex).map { Op(to.hex, it, value = ON, id = carried(from, to, it)) }
+            write(ops, copy = { copyMarksOf(listOf(from.hex, to.hex)) })
         }
 
     /**
@@ -195,73 +166,28 @@ class UserData(
                             r.fingerprint
                         }
                     }.toSet()
-            val released = (hexes - referenced).filter { choices.hasChoices(it).executeAsOne() }
+            val released = (hexes - referenced).associateWith(::marksOf).filterValues { it.isNotEmpty() }
             if (released.isEmpty()) return@synchronized 0
-            val touched = mutableSetOf<String>()
-            val ops =
-                released.flatMap { hex ->
-                    val (marks, albums) = choicesOf(hex)
-                    touched += albums.items + albums.covers
-                    marks.map { Op(hex, it, value = OFF, origin = LOCAL) } +
-                        albums.items.map { Op(it, ITEM, hex, OFF, origin = LOCAL) } +
-                        albums.covers.map { Op(it, COVER, value = null, origin = LOCAL) }
-                }
-            write(ops, copy = { copyChoicesOf(released, touched) })
+            val ops = released.flatMap { (hex, marks) -> marks.map { Op(hex, it, value = OFF, origin = LOCAL) } }
+            write(ops, copy = { copyMarksOf(released.keys) })
             released.size
         }
 
-    private data class AlbumsOf(val items: List<String>, val covers: List<String>)
+    private fun marksOf(hex: String): List<String> = choices.marksFor(listOf(hex)).executeAsList().map { it.kind }
 
-    private fun choicesOf(hex: String): Pair<List<String>, AlbumsOf> =
-        choices.marksFor(listOf(hex)).executeAsList().map { it.kind } to
-            AlbumsOf(choices.albumsHolding(hex).executeAsList(), choices.albumsCovering(hex).executeAsList())
-
-    private fun copyChoicesOf(fingerprints: Collection<String>, albums: Collection<String>) {
+    private fun copyMarksOf(fingerprints: Collection<String>) =
         fingerprints.chunked(IN_CHUNK).forEach { chunk ->
             mirror.removeMarksFor(chunk)
             choices.marksFor(chunk).executeAsList().forEach { mirror.putMark(it.fingerprint, it.kind) }
         }
-        albums.toSet().forEach(::copyAlbum)
-    }
 
-    fun snapshot(): UserState =
-        synchronized(lock) {
-            user.transactionWithResult {
-                val items = choices.albumItems().executeAsList().groupBy { it.album_id }
-                UserState(
-                    marks =
-                        choices.marks().executeAsList().map { m ->
-                            MarkEntry(
-                                Fingerprint(m.fingerprint),
-                                Mark.entries.first { it.dbValue == m.kind },
-                                m.marked_at,
-                            )
-                        },
-                    albums =
-                        choices.albums().executeAsList().map { a ->
-                            AlbumEntry(
-                                id = a.id,
-                                name = AlbumName.parse(a.name) ?: AlbumName.parse(UNNAMED)!!,
-                                cover = a.cover?.let(::Fingerprint),
-                                createdAt = a.created_at,
-                                updatedAt = a.updated_at,
-                                items =
-                                    items[a.id].orEmpty().map {
-                                        AlbumItemEntry(
-                                            Fingerprint(it.fingerprint),
-                                            it.added_at,
-                                        )
-                                    },
-                            )
-                        },
-                )
-            }
+    fun snapshot(): List<MarkEntry> =
+        choices.marks().executeAsList().map { m ->
+            MarkEntry(Fingerprint(m.fingerprint), Mark.entries.first { it.dbValue == m.kind }, m.marked_at)
         }
 
     data class MergeReport(
         val marksAdded: Int,
-        val albumsAdded: Int,
-        val albumItemsAdded: Int,
         val matched: Int,
         /** No indexed file has these yet; they attach as indexing finds them. */
         val waiting: Int,
@@ -293,16 +219,9 @@ class UserData(
                 LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
             }
 
-    data class FileCounts(val marks: Int, val albums: Int)
-
-    fun describe(ops: List<LoggedOp>): FileCounts =
-        FileCounts(
-            marks = ops.filter { it.field in MARK_FIELDS }.distinctBy { it.subject }.size,
-            albums = ops.filter { it.field == NAME }.distinctBy { it.subject }.size,
-        )
-
     /**
-     * Operations on unknown fields are kept unfolded, so a newer version's choices survive a round trip.
+     * Operations on unknown fields are kept unfolded, so a newer version's choices survive a round trip;
+     * ones on [RETIRED] fields are dropped.
      * One dated more than [AHEAD] ahead is held back until its time is near ([releaseHeld]), so a clock far
      * ahead or a forged file can't win every key for years, nor drag this phone's clock with it.
      *
@@ -310,7 +229,11 @@ class UserData(
      */
     fun mergeLog(ops: List<LoggedOp>, synced: Boolean = false): MergeReport {
         releaseHeld()
-        val (valid, malformed) = ops.partition { it.field !in FIELDS || it.isWellFormed() }
+        val (valid, malformed) =
+            ops.filter { it.field !in RETIRED }.partition {
+                it.field !in FIELDS ||
+                    it.isWellFormed()
+            }
         val until = clock.millis() + AHEAD.toMillis()
         val (due, ahead) = valid.partition { it.at <= until }
         if (ahead.isNotEmpty()) hold(ahead, synced)
@@ -363,17 +286,7 @@ class UserData(
                     origin = it.origin,
                 )
             },
-            valid
-                .filter { it.field in CHOICE_FIELDS }
-                .mapNotNull {
-                    if (it.field in
-                        MARK_FIELDS
-                    ) {
-                        it.subject
-                    } else {
-                        it.item.ifEmpty { null }
-                    }
-                }.distinct(),
+            valid.filter { it.field in MARK_FIELDS }.map { it.subject }.distinct(),
             synced,
         )
 
@@ -383,28 +296,12 @@ class UserData(
                 Fingerprint.isValid(subject) && item.isEmpty() && value in SWITCH
             }
 
-            ALBUM -> {
-                item.isEmpty() && value in SWITCH
-            }
-
-            NAME -> {
-                item.isEmpty() && value != null && AlbumName.parse(value) != null
-            }
-
-            COVER -> {
-                item.isEmpty() && (value == null || Fingerprint.isValid(value))
-            }
-
-            ITEM -> {
-                Fingerprint.isValid(item) && value in SWITCH
-            }
-
             FOLDER -> {
                 ':' in subject && item.isEmpty() && value?.isEmpty() != true
             }
 
             FOLDER_NAME -> {
-                item.isEmpty() && value != null && AlbumName.parse(value)?.value == value
+                item.isEmpty() && value != null && DisplayName.parse(value)?.value == value
             }
 
             MOVED_TO -> {
@@ -435,9 +332,9 @@ class UserData(
     private fun merged(ops: List<Op>, fingerprints: List<String>, synced: Boolean): MergeReport =
         synchronized(lock) {
             val keys = ops.map { it.subject to it.field }
-            val before = touchedState(keys)
+            val before = marksOn(keys)
             write(ops, copy = { copyKeys(keys) }, synced = synced)
-            val after = touchedState(keys)
+            val after = marksOn(keys)
             val matched =
                 fingerprints.chunked(IN_CHUNK).sumOf {
                     catalog.assetMetadataQueries
@@ -446,56 +343,35 @@ class UserData(
                         .size
                 }
             MergeReport(
-                marksAdded = (after.marks - before.marks).size,
-                albumsAdded = (after.albums - before.albums).size,
-                albumItemsAdded = (after.albumItems - before.albumItems).size,
+                marksAdded = (after - before).size,
                 matched = matched,
                 waiting = fingerprints.size - matched,
             )
         }
 
-    private data class Touched(
-        val marks: Set<Pair<String, String>>,
-        val albums: Set<String>,
-        val albumItems: Set<Pair<String, String>>,
-    )
-
-    private fun touchedState(keys: List<Pair<String, String>>): Touched {
+    private fun marksOn(keys: List<Pair<String, String>>): Set<Pair<String, String>> {
         val marked = keys.filter { it.second in MARK_FIELDS }.toSet()
-        val albums = keys.filter { it.second in ALBUM_FIELDS }.mapTo(mutableSetOf()) { it.first }
-        val present = albums.filterTo(mutableSetOf()) { choices.album(it).executeAsOneOrNull() != null }
-        return Touched(
-            marks =
-                marked
-                    .map { it.first }
-                    .distinct()
-                    .chunked(IN_CHUNK)
-                    .flatMap { choices.marksFor(it).executeAsList() }
-                    .map { it.fingerprint to it.kind }
-                    .filterTo(mutableSetOf()) { it in marked },
-            albums = present,
-            albumItems =
-                present.flatMapTo(mutableSetOf()) { id ->
-                    choices.itemsOfAlbum(id).executeAsList().map { id to it.fingerprint }
-                },
-        )
+        return marked
+            .map { it.first }
+            .distinct()
+            .chunked(IN_CHUNK)
+            .flatMap { choices.marksFor(it).executeAsList() }
+            .map { it.fingerprint to it.kind }
+            .filterTo(mutableSetOf()) { it in marked }
     }
 
     private fun copyKeys(keys: List<Pair<String, String>>) {
-        copyChoicesOf(
-            keys.filter { it.second in MARK_FIELDS }.map { it.first }.distinct(),
-            keys.filter { it.second in ALBUM_FIELDS }.map { it.first },
-        )
+        copyMarksOf(keys.filter { it.second in MARK_FIELDS }.map { it.first }.distinct())
         if (keys.any { it.second in FOLDER_FIELDS }) copyFolders()
     }
 
-    /** Every key's winning operation, tombstones included, and each album's first. */
+    /** Every key's winning operation, tombstones included. */
     fun snapshotOps(): List<LoggedOp> =
         choices.snapshotOps().executeAsList().map {
             LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
         }
 
-    /** After every operation logged or seen here and before any logged later, so a revert runs as of the tap. */
+    /** After every operation logged or seen here and before any logged later, so an intent runs as of the tap. */
     fun clockNow(): ClockTime =
         synchronized(lock) {
             user.transactionWithResult {
@@ -504,49 +380,6 @@ class UserData(
                 stamp.save()
                 ClockTime(at, n)
             }
-        }
-
-    /**
-     * Writes new operations dated [asOf] instead of undoing the log, so a revert syncs, can be reverted, and
-     * loses to later changes anywhere; repeating it writes nothing. Folders stay; a choice [target] lacks is
-     * cleared, but the names and covers of albums it removes stay, unseen.
-     */
-    fun revertTo(target: List<LoggedOp>, asOf: ClockTime): Int =
-        synchronized(lock) {
-            fun winners(ops: List<LoggedOp>) =
-                ops
-                    .filter { it.field in CHOICE_FIELDS || it.field in PersonChoices.FIELDS }
-                    .groupBy { Triple(it.subject, it.field, it.item) }
-                    .mapValues { (_, same) -> same.maxWith(compareBy({ it.at }, { it.n }, { it.id })) }
-            val want = winners(target)
-            val now =
-                winners(
-                    choices
-                        .allOps()
-                        .executeAsList()
-                        .filter { it.at < asOf.at || (it.at == asOf.at && it.n <= asOf.n) }
-                        .map { LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_) },
-                )
-            val ops =
-                want.filter { (key, op) -> now[key]?.value != op.value }.map { (key, op) ->
-                    Op(key.first, key.second, key.third, op.value, at = asOf.at, n = asOf.n)
-                } +
-                    now
-                        .filter { (key, op) -> key !in want && key.second in SWITCHED && op.value == ON }
-                        .map { (key, _) -> Op(key.first, key.second, key.third, OFF, at = asOf.at, n = asOf.n) } +
-                    // A face confirmed or rejected after the copy goes back to no choice.
-                    now
-                        .filter { (key, op) -> key !in want && key.second == PERSON_FACE && op.value != null }
-                        .map { (key, _) -> Op(key.first, key.second, key.third, null, at = asOf.at, n = asOf.n) }
-            write(ops, copy = { copyKeys(ops.map { it.subject to it.field }) })
-            ops.size
-        }
-
-    private fun albumWrite(id: String, ops: List<Op>): AlbumResult =
-        synchronized(lock) {
-            if (choices.album(id).executeAsOneOrNull() == null) return AlbumResult.NotFound
-            write(ops, copy = { copyAlbum(id) })
-            AlbumResult.Done
         }
 
     /** [local] changes this device's unlogged state in the same `user.db` transaction, before the fold. */
@@ -639,11 +472,6 @@ class UserData(
     private fun fold(keys: List<Pair<String, String>>) {
         keys.filter { it.second in MARK_FIELDS }.toSet().forEach { (subject, field) -> foldMark(subject, field) }
         keys
-            .filter { it.second in ALBUM_FIELDS }
-            .map { it.first }
-            .toSet()
-            .forEach(::foldAlbum)
-        keys
             .filter { it.second in FOLDER_FIELDS }
             .map { it.first }
             .toSet()
@@ -679,29 +507,6 @@ class UserData(
         if (won?.value_ == ON) choices.setMark(fingerprint, kind, won.at) else choices.removeMark(fingerprint, kind)
     }
 
-    private fun foldAlbum(id: String) {
-        choices.removeItemsOf(id)
-        if (choices.winner(id, ALBUM, "").executeAsOneOrNull()?.value_ != ON) {
-            choices.deleteAlbum(id)
-            return
-        }
-        val span = choices.albumSpan(id).executeAsOne()
-        choices.putAlbum(
-            Album(
-                id = id,
-                name = choices.winner(id, NAME, "").executeAsOneOrNull()?.value_ ?: UNNAMED,
-                cover = choices.winner(id, COVER, "").executeAsOneOrNull()?.value_,
-                created_at = span.first ?: 0,
-                updated_at = span.last ?: 0,
-            ),
-        )
-        // The row was replaced, which drops its items: write the winners back.
-        choices.removeItemsOf(id)
-        choices.itemWinners(id, ITEM).executeAsList().filter { it.value_ == ON }.forEach {
-            choices.setAlbumItem(id, it.item, it.at)
-        }
-    }
-
     private fun refill() {
         val generation = choices.generation().executeAsOne()
         catalog.transaction {
@@ -713,25 +518,8 @@ class UserData(
     private fun copyAll() {
         copyFolders()
         mirror.clearMarks()
-        mirror.clearAlbums()
-        mirror.clearAlbumItems()
         choices.marks().executeAsList().forEach { mirror.putMark(it.fingerprint, it.kind) }
-        choices.albums().executeAsList().forEach { mirror.putAlbum(it.toMirror()) }
-        choices.albumItems().executeAsList().forEach {
-            mirror.putAlbumItem(User_album_item(it.album_id, it.fingerprint))
-        }
     }
-
-    private fun copyAlbum(id: String) {
-        mirror.removeAlbum(id)
-        mirror.removeItemsOfAlbum(id)
-        choices.album(id).executeAsOneOrNull()?.let { mirror.putAlbum(it.toMirror()) } ?: return
-        choices.itemsOfAlbum(id).executeAsList().forEach {
-            mirror.putAlbumItem(User_album_item(it.album_id, it.fingerprint))
-        }
-    }
-
-    private fun Album.toMirror() = User_album(id, name, cover, updated_at)
 
     // The folder list, names, crypt checks and everywhere-exclusions are operations, so they sync and
     // survive a catalog rebuild; what this device shows or hides inside stays here. library_source is a copy.
@@ -789,7 +577,7 @@ class UserData(
         }
 
     /** False when [key] is not in the library, as for every folder write. */
-    fun renameFolder(key: String, name: AlbumName): Boolean =
+    fun renameFolder(key: String, name: DisplayName): Boolean =
         folderWrite(key) { listOf(Op(key, FOLDER_NAME, value = name.value)) }
 
     /** [fromLibrary] also removes it from the library, so no device shows it; choices and backed-up data stay. */
@@ -920,9 +708,9 @@ class UserData(
     private fun folderName(raw: String, root: String): String =
         raw
             .trim()
-            .take(AlbumName.MAX_LENGTH)
+            .take(DisplayName.MAX_LENGTH)
             .trim()
-            .ifEmpty { root.take(AlbumName.MAX_LENGTH) }
+            .ifEmpty { root.take(DisplayName.MAX_LENGTH) }
 
     internal companion object {
         /** Raise whenever [FIELDS] grows or the fold changes: a log folded with a lower one is folded again. */
@@ -931,10 +719,6 @@ class UserData(
         val AHEAD: Duration = Duration.ofDays(1)
         const val ON = "1"
         const val OFF = "0"
-        const val ALBUM = "album"
-        const val NAME = "name"
-        const val COVER = "cover"
-        const val ITEM = "item"
         const val FOLDER = "folder"
         const val FOLDER_NAME = "folderName"
         const val CRYPT_CHECK = "cryptCheck"
@@ -949,16 +733,12 @@ class UserData(
         const val LOCAL = "local"
         val SWITCH = setOf(ON, OFF)
 
-        const val UNNAMED = "Album"
         val MARK_FIELDS = Mark.entries.map { it.dbValue }.toSet()
-        val ALBUM_FIELDS = setOf(ALBUM, NAME, COVER, ITEM)
         val FOLDER_FIELDS = setOf(FOLDER, FOLDER_NAME, CRYPT_CHECK, EXCLUDED, MOVED_TO)
+        val FIELDS = MARK_FIELDS + FOLDER_FIELDS + PersonChoices.FIELDS
 
-        val CHOICE_FIELDS = MARK_FIELDS + ALBUM_FIELDS
-        val FIELDS = CHOICE_FIELDS + FOLDER_FIELDS + PersonChoices.FIELDS
-
-        /** What a revert clears when the copy doesn't hold them. */
-        val SWITCHED = MARK_FIELDS + setOf(ALBUM, ITEM) + PersonChoices.SWITCHED
+        /** Albums' fields, which older builds still sync, back up and export; never reuse them. */
+        val RETIRED = setOf("album", "name", "cover", "item")
 
         fun carried(from: Fingerprint, to: Fingerprint, what: String) = "carry:${from.hex}:${to.hex}:$what"
     }

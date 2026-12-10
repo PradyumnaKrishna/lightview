@@ -124,7 +124,6 @@ class PigeonSync implements SyncClient {
             pigeon.SyncIntentKindMessage.remove => SyncIntentKind.remove,
             pigeon.SyncIntentKindMessage.changeKey => SyncIntentKind.changeKey,
             pigeon.SyncIntentKindMessage.restore => SyncIntentKind.restore,
-            pigeon.SyncIntentKindMessage.revert => SyncIntentKind.revert,
             pigeon.SyncIntentKindMessage.deleteAll => SyncIntentKind.deleteAll,
           },
           target: i.target,

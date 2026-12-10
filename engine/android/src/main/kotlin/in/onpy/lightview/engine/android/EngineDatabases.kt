@@ -38,8 +38,7 @@ internal object EngineDatabases {
     fun open(context: Context): Opened {
         val catalog = driver(context, CatalogSchema, "catalog.db", foreignKeys = true, replaceOlder = true)
         val kept = driver(context, KeptSchema, "kept.db", foreignKeys = false, replaceOlder = false)
-        // Album items cascade with their album.
-        val user = driver(context, UserSchema, "user.db", foreignKeys = true, replaceOlder = true)
+        val user = driver(context, UserSchema, "user.db", foreignKeys = false, replaceOlder = true)
         val derived = driver(context, DerivedSchema, "derived.db", foreignKeys = false, replaceOlder = true)
         return Opened(openCatalog(catalog), openKept(kept), openUser(user), openDerived(derived))
     }

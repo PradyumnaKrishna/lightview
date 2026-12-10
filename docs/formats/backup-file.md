@@ -90,9 +90,6 @@ The user's choices as an operation log (`user/ChoiceLogFile.kt`, `user/UserData.
 | Fields | `subject` | `item` | `value` |
 |---|---|---|---|
 | `favorite`, `archived`, `hidden` | fingerprint | | `1` / `0` |
-| `album` | album ID | | `1` / `0` |
-| `item` | album ID | fingerprint | `1` / `0` |
-| `name`; `cover` | album ID | | 1–100 characters; fingerprint, or null for the newest item |
 | `folder` | folder key | | kind (`drive`, `drive-crypt`), or null once removed |
 | `folderName`; `cryptCheck` | folder key | | 1–100 characters; 32 hex, or null |
 | `excluded` | folder key | ID of a folder inside | `1` / `0` |
@@ -103,7 +100,9 @@ The user's choices as an operation log (`user/ChoiceLogFile.kt`, `user/UserData.
 | `mergedInto` | person ID | | person ID, or null |
 | `faceIgnored` | fingerprint | face box | `1` / `0` |
 
-- Album and person IDs are UUIDs. A **folder key** is `<backend>:<folder ID>`, the same plain or through crypt.
+- Files from builds up to 0.7.0 may hold albums' fields, `album`, `item`, `name` and `cover`; readers drop them, and
+  no field reuses their names.
+- Person IDs are UUIDs. A **folder key** is `<backend>:<folder ID>`, the same plain or through crypt.
 - A **face box** is `x0,y0,x1,y1` in thousandths of the upright photo (`0 <= x0 < x1 <= 1000`, likewise y). A **face
   key** is `<fingerprint>:<box>`. Boxes match a detector's faces by overlap.
 - `cryptCheck` (`crypt/ConfigCheck.kt`): the first 16 bytes, hex, of HMAC-SHA256 keyed by rclone's data key ‖ name key ‖

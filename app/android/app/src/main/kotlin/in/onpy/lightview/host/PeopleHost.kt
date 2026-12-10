@@ -4,7 +4,7 @@ package `in`.onpy.lightview.host
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.library.ItemFace
 import `in`.onpy.lightview.engine.ml.People
-import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.FaceKey
 import `in`.onpy.lightview.host.people.FaceInItemMessage
 import `in`.onpy.lightview.host.people.FaceMessage
@@ -146,9 +146,9 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: EngineCalls
             People.Outcome.NotFound -> outcome(PersonResult.NOT_FOUND)
         }
 
-    private suspend inline fun named(name: String, then: (AlbumName?) -> PersonOutcomeMessage): PersonOutcomeMessage {
+    private suspend inline fun named(name: String, then: (DisplayName?) -> PersonOutcomeMessage): PersonOutcomeMessage {
         if (name.isBlank()) return then(null)
-        return then(AlbumName.parse(name) ?: return outcome(PersonResult.BAD_NAME))
+        return then(DisplayName.parse(name) ?: return outcome(PersonResult.BAD_NAME))
     }
 
     private suspend fun <T> people(call: suspend People.() -> T): T = engine { smartFeatures.people.call() }

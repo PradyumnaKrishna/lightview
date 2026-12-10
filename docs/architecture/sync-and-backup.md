@@ -6,7 +6,7 @@ Neither backups nor sync carry the catalog, which a walk rebuilds, or any creden
 
 ## The choice log
 
-`UserData` is the only writer of `user.db`. Every choice (a favourite, an album, a library folder, a person's name) is an operation appended to a log and stamped by a hybrid logical clock. For each key the newest operation wins, so merging a log from a backup or another device is idempotent: reading a file twice or out of order changes nothing. Removals are operations too, so a missing file never means anything was deleted.
+`UserData` is the only writer of `user.db`. Every choice (a favourite, a library folder, a person's name) is an operation appended to a log and stamped by a hybrid logical clock. For each key the newest operation wins, so merging a log from a backup or another device is idempotent: reading a file twice or out of order changes nothing. Removals are operations too, so a missing file never means anything was deleted.
 
 ## Backup files
 

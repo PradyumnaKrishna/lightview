@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.ml
 
-import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.FaceBox
 import `in`.onpy.lightview.engine.user.FaceKey
 import `in`.onpy.lightview.engine.user.Fingerprint
@@ -12,9 +12,9 @@ fun choiceFaces(): List<FaceKey> =
 
 /** Uses the first ten of [faces]. */
 fun PersonChoices.makeEveryChoice(faces: List<FaceKey>) {
-    val asha = create(faces.slice(0..2), AlbumName.parse("Asha"))
+    val asha = create(faces.slice(0..2), DisplayName.parse("Asha"))
     setCover(asha, faces[0])
-    val ravi = create(faces.slice(3..4), AlbumName.parse("Ravi"))
+    val ravi = create(faces.slice(3..4), DisplayName.parse("Ravi"))
     setHidden(ravi, true)
     decide(asha, listOf(faces[5]), confirmed = false)
     decide(ravi, listOf(faces[6]), confirmed = false)

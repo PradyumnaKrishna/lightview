@@ -77,7 +77,7 @@ A search goes through `Search.search` (package `search`), with Photo search on o
 
 ## The user's choices always win
 
-`People` owns the invariant that **a person is what the user said, and grouping only adds to it**. Choices are stored in `user.db` through `PersonChoices`, as operations in the choice log, so they sync and are backed up like albums. A choice names a `FaceKey`, never a detector row: the photo's `Fingerprint` and a `FaceBox` in thousandths of the upright photo, so the same key means the same face on any device and under any model.
+`People` owns the invariant that **a person is what the user said, and grouping only adds to it**. Choices are stored in `user.db` through `PersonChoices`, as operations in the choice log, so they sync and are backed up like marks. A choice names a `FaceKey`, never a detector row: the photo's `Fingerprint` and a `FaceBox` in thousandths of the upright photo, so the same key means the same face on any device and under any model.
 
 `persons()` in `Persons.kt` places faces: confirmed faces are their person's and rejected faces never are; a group holding a person's confirmed faces becomes theirs; a lone face joins a person only when most of its nearest neighbours are theirs. The result is mirrored into the catalog's `people_person` and `people_face`, which pages read. `Likeness.kt` suggests who else a person might be, comparing with the clearest faces from each year they appear in.
 

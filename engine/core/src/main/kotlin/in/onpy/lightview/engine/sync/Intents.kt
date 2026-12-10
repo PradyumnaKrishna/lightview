@@ -29,7 +29,6 @@ enum class IntentKind(val wire: String) {
     Remove("remove"),
     ChangeKey("changeKey"),
     Restore("restore"),
-    Revert("revert"),
     DeleteAll("deleteAll"),
 }
 
@@ -42,15 +41,7 @@ data class IntentState(
     val left: Int? = null,
 )
 
-sealed interface CopyIntent {
-    val id: Long
-    val copy: String
-
-    data class Restore(override val id: Long, override val copy: String) : CopyIntent
-
-    /** Done as of [asOf], the user's tap, so a change made since still wins. */
-    data class Revert(override val id: Long, override val copy: String, val asOf: ClockTime) : CopyIntent
-}
+data class CopyIntent(val id: Long, val copy: String)
 
 /**
  * A user action never talks to Drive: it writes an intent here in one transaction and asks for the
@@ -94,9 +85,6 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
 
     @Synchronized
     fun restore(copy: String): Long = add(IntentKind.Restore, copy)
-
-    @Synchronized
-    fun revert(copy: String, asOf: ClockTime): Long = add(IntentKind.Revert, copy, asOf = asOf)
 
     @Synchronized
     fun deleteAll(libraryId: String?): Long {
@@ -171,20 +159,7 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
     @Synchronized
     fun copyIntents(): List<CopyIntent> =
         due().mapNotNull { row ->
-            val copy = row.target ?: return@mapNotNull null
-            when (row.kind) {
-                IntentKind.Restore.wire -> {
-                    CopyIntent.Restore(row.id, copy)
-                }
-
-                IntentKind.Revert.wire -> {
-                    CopyIntent.Revert(row.id, copy, ClockTime(row.clock_at ?: row.at, row.clock_n ?: 0))
-                }
-
-                else -> {
-                    null
-                }
-            }
+            row.target?.takeIf { row.kind == IntentKind.Restore.wire }?.let { CopyIntent(row.id, it) }
         }
 
     @Synchronized

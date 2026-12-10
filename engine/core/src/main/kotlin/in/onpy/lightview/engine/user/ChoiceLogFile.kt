@@ -12,7 +12,7 @@ import org.json.JSONObject
  *
  * ```
  * {"format": "lightview-choices", "version": 6, "readVersion": 6,
- *  "ops": [{"id": "…", "at": 1761559200000, "n": 0, "origin": "…", "subject": "<fingerprint or album ID>",
+ *  "ops": [{"id": "…", "at": 1761559200000, "n": 0, "origin": "…", "subject": "<fingerprint>",
  *           "field": "favorite", "item": "", "value": "1"}]}
  * ```
  */

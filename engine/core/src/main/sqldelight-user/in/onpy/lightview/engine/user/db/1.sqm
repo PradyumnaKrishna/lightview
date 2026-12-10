@@ -1,0 +1,10 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Albums are gone, with their operations, so no backup, copy or sync carries them again; every
+-- other choice stays. So do asks to revert to a copy, which no build carries out any more.
+DROP TABLE album_item;
+DROP TABLE album;
+
+DELETE FROM sync_received WHERE op_id IN (SELECT id FROM choice_op WHERE field IN ('album', 'name', 'cover', 'item'));
+DELETE FROM choice_op WHERE field IN ('album', 'name', 'cover', 'item');
+DELETE FROM choice_held WHERE field IN ('album', 'name', 'cover', 'item');
+DELETE FROM sync_intent WHERE kind = 'revert';

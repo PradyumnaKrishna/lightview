@@ -212,41 +212,25 @@ enum class MarkMessage(val raw: Int) {
   }
 }
 
-enum class AlbumOutcome(val raw: Int) {
-  DONE(0),
-  NOT_FOUND(1),
-  INVALID_NAME(2),
-  NOT_READY(3);
-
-  companion object {
-    fun ofRaw(raw: Int): AlbumOutcome? {
-      return values().firstOrNull { it.raw == raw }
-    }
-  }
-}
-
 /**
- * [changed]: items whose mark moved (empty for albums); [notReady]: items without details, left unchanged.
+ * [changed]: items whose mark moved; [notReady]: items without details, left unchanged.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class ItemsChangeMessage (
-  val outcome: AlbumOutcome,
   val changed: List<String>,
   val notReady: List<String>
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): ItemsChangeMessage {
-      val outcome = pigeonVar_list[0] as AlbumOutcome
-      val changed = pigeonVar_list[1] as List<String>
-      val notReady = pigeonVar_list[2] as List<String>
-      return ItemsChangeMessage(outcome, changed, notReady)
+      val changed = pigeonVar_list[0] as List<String>
+      val notReady = pigeonVar_list[1] as List<String>
+      return ItemsChangeMessage(changed, notReady)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      outcome,
       changed,
       notReady,
     )
@@ -259,59 +243,17 @@ data class ItemsChangeMessage (
       return true
     }
     val other = other as ItemsChangeMessage
-    return ChoicesPigeonUtils.deepEquals(this.outcome, other.outcome) && ChoicesPigeonUtils.deepEquals(this.changed, other.changed) && ChoicesPigeonUtils.deepEquals(this.notReady, other.notReady)
+    return ChoicesPigeonUtils.deepEquals(this.changed, other.changed) && ChoicesPigeonUtils.deepEquals(this.notReady, other.notReady)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + ChoicesPigeonUtils.deepHash(this.outcome)
     result = 31 * result + ChoicesPigeonUtils.deepHash(this.changed)
     result = 31 * result + ChoicesPigeonUtils.deepHash(this.notReady)
     return result
   }
   override fun toString(): String {
-    return "ItemsChangeMessage(outcome=$outcome, changed=$changed, notReady=$notReady)"
-  }
-}
-
-/** Generated class from Pigeon that represents data sent in messages. */
-data class CreatedAlbumMessage (
-  val outcome: AlbumOutcome,
-  val albumId: String? = null
-)
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): CreatedAlbumMessage {
-      val outcome = pigeonVar_list[0] as AlbumOutcome
-      val albumId = pigeonVar_list[1] as String?
-      return CreatedAlbumMessage(outcome, albumId)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      outcome,
-      albumId,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as CreatedAlbumMessage
-    return ChoicesPigeonUtils.deepEquals(this.outcome, other.outcome) && ChoicesPigeonUtils.deepEquals(this.albumId, other.albumId)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + ChoicesPigeonUtils.deepHash(this.outcome)
-    result = 31 * result + ChoicesPigeonUtils.deepHash(this.albumId)
-    return result
-  }
-  override fun toString(): String {
-    return "CreatedAlbumMessage(outcome=$outcome, albumId=$albumId)"
+    return "ItemsChangeMessage(changed=$changed, notReady=$notReady)"
   }
 }
 private open class ChoicesPigeonCodec : StandardMessageCodec() {
@@ -323,18 +265,8 @@ private open class ChoicesPigeonCodec : StandardMessageCodec() {
         }
       }
       130.toByte() -> {
-        (readValue(buffer) as Long?)?.let {
-          AlbumOutcome.ofRaw(it.toInt())
-        }
-      }
-      131.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           ItemsChangeMessage.fromList(it)
-        }
-      }
-      132.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          CreatedAlbumMessage.fromList(it)
         }
       }
       else -> super.readValueOfType(type, buffer)
@@ -346,16 +278,8 @@ private open class ChoicesPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is AlbumOutcome -> {
-        stream.write(130)
-        writeValue(stream, value.raw.toLong())
-      }
       is ItemsChangeMessage -> {
-        stream.write(131)
-        writeValue(stream, value.toList())
-      }
-      is CreatedAlbumMessage -> {
-        stream.write(132)
+        stream.write(130)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -367,13 +291,6 @@ private open class ChoicesPigeonCodec : StandardMessageCodec() {
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface ChoicesApi {
   suspend fun setMark(itemIds: List<String>, mark: MarkMessage, on: Boolean): ItemsChangeMessage
-  suspend fun createAlbum(name: String): CreatedAlbumMessage
-  suspend fun renameAlbum(albumId: String, name: String): AlbumOutcome
-  suspend fun deleteAlbum(albumId: String): AlbumOutcome
-  suspend fun addToAlbum(albumId: String, itemIds: List<String>): ItemsChangeMessage
-  suspend fun removeFromAlbum(albumId: String, itemIds: List<String>): ItemsChangeMessage
-  /** [itemId] null goes back to the album's newest item. */
-  suspend fun setAlbumCover(albumId: String, itemId: String?): AlbumOutcome
 
   companion object {
     /** The codec used by ChoicesApi. */
@@ -395,124 +312,6 @@ interface ChoicesApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.setMark(itemIdsArg, markArg, onArg))
-              } catch (exception: Throwable) {
-                ChoicesPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ChoicesApi.createAlbum$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val nameArg = args[0] as String
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.createAlbum(nameArg))
-              } catch (exception: Throwable) {
-                ChoicesPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ChoicesApi.renameAlbum$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val albumIdArg = args[0] as String
-            val nameArg = args[1] as String
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.renameAlbum(albumIdArg, nameArg))
-              } catch (exception: Throwable) {
-                ChoicesPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ChoicesApi.deleteAlbum$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val albumIdArg = args[0] as String
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.deleteAlbum(albumIdArg))
-              } catch (exception: Throwable) {
-                ChoicesPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ChoicesApi.addToAlbum$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val albumIdArg = args[0] as String
-            val itemIdsArg = args[1] as List<String>
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.addToAlbum(albumIdArg, itemIdsArg))
-              } catch (exception: Throwable) {
-                ChoicesPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ChoicesApi.removeFromAlbum$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val albumIdArg = args[0] as String
-            val itemIdsArg = args[1] as List<String>
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.removeFromAlbum(albumIdArg, itemIdsArg))
-              } catch (exception: Throwable) {
-                ChoicesPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.ChoicesApi.setAlbumCover$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { message, reply ->
-            val args = message as List<Any?>
-            val albumIdArg = args[0] as String
-            val itemIdArg = args[1] as String?
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.setAlbumCover(albumIdArg, itemIdArg))
               } catch (exception: Throwable) {
                 ChoicesPigeonUtils.wrapError(exception)
               }

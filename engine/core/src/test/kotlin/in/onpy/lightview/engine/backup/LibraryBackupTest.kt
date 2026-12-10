@@ -4,10 +4,11 @@ package `in`.onpy.lightview.engine.backup
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.ml.choiceFaces
 import `in`.onpy.lightview.engine.ml.makeEveryChoice
-import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
+import `in`.onpy.lightview.engine.user.UserData
+import `in`.onpy.lightview.engine.user.logOldAlbum
 import kotlinx.coroutines.test.runTest
 import java.io.ByteArrayOutputStream
 import java.util.zip.ZipEntry
@@ -107,7 +108,7 @@ class LibraryBackupTest {
             }.toByteArray()
 
     @Test
-    fun `a backup file made by 0_5_1 restores, and a choices file made by a newer version is refused`() =
+    fun `a backup file made by 0_5_1 restores without its albums, and a newer version's choices file is refused`() =
         runTest {
             val old = PipelineHarness()
             old.indexed("a.jpg", "b.jpg")
@@ -115,13 +116,15 @@ class LibraryBackupTest {
             val data = old.catalog.userData(old.user)
             data.mark(setOf(a), Mark.Favorite, on = true)
             data.mark(setOf(b), Mark.Hidden, on = true)
-            data.addToAlbum(data.createAlbum(AlbumName.parse("Goa")!!), setOf(a))
+            old.user.logOldAlbum(a, at = 1)
             val file = asMadeBy051(old.write(BackupLevel.Details))
 
             val new = PipelineHarness(source = old.source)
             new.restore(file)
 
-            assertEquals(data.snapshot(), new.catalog.userData(new.user).snapshot())
+            val restored = new.catalog.userData(new.user)
+            assertEquals(data.snapshot(), restored.snapshot())
+            assertTrue(restored.log().none { it.field in UserData.RETIRED })
             assertEquals(2, new.kept.contents().size)
             assertEquals(
                 ChoiceLogFile.Decoded.Invalid(BackupRefusal.MadeByNewer),

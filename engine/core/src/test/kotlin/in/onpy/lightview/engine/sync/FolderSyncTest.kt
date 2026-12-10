@@ -9,7 +9,7 @@ import `in`.onpy.lightview.engine.crypt.CryptConfig
 import `in`.onpy.lightview.engine.crypt.CryptKeys
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.testUser
-import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
@@ -59,7 +59,7 @@ class FolderSyncTest {
         tablet.choices.showFolder(key)
 
         phone.later()
-        phone.choices.renameFolder(key, AlbumName.parse("Holidays")!!)
+        phone.choices.renameFolder(key, DisplayName.parse("Holidays")!!)
         phone.sync()
         tablet.sync()
 
@@ -161,7 +161,7 @@ class FolderSyncTest {
         val choices = UserData(user, TestCatalog().db, clock).also { it.syncMirror() }
         choices.addFolder(KIND, ROOT, "Library", cryptCheck = null)
         clock.advance(Duration.ofMinutes(1))
-        choices.renameFolder(key, AlbumName.parse("Holidays")!!)
+        choices.renameFolder(key, DisplayName.parse("Holidays")!!)
 
         val rebuilt = TestCatalog()
         UserData(user, rebuilt.db, clock).syncMirror()

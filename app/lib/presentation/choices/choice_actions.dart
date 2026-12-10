@@ -4,17 +4,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../domain/models/album.dart';
 import '../../domain/models/export.dart';
 import '../../domain/models/mark.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/albums_providers.dart';
 import '../../providers/choices_providers.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
-import '../library/albums_page.dart';
 
 /// Undo reverses only the items whose mark moved; items without details yet stay as they were.
 Future<void> markWithUndo(BuildContext context, WidgetRef ref, Set<String> ids, Mark mark, {required bool on}) async {
@@ -42,57 +39,6 @@ String markedText(AppLocalizations l10n, Mark mark, {required bool on, required 
 
 String _withNotReady(AppLocalizations l10n, String done, int notReady) =>
     notReady == 0 ? done : l10n.choicesDoneNotReady(done, notReady);
-
-/// False when the user closed the sheet.
-Future<bool> addToAlbum(BuildContext context, WidgetRef ref, Set<String> ids) async {
-  final albums = await ref.read(albumsProvider.future);
-  if (!context.mounted) return false;
-  final picked = await showSheet<AlbumSummary?>(
-    context,
-    builder: (context) => ListView(
-      shrinkWrap: true,
-      children: [
-        ListRow(
-          icon: Icons.add,
-          title: context.l10n.commonNewAlbum,
-          onTap: () => Navigator.pop(context, const AlbumSummary(id: '', name: '', count: 0)),
-        ),
-        for (final a in albums)
-          ListRow(
-            icon: Icons.photo_album_outlined,
-            title: a.name,
-            subtitle: '${a.count}',
-            onTap: () => Navigator.pop(context, a),
-          ),
-      ],
-    ),
-  );
-  if (picked == null || !context.mounted) return false;
-  final albumsNotifier = ref.read(albumsProvider.notifier);
-  var album = picked;
-  if (album.id.isEmpty) {
-    final name = await askAlbumName(context, title: context.l10n.commonNewAlbum, action: context.l10n.commonCreate);
-    if (name == null) return false;
-    final id = await albumsNotifier.create(name);
-    if (id == null) return false;
-    album = AlbumSummary(id: id, name: name.trim(), count: 0);
-  }
-  final (:change, :notReady) = await albumsNotifier.add(album.id, ids);
-  if (!context.mounted) return true;
-  final l10n = context.l10n;
-  if (change != AlbumChange.done) {
-    showToast(context, albumNotChangedText(l10n, change), kind: ToastKind.error);
-  } else if (notReady.length == ids.length) {
-    showToast(context, l10n.choicesNotReady(notReady.length));
-  } else {
-    showToast(
-      context,
-      _withNotReady(l10n, l10n.choicesAddedToAlbum(ids.length - notReady.length, album.name), notReady.length),
-      kind: ToastKind.success,
-    );
-  }
-  return true;
-}
 
 /// The viewer gets no toast as originals download: its pill ([showsProgress]) shows it.
 Future<void> shareItems(
@@ -186,19 +132,4 @@ String _exportingText(AppLocalizations l10n, ExportProgress p) {
   return p.files > 1
       ? l10n.choicesExportingOf(action, p.file, p.files, bytes, total)
       : l10n.choicesExporting(action, bytes, total);
-}
-
-Future<void> removeFromAlbum(BuildContext context, WidgetRef ref, String albumId, Set<String> ids) async {
-  final albums = ref.read(albumsProvider.notifier);
-  final change = await albums.remove(albumId, ids);
-  if (!context.mounted) return;
-  final l10n = context.l10n;
-  if (change != AlbumChange.done) {
-    return showToast(context, albumNotChangedText(l10n, change), kind: ToastKind.error);
-  }
-  showToast(
-    context,
-    l10n.choicesRemovedFromAlbum(ids.length),
-    action: (l10n.commonUndo, () => albums.add(albumId, ids)),
-  );
 }

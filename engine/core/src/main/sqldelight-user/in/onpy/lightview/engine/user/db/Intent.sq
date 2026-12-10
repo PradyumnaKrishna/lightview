@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- A row goes once its stage finds it done. secret is kept in the Keystore before the row is
--- written. A revert keeps the hybrid-logical-clock time of the tap, as of which it is done.
+-- written. A removal or new key keeps the hybrid-logical-clock time of the tap, as of which it is done.
 CREATE TABLE sync_intent (
     id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     kind TEXT NOT NULL,

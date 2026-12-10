@@ -13,7 +13,6 @@ import `in`.onpy.lightview.engine.places.placesTable
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.scan.Scanner
-import `in`.onpy.lightview.engine.user.AlbumName
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import kotlinx.coroutines.test.runTest
@@ -50,7 +49,7 @@ class SearchIndexTest {
         )
 
     @Test
-    fun `items are found by place and album name, and hidden ones never`() =
+    fun `items are found by place, and hidden ones never`() =
         runTest {
             source.put("beach.jpg", testJpeg("2025:07:14 18:32:10"))
             source.put("party.jpg", testJpeg("2025:07:15 21:00:00"))
@@ -59,12 +58,9 @@ class SearchIndexTest {
             readDetails(catalog, source, user = choices)
             catalog.driver.execute(null, "UPDATE asset_metadata SET latitude = 15.544, longitude = 73.755", 0)
             PlaceProcessor(catalog.db, { placesTable(placeLine(1, "Panaji", 15.4909, 73.8278)) }).process()
-            val album = choices.createAlbum(AlbumName.parse("Birthday")!!)
-            choices.addToAlbum(album, setOf(fingerprintOf("party.jpg")))
             choices.mark(setOf(fingerprintOf("secret.jpg")), Mark.Hidden, on = true)
 
             assertEquals(listOf("party.jpg", "beach.jpg"), search("goa"))
-            assertEquals(listOf("party.jpg"), search("birthday"))
             // Hidden items are not counted among a place's photos either.
             assertEquals(2, library.places().single { it.id == "1" }.count)
         }
@@ -123,7 +119,7 @@ class SearchIndexTest {
         }
 
     @Test
-    fun `a renamed file, a new one and an album changed are found by their words from the next search`() =
+    fun `a renamed file and a new one are found by their words from the next search`() =
         runTest {
             source.put("beach.jpg", testJpeg("2025:07:14 18:32:10"))
             Scanner(catalog.db).scan(catalog.sourceId, source)
@@ -134,16 +130,10 @@ class SearchIndexTest {
             Scanner(catalog.db).scan(catalog.sourceId, source)
             readDetails(catalog, source, user = choices)
             catalog.driver.execute(null, "UPDATE source_object SET name = 'dune.jpg' WHERE name = 'beach.jpg'", 0)
-            val album = choices.createAlbum(AlbumName.parse("Holiday")!!)
-            choices.addToAlbum(album, setOf(fingerprintOf("cove.jpg")))
 
             assertEquals(emptyList(), search("beach"))
             assertEquals(listOf("dune.jpg"), search("dune"))
-            assertEquals(listOf("cove.jpg"), search("holiday"))
-
-            choices.renameAlbum(album, AlbumName.parse("Trek")!!)
-            assertEquals(emptyList(), search("holiday"))
-            assertEquals(listOf("cove.jpg"), search("trek"))
+            assertEquals(listOf("cove.jpg"), search("cove"))
         }
 
     @Test

@@ -682,7 +682,6 @@ sealed class RestoreMessage
 /** Generated class from Pigeon that represents data sent in messages. */
 data class RestoredMessage (
   val marks: Long,
-  val albums: Long,
   val inLibrary: Long,
   val waiting: Long,
   val contents: Long,
@@ -692,18 +691,16 @@ data class RestoredMessage (
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): RestoredMessage {
       val marks = pigeonVar_list[0] as Long
-      val albums = pigeonVar_list[1] as Long
-      val inLibrary = pigeonVar_list[2] as Long
-      val waiting = pigeonVar_list[3] as Long
-      val contents = pigeonVar_list[4] as Long
-      val skipped = pigeonVar_list[5] as Long
-      return RestoredMessage(marks, albums, inLibrary, waiting, contents, skipped)
+      val inLibrary = pigeonVar_list[1] as Long
+      val waiting = pigeonVar_list[2] as Long
+      val contents = pigeonVar_list[3] as Long
+      val skipped = pigeonVar_list[4] as Long
+      return RestoredMessage(marks, inLibrary, waiting, contents, skipped)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       marks,
-      albums,
       inLibrary,
       waiting,
       contents,
@@ -718,13 +715,12 @@ data class RestoredMessage (
       return true
     }
     val other = other as RestoredMessage
-    return BackupPigeonUtils.deepEquals(this.marks, other.marks) && BackupPigeonUtils.deepEquals(this.albums, other.albums) && BackupPigeonUtils.deepEquals(this.inLibrary, other.inLibrary) && BackupPigeonUtils.deepEquals(this.waiting, other.waiting) && BackupPigeonUtils.deepEquals(this.contents, other.contents) && BackupPigeonUtils.deepEquals(this.skipped, other.skipped)
+    return BackupPigeonUtils.deepEquals(this.marks, other.marks) && BackupPigeonUtils.deepEquals(this.inLibrary, other.inLibrary) && BackupPigeonUtils.deepEquals(this.waiting, other.waiting) && BackupPigeonUtils.deepEquals(this.contents, other.contents) && BackupPigeonUtils.deepEquals(this.skipped, other.skipped)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + BackupPigeonUtils.deepHash(this.marks)
-    result = 31 * result + BackupPigeonUtils.deepHash(this.albums)
     result = 31 * result + BackupPigeonUtils.deepHash(this.inLibrary)
     result = 31 * result + BackupPigeonUtils.deepHash(this.waiting)
     result = 31 * result + BackupPigeonUtils.deepHash(this.contents)
@@ -732,7 +728,7 @@ data class RestoredMessage (
     return result
   }
   override fun toString(): String {
-    return "RestoredMessage(marks=$marks, albums=$albums, inLibrary=$inLibrary, waiting=$waiting, contents=$contents, skipped=$skipped)"
+    return "RestoredMessage(marks=$marks, inLibrary=$inLibrary, waiting=$waiting, contents=$contents, skipped=$skipped)"
   }
 }
 

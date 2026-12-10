@@ -615,18 +615,10 @@ class LibrarySync(
             .flatMapTo(mutableSetOf()) { known.copyItems(it).orEmpty() }
 
     /** The newest change per item wins, so nothing made since is undone. */
-    fun restoreCopy(id: String): CopyAction = askCopy(id, intents::restore)
-
-    /**
-     * By new operations, so they sync like any change and can themselves be reverted; a change made
-     * before the stage runs still wins.
-     */
-    fun revertChoices(id: String): CopyAction = askCopy(id) { intents.revert(it, user.clockNow()) }
-
-    private fun askCopy(id: String, ask: (String) -> Long): CopyAction {
+    fun restoreCopy(id: String): CopyAction {
         joining() ?: return CopyAction.NotJoined
         Logical.parse(id)?.takeIf { it.kind == FileKind.Copy } ?: return CopyAction.NoSuchCopy
-        ask(id)
+        intents.restore(id)
         askChoices(Duration.ZERO)
         return CopyAction.Done
     }
@@ -650,20 +642,11 @@ class LibrarySync(
                 continue
             }
             known.sawCopy(logical.name, copy.items)
-            when (intent) {
-                is CopyIntent.Restore -> {
-                    user.mergeLog(copy.choices, synced = true)
-                    requests.update { it.copy(restoreCopies = it.restoreCopies + intent.copy) }
-                    restoreFetched(contentSync(membership))
-                    ask(StageId.FetchDetails)
-                    ask(StageId.FetchPreviews)
-                }
-
-                is CopyIntent.Revert -> {
-                    user.revertTo(copy.choices, intent.asOf)
-                    askChoices(SOON)
-                }
-            }
+            user.mergeLog(copy.choices, synced = true)
+            requests.update { it.copy(restoreCopies = it.restoreCopies + intent.copy) }
+            restoreFetched(contentSync(membership))
+            ask(StageId.FetchDetails)
+            ask(StageId.FetchPreviews)
             intents.satisfied(intent.id)
         }
     }
@@ -929,7 +912,7 @@ class LibrarySync(
         val STALE: Duration = Duration.ofDays(90)
 
         val KEY_INTENTS = setOf(IntentKind.TurnOn, IntentKind.Remove, IntentKind.ChangeKey, IntentKind.DeleteAll)
-        val COPY_INTENTS = setOf(IntentKind.Restore, IntentKind.Revert)
+        val COPY_INTENTS = setOf(IntentKind.Restore)
     }
 }
 

@@ -9,7 +9,7 @@ import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.RepairKind
 import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.pipeline.Wait
-import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.FaceKey
 import `in`.onpy.lightview.engine.work.Placement
 import `in`.onpy.lightview.engine.work.WorkAttempts
@@ -125,7 +125,7 @@ class AnalysisTest {
                     .allFaces()
                     .executeAsList()
                     .map { FaceKey.parse(it.face_key)!! }
-            val asha = h.choices.people.create(keys, AlbumName.parse("Asha"))
+            val asha = h.choices.people.create(keys, DisplayName.parse("Asha"))
             val before =
                 h.store
                     .faceRows()

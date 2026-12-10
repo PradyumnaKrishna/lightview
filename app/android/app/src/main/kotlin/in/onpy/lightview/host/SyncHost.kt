@@ -189,8 +189,6 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
 
     override suspend fun restoreCopy(id: String): SyncProblemMessage? = engine { sync.restoreCopy(id) }.toMessage()
 
-    override suspend fun revertChoices(id: String): SyncProblemMessage? = engine { sync.revertChoices(id) }.toMessage()
-
     private fun CopyAction.toMessage() =
         when (this) {
             CopyAction.Done -> null
@@ -253,7 +251,6 @@ private fun IntentState.toMessage() =
                 IntentKind.Remove -> SyncIntentKindMessage.REMOVE
                 IntentKind.ChangeKey -> SyncIntentKindMessage.CHANGE_KEY
                 IntentKind.Restore -> SyncIntentKindMessage.RESTORE
-                IntentKind.Revert -> SyncIntentKindMessage.REVERT
                 IntentKind.DeleteAll -> SyncIntentKindMessage.DELETE_ALL
             },
         target = target,

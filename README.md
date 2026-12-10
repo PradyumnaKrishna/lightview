@@ -2,7 +2,7 @@
 
 A gallery built on your phone, for memories kept in the cloud.
 
-Light View indexes the photos and videos you keep in cloud storage and builds everything it shows on the phone: previews, the timeline, places, albums, faces and search. Once indexed, your library works without a connection, and nothing about your photos goes to a server.
+Light View indexes the photos and videos you keep in cloud storage and builds everything it shows on the phone: previews, the timeline, places, faces and search. Once indexed, your library works without a connection, and nothing about your photos goes to a server.
 
 > **Status:** in active development. Usable day to day, but there are no releases yet and storage formats still change.
 
@@ -11,7 +11,7 @@ Light View indexes the photos and videos you keep in cloud storage and builds ev
 - **Offline library:** browse, search and open previews with no connection.
 - **People:** faces found and grouped on the phone; you name and correct them.
 - **Search** by place, date, camera, media type and person.
-- **Albums, favorites and a hidden folder** behind your screen lock.
+- **Favorites, an archive and a hidden folder** behind your screen lock.
 - **Sync and backups** between your devices, end-to-end encrypted.
 - **Gentle on data and battery,** with a daily data limit and charging rules.
 

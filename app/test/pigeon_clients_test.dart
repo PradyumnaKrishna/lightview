@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:light_view/domain/models/album.dart';
 import 'package:light_view/domain/models/export.dart';
 import 'package:light_view/domain/models/opened.dart';
 import 'package:light_view/domain/models/outcome.dart';
@@ -12,14 +11,12 @@ import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/search_query.dart';
 import 'package:light_view/infrastructure/engine/cause.dart';
 import 'package:light_view/infrastructure/engine/pigeon/backup.g.dart' as backup;
-import 'package:light_view/infrastructure/engine/pigeon/choices.g.dart';
 import 'package:light_view/infrastructure/engine/pigeon/device.g.dart' as device;
 import 'package:light_view/infrastructure/engine/pigeon/health.g.dart' as health;
 import 'package:light_view/infrastructure/engine/pigeon/library.g.dart';
 import 'package:light_view/infrastructure/engine/pigeon/search.g.dart' as search_api;
 import 'package:light_view/infrastructure/engine/pigeon/sources.g.dart' as sources;
 import 'package:light_view/infrastructure/engine/pigeon/viewer.g.dart';
-import 'package:light_view/infrastructure/engine/pigeon_choices.dart';
 import 'package:light_view/infrastructure/engine/pigeon_library.dart';
 import 'package:light_view/infrastructure/engine/pigeon_search.dart';
 import 'package:light_view/infrastructure/engine/pigeon_viewer.dart';
@@ -65,15 +62,6 @@ class _Search extends search_api.SearchApi {
     asked.add(clauses);
     return [];
   }
-}
-
-class _Choices extends ChoicesApi {
-  @override
-  Future<CreatedAlbumMessage> createAlbum(String name) async =>
-      CreatedAlbumMessage(outcome: AlbumOutcome.done, albumId: 'new');
-
-  @override
-  Future<AlbumOutcome> renameAlbum(String albumId, String name) async => AlbumOutcome.notFound;
 }
 
 class _Viewer extends ViewerApi {
@@ -209,10 +197,6 @@ void main() {
     expect(dart(search_api.ChipStateMessage.values), kotlin(query, 'State', after: 'class Chip('));
     expect(dart(search_api.SectionKindMessage.values), kotlin(query, 'Kind', after: 'class Section('));
     expect(dart(search_api.MediaTypeMessage.values), kotlin(query, 'MediaType'));
-  });
-
-  test('renaming an album deleted meanwhile says it is gone, not done', () async {
-    expect(await PigeonChoices(_Choices()).renameAlbum('a1', 'Goa'), AlbumChange.gone);
   });
 
   test('a photo opens at its preview\'s size, which the catalog may not know yet', () async {

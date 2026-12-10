@@ -38,7 +38,7 @@ class UserDataTest {
 
     private fun favorites(on: TestCatalog = catalog) =
         on.db.browseQueries
-            .scoped("favorite", null, null, null, null, Long.MAX_VALUE, 0)
+            .scoped("favorite", null, null, null, Long.MAX_VALUE, 0)
             .executeAsList()
             .map { it.name }
 
@@ -77,8 +77,6 @@ class UserDataTest {
             scanAndProcess()
             val before = fingerprintOf("a.jpg")
             choices.mark(setOf(before), Mark.Favorite, on = true)
-            val album = choices.createAlbum(AlbumName.parse("Trip")!!)
-            choices.addToAlbum(album, setOf(before))
 
             source.put("a.jpg", testJpeg("2025:07:14 18:32:11"), modifiedAt = Instant.parse("2025-08-01T00:00:00Z"))
             scanAndProcess()
@@ -86,13 +84,6 @@ class UserDataTest {
             val after = fingerprintOf("a.jpg")
             assertNotEquals(before, after)
             assertEquals(listOf("a.jpg"), favorites())
-            assertEquals(
-                listOf("a.jpg"),
-                catalog.db.browseQueries
-                    .scoped("", null, null, album, null, Long.MAX_VALUE, 0)
-                    .executeAsList()
-                    .map { it.name },
-            )
             assertEquals(
                 listOf(after.hex),
                 user.userQueries

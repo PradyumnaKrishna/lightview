@@ -13,7 +13,7 @@ import java.util.UUID
 import `in`.onpy.lightview.engine.user.db.Person as PersonRow
 
 /**
- * Kept in the choice log so they sync and are backed up like albums. Faces are named by [FaceKey], never
+ * Kept in the choice log so they sync and are backed up like marks. Faces are named by [FaceKey], never
  * a detector's row, so every choice outlives regrouping and new models. A choice arriving later for a
  * merged person lands on the person it was merged into ([Folded.resolve]).
  */
@@ -108,25 +108,25 @@ class PersonChoices internal constructor(private val data: UserData, private val
     fun has(id: String): Boolean = rows.personRow(id).executeAsOneOrNull() != null
 
     /** Kept by its confirmed faces, so the person survives regrouping. Returns its ID. */
-    fun create(faces: Collection<FaceKey>, name: AlbumName? = null): String {
+    fun create(faces: Collection<FaceKey>, name: DisplayName? = null): String {
         val id = UUID.randomUUID().toString()
         data.writeChoices(creation(id, faces, name))
         return id
     }
 
-    fun createUndoable(faces: Collection<FaceKey>, name: AlbumName?): Pair<String, Undo> {
+    fun createUndoable(faces: Collection<FaceKey>, name: DisplayName?): Pair<String, Undo> {
         val id = UUID.randomUUID().toString()
         return id to undoable(creation(id, faces, name))
     }
 
-    private fun creation(id: String, faces: Collection<FaceKey>, name: AlbumName?): List<Op> =
+    private fun creation(id: String, faces: Collection<FaceKey>, name: DisplayName?): List<Op> =
         listOfNotNull(
             Op(id, PERSON, value = ON),
             name?.let { Op(id, PERSON_NAME, value = it.value) },
         ) + faces.map { Op(id, PERSON_FACE, it.toString(), ON) }
 
     /** Null, writing nothing, when there is no such person. */
-    fun rename(id: String, name: AlbumName?): Undo? =
+    fun rename(id: String, name: DisplayName?): Undo? =
         data.locked { if (has(id)) undoable(listOf(Op(id, PERSON_NAME, value = name?.value))) else null }
 
     fun setHidden(id: String, hidden: Boolean): Boolean =
@@ -261,8 +261,6 @@ class PersonChoices internal constructor(private val data: UserData, private val
 
         val FIELDS = setOf(PERSON, PERSON_NAME, PERSON_HIDDEN, PERSON_COVER, PERSON_FACE, MERGED_INTO, FACE_IGNORED)
 
-        val SWITCHED = setOf(PERSON, PERSON_HIDDEN, FACE_IGNORED)
-
         private val UUID_TEXT = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
         private fun isPersonId(id: String) = UUID_TEXT.matches(id)
@@ -276,7 +274,7 @@ class PersonChoices internal constructor(private val data: UserData, private val
 
                     PERSON_NAME -> {
                         isPersonId(subject) && item.isEmpty() &&
-                            (value == null || AlbumName.parse(value)?.value == value)
+                            (value == null || DisplayName.parse(value)?.value == value)
                     }
 
                     PERSON_COVER -> {

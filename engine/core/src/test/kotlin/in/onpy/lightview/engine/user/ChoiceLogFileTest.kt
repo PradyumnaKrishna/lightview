@@ -27,8 +27,6 @@ class ChoiceLogFileTest {
     fun `a choices log moves to another phone encrypted, and merging it again adds nothing`() {
         val (_, phone) = install()
         phone.mark(setOf(a), Mark.Hidden, on = true)
-        val album = phone.createAlbum(AlbumName.parse("Goa")!!)
-        phone.addToAlbum(album, setOf(a))
         val key = BackupKey.derive(Passphrase.random(), logN = 4)
         val sealed =
             ByteArrayOutputStream()
@@ -50,7 +48,7 @@ class ChoiceLogFileTest {
         assertEquals(phone.snapshot(), other.snapshot())
 
         val count = otherUser.userQueries.opCount().executeAsOne()
-        assertEquals(UserData.MergeReport(0, 0, 0, matched = 0, waiting = 1), other.mergeLog(ops))
+        assertEquals(UserData.MergeReport(0, matched = 0, waiting = 1), other.mergeLog(ops))
         assertEquals(count, otherUser.userQueries.opCount().executeAsOne())
     }
 

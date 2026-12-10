@@ -18,7 +18,7 @@ import `in`.onpy.lightview.engine.source.Browse
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.cause
-import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.host.sources.AddFolderMessage
 import `in`.onpy.lightview.host.sources.BrowseAtMessage
 import `in`.onpy.lightview.host.sources.BrowseFailedMessage
@@ -188,8 +188,7 @@ internal class SourcesHost(
         }
 
     override suspend fun renameFolder(id: Long, name: String): RenameFolderMessage {
-        // Folder names follow album names' rule: trimmed, 1 to 100 characters.
-        val valid = AlbumName.parse(name) ?: return RenameFolderMessage.INVALID_NAME
+        val valid = DisplayName.parse(name) ?: return RenameFolderMessage.INVALID_NAME
         return if (engine { folders.rename(id, valid) }) RenameFolderMessage.RENAMED else RenameFolderMessage.NOT_FOUND
     }
 

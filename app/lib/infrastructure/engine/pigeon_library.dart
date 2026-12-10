@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
 
-import '../../domain/models/album.dart';
 import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/media_item.dart';
@@ -130,11 +129,6 @@ class PigeonLibrary implements LibraryClient {
   );
 
   @override
-  Future<List<AlbumSummary>> albums() async => [
-    for (final a in await _library.albums()) AlbumSummary(id: a.id, name: a.name, count: a.count, coverId: a.coverId),
-  ];
-
-  @override
   Future<SelectionSummary?> summary(Set<String> ids) async {
     if (ids.isEmpty) return null;
     final s = await _library.summary(ids.toList());
@@ -157,7 +151,6 @@ class PigeonLibrary implements LibraryClient {
     FavoritesScope() => pigeon.FavoritesQueryMessage(),
     ArchivedScope() => pigeon.ArchivedQueryMessage(),
     HiddenScope() => pigeon.HiddenQueryMessage(),
-    AlbumScope(:final id) => pigeon.AlbumQueryMessage(id: id),
     FolderScope(:final sourceId, :final path) => pigeon.FolderQueryMessage(sourceId: sourceId, path: path),
     PersonScope(:final id) => pigeon.PersonQueryMessage(id: id),
   };

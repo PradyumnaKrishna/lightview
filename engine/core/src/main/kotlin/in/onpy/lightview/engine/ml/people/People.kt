@@ -5,7 +5,7 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.People_face
 import `in`.onpy.lightview.engine.catalog.db.People_person
 import `in`.onpy.lightview.engine.diagnostics.Logger
-import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.FaceKey
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.PersonChoices
@@ -260,7 +260,7 @@ class People(
 
     /** Naming one face of a group names the whole group. */
     @Synchronized
-    fun rename(id: String, name: AlbumName?): Undoable {
+    fun rename(id: String, name: DisplayName?): Undoable {
         if (Who.of(id) is Who.Group && moves.resolve(id) == id) {
             val faces = groupFaces(id) ?: return Undoable.NotFound
             val (person, undo) = choices.createUndoable(faces, name)
@@ -315,7 +315,7 @@ class People(
     fun contentOf(face: String): String? = q.contentOfFace(face).executeAsOneOrNull()
 
     @Synchronized
-    fun newPerson(faces: Collection<FaceKey>, name: AlbumName?): String {
+    fun newPerson(faces: Collection<FaceKey>, name: DisplayName?): String {
         val person = choices.create(faces, name)
         writing { writes ->
             writes.add {

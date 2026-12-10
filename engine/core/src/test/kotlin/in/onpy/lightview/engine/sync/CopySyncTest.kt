@@ -9,6 +9,8 @@ import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
+import `in`.onpy.lightview.engine.user.UserData
+import `in`.onpy.lightview.engine.user.logOldAlbum
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
 import java.time.Instant
@@ -81,6 +83,21 @@ class CopySyncTest {
 
         assertEquals(setOf(a), tablet.user.marked(setOf(a), Mark.Favorite))
         assertTrue(drive.list().none { phone.key.kindOf(it) == FileKind.Ops })
+    }
+
+    @Test
+    fun `a copy an older build made with albums brings every other choice`() {
+        val phone = Phone("phone")
+        phone.user.mark(setOf(a), Mark.Favorite, on = true)
+        phone.library.user.logOldAlbum(a, clock.millis())
+        phone.choices()
+        assertIs<CopySync.Outcome.Committed>(phone.backUp())
+
+        val tablet = Phone("tablet")
+        tablet.choices()
+
+        assertEquals(setOf(a), tablet.user.marked(setOf(a), Mark.Favorite))
+        assertTrue(tablet.user.log().none { it.field in UserData.RETIRED })
     }
 
     @Test

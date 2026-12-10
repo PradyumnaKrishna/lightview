@@ -100,7 +100,7 @@ enum SyncProblemMessage {
   unknown,
 }
 
-enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, revert, deleteAll }
+enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, deleteAll }
 
 enum TurnOnRefusalMessage { newerApp, damaged }
 
@@ -1365,25 +1365,6 @@ class SyncApi {
   /// Null once asked, else why not.
   Future<SyncProblemMessage?> restoreCopy(String id) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.restoreCopy$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: true,
-    );
-    return pigeonVar_replyValue as SyncProblemMessage?;
-  }
-
-  /// Applied as new changes that sync. Null once asked, else why not.
-  Future<SyncProblemMessage?> revertChoices(String id) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SyncApi.revertChoices$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,

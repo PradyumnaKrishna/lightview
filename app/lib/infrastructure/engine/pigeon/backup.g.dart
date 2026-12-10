@@ -551,7 +551,6 @@ sealed class RestoreMessage {}
 class RestoredMessage extends RestoreMessage {
   RestoredMessage({
     required this.marks,
-    required this.albums,
     required this.inLibrary,
     required this.waiting,
     required this.contents,
@@ -559,8 +558,6 @@ class RestoredMessage extends RestoreMessage {
   });
 
   int marks;
-
-  int albums;
 
   int inLibrary;
 
@@ -571,7 +568,7 @@ class RestoredMessage extends RestoreMessage {
   int skipped;
 
   List<Object?> _toList() {
-    return <Object?>[marks, albums, inLibrary, waiting, contents, skipped];
+    return <Object?>[marks, inLibrary, waiting, contents, skipped];
   }
 
   Object encode() {
@@ -582,11 +579,10 @@ class RestoredMessage extends RestoreMessage {
     result as List<Object?>;
     return RestoredMessage(
       marks: result[0]! as int,
-      albums: result[1]! as int,
-      inLibrary: result[2]! as int,
-      waiting: result[3]! as int,
-      contents: result[4]! as int,
-      skipped: result[5]! as int,
+      inLibrary: result[1]! as int,
+      waiting: result[2]! as int,
+      contents: result[3]! as int,
+      skipped: result[4]! as int,
     );
   }
 
@@ -600,7 +596,6 @@ class RestoredMessage extends RestoreMessage {
       return true;
     }
     return _deepEquals(marks, other.marks) &&
-        _deepEquals(albums, other.albums) &&
         _deepEquals(inLibrary, other.inLibrary) &&
         _deepEquals(waiting, other.waiting) &&
         _deepEquals(contents, other.contents) &&
@@ -613,7 +608,7 @@ class RestoredMessage extends RestoreMessage {
 
   @override
   String toString() {
-    return 'RestoredMessage(marks: $marks, albums: $albums, inLibrary: $inLibrary, waiting: $waiting, contents: $contents, skipped: $skipped)';
+    return 'RestoredMessage(marks: $marks, inLibrary: $inLibrary, waiting: $waiting, contents: $contents, skipped: $skipped)';
   }
 }
 

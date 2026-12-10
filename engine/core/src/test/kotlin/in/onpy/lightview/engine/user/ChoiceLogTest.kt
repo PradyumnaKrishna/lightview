@@ -21,7 +21,6 @@ class ChoiceLogTest {
     private fun favorites() =
         choices
             .snapshot()
-            .marks
             .filter { it.mark == Mark.Favorite }
             .map { it.fingerprint }
 
@@ -72,23 +71,15 @@ class ChoiceLogTest {
     }
 
     @Test
-    fun `merging a log brings its marks and album items to the catalog, keeping the rest`() {
+    fun `merging a log brings its marks to the catalog, keeping the rest`() {
         choices.mark(setOf(b), Mark.Hidden, on = true)
-        val album = choices.createAlbum(AlbumName.parse("Goa")!!)
-        val at = clock.millis()
 
-        val report =
-            choices.mergeLog(
-                otherLog(a, at) +
-                    UserData.LoggedOp("other:item", at, 1, "other", album, "item", a.hex, "1"),
-            )
+        val report = choices.mergeLog(otherLog(a, clock.millis()))
 
         assertEquals(1, report.marksAdded)
-        assertEquals(1, report.albumItemsAdded)
         assertEquals(
-            setOf("${a.hex}:favorite", "${b.hex}:hidden", "$album:${a.hex}"),
-            catalogRows("SELECT fingerprint || ':' || kind FROM user_mark") +
-                catalogRows("SELECT album_id || ':' || fingerprint FROM user_album_item"),
+            setOf("${a.hex}:favorite", "${b.hex}:hidden"),
+            catalogRows("SELECT fingerprint || ':' || kind FROM user_mark"),
         )
     }
 
@@ -98,18 +89,6 @@ class ChoiceLogTest {
                 QueryResult.Value(buildSet { while (cursor.next().value) add(cursor.getString(0)!!) })
             }, 0)
             .value
-
-    @Test
-    fun `a deleted album's items stay in the log`() {
-        val album = choices.createAlbum(AlbumName.parse("Goa")!!)
-        choices.addToAlbum(album, setOf(a, b))
-        val opsBefore = ops()
-
-        choices.deleteAlbum(album)
-
-        assertEquals(emptyList(), choices.snapshot().albums)
-        assertTrue(ops() > opsBefore, "nothing in the log is ever deleted")
-    }
 
     @Test
     fun `carrying choices to an edited file twice adds nothing the second time`() {
@@ -155,7 +134,7 @@ class ChoiceLogTest {
         choices.mergeLog(listOf(op("future", a.hex, "rotation", "90")))
 
         assertTrue(choices.log().any { it.field == "rotation" })
-        assertEquals(emptyList(), choices.snapshot().marks)
+        assertEquals(emptyList(), choices.snapshot())
     }
 
     @Test
@@ -166,33 +145,5 @@ class ChoiceLogTest {
 
         assertEquals(emptyList(), favorites())
         assertTrue(choices.log().none { it.value == "0" }, "another phone that still has the file keeps its choice")
-    }
-
-    @Test
-    fun `reverting to a copy's choices brings them back with new operations`() {
-        choices.mark(setOf(a), Mark.Favorite, on = true)
-        val copy = choices.snapshotOps()
-        clock.advance(Duration.ofMinutes(1))
-        choices.mark(setOf(a), Mark.Favorite, on = false)
-        choices.mark(setOf(b), Mark.Favorite, on = true)
-        val before = ops()
-
-        clock.advance(Duration.ofMinutes(1))
-        choices.revertTo(copy, choices.clockNow())
-
-        assertEquals(listOf(a), favorites())
-        assertTrue(ops() > before)
-    }
-
-    @Test
-    fun `a revert done later never undoes a change made after it was asked`() {
-        val copy = choices.snapshotOps()
-        val asked = choices.clockNow()
-        clock.advance(Duration.ofMinutes(1))
-        choices.mark(setOf(a), Mark.Favorite, on = true)
-
-        choices.revertTo(copy, asked)
-
-        assertEquals(listOf(a), favorites())
     }
 }

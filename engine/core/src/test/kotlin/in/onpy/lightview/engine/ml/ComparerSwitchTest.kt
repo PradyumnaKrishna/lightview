@@ -6,7 +6,7 @@ import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.scan.Scanner
-import `in`.onpy.lightview.engine.user.AlbumName
+import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.runBlocking
@@ -306,7 +306,7 @@ class ComparerSwitchTest {
                             .people()
                             .single()
                             .id,
-                        AlbumName.parse("Asha"),
+                        DisplayName.parse("Asha"),
                     ),
                 ).id
 

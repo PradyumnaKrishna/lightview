@@ -34,7 +34,7 @@ class MediaItem {
   /// A Live Photo's still whose video is in the library, so the pair can play.
   final bool isLivePhoto;
 
-  /// Its details are read, so it can be marked or added to albums; until then the
+  /// Its details are read, so it can be marked; until then the
   /// engine has nothing to key the choice by.
   final bool isMarkable;
 

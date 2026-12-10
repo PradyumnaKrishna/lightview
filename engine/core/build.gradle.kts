@@ -40,7 +40,9 @@ sqldelight {
         create("UserDatabase") {
             packageName.set("in.onpy.lightview.engine.user.db")
             srcDirs("src/main/sqldelight-user")
-            verifyMigrations.set(false)
+            // Never rebuilt, so every migration keeps every row, each snapshot verified.
+            schemaOutputDirectory.set(file("src/main/sqldelight-user/databases"))
+            verifyMigrations.set(true)
             dialect(libs.sqldelight.dialect.sqlite324)
         }
         // What the Analysis stage found in photos: rebuildable from kept previews, but hours

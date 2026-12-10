@@ -33,7 +33,7 @@ Drive ──list──▶ Scanner ──▶ catalog.db (source_object, asset)
 
 **Previews.** `PreviewProcessor` makes a *master* (a large preview) from the original, or from only the byte range of a full-size JPEG the camera embedded (`LargePreview`). Masters are kept; thumbnails derive from them. Analysis reads kept masters only and never downloads ([smart-features.md](smart-features.md)).
 
-**Browsing.** `Library` answers every scope (timeline, albums, folders, search, people) from the catalog alone. Each day carries a signature that changes when anything its tiles show changes, so the app reloads only the months that moved.
+**Browsing.** `Library` answers every scope (timeline, folders, search, people) from the catalog alone. Each day carries a signature that changes when anything its tiles show changes, so the app reloads only the months that moved.
 
 Kept data is always written before catalog data, so a crash between the two costs no download. Kept data is keyed by the file as first kept (`locator|size|modified_at`), and content found again under another key is matched by `Fingerprint` (SHA-256 of the size and the first 64 KiB of plaintext), so a moved or renamed file is never downloaded twice. [databases.md](databases.md) describes each store.
 

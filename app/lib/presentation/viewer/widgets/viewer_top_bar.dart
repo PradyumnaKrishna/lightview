@@ -201,7 +201,6 @@ class _More extends ConsumerWidget {
       tooltip: l10n.commonMore,
       itemBuilder: (_) => [
         entry(Icons.info_outline_rounded, l10n.viewerInfo, onInfo),
-        if (!hidden) entry(Icons.add_rounded, l10n.viewerAddToAlbum, () => addToAlbum(context, ref, {item.id})),
         if (!hidden)
           entry(Icons.save_alt_rounded, l10n.commonSave, () => saveItems(context, ref, {item.id}, showsProgress: true)),
         entry(

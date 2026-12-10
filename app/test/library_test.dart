@@ -64,24 +64,4 @@ void main() {
     await tap(tester, find.text('Hidden'));
     expect(find.byType(MediaTile), findsWidgets);
   });
-
-  // Skipped while albums are parked: no tile on the Library tab opens them.
-  testWidgets('a new album comes first, and a deleted one goes', (tester) async {
-    await open(tester);
-    await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Albums'));
-    await tap(tester, find.text('New album'));
-    await tester.enterText(find.byType(TextField), 'Trip');
-    await tap(tester, find.text('Create'));
-    final trip = tester.getTopLeft(find.text('Trip'));
-    final goa = tester.getTopLeft(find.text('Goa'));
-    expect(trip.dy < goa.dy || (trip.dy == goa.dy && trip.dx < goa.dx), isTrue, reason: 'the new album comes first');
-
-    await tap(tester, find.text('Trip'));
-    await tap(tester, find.byIcon(Icons.more_vert));
-    await tap(tester, find.text('Delete album'));
-    await tap(tester, find.text('Delete'));
-    expect(find.text('Trip'), findsNothing);
-    expect(find.text('Goa'), findsOneWidget);
-  }, skip: true);
 }
