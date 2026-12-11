@@ -4,8 +4,8 @@
 -keep class in.onpy.lightview.engine.android.work.PreviewWorker { <init>(...); }
 -keep class in.onpy.lightview.engine.android.work.ResumeWorker { <init>(...); }
 
-# metadata-extractor creates its directory classes reflectively
-# (Metadata.getOrCreateDirectory → Class.newInstance), so their constructors look
-# unused to R8. Without this, release builds report most files as unreadable.
--keep class com.drew.metadata.** { *; }
+# metadata-extractor creates directories reflectively (DirectoryTiffHandler.pushDirectory →
+# Class.newInstance), so their no-argument constructors look unused to R8. Without this, release
+# builds report most files as unreadable. It is the library's only reflection.
+-keepclassmembers class * extends com.drew.metadata.Directory { <init>(); }
 

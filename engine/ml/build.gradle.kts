@@ -29,7 +29,8 @@ kotlin {
 
 dependencies {
     api(project(":engine:core"))
-    implementation(libs.onnxruntime.android)
+    // ONNX Runtime built with only the operators our models use: tools/onnxruntime/build.sh.
+    implementation(files("libs/onnxruntime-android.aar"))
     // litert-api's manifest declares the vendor OpenCL libraries the GPU needs as optional.
     implementation(libs.litert)
     implementation(libs.litert.gpu)

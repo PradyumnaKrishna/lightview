@@ -3,7 +3,8 @@
 #
 # Runs the checks the project relies on and stops at the first failure.
 #
-#   tools/check.sh                      everything that needs no emulator, once a series is ready
+#   tools/check.sh                      everything that needs no emulator, once a series is ready,
+#                                       with the release APK's size budget (tools/size.sh)
 #   tools/check.sh --device             also the instrumented engine tests (needs ANDROID_SERIAL)
 #   tools/check.sh --changed [--since <rev>]
 #                                       only what the changes since <rev> (default HEAD~1, plus
@@ -30,6 +31,14 @@ done
 
 step() { printf '\n== %s\n' "$*"; }
 
+onnxruntime() {
+  step "ONNX Runtime AAR: built from the current operators.config"
+  [[ -f engine/ml/libs/onnxruntime-android.aar ]] ||
+    { echo "No ONNX Runtime AAR: build it with tools/onnxruntime/build.sh, or copy a kept build" >&2; exit 1; }
+  shasum -a 256 -c --quiet engine/ml/libs/onnxruntime-android.aar.sha256 ||
+    { echo "Rebuild it with tools/onnxruntime/build.sh, or restore what changed" >&2; exit 1; }
+}
+
 # A second Gradle build (app/android, for the APK and the host) must not sit beside the engine's.
 stop_daemons() {
   ./gradlew -q --stop >/dev/null 2>&1 || true
@@ -50,8 +59,9 @@ if [[ $mode != changed ]]; then
 
   step "Shell scripts"
   shellcheck -x tools/*.sh tools/*/*.sh
+  onnxruntime
 
-  step "Flutter: format, analysis, tests, debug build"
+  step "Flutter: format, analysis, tests"
   stop_daemons
   (
     cd app
@@ -59,8 +69,10 @@ if [[ $mode != changed ]]; then
     dart format --output=none --set-exit-if-changed lib test
     flutter analyze
     nice -n 10 flutter test --concurrency=2
-    nice -n 10 flutter build apk --debug
   )
+
+  step "Release APK: shrunk build, signed with a throwaway key, and its size budget"
+  tools/size.sh
 
   step "All checks passed"
   exit 0
@@ -81,13 +93,14 @@ core=engine/core/src
 pkg_root=kotlin/in/onpy/lightview/engine
 tasks=()
 packages=()
-kotlin=false core_main=false all_core_tests=false host=false
+kotlin=false core_main=false all_core_tests=false host=false ort=false
 dart=()
 dart_tests=()
 shells=()
 for file in "${changed[@]}"; do
   case "$file" in
     *.kt | *.kts) kotlin=true ;;
+    tools/onnxruntime/* | engine/ml/libs/*) ort=true ;;
   esac
   case "$file" in
     "$core"/main/* | "$core"/test/* | "$core"/testFixtures/*)
@@ -149,6 +162,7 @@ if ((${#shells[@]})); then
   step "Shell scripts"
   shellcheck -x "${shells[@]}"
 fi
+if $ort; then onnxruntime; fi
 
 if ((${#dart[@]})) || $host; then
   step "Flutter: format, analysis, the tests of what changed"

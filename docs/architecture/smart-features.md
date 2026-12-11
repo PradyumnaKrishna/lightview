@@ -112,5 +112,5 @@ Removing a feature deletes its packs and its analysis (`SmartFeatures.remove`): 
 | SigLIP 2 B/16-224 image tower | Hugging Face, converted to LiteRT by litert-community | Apache 2.0 |
 | SigLIP 2 B/16-224 text tower | Hugging Face, converted to ONNX by onnx-community | Apache 2.0 |
 | Gemma tokenizer (`tokenizer.model`) | Hugging Face, Google's SigLIP 2 release | Apache 2.0 |
-| ONNX Runtime | Maven Central | MIT |
+| ONNX Runtime | built from Microsoft's source with only the operators these models use ([release.md](../developer/release.md#onnx-runtime)) | MIT |
 | LiteRT | Google Maven | Apache 2.0 |

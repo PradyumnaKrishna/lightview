@@ -1,0 +1,16 @@
+# Release APK bytes by component, from tools/size.sh --update; see docs/developer/release.md.
+assets/PublicSuffixDatabase.list	42484
+assets/dexopt	2831
+assets/flutter_assets	121815
+assets/places.tsv.gzip	4660856
+dex	5760480
+libLiteRt.so	5935696
+libLiteRtClGlAccelerator.so	3415408
+libapp.so	7472008
+libdatastore_shared_counter.so	10376
+libflutter.so	11763360
+liblitert_jni.so	220808
+libonnxruntime.so	13879544
+libonnxruntime4j_jni.so	92272
+other	58959
+resources	584935

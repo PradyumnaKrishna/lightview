@@ -6,16 +6,20 @@
 # https://www.geonames.org): every populated place with at least 1,000 people.
 #
 # Output: engine/android/src/main/assets/places.tsv.gzip, gzipped: a line naming the source and
-# the day of its dumps (@source geonames 2026-12-01), then three sections, each after a line
-# naming it:
+# the day of its dumps (@source geonames 2026-12-01), then sections, each after a line naming it:
 #   @zones   one IANA time zone per line; places refer to one by its line number, from 0
 #   @areas   key (country code, then admin1 and admin2 codes, '.'-joined: IN, IN.19, IN.19.536),
 #            name, other names ('|'-separated: "Coorg" for the district of Kodagu)
-#   @places  GeoNames ID, latitude, longitude, name, feature code, population, country code,
-#            admin1 code, admin2 code, time zone number, other names ('|'-separated: Latin-script
-#            alternate names of places of 15,000 or more and of regional and national seats, so
-#            "Bangalore" finds Bengaluru)
-# Areas have their own section because ~170,000 rows repeating them took a quarter of the file.
+# then the places, one column per section, a line per place, in the same order in each, sorted by
+# latitude then longitude:
+#   @id, @latitude and @longitude (in 1/10,000 degrees; a latitude is the difference from the place
+#   before), @name, @feature (GeoNames' feature code), @population, @country, @admin1 and @admin2
+#   codes, @zone (the line number in @zones), @others (other names, '|'-separated: Latin-script
+#   alternate names of places of 15,000 or more and of regional and national seats, so "Bangalore"
+#   finds Bengaluru).
+# Areas have their own section because ~170,000 rows repeating them took a quarter of the file, and
+# places are stored by column, with sorted latitudes as differences, because alike values side by
+# side compress to a fifth less.
 # When a rebuild changes what photos are given, bump Places.VERSION (PlacesTest pins the table to
 # it) and MediaRules.RULES_VERSION in engine/core, so places and capture times are derived again
 # (locally; no downloads).
@@ -83,9 +87,20 @@ cut -f10 "$tmp/places" | LC_ALL=C sort -u > "$tmp/zones"
   cat "$tmp/zones"
   echo @areas
   LC_ALL=C sort "$tmp/areas"
-  echo @places
-  LC_ALL=C awk -F'\t' -v OFS='\t' 'FILENAME == ARGV[1] { zone[$1] = FNR - 1; next } { $10 = zone[$10]; print }' \
-    "$tmp/zones" "$tmp/places"
+  LC_ALL=C awk -F'\t' -v tmp="$tmp" '
+    BEGIN { split("id latitude longitude name feature population country admin1 admin2 zone others", column, " ") }
+    FILENAME == ARGV[1] { zone[$1] = FNR - 1; next }
+    {
+      # Coordinates have four decimals: without the point they are exact integers.
+      latitude = $2; sub(/\./, "", latitude); latitude += 0
+      longitude = $3; sub(/\./, "", longitude)
+      $2 = latitude - last; last = latitude
+      $3 = longitude + 0
+      $10 = zone[$10]
+      for (c = 1; c <= 11; c++) print $c > (tmp "/column." c)
+    }
+    END { for (c = 1; c <= 11; c++) { close(tmp "/column." c); print "@" column[c]; system("cat " tmp "/column." c) } }
+  ' "$tmp/zones" "$tmp/places"
 } | gzip -9n > "$out"
 
 echo "$(wc -l < "$tmp/places" | tr -d ' ') places, $(wc -c < "$out" | tr -d ' ') bytes: $out"

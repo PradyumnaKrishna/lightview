@@ -15,23 +15,46 @@ import java.time.ZoneId
 import java.util.zip.GZIPOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The bundled table's format from [placeLine]s: their zones and areas, each once, then the places. */
+/** The bundled table's format from [placeLine]s: their zones and areas, each once, then the places by column. */
 internal fun placesTable(vararg lines: String): Places {
     val records = lines.flatMap { it.lines() }.map { it.substringBefore('\t') to it.substringAfter('\t') }
     val places = records.filter { it.first == "@places" }.map { it.second.split('\t') }
     val zones = places.map { it[9] }.distinct()
+    val latitudes = places.map { Math.round(it[1].toDouble() * 10_000) }
+    val columns =
+        listOf(
+            "id",
+            "latitude",
+            "longitude",
+            "name",
+            "feature",
+            "population",
+            "country",
+            "admin1",
+            "admin2",
+            "zone",
+            "others",
+        ).flatMapIndexed { c, name ->
+            listOf("@$name") +
+                places.mapIndexed { i, row ->
+                    when (c) {
+                        1 -> latitudes[i] - (latitudes.getOrNull(i - 1) ?: 0)
+                        2 -> Math.round(row[2].toDouble() * 10_000)
+                        9 -> zones.indexOf(row[9])
+                        else -> row[c]
+                    }.toString()
+                }
+        }
     val table =
         listOf("@zones") + zones + "@areas" + records.filter { it.first == "@areas" }.map { it.second }.distinct() +
-            "@places" +
-            places.map { row ->
-                row.toMutableList().also { it[9] = zones.indexOf(it[9]).toString() }.joinToString("\t")
-            }
+            columns
     val bytes = ByteArrayOutputStream()
-    GZIPOutputStream(bytes).use { it.write(table.joinToString("\n").toByteArray()) }
+    GZIPOutputStream(bytes).use { it.write(table.joinToString("") { line -> "$line\n" }.toByteArray()) }
     return Places.load(bytes.toByteArray().inputStream())
 }
 
@@ -131,7 +154,7 @@ class PlacesTest {
         val sha256 = MessageDigest.getInstance("SHA-256").digest(table).joinToString("") { "%02x".format(it) }
         // A new table names photos differently: bump Places.VERSION, then pin the new table here.
         assertEquals(
-            5L to "b9ea402377441202c07c9a7e806be2b6ee6a4da6a8e171d5bee05507f3661c30",
+            6L to "258d5763e5902b36954c24affd365cc2f9f8da80b970e71a21ef980ccef21a3c",
             Places.VERSION to sha256,
         )
     }
@@ -205,5 +228,17 @@ class PlacesTest {
             )
 
         assertTrue(table.locate(28.73, 77.13).areas.any { it.city.name == "Delhi" && it.inside })
+    }
+
+    @Test
+    fun `a place naming a zone the table doesn't list is a malformed table`() {
+        val sections =
+            listOf("@zones", "Asia/Kolkata", "@areas", "@id", "1", "@latitude", "0", "@longitude", "0") +
+                listOf("@name", "X", "@feature", "PPL", "@population", "0", "@country", "IN") +
+                listOf("@admin1", "", "@admin2", "", "@zone", "1", "@others", "")
+        val bytes = ByteArrayOutputStream()
+        GZIPOutputStream(bytes).use { it.write(sections.joinToString("") { "$it\n" }.toByteArray()) }
+
+        assertFailsWith<IllegalStateException> { Places.load(bytes.toByteArray().inputStream()) }
     }
 }

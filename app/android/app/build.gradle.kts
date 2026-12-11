@@ -54,11 +54,20 @@ android {
     }
 }
 
+// flutter build passes --obfuscate and --split-debug-info as these properties. Without them libapp.so
+// carries Dart's symbols, larger and with the code's names.
+val splitDebugInfo = findProperty("split-debug-info") != null && findProperty("dart-obfuscation") == "true"
+
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     val missing = keystoreProperties.isEmpty
     val path = keyProperties.path
     doFirst {
         if (missing) throw GradleException("No release signing key: $path is missing. See docs/developer/release.md.")
+        if (!splitDebugInfo) {
+            throw GradleException(
+                "A release build needs --obfuscate --split-debug-info=<dir>. See docs/developer/release.md.",
+            )
+        }
     }
 }
 

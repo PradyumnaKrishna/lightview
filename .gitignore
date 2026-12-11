@@ -1,6 +1,8 @@
 # Downloaded samples, generated fixtures, mock cloud data. Public samples have no
 # licence and generated media is reproducible, so none of it is committed.
 /.cache/
+# Built by tools/onnxruntime/build.sh, about an hour; only its sums are committed.
+/engine/ml/libs/*.aar
 research/
 
 # Gradle / Kotlin / IDE

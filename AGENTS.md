@@ -66,6 +66,7 @@ ANDROID_SERIAL=emulator-5554 tools/check.sh --device      # also the instrumente
 ./gradlew :engine:core:test                               # fast; GroundTruthTest needs the fixtures
 ./gradlew spotlessApply                                   # format Kotlin
 tools/fixtures/build.sh                                   # public samples, generated fixtures and ExifTool ground truth
+tools/size.sh                                             # the release APK by component against tools/size-baseline.tsv
 ```
 
 There is no CI: run `tools/check.sh --changed` after each commit and the full `tools/check.sh` once before a series is handed over, and report failures with their output. The changed run skips lint, the APK and tests of untouched packages; the full run catches what it misses.
@@ -78,7 +79,8 @@ There is no CI: run `tools/check.sh --changed` after each commit and the full `t
 - Keep history linear: no merge commits.
 - One focused commit per fix or improvement, passing `tools/check.sh --changed`; the series passing the full `tools/check.sh`. Subject: one short, lowercase, imperative line; body: why.
 - Version bumps are their own commits (`bump version to 0.6.8+45`).
-- Never commit `.cache/`, build output, `local.properties`, keys or generated localisation files.
+- A new native library or bundled asset states its size in its commit. A component of the release APK that grows by more than 0.5 MB fails the full check until `tools/size.sh --update` rewrites `tools/size-baseline.tsv` in the same commit, whose body says why.
+- Never commit `.cache/`, build output (including `engine/ml/libs/onnxruntime-android.aar`: build it or copy a kept one, see [docs/developer/release.md](docs/developer/release.md#onnx-runtime)), `local.properties`, keys or generated localisation files.
 - No AI attribution in commits or pull requests.
 
 ## Licence
