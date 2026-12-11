@@ -5,6 +5,10 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.cash.sqldelight.db.AfterVersion
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlSchema
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.catalog.CatalogSchema
 import `in`.onpy.lightview.engine.catalog.DerivedSchema
@@ -19,6 +23,7 @@ import `in`.onpy.lightview.engine.catalog.openUser
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.user.db.UserDatabase
+import `in`.onpy.lightview.engine.user.keepIgnoredProblems
 import java.io.File
 
 /**
@@ -36,11 +41,37 @@ internal object EngineDatabases {
     )
 
     fun open(context: Context): Opened {
-        val catalog = driver(context, CatalogSchema, "catalog.db", foreignKeys = true, replaceOlder = true)
+        val user = openUser(driver(context, UserSchema, "user.db", foreignKeys = false, replaceOlder = true))
+        val catalog =
+            driver(context, CatalogSchema, "catalog.db", foreignKeys = true, replaceOlder = true) { old, version ->
+                keepIgnored(context, old, version, user)
+            }
         val kept = driver(context, KeptSchema, "kept.db", foreignKeys = false, replaceOlder = false)
-        val user = driver(context, UserSchema, "user.db", foreignKeys = false, replaceOlder = true)
         val derived = driver(context, DerivedSchema, "derived.db", foreignKeys = false, replaceOlder = true)
-        return Opened(openCatalog(catalog), openKept(kept), openUser(user), openDerived(derived))
+        return Opened(openCatalog(catalog), openKept(kept), user, openDerived(derived))
+    }
+
+    /** Opened as the version it is, so nothing migrates it. One that can't be read has nothing to give. */
+    private fun keepIgnored(context: Context, old: File, version: Long, user: UserDatabase) {
+        val asItIs =
+            object : SqlSchema<QueryResult.Value<Unit>> {
+                override val version = version
+
+                override fun create(driver: SqlDriver) = QueryResult.Unit
+
+                override fun migrate(
+                    driver: SqlDriver,
+                    oldVersion: Long,
+                    newVersion: Long,
+                    vararg callbacks: AfterVersion,
+                ) = QueryResult.Unit
+            }
+        try {
+            AndroidSqliteDriver(asItIs, context, old.name, useNoBackupDirectory = true).use {
+                keepIgnoredProblems(user, it)
+            }
+        } catch (_: SQLiteException) {
+        }
     }
 
     private fun storedVersion(file: File): Long? =
@@ -56,8 +87,9 @@ internal object EngineDatabases {
         name: String,
         foreignKeys: Boolean,
         replaceOlder: Boolean,
+        keep: (File, Long) -> Unit = { _, _ -> },
     ): AndroidSqliteDriver {
-        if (replaceOlder) schema.discardIfOlder(File(context.noBackupFilesDir, name), ::storedVersion)
+        if (replaceOlder) schema.discardIfOlder(File(context.noBackupFilesDir, name), ::storedVersion, keep)
         return AndroidSqliteDriver(
             schema = schema,
             context = context,

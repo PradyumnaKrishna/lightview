@@ -13,6 +13,7 @@ import `in`.onpy.lightview.engine.store.TableChanges
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
 import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.UserData
+import `in`.onpy.lightview.engine.user.db.Problem_ignored
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -108,11 +109,7 @@ class LibraryBackup(
         return Plan(
             level = level,
             files = if (level == BackupLevel.Data) emptyMap() else listedFiles(),
-            ignored =
-                catalog.backupQueries.ignoredProblems().executeAsList().groupBy(
-                    { it.content_key },
-                    { it.stage },
-                ),
+            ignored = user.ignoredProblems().groupBy({ it.content_key }, { it.stage }),
             thumbnails = tiles(level, made),
             previews = made.size,
         )
@@ -437,11 +434,13 @@ class LibraryBackup(
             }
             // As a fetched master is recorded: grids and estimates know it is here, and nothing downloads it.
             previewed.forEach { catalog.previewQueries.setMaster(it, PreviewProcessor.MASTER_KEPT) }
-            // The user's word on a problem holds for content this phone kept already, too.
-            for (content in batch) {
-                content.record.ignored.forEach { catalog.backupQueries.restoreIgnored(it, keys.getValue(content)) }
-            }
         }
+        // The user's word on a problem holds for content this phone kept already, too.
+        user.ignore(
+            batch.flatMap { content ->
+                content.record.ignored.map { Problem_ignored(it, keys.getValue(content)) }
+            },
+        )
         return keyed.size
     }
 
@@ -490,12 +489,8 @@ class LibraryBackup(
                 .toSet()
         val unmatched = restored.filter { it !in used && sizeOf(it) !in skippedSizes }
         val states = unmatched.chunked(IN_CHUNK).flatMap { catalog.previewQueries.thumbnailsOf(it).executeAsList() }
-        catalog.transaction {
-            unmatched.chunked(IN_CHUNK).forEach {
-                catalog.previewQueries.forgetPreviewState(it)
-                catalog.backupQueries.forgetIgnored(it)
-            }
-        }
+        catalog.transaction { unmatched.chunked(IN_CHUNK).forEach { catalog.previewQueries.forgetPreviewState(it) } }
+        user.unignore(unmatched)
         kept.forget(unmatched, previews::master)
         forgetAnalysis(unmatched)
         states.forEach { s ->

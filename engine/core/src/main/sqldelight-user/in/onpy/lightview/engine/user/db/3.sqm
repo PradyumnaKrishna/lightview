@@ -1,0 +1,10 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Ignored problems move here from the catalog, so a catalog rebuild keeps them. The rows of a
+-- replaced catalog are copied in before it is deleted.
+CREATE TABLE problem_ignored (
+    stage TEXT NOT NULL,
+    content_key TEXT NOT NULL,
+    PRIMARY KEY (stage, content_key)
+);
+
+CREATE INDEX problem_ignored_content ON problem_ignored(content_key);

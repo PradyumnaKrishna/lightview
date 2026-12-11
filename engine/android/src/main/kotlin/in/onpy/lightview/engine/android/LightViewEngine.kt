@@ -442,7 +442,7 @@ class LightViewEngine internal constructor(
         if (smartFeatures.peopleOn) library.facesIn(itemId).filterNot { it.personHidden } else null
 
     val issues =
-        Issues(database, kept, files, attempts.maxAttempts, previews::retryMasters) {
+        Issues(database, kept, userData, files, attempts.maxAttempts, previews::retryMasters) {
             withContext(Dispatchers.IO) { workAgain() }
         }
 
@@ -458,6 +458,7 @@ class LightViewEngine internal constructor(
             userData::hidesFolders,
             derivedStore::forget,
             userData::archivedBefore,
+            userData::unignore,
         )
 
     suspend fun repair(target: RepairTarget, kinds: Set<RepairKind>): Int {

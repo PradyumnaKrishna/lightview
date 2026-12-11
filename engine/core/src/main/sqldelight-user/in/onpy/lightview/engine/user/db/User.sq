@@ -124,6 +124,16 @@ CREATE TABLE folder_skipped (
     PRIMARY KEY (folder, path)
 );
 
+-- Never synced either. Keyed by content, so a changed file is a new problem. stage is text, not
+-- a WorkAttempts.Stage: a backup restores whatever stages it names, a newer app's included.
+CREATE TABLE problem_ignored (
+    stage TEXT NOT NULL,
+    content_key TEXT NOT NULL,
+    PRIMARY KEY (stage, content_key)
+);
+
+CREATE INDEX problem_ignored_content ON problem_ignored(content_key);
+
 -- When a build folds more fields than these, the whole log is folded again once.
 CREATE TABLE fold_version (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
@@ -312,3 +322,11 @@ SELECT folded FROM fold_version;
 setFoldedWith:
 UPDATE fold_version SET folded = ?;
 
+ignoredProblems:
+SELECT stage, content_key FROM problem_ignored;
+
+ignoreProblem:
+INSERT OR IGNORE INTO problem_ignored(stage, content_key) VALUES (?, ?);
+
+unignore:
+DELETE FROM problem_ignored WHERE content_key IN ?;

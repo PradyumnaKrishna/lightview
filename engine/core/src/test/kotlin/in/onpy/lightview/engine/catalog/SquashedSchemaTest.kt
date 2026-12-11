@@ -3,6 +3,8 @@ package `in`.onpy.lightview.engine.catalog
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.user.Fingerprint
+import `in`.onpy.lightview.engine.user.UserData
+import `in`.onpy.lightview.engine.user.keepIgnoredProblems
 import java.io.File
 import java.nio.file.Files
 import java.sql.DriverManager
@@ -65,6 +67,26 @@ class SquashedSchemaTest {
             assertEquals(schema.version, storedVersion(File(folder, name)), name)
         }
         assertEquals("k1", openKept(jdbc("kept.db")).idFor(fingerprint))
+    }
+
+    @Test
+    fun `problems ignored in a replaced catalog stay ignored in the new one`() {
+        DriverManager.getConnection(url("catalog.db")).use { c ->
+            c.createStatement().use {
+                it.execute("CREATE TABLE problem_ignored(stage TEXT NOT NULL, content_key TEXT NOT NULL)")
+                it.execute("INSERT INTO problem_ignored VALUES ('master', 'k1')")
+                it.execute("PRAGMA user_version = 2007")
+            }
+        }
+        val user = openUser(jdbc("user.db"))
+
+        CatalogSchema.discardIfOlder(File(folder, "catalog.db"), ::storedVersion) { old, _ ->
+            JdbcSqliteDriver("jdbc:sqlite:${old.path}").use { keepIgnoredProblems(user, it) }
+        }
+        val catalog = openCatalog(jdbc("catalog.db"))
+        UserData(user, catalog).syncMirror()
+
+        assertEquals(listOf("k1"), catalog.workQueries.ignoredMasters(listOf("k1")).executeAsList())
     }
 
     @Test

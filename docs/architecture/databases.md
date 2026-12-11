@@ -10,7 +10,7 @@ All of it is in no-backup storage, so Android's own backup never copies it.
 |---|---|---|---|
 | `catalog.db` | `CatalogSchema` | listings, metadata, preview and work state, a mirror of the user's choices for queries | rebuilt from one listing plus kept data, with no content downloads |
 | `kept.db` | `KeptSchema` | what cost bandwidth: tag dumps, the fingerprints of contents, master records, and the thumbnails embedded in originals | downloaded again within the daily limit, unless a backup or sync has it |
-| `user.db` | `UserSchema` | the user's choices (marks, people, folders), sync state | gone, unless a backup or sync has it |
+| `user.db` | `UserSchema` | the user's choices (marks, people, folders, ignored problems), sync state | gone, unless a backup or sync has it |
 | `derived.db` | `DerivedSchema` | what analysis found: faces, vectors, groups | re-analysed from kept masters; no downloads, but hours of work |
 
 Files beside the databases follow the same split: master previews are kept, thumbnails are rebuilt, and cached originals are downloaded again when viewed. Downloaded models live in `models/` and are downloaded again on demand.
@@ -27,7 +27,7 @@ Open each database only through `openCatalog`, `openKept`, `openUser` or `openDe
 
 `SquashedSchema` numbers each schema's versions from a squash point plus SQLDelight's own version, so a file from before the squash point is never mistaken for a later one. Such a file is never migrated:
 
-- `catalog.db`, `user.db` and `derived.db` replace an older file: `discardIfOlder` deletes it before opening, and the engine starts that database afresh.
+- `catalog.db`, `user.db` and `derived.db` replace an older file: `discardIfOlder` deletes it before opening, and the engine starts that database afresh. Before an older catalog is deleted, the problems the user ignored in it are copied into `user.db` (`keepIgnoredProblems`), since older builds kept them only in the catalog.
 - `kept.db` is never replaced. It migrates from its squash point, and refuses an older file.
 
 A `user.db` lost this way takes the user's choices with it, unless a backup or sync has them.

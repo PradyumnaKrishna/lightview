@@ -40,10 +40,12 @@ abstract class SquashedSchema(
      *
      * @param storedVersion `user_version` as SQLite reports it, which sees what is still in the WAL; the header
      *   does not. Null when unreadable, and the file is left alone.
+     * @param keep reads what must outlive the file from it, of the version it reports, before it is deleted.
      */
-    fun discardIfOlder(file: File, storedVersion: (File) -> Long?) {
+    fun discardIfOlder(file: File, storedVersion: (File) -> Long?, keep: (File, Long) -> Unit = { _, _ -> }) {
         if (!replacesOlder || !file.isFile || file.length() == 0L) return
-        if (storedVersion(file) !in 1..squashed) return
+        val version = storedVersion(file)?.takeIf { it in 1..squashed } ?: return
+        keep(file, version)
         for (suffix in listOf("-wal", "-shm", "-journal", "")) File(file.path + suffix).delete()
     }
 

@@ -76,16 +76,6 @@ CREATE TABLE work_attempt (
 
 CREATE INDEX work_attempt_asset ON work_attempt(asset_id);
 
--- Keyed by content, so a changed file is a new problem. stage is text, not a WorkAttempts.Stage:
--- a backup restores whatever stages it names, a newer app's included.
-CREATE TABLE problem_ignored (
-    stage TEXT NOT NULL,
-    content_key TEXT NOT NULL,
-    PRIMARY KEY (stage, content_key)
-);
-
-CREATE INDEX problem_ignored_content ON problem_ignored(content_key);
-
 -- A failed attempt stops being a problem when the stage got done another way (a master kept
 -- before, or details read for the same content under another file).
 CREATE VIEW problem AS
@@ -193,27 +183,22 @@ SELECT DISTINCT asset_id FROM problem WHERE ignored = 1 AND asset_id IN ?;
 problemAssets:
 SELECT DISTINCT asset_id FROM problem WHERE ignored = 0;
 
-ignoreAttempts:
-INSERT OR IGNORE INTO problem_ignored(stage, content_key)
-SELECT stage, content_key FROM work_attempt WHERE asset_id IN ?;
+-- The problems of these files there are to ignore: failed attempts, unreadable headers, undecodable masters.
+ignorable:
+SELECT CAST(stage AS TEXT) AS stage, content_key FROM work_attempt WHERE asset_id IN :assetIds
+UNION
+SELECT 'metadata', ac.content_key FROM asset_content ac JOIN processing_state ps ON ps.asset_id = ac.asset_id
+WHERE ac.asset_id IN :assetIds AND ps.error IS NOT NULL
+UNION
+SELECT 'master', ac.content_key FROM asset_content ac JOIN preview_state p ON p.content_key = ac.content_key
+WHERE ac.asset_id IN :assetIds AND p.master = 'undecodable';
 
-unignore:
-DELETE FROM problem_ignored
-WHERE content_key IN (SELECT content_key FROM work_attempt WHERE asset_id IN :assetIds
-                      UNION SELECT content_key FROM asset_content WHERE asset_id IN :assetIds);
+problemKeysOf:
+SELECT content_key FROM work_attempt WHERE asset_id IN :assetIds
+UNION SELECT content_key FROM asset_content WHERE asset_id IN :assetIds;
 
 parkAssets:
 UPDATE work_attempt SET parked = 1 WHERE asset_id IN ?;
-
-ignoreUnreadable:
-INSERT OR IGNORE INTO problem_ignored(stage, content_key)
-SELECT 'metadata', ac.content_key FROM asset_content ac JOIN processing_state ps ON ps.asset_id = ac.asset_id
-WHERE ac.asset_id IN ? AND ps.error IS NOT NULL;
-
-ignoreUndecodable:
-INSERT OR IGNORE INTO problem_ignored(stage, content_key)
-SELECT 'master', ac.content_key FROM asset_content ac JOIN preview_state p ON p.content_key = ac.content_key
-WHERE ac.asset_id IN ? AND p.master = 'undecodable';
 
 problems:
 SELECT * FROM problem;

@@ -173,7 +173,14 @@ class PipelineHarness(
     }
 
     fun issues(tuning: Tuning = Tuning()) =
-        Issues(catalog.db, kept, files, WorkAttempts(catalog.db, clock).maxAttempts, previews(tuning)::retryMasters) {}
+        Issues(
+            catalog.db,
+            kept,
+            choices,
+            files,
+            WorkAttempts(catalog.db, clock).maxAttempts,
+            previews(tuning)::retryMasters,
+        ) {}
 
     fun maintenance(tuning: Tuning = Tuning(), window: Long? = null) =
         Maintenance(
@@ -187,6 +194,7 @@ class PipelineHarness(
             hidesFolders = { UserData(user, catalog.db, clock).hidesFolders() },
             forgetAnalysis = store::forget,
             archivedBefore = { UserData(user, catalog.db, clock).archivedBefore(it) },
+            unignore = { UserData(user, catalog.db, clock).unignore(it) },
         )
 
     suspend fun indexed(vararg names: String) {

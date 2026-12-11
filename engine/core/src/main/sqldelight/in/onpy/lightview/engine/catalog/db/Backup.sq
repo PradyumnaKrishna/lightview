@@ -12,9 +12,6 @@ WHERE so.missing_since IS NULL AND ps.fingerprint IS NOT NULL;
 listedContents:
 SELECT content_key, min(local_date_time) AS taken FROM asset_content GROUP BY content_key;
 
-ignoredProblems:
-SELECT stage, content_key FROM problem_ignored;
-
 -- Thumbnails rendered from a master: without the master, nothing on the phone rebuilds them.
 tiles:
 SELECT content_key, thumb_tier, thumb_version FROM preview_state WHERE thumb_tier IS NOT NULL AND thumb_version IS NOT NULL;
@@ -23,14 +20,8 @@ restoreThumbnail:
 INSERT INTO preview_state(content_key, thumb_version, thumb_tier) VALUES (?, ?, ?)
 ON CONFLICT(content_key) DO NOTHING;
 
-restoreIgnored:
-INSERT OR IGNORE INTO problem_ignored(stage, content_key) VALUES (?, ?);
-
 keysInUse:
 SELECT DISTINCT content_key FROM asset_content WHERE content_key IN ?;
-
-forgetIgnored:
-DELETE FROM problem_ignored WHERE content_key IN ?;
 
 -- Unread files in skipped folders don't hold this back: restored data they may take is kept by
 -- size instead (unreadSkippedSizes).

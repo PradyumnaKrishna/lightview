@@ -8,6 +8,14 @@ CREATE TABLE user_mark (
     PRIMARY KEY (fingerprint, kind)
 );
 
+CREATE TABLE problem_ignored (
+    stage TEXT NOT NULL,
+    content_key TEXT NOT NULL,
+    PRIMARY KEY (stage, content_key)
+);
+
+CREATE INDEX problem_ignored_content ON problem_ignored(content_key);
+
 CREATE TABLE user_mirror (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
     generation INTEGER NOT NULL
@@ -30,6 +38,15 @@ INSERT OR REPLACE INTO user_mark(fingerprint, kind) VALUES (?, ?);
 
 removeMarksFor:
 DELETE FROM user_mark WHERE fingerprint IN ?;
+
+clearIgnored:
+DELETE FROM problem_ignored;
+
+putIgnored:
+INSERT OR IGNORE INTO problem_ignored(stage, content_key) VALUES (?, ?);
+
+removeIgnored:
+DELETE FROM problem_ignored WHERE content_key IN ?;
 
 -- Never shared or saved (privacy).
 hiddenAmong:

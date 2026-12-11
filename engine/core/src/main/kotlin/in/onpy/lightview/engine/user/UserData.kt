@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.user
 
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
 import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.user.db.Choice_clock
 import `in`.onpy.lightview.engine.user.db.Choice_held
 import `in`.onpy.lightview.engine.user.db.Choice_op
 import `in`.onpy.lightview.engine.user.db.Library_folder
+import `in`.onpy.lightview.engine.user.db.Problem_ignored
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -211,6 +214,29 @@ class UserData(
             mirror.removeMarksFor(chunk)
             choices.marksFor(chunk).executeAsList().forEach { mirror.putMark(it.fingerprint, it.kind) }
         }
+
+    // Ignored problems are this device's own: never synced, though a backup carries them.
+
+    fun ignoredProblems(): List<Problem_ignored> = choices.ignoredProblems().executeAsList()
+
+    fun ignore(problems: Collection<Problem_ignored>) {
+        if (problems.isEmpty()) return
+        write(
+            emptyList(),
+            copy = { problems.forEach { mirror.putIgnored(it.stage, it.content_key) } },
+            local = { problems.forEach { choices.ignoreProblem(it.stage, it.content_key) } },
+        )
+    }
+
+    /** Every stage's problem of [contentKeys] counts again. */
+    fun unignore(contentKeys: Collection<String>) {
+        if (contentKeys.isEmpty()) return
+        write(
+            emptyList(),
+            copy = { contentKeys.chunked(IN_CHUNK).forEach(mirror::removeIgnored) },
+            local = { contentKeys.chunked(IN_CHUNK).forEach(choices::unignore) },
+        )
+    }
 
     fun snapshot(): List<MarkEntry> =
         choices.marks().executeAsList().map { m ->
@@ -550,6 +576,8 @@ class UserData(
         copyFolders()
         mirror.clearMarks()
         choices.marks().executeAsList().forEach { mirror.putMark(it.fingerprint, it.kind) }
+        mirror.clearIgnored()
+        ignoredProblems().forEach { mirror.putIgnored(it.stage, it.content_key) }
     }
 
     // The folder list, names, crypt checks and everywhere-exclusions are operations, so they sync and
@@ -773,4 +801,20 @@ class UserData(
 
         fun carried(from: Fingerprint, to: Fingerprint, what: String) = "carry:${from.hex}:${to.hex}:$what"
     }
+}
+
+/**
+ * Copies the problems ignored in [oldCatalog], a catalog about to be replaced, into [user]. Older builds kept
+ * them only there; the rebuilt catalog's mirror is refilled from them when it opens. Repeating it adds nothing,
+ * and a catalog without the table had none.
+ */
+fun keepIgnoredProblems(user: UserDatabase, oldCatalog: SqlDriver) {
+    val table = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'problem_ignored'"
+    if (!oldCatalog.executeQuery(null, table, { QueryResult.Value(it.next().value) }, 0).value) return
+    val rows = mutableListOf<Pair<String, String>>()
+    oldCatalog.executeQuery(null, "SELECT stage, content_key FROM problem_ignored", { cursor ->
+        while (cursor.next().value) rows += cursor.getString(0)!! to cursor.getString(1)!!
+        QueryResult.Unit
+    }, 0)
+    user.transaction { rows.forEach { (stage, key) -> user.userQueries.ignoreProblem(stage, key) } }
 }

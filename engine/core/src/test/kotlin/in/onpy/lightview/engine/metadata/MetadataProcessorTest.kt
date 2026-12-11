@@ -395,7 +395,7 @@ class MetadataProcessorTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
             source.failingReads["a.jpg"] = SourceError.ReadFailed
             listAndRead()
-            catalog.db.workQueries.ignoreAttempts(listOf(catalog.assetAt("a.jpg")!!.id))
+            pipeline.issues().ignore(listOf(catalog.assetAt("a.jpg")!!.id))
             // Attempts can vanish (a read refunded to nothing); the user's ignore must outlive them.
             catalog.driver.execute(null, "DELETE FROM work_attempt", 0)
             source.failingReads.clear()
@@ -404,6 +404,21 @@ class MetadataProcessorTest {
             val report = pipeline.readDetails(source)
 
             assertEquals(0, report.done)
+            assertEquals(opens, source.opens)
+        }
+
+    @Test
+    fun `an ignored file is not read again after a catalog rebuild`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            source.failingReads["a.jpg"] = SourceError.ReadFailed
+            listAndRead()
+            pipeline.issues().ignore(listOf(catalog.assetAt("a.jpg")!!.id))
+            source.failingReads.clear()
+            val opens = source.opens
+
+            listAndRead(on = pipeline.rebuilt())
+
             assertEquals(opens, source.opens)
         }
 

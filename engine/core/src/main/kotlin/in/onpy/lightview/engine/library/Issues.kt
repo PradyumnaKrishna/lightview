@@ -8,6 +8,8 @@ import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.store.KeptStore
+import `in`.onpy.lightview.engine.user.UserData
+import `in`.onpy.lightview.engine.user.db.Problem_ignored
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,6 +22,7 @@ import java.time.Instant
 class Issues(
     private val db: CatalogDatabase,
     private val kept: KeptStore,
+    private val user: UserData,
     private val files: PreviewFiles,
     private val maxAttempts: Int,
     private val retryMasters: (contentKeys: List<String>) -> Unit,
@@ -128,11 +131,14 @@ class Issues(
     suspend fun ignore(assetIds: List<String>) {
         if (assetIds.isEmpty()) return
         withContext(Dispatchers.IO) {
-            db.transaction {
-                db.workQueries.ignoreAttempts(assetIds)
-                db.workQueries.parkAssets(assetIds)
-                db.workQueries.ignoreUnreadable(assetIds)
-                db.workQueries.ignoreUndecodable(assetIds)
+            for (chunk in assetIds.chunked(IN_CHUNK)) {
+                user.ignore(
+                    db.workQueries
+                        .ignorable(chunk)
+                        .executeAsList()
+                        .map { Problem_ignored(it.stage, it.content_key) },
+                )
+                db.workQueries.parkAssets(chunk)
             }
         }
     }
@@ -144,7 +150,9 @@ class Issues(
 
     suspend fun unignore(assetIds: List<String>) {
         if (assetIds.isEmpty()) return
-        withContext(Dispatchers.IO) { db.workQueries.unignore(assetIds) }
+        withContext(Dispatchers.IO) {
+            user.unignore(assetIds.chunked(IN_CHUNK).flatMap { db.workQueries.problemKeysOf(it).executeAsList() })
+        }
     }
 
     private suspend fun assetsIn(group: ProblemGroup): List<String> =

@@ -57,6 +57,7 @@ data class RepairOffer(
  * @param previewWindow null when no previews are outside the preview setting.
  * @param hidesFolders a hidden folder's files aren't in the catalog, so no kept data is freed meanwhile.
  * @param archivedBefore the fingerprints archived before a time, in epoch millis.
+ * @param unignore makes every problem of the content keys count again.
  */
 class Maintenance(
     private val db: CatalogDatabase,
@@ -69,6 +70,7 @@ class Maintenance(
     private val hidesFolders: () -> Boolean,
     private val forgetAnalysis: (contentKeys: List<String>) -> Unit,
     private val archivedBefore: (Long) -> List<Fingerprint>,
+    private val unignore: (contentKeys: List<String>) -> Unit,
 ) {
     suspend fun offers(target: RepairTarget): List<RepairOffer> =
         when (target) {
@@ -218,12 +220,10 @@ class Maintenance(
                     db.assetQueries.deleteOfObjects(it)
                     db.sourceObjectQueries.deleteAll(it)
                 }
-                freed.chunked(IN_CHUNK).forEach {
-                    db.previewQueries.forgetPreviewState(it)
-                    db.backupQueries.forgetIgnored(it)
-                }
+                freed.chunked(IN_CHUNK).forEach { db.previewQueries.forgetPreviewState(it) }
                 Triple(GoneDeletion.Deleted(rows.size), freed, thumbnails)
             }
+        unignore(freed)
         kept.forget(freed, files::master)
         forgetAnalysis(freed)
         thumbnails.forEach { files.thumbnail(it.content_key, it.thumb_tier!!, it.thumb_version!!).delete() }
