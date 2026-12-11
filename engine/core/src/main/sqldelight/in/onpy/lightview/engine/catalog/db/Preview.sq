@@ -166,6 +166,9 @@ WHERE ps.fingerprint IN :fingerprints AND p.thumb_tier IS NOT NULL AND coalesce(
     WHERE NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ops.fingerprint AND um.kind = 'archived'))
   AND NOT EXISTS (SELECT 1 FROM metadata_due d WHERE d.size = ac.size AND d.content_key != ac.content_key);
 
+cleanedContent:
+SELECT content_key FROM preview_state WHERE master = 'cleaned';
+
 cleanArchived {
     UPDATE preview_state SET master = 'cleaned' WHERE content_key IN :keys;
     DELETE FROM master_again WHERE content_key IN :keys;

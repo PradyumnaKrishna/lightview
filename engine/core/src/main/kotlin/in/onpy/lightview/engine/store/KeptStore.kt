@@ -96,10 +96,11 @@ class KeptStore(private val driver: SqlDriver) {
         keys.forEach { masterFile(it).delete() }
     }
 
-    /** On the user's word only: archived long enough. */
+    /** Of content archived long enough; [keys] may name content already forgotten. */
     fun forgetArchived(keys: Collection<String>, masterFile: (String) -> File) {
-        keys.chunked(IN_CHUNK).forEach { q.forgetArchived(it) }
-        keys.forEach { masterFile(it).delete() }
+        val left = keys.chunked(IN_CHUNK).flatMap { q.archivedLeft(it).executeAsList() }
+        left.chunked(IN_CHUNK).forEach { q.forgetArchived(it) }
+        left.forEach { masterFile(it).delete() }
     }
 
     fun idFor(fingerprint: Fingerprint): String? = q.contentFor(fingerprint.hex).executeAsOneOrNull()

@@ -153,6 +153,10 @@ forgetContent {
 
 -- The tag dump stays, as the catalog is rebuilt from it with no download. So does a failed
 -- master: nothing would download it again only to fail.
+archivedLeft:
+SELECT content_key FROM master WHERE content_key IN :keys AND failure IS NULL
+UNION SELECT content_key FROM embedded_preview WHERE content_key IN :keys;
+
 forgetArchived {
     DELETE FROM embedded_preview WHERE content_key IN :keys;
     DELETE FROM master WHERE content_key IN :keys AND failure IS NULL;

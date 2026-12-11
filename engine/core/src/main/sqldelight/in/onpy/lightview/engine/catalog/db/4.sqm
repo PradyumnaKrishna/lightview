@@ -1,0 +1,39 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Archived items are not analysed.
+DROP VIEW analysis_due;
+
+CREATE VIEW analysis_due AS
+SELECT d.content_key, t.pass, t.rank,
+       min(d.asset_id) AS asset_id, min(d.name) AS name, max(d.local_date_time) AS local_date_time
+FROM metadata_done d
+JOIN preview_state p ON p.content_key = d.content_key AND p.master = 'kept'
+CROSS JOIN analysis_target t
+-- A preview asked for again is analysed once it is replaced, not before. Archived items show
+-- nowhere analysis feeds, so they wait until unarchived.
+WHERE d.content_key NOT IN (SELECT content_key FROM master_again)
+  AND NOT EXISTS (SELECT 1 FROM processing_state ps JOIN user_mark um ON um.fingerprint = ps.fingerprint
+                  WHERE ps.asset_id = d.asset_id AND um.kind = 'archived')
+  AND NOT EXISTS (
+      SELECT 1 FROM analysis_state s
+      WHERE s.content_key = d.content_key AND s.pass = t.pass AND s.derivation = t.derivation
+  )
+  AND CASE WHEN t.after IS NULL
+      THEN NOT EXISTS (
+          SELECT 1 FROM analysis_target deeper
+          JOIN analysis_state s ON s.pass = deeper.pass AND s.derivation = deeper.derivation
+          WHERE deeper.after = t.pass AND deeper.gate IS NOT NULL AND s.content_key = d.content_key
+      )
+      WHEN t.gate IS NOT NULL
+      THEN EXISTS (
+          SELECT 1 FROM analysis_target prior
+          JOIN analysis_state s ON s.pass = prior.pass AND s.derivation = prior.derivation
+          WHERE prior.pass = t.after AND s.content_key = d.content_key AND (s.found > 0 OR s.best >= t.gate)
+      )
+      ELSE coalesce((
+          SELECT s.found FROM analysis_target f
+          JOIN analysis_state s ON s.pass = f.pass AND s.derivation = f.derivation
+          WHERE f.kind = t.kind AND f.rank < t.rank AND s.content_key = d.content_key AND s.found IS NOT NULL
+          ORDER BY f.rank DESC LIMIT 1
+      ), 0) > 0
+  END
+GROUP BY d.content_key, t.pass;

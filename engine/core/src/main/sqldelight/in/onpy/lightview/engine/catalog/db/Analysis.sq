@@ -31,8 +31,11 @@ SELECT d.content_key, t.pass, t.rank,
 FROM metadata_done d
 JOIN preview_state p ON p.content_key = d.content_key AND p.master = 'kept'
 CROSS JOIN analysis_target t
--- A preview asked for again is analysed once it is replaced, not before.
+-- A preview asked for again is analysed once it is replaced, not before. Archived items show
+-- nowhere analysis feeds, so they wait until unarchived.
 WHERE d.content_key NOT IN (SELECT content_key FROM master_again)
+  AND NOT EXISTS (SELECT 1 FROM processing_state ps JOIN user_mark um ON um.fingerprint = ps.fingerprint
+                  WHERE ps.asset_id = d.asset_id AND um.kind = 'archived')
   AND NOT EXISTS (
       SELECT 1 FROM analysis_state s
       WHERE s.content_key = d.content_key AND s.pass = t.pass AND s.derivation = t.derivation

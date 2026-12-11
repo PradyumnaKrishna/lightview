@@ -112,4 +112,20 @@ class ArchiveCleanupTest {
                     .executeAsOne()
             assertTrue(pipeline.files.thumbnail(key, tile.thumb_tier!!, tile.thumb_version!!).isFile)
         }
+
+    @Test
+    fun `a clean-up cut short after the catalog took its preview finishes on the next`() =
+        runBlocking<Unit> {
+            pipeline.indexed("a.jpg")
+            val key = pipeline.contentKey("a.jpg")
+            archive("a.jpg")
+            pipeline.clock.advance(Maintenance.ARCHIVED_FOR.plusDays(1))
+            pipeline.catalog.db.previewQueries
+                .cleanArchived(listOf(key))
+
+            pipeline.maintenance().settleArchive()
+
+            assertNull(pipeline.kept.master(key))
+            assertFalse(pipeline.files.master(key).exists())
+        }
 }

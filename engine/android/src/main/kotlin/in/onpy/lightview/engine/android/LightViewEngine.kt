@@ -268,10 +268,7 @@ class LightViewEngine internal constructor(
 
     // Local work brings back what archiving cleaned up from an item unarchived.
     val choices =
-        Choices(database, userData) {
-            sync.requestSoon()
-            work.ask(StageId.Local)
-        }
+        Choices(database, userData, changed = { sync.requestSoon() }, unarchived = { work.ask(StageId.Local) })
 
     val smartFeatures: SmartFeaturesOnPhone =
         SmartFeaturesOnPhone(

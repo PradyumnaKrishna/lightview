@@ -11,6 +11,8 @@ import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.FaceKey
+import `in`.onpy.lightview.engine.user.Fingerprint
+import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -47,6 +49,25 @@ class AnalysisTest {
             assertEquals(Pipeline.Slice.Done, h.analysis().slice { true })
 
             assertTrue(h.keys().all { h.store.faces(it).size == 1 && h.imageVector(it) != null })
+            assertNull(h.analysis().pending())
+        }
+
+    @Test
+    fun `an archived photo is neither analysed nor left to analyse`() =
+        runTest {
+            val h = library()
+            val archived = h.catalog.assetAt("a.jpg")!!.id
+            val fingerprint =
+                h.catalog.db.assetMetadataQueries
+                    .fingerprintsOf(
+                        listOf(archived),
+                    ).executeAsOne()
+                    .fingerprint!!
+            h.choices.mark(setOf(Fingerprint(fingerprint)), Mark.Archived, true)
+
+            h.analysis().slice { true }
+
+            assertTrue(h.store.faces(h.contentKey("a.jpg")).isEmpty())
             assertNull(h.analysis().pending())
         }
 

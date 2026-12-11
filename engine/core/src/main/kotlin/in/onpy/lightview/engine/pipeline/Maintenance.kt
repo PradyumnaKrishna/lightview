@@ -240,7 +240,8 @@ class Maintenance(
      */
     suspend fun settleArchive(): Int =
         withContext(Dispatchers.IO) {
-            // The catalog first: a crash after it leaves only kept data no row names.
+            // The catalog first, then the kept data of all it says was cleaned, so what a crash
+            // between the two left behind goes on the next settle.
             val (back, cleaned) =
                 db.transactionWithResult {
                     val back = db.previewQueries.unarchivedCleaned().executeAsList()
@@ -249,7 +250,7 @@ class Maintenance(
                     cleaned.chunked(IN_CHUNK).forEach { db.previewQueries.cleanArchived(it) }
                     back to cleaned
                 }
-            kept.forgetArchived(cleaned, files::master)
+            kept.forgetArchived(db.previewQueries.cleanedContent().executeAsList(), files::master)
             back.size + cleaned.size
         }
 
