@@ -47,7 +47,6 @@ fun interface UserJobs {
     fun schedule(unmetered: Boolean, estimatedBytes: Long): Boolean
 }
 
-// Never analyses, as its notification is required.
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 class TransferJobService :
     PipelineJobService(RunTrigger.Job, foreground = true, TRANSFER_JOB_PASS, Pipeline.Turn.Take, systemJob = false)

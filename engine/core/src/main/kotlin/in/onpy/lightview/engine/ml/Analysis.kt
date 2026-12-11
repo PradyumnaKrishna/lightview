@@ -79,8 +79,8 @@ class Analysis(
     @Volatile
     private var rest: Rest? = null
 
-    private class Kept(val files: Map<Model, File>, val installs: List<Long>, val ports: PassPorts) {
-        fun fits(target: Target) = files == target.files && installs == target.installs
+    private class Kept(val target: Target, val ports: PassPorts) {
+        fun fits(other: Target) = target.files == other.files && target.installs == other.installs
     }
 
     /** Taken by a slice while it runs, so [release] closes only ports no slice uses. */
@@ -170,7 +170,7 @@ class Analysis(
                 val target = targets[pass] ?: return settled()
                 val reused = kept?.takeIf { it.fits(target) }
                 val open =
-                    reused ?: Kept(target.files, target.installs, PassPorts(runtime, target.files, towers)).also {
+                    reused ?: Kept(target, PassPorts(runtime, target.files, towers)).also {
                         kept?.ports?.close()
                         kept = it
                     }

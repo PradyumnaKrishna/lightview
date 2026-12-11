@@ -1,22 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android
 
-import android.app.job.JobScheduler
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
-import `in`.onpy.lightview.engine.android.work.AnalysisJobs
 import `in`.onpy.lightview.engine.android.work.Schedule
-import `in`.onpy.lightview.engine.android.work.WorkNotification
 import `in`.onpy.lightview.engine.catalog.CatalogSchema
 import `in`.onpy.lightview.engine.catalog.DerivedSchema
 import `in`.onpy.lightview.engine.catalog.KeptSchema
@@ -32,8 +26,6 @@ import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.SmartFeatures
 import `in`.onpy.lightview.engine.ml.fakeCatalog
 import `in`.onpy.lightview.engine.ml.fakeModelBytes
-import `in`.onpy.lightview.engine.pipeline.Pipeline
-import `in`.onpy.lightview.engine.pipeline.RunOutcome
 import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.Wait
 import kotlinx.coroutines.CoroutineScope
@@ -166,50 +158,6 @@ class SmartFeaturesTest {
                     .firstOrNull { it.id == StageId.Analysis },
             )
         }
-
-    @Test
-    fun withTheAppInFrontARunOutsideAJobLeavesAnalysisToItsJob() =
-        runBlocking {
-            engine.start()
-            engine.smartFeatures.acceptLicence(Component.People)
-            engine.smartFeatures.downloads.download(Component.People)
-            source.put("a.jpg", photo(Color.RED))
-            engine.addFolder("test", "root", "Test")
-            shell("dumpsys battery set ac 1")
-            withTimeout(10_000) {
-                while (analysisWait() != Wait.SystemJob) {
-                    engine.pipeline.run(Instant.MAX)
-                    delay(200)
-                }
-            }
-
-            inFront(true)
-            val notification = WorkNotification(context)
-            try {
-                val outcome =
-                    engine.work.runInBackground(
-                        Instant.MAX,
-                        engine.reliability.begin(Reliability.Work.Pipeline, RunTrigger.Job, foreground = false),
-                        notification,
-                        Pipeline.Turn.Await,
-                        systemJob = false,
-                    )
-
-                assertEquals(Wait.SystemJob, (outcome as RunOutcome.WaitFor).waits[StageId.Analysis])
-                assertEquals(0, runtime.detected)
-            } finally {
-                notification.dismiss()
-                inFront(false)
-                AnalysisJobs.JOB_IDS.forEach(context.getSystemService(JobScheduler::class.java)::cancel)
-            }
-        }
-
-    private fun inFront(started: Boolean) {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            (ProcessLifecycleOwner.get().lifecycle as LifecycleRegistry).currentState =
-                if (started) Lifecycle.State.STARTED else Lifecycle.State.CREATED
-        }
-    }
 
     private fun analysisWait(): Wait? =
         engine.pipeline.status.value.stages

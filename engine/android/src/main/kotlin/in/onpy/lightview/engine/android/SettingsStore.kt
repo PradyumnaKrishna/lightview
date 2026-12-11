@@ -49,13 +49,11 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             updated = transform(fromPreferences(prefs))
             prefs[DAILY_LIMIT] = updated.dailyLimit.name
             prefs[ON_MOBILE] = updated.onMobile.map { it.name }.toSet()
-            prefs.remove(MOBILE_DATA)
             prefs[MASTERS_WHILE_CHARGING_ONLY] = updated.mastersWhileChargingOnly
             prefs[BACKUPS_WHILE_CHARGING_ONLY] = updated.backupsWhileChargingOnly
             prefs[PREVIEW_SCOPE] = updated.previewScope.name
             prefs[DOWNLOADS_PAUSED] = updated.downloadsPaused
             updated.pausedUntil?.let { prefs[PAUSED_UNTIL] = it.toEpochMilli() } ?: prefs.remove(PAUSED_UNTIL)
-            prefs.remove(WORK_IN_FOREGROUND)
             prefs[ORIGINAL_CACHE] = updated.originalCacheBytes
             prefs[GROUP_BY_DATE] = updated.groupByDate
             updated.timelineColumns?.let { prefs[TIMELINE_COLUMNS] = it } ?: prefs.remove(TIMELINE_COLUMNS)
@@ -80,7 +78,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
                 prefs[ON_MOBILE]?.mapNotNullTo(
                     mutableSetOf(),
                 ) { name -> DataKind.entries.firstOrNull { it.name == name } }
-                    ?: prefs[MOBILE_DATA]?.let(::fromMobileData)
                     ?: defaults.onMobile,
             mastersWhileChargingOnly = prefs[MASTERS_WHILE_CHARGING_ONLY] ?: defaults.mastersWhileChargingOnly,
             backupsWhileChargingOnly = prefs[BACKUPS_WHILE_CHARGING_ONLY] ?: defaults.backupsWhileChargingOnly,
@@ -106,25 +103,11 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         )
     }
 
-    // Settings written before per-kind switches.
-    private fun fromMobileData(name: String): Set<DataKind> =
-        when (name) {
-            "Never" -> emptySet()
-            "Everything" -> DataKind.entries.toSet()
-            else -> DataKind.ON_MOBILE_BY_DEFAULT
-        }
-
     private companion object {
         val DAILY_LIMIT = stringPreferencesKey("daily_limit")
         val ON_MOBILE = stringSetPreferencesKey("on_mobile")
-
-        val MOBILE_DATA = stringPreferencesKey("mobile_data")
         val PREVIEW_SCOPE = stringPreferencesKey("preview_scope")
         val PAUSED_UNTIL = longPreferencesKey("paused_until")
-
-        // A hidden switch, always on since; the next write drops it.
-        val WORK_IN_FOREGROUND = booleanPreferencesKey("work_in_foreground")
-
         val ORIGINAL_CACHE = longPreferencesKey("original_cache_bytes")
         val MASTERS_WHILE_CHARGING_ONLY = booleanPreferencesKey("masters_while_charging_only")
         val BACKUPS_WHILE_CHARGING_ONLY = booleanPreferencesKey("backups_while_charging_only")

@@ -164,6 +164,7 @@ class OnnxModel private constructor(
     override fun close() {
         session?.close()
         session = null
+        held = null
         heard?.let {
             heard = null
             it.acceleration.closed(it.model)
