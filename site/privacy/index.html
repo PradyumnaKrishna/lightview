@@ -27,6 +27,14 @@
       <p><strong>In short:</strong> Light View builds everything it shows on your phone and keeps it there. There is no Light View server and no account with us. We collect no personal data: no analytics, advertising or crash reporting. Your photos and anything derived from them never reach us.</p>
     </div>
 
+    <h2>Data collected and shared</h2>
+    <ul>
+      <li><strong>Collected by us:</strong> none. No data from the app is sent to the developer or to any server of ours.</li>
+      <li><strong>Shared with others:</strong> none. Nothing is sold, and nothing is passed to advertisers, data brokers or analytics services.</li>
+      <li><strong>Accessed and used on the phone only:</strong> photos and videos with their details (dates, camera, place), files and folders in the Google Drive folders you choose, faces found in your photos, and, if you allow it, contact names.</li>
+    </ul>
+    <p>The sections below say what each of these is used for and the few things that do leave your phone, all at your request and to services you choose.</p>
+
     <h2>What the app reads, and why</h2>
 
     <h3>Your Google Drive (read only)</h3>
@@ -42,7 +50,36 @@
 
     <h2>Processed on your phone</h2>
     <p>Light View has no server. It keeps its library on your phone: the list of your files and their details, previews and thumbnails, the faces it finds, and the image vectors that make search work. Both People (finding and grouping faces) and Photo search (finding photos from a few words) run entirely on the phone. Face groups are personal to you, used only to show you your own photos, and never leave the phone except in your own encrypted sync and backups (below).</p>
-    <p>Light View's data is excluded from Android's own cloud backup and device-to-device transfer. Secrets such as your rclone passwords and library keys are protected with the Android Keystore.</p>
+
+    <h2>Permissions and why they are needed</h2>
+    <ul>
+      <li><strong>Photos and videos</strong> (<code>READ_MEDIA_IMAGES</code>, <code>READ_MEDIA_VIDEO</code>, <code>READ_MEDIA_VISUAL_USER_SELECTED</code>; <code>READ_EXTERNAL_STORAGE</code> on Android 12): to show the photos and videos on your phone in the gallery. Light View works with all of them or only the ones you select.</li>
+      <li><strong>Location in photos</strong> (<code>ACCESS_MEDIA_LOCATION</code>): to read the place stored in a photo, show it on the photo's details and in Places, and recognise the same photo in Drive. It never reads your phone's own location.</li>
+      <li><strong>Contacts</strong> (<code>READ_CONTACTS</code>, optional): asked for only when you tap to see name suggestions while naming a person in People.</li>
+      <li><strong>Notifications</strong> (<code>POST_NOTIFICATIONS</code>): to show the progress of downloads, sync and backups.</li>
+      <li><strong>Network</strong> (<code>INTERNET</code>, <code>ACCESS_NETWORK_STATE</code>): to read your Drive, download models, and respect your mobile-data and daily data limits.</li>
+      <li><strong>Background work</strong> (<code>FOREGROUND_SERVICE</code>, <code>FOREGROUND_SERVICE_DATA_SYNC</code>, <code>RUN_USER_INITIATED_JOBS</code>, <code>RECEIVE_BOOT_COMPLETED</code>): to keep reading your library, building previews and running backups while the app is closed, and to carry on after a restart.</li>
+    </ul>
+
+    <h2>How your data is kept secure</h2>
+    <ul>
+      <li>Everything Light View keeps is in its private storage on the phone, which other apps can't read.</li>
+      <li>It is excluded from Android's own cloud backup and device-to-device transfer.</li>
+      <li>Secrets such as your rclone passwords and library keys are protected with the Android Keystore.</li>
+      <li>Sync data and backup files are encrypted on the phone before they are written anywhere.</li>
+      <li>Every connection the app makes uses HTTPS.</li>
+      <li>The hidden folder is locked behind your phone's screen lock.</li>
+      <li>The app's own log, kept on the phone for diagnostics, holds no file or folder names and no personal details.</li>
+    </ul>
+
+    <h2>How long data is kept</h2>
+    <ul>
+      <li>What Light View builds on the phone (the list of your files, previews, faces and search data) is kept until you clear the app's storage or uninstall it.</li>
+      <li>A file that is gone from Drive is hidden at once and its data leaves the phone 30 days after Light View last confirms it is gone. An archived item's preview leaves the phone 30 days after you archive it.</li>
+      <li>Downloaded originals are kept in a cache whose size you set (1 GB by default) and removed as it fills.</li>
+      <li>The app's log is limited to about 2 MB; older lines are discarded.</li>
+      <li>Sync data in your Drive's app-data folder is kept until you delete it.</li>
+    </ul>
 
     <h2>What leaves your phone</h2>
 
@@ -74,7 +111,8 @@
       <li>It is never used to develop, train or improve machine-learning or AI models. The models only run on your phone, and the face groups they produce are yours alone.</li>
     </ul>
 
-    <h2>Removing your data</h2>
+    <h2 id="delete">Delete your data</h2>
+    <p>Light View has no accounts, so there is no account to delete. All of your data is on your phone or in your own Drive, and you can delete it yourself:</p>
     <ul>
       <li><strong>Data on your phone:</strong> uninstall Light View, or clear its storage in Android's settings. Everything it kept on the phone is deleted.</li>
       <li><strong>Data in your Drive:</strong> in Light View, use <em>Delete Light View data in Drive</em> in the sync settings. Or, in Google Drive on the web, open Settings › Manage apps, find Light View and choose <em>Delete hidden app data</em>.</li>
@@ -101,6 +139,7 @@
       <a href="/">Home</a>
       <a href="/privacy/">Privacy policy</a>
       <a href="/terms/">Terms of service</a>
+      <a href="/support/">Support</a>
       <a href="https://github.com/PradyumnaKrishna/lightview">Source code</a>
       <a href="https://github.com/PradyumnaKrishna/lightview/blob/main/LICENSE">Licence (GPL-3.0-or-later)</a>
     </nav>
