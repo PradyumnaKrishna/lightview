@@ -7,15 +7,8 @@ import `in`.onpy.lightview.engine.source.SourceException
  * [other] is what can't be told apart (every file before this device holds the library's key);
  * [free] is null when Drive gives no limit or won't say.
  */
-data class DriveSpace(
-    val choices: Long,
-    val details: Long,
-    val previews: Long,
-    val copies: Long,
-    val other: Long,
-    val free: Long?,
-) {
-    val total: Long get() = choices + details + previews + copies + other
+data class DriveSpace(val choices: Long, val details: Long, val previews: Long, val other: Long, val free: Long?) {
+    val total: Long get() = choices + details + previews + other
 
     companion object {
         /** A failure to read the free space (a token that may not ask) leaves it out rather than failing the rest. */
@@ -31,12 +24,13 @@ data class DriveSpace(
                         }
                     }.orEmpty()
                     .toMap()
-            val sizes = LongArray(5)
+            val sizes = LongArray(4)
             for (file in files) {
                 val kind = key?.kindOf(file)
                 val at =
                     when {
-                        file.name.startsWith(Epoch.PREFIX) || kind == FileKind.Device || kind == FileKind.Ops -> {
+                        file.name.startsWith(Epoch.PREFIX) || kind == FileKind.Device || kind == FileKind.Ops ||
+                            kind == FileKind.Copy -> {
                             0
                         }
 
@@ -44,12 +38,8 @@ data class DriveSpace(
                             if (packKinds[file.name] == ItemKind.Preview) 2 else 1
                         }
 
-                        kind == FileKind.Copy -> {
-                            3
-                        }
-
                         else -> {
-                            4
+                            3
                         }
                     }
                 sizes[at] += file.size
@@ -60,7 +50,7 @@ data class DriveSpace(
                 } catch (_: SourceException) {
                     null
                 }
-            return DriveSpace(sizes[0], sizes[1], sizes[2], sizes[3], sizes[4], free)
+            return DriveSpace(sizes[0], sizes[1], sizes[2], sizes[3], free)
         }
     }
 }

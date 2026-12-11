@@ -13,11 +13,7 @@ import '../../ui/typography.dart';
 Future<void> showDriveSpace(BuildContext context, DriveSpace? s, {VoidCallback? onDelete}) {
   final l10n = context.l10n;
   final parts = [
-    if (s != null) ...[
-      (l10n.backupSpaceCollections, s.choices),
-      (l10n.backupSpacePreviews, s.previews),
-      (l10n.backupSpaceRestorePoints, s.copies),
-    ],
+    if (s != null) ...[(l10n.backupSpaceCollections, s.choices), (l10n.backupSpacePreviews, s.previews)],
   ].where((p) => p.$2 > 0).toList();
   final muted = context.textStyles.muted;
   Widget line(String label, int bytes, {TextStyle? style}) => Row(

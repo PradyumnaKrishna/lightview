@@ -12,9 +12,6 @@ import `in`.onpy.lightview.engine.user.UserData
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.temporal.IsoFields
 
 /**
  * [at] is the device's clock, a label only. [choices] cover its batches before [opsNext], so those
@@ -93,39 +90,5 @@ data class CopyFile(
                         logical == Logical.copy(it.stream, it.seq)
                 }
             }
-    }
-}
-
-/**
- * Copies rank by seq, which only goes up; dates only sort them into days, so a wrong clock never
- * puts a newer copy before an older one. A future date counts as today.
- */
-object Retention {
-    const val DAYS = 7
-    const val WEEKS = 4
-
-    fun keep(copies: List<CopySummary>, now: Instant, zone: ZoneId): Set<Long> {
-        val today = now.atZone(zone).toLocalDate()
-        val ranked = copies.sortedByDescending { it.seq }
-
-        fun day(copy: CopySummary): LocalDate = minOf(copy.at.atZone(zone).toLocalDate(), today)
-        val kept = mutableSetOf<Long>()
-        ranked.firstOrNull()?.let { kept += it.seq }
-        val days = mutableSetOf<LocalDate>()
-        for (copy in ranked) {
-            if (days.size == DAYS) break
-            if (days.add(day(copy))) kept += copy.seq
-        }
-        val oldestDay = days.minOrNull() ?: return kept
-        val weeks = mutableSetOf<Pair<Int, Int>>()
-        for (copy in ranked) {
-            if (weeks.size == WEEKS) break
-            val day = day(copy)
-            if (day >= oldestDay) continue
-            if (weeks.add(day.get(IsoFields.WEEK_BASED_YEAR) to day.get(IsoFields.WEEK_OF_WEEK_BASED_YEAR))) {
-                kept += copy.seq
-            }
-        }
-        return kept
     }
 }

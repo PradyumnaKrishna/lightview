@@ -207,7 +207,6 @@ class FakeEngine
       groupByDate: change is SetGroupByDate ? change.on : s.groupByDate,
       timelineColumns: change is SetTimelineColumns ? change.columns : s.timelineColumns,
       syncBackup: change is SetSyncBackup ? change.level : s.syncBackup,
-      backupEvery: s.backupEvery,
       analysisWhileChargingOnly: change is SetAnalysisWhileChargingOnly ? change.on : s.analysisWhileChargingOnly,
     );
     _settingsChanges.add(_settings);
@@ -1026,7 +1025,7 @@ class FakeEngine
 
   bool driveReachable = true;
 
-  DriveSpace driveSpaceGives = (total: 105 << 20, choices: 2 << 20, previews: 0, copies: 100 << 20, free: 9 << 30);
+  DriveSpace driveSpaceGives = (total: 105 << 20, choices: 102 << 20, previews: 0, free: 9 << 30);
 
   @override
   Future<DriveSpace?> driveSpace() async => driveReachable ? driveSpaceGives : null;

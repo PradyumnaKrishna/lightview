@@ -16,7 +16,7 @@ class PipelineRequestsTest {
         val asks =
             Asks(
                 walkSince = at,
-                restoreCopies = setOf("copy"),
+                choicesAt = at,
                 mobileOnce = MobileGrant(setOf(DataKind.Previews), at, at.plusSeconds(60)),
             )
         PipelineRequests(file).update { asks }

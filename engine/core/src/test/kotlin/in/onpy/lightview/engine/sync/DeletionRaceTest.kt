@@ -11,7 +11,6 @@ import `in`.onpy.lightview.engine.user.Fingerprint
 import `in`.onpy.lightview.engine.user.Mark
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
-import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -40,7 +39,7 @@ class DeletionRaceTest {
             Deletion.deleteAll(drive) { true }
 
             ContentSync(drive, key, store, backup, budget, clock).upload(BackupLevel.Details)
-            CopySync(drive, key, user, store, backup, budget, device, clock, ZoneOffset.UTC).commit(BackupLevel.Details)
+            CopySync(drive, key, user, store, backup, budget, device, clock).commit(BackupLevel.Details)
 
             assertEquals(listOf(Deletion.PREFIX + key.libraryId), drive.list().map { it.name })
             assertEquals(SyncProblem.LibraryDeleted("phone"), store.stop)

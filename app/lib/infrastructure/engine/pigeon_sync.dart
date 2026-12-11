@@ -71,7 +71,7 @@ class PigeonSync implements SyncClient {
   @override
   Future<DriveSpace?> driveSpace() async => switch (await _api.driveSpace()) {
     null => null,
-    final s => (total: s.total, choices: s.choices, previews: s.previews, copies: s.copies, free: s.free),
+    final s => (total: s.total, choices: s.choices, previews: s.previews, free: s.free),
   };
 
   @override
@@ -116,7 +116,6 @@ class PigeonSync implements SyncClient {
             pigeon.SyncIntentKindMessage.turnOn => SyncIntentKind.turnOn,
             pigeon.SyncIntentKindMessage.remove => SyncIntentKind.remove,
             pigeon.SyncIntentKindMessage.changeKey => SyncIntentKind.changeKey,
-            pigeon.SyncIntentKindMessage.restore => SyncIntentKind.restore,
             pigeon.SyncIntentKindMessage.deleteAll => SyncIntentKind.deleteAll,
           },
           target: i.target,

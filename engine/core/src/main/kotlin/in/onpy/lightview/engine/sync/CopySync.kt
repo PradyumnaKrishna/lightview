@@ -8,12 +8,6 @@ import `in`.onpy.lightview.engine.user.UserData
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
-
-enum class BackupEvery(val period: Duration) {
-    Daily(Duration.ofDays(1)),
-    Weekly(Duration.ofDays(7)),
-}
 
 /**
  * A copy is written, read back and listed in this device's entry before anything it replaces is
@@ -29,7 +23,6 @@ class CopySync(
     private val budget: DownloadBudget,
     private val device: DeviceInfo,
     private val clock: Clock,
-    private val zone: ZoneId = ZoneId.systemDefault(),
     private val signer: DeviceKeys? = null,
     private val roster: Roster? = null,
     private val head: String? = null,
@@ -44,10 +37,9 @@ class CopySync(
             .orEmpty()
             .sortedBy { it.seq }
 
-    fun due(every: BackupEvery, asked: Boolean): Boolean {
-        if (asked) return true
+    fun due(): Boolean {
         val newest = copies().lastOrNull() ?: return true
-        return Duration.between(newest.at, clock.instant()) >= every.period.minus(SLACK)
+        return Duration.between(newest.at, clock.instant()) >= EVERY.minus(SLACK)
     }
 
     sealed interface Outcome {
@@ -112,13 +104,12 @@ class CopySync(
         store.sawFile(file, FileKind.Copy)
         store.sawCopy(logical.name, items)
         val summary = CopySummary(logical.n, now, level, sealed.size.toLong(), opsNext)
-        val all = copies() + summary
-        val kept = Retention.keep(all, now, zone)
-        val entry = entries.write(force = true) { it.copy(copies = all.filter { c -> c.seq in kept }) }
+        val replaced = copies()
+        val entry = entries.write(force = true) { it.copy(copies = listOf(summary)) }
         // The library may have been deleted while the copy went up: neither stays.
         val written = listOfNotNull(fileId, store.ownEntry().fileId)
         if (Deletion.undoIfDeleted(data, key.libraryId, store, written)) return Outcome.Stopped
-        expire(stream, entry, all.filter { it.seq !in kept }, opsNext)
+        expire(stream, entry, replaced, opsNext)
         collect(stream, now)
         finishDeletes()
         return Outcome.Committed(summary)
@@ -246,21 +237,6 @@ class CopySync(
         store.batchesGoneBefore(opsNext)
     }
 
-    fun read(logical: Logical): CopyFile? {
-        val name = key.nameOf(logical.name)
-        val fileId = store.fileNamed(name) ?: data.list().firstOrNull { it.name == name }?.id ?: return null
-        val file = data.file(fileId) ?: return null
-        val bytes = data.read(fileId, FileKind.Copy.most)?.also { budget.record(it.size.toLong()) } ?: return null
-        return (
-            key.read(
-                FileKind.Copy,
-                file,
-                bytes,
-                roster,
-            ) as? Read.Open
-        )?.let { CopyFile.decode(it.logical, it.plain) }
-    }
-
     fun finishDeletes() {
         for ((fileId, _) in store.journaled()) {
             data.delete(fileId)
@@ -294,7 +270,9 @@ class CopySync(
     }
 
     private companion object {
-        /** A copy is due this much before its period is up, so daily copies keep their hour. */
+        val EVERY: Duration = Duration.ofDays(1)
+
+        /** A copy is due this much before a day is up, so copies keep their hour. */
         val SLACK: Duration = Duration.ofHours(2)
     }
 }

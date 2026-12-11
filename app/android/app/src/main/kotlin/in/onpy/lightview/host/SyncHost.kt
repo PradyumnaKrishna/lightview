@@ -2,9 +2,7 @@
 package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.SignInResult
-import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.sync.CopyAction
 import `in`.onpy.lightview.engine.sync.Devices
 import `in`.onpy.lightview.engine.sync.DriveData
 import `in`.onpy.lightview.engine.sync.IntentKind
@@ -15,7 +13,6 @@ import `in`.onpy.lightview.engine.sync.SyncStatus
 import `in`.onpy.lightview.engine.sync.TurnOn
 import `in`.onpy.lightview.engine.sync.TurnOnRefusal
 import `in`.onpy.lightview.engine.sync.Unlock
-import `in`.onpy.lightview.host.sync.CopyLevelMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataCancelledMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataFailedMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataMessage
@@ -30,7 +27,6 @@ import `in`.onpy.lightview.host.sync.PigeonEventSink
 import `in`.onpy.lightview.host.sync.RemoveDeviceFailedMessage
 import `in`.onpy.lightview.host.sync.RemoveDeviceMessage
 import `in`.onpy.lightview.host.sync.SyncApi
-import `in`.onpy.lightview.host.sync.SyncCopyMessage
 import `in`.onpy.lightview.host.sync.SyncDeviceMessage
 import `in`.onpy.lightview.host.sync.SyncIntentKindMessage
 import `in`.onpy.lightview.host.sync.SyncIntentMessage
@@ -114,7 +110,7 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
 
     override suspend fun driveSpace(): DriveSpaceMessage? =
         engine { driveSpace() }?.let {
-            DriveSpaceMessage(it.total, it.choices, it.previews, it.copies, it.free)
+            DriveSpaceMessage(it.total, it.choices, it.previews, it.free)
         }
 
     override suspend fun findDriveData(): DriveDataMessage =
@@ -148,8 +144,6 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
 
     override suspend fun cancelSync() = engine { sync.cancel() }
 
-    override suspend fun backUpNow() = engine { sync.backUpNow() }
-
     override suspend fun devices(): DevicesMessage =
         when (val devices = engine { sync.devices() }) {
             is Devices.Listed -> {
@@ -169,32 +163,6 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
             Devices.NeedsKey -> {
                 DevicesNeedKeyMessage()
             }
-        }
-
-    override suspend fun copies(): List<SyncCopyMessage> =
-        engine { sync.copies() }.map {
-            SyncCopyMessage(
-                it.id,
-                it.at.toEpochMilli(),
-                it.device,
-                when (it.level) {
-                    BackupLevel.Data -> CopyLevelMessage.DATA
-                    BackupLevel.Details -> CopyLevelMessage.DETAILS
-                    BackupLevel.Complete -> CopyLevelMessage.COMPLETE
-                },
-                it.bytes,
-                it.thisDevice,
-            )
-        }
-
-    override suspend fun restoreCopy(id: String): SyncProblemMessage? = engine { sync.restoreCopy(id) }.toMessage()
-
-    private fun CopyAction.toMessage() =
-        when (this) {
-            CopyAction.Done -> null
-            CopyAction.NotJoined -> SyncProblemMessage.UNKNOWN
-            CopyAction.NoSuchCopy -> SyncProblemMessage.DAMAGED
-            is CopyAction.Failed -> problem.toMessage()
         }
 
     override suspend fun removeDevice(stream: String): RemoveDeviceMessage =
@@ -250,7 +218,6 @@ private fun IntentState.toMessage() =
                 IntentKind.TurnOn -> SyncIntentKindMessage.TURN_ON
                 IntentKind.Remove -> SyncIntentKindMessage.REMOVE
                 IntentKind.ChangeKey -> SyncIntentKindMessage.CHANGE_KEY
-                IntentKind.Restore -> SyncIntentKindMessage.RESTORE
                 IntentKind.DeleteAll -> SyncIntentKindMessage.DELETE_ALL
             },
         target = target,

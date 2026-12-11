@@ -1033,7 +1033,7 @@
       }
     }
   },
-  "syncWork": "{stage, select, keys{Checking the library's keys} choices{Syncing collections} fetchDetails{Getting details from your backup} fetchPreviews{Getting previews from your backup} upload{Backing up details and previews} copy{Saving a restore point} other{}}",
+  "syncWork": "{stage, select, keys{Checking the library's keys} choices{Syncing collections} fetchDetails{Getting details from your backup} fetchPreviews{Getting previews from your backup} upload{Backing up details and previews} copy{Syncing collections} other{}}",
   "@syncWork": {
     "description": "A sync stage's work, as the work notification titles it.",
     "placeholders": {
@@ -1206,7 +1206,6 @@
   },
   "backupSpaceCollections": "Collections",
   "backupSpacePreviews": "Previews",
-  "backupSpaceRestorePoints": "Restore points",
   "backupSpaceCantTell": "Can't tell what Light View takes in Drive now.",
   "backupSpaceFreeInDrive": "Free in Drive",
   "backupDeleteFromDrive": "Delete from Drive…",
@@ -1316,7 +1315,7 @@
       }
     }
   },
-  "settingsDevicesRemoveMessage": "Your recovery key changes, so it can't read anything new; your other devices take the new key. Its restore points in Drive are deleted. Collections stay.",
+  "settingsDevicesRemoveMessage": "Your recovery key changes, so it can't read anything new; your other devices take the new key. Collections stay.",
   "settingsDevicesRemoveReason": "Remove {name}",
   "@settingsDevicesRemoveReason": {
     "description": "Why the phone asks for its screen lock.",

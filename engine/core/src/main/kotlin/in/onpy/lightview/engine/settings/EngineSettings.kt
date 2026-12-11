@@ -6,7 +6,6 @@ import `in`.onpy.lightview.engine.budget.DailyLimit
 import `in`.onpy.lightview.engine.library.CheckKind
 import `in`.onpy.lightview.engine.ml.PeopleMode
 import `in`.onpy.lightview.engine.pipeline.DataKind
-import `in`.onpy.lightview.engine.sync.BackupEvery
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -35,7 +34,6 @@ data class EngineSettings(
     val timelineColumns: Int? = null,
     val ignoredHealth: Set<CheckKind> = emptySet(),
     val syncBackup: BackupLevel = BackupLevel.Data,
-    val backupEvery: BackupEvery = BackupEvery.Daily,
     val analysisWhileChargingOnly: Boolean = true,
     val licencesAccepted: Set<String> = emptySet(),
     val peopleMode: PeopleMode = PeopleMode.Standard,

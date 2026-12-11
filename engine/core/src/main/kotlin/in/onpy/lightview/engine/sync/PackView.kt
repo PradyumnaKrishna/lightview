@@ -55,7 +55,7 @@ class PackView(private val store: SyncStore, private val backup: LibraryBackup) 
         }
 
         private val wanted =
-            Memo<Triple<Long, Set<String>, Set<ItemKind>>, List<SyncStore.Item>> { (previewsSince, also, kinds) ->
+            Memo<Pair<Long, Set<ItemKind>>, List<SyncStore.Item>> { (previewsSince, kinds) ->
                 val details =
                     available
                         .filter { it.kind == ItemKind.Details && it.hint in listed && it.hint !in holdings.kept }
@@ -70,14 +70,13 @@ class PackView(private val store: SyncStore, private val backup: LibraryBackup) 
                             val hint = item.hint
                             item.kind == ItemKind.Preview && hint in listed && hint !in holdings.previews &&
                                 (hint in holdings.kept || hint in coming) &&
-                                ((listed[hint] ?: Long.MIN_VALUE) >= previewsSince || item.id in also)
+                                (listed[hint] ?: Long.MIN_VALUE) >= previewsSince
                         }.distinctBy { it.id }
                 (if (ItemKind.Details in kinds) details else emptyList()) +
                     (if (ItemKind.Preview in kinds) previews else emptyList())
             }
 
-        fun wanted(previewsSince: Long, also: Set<String>, kinds: Set<ItemKind>): List<SyncStore.Item> =
-            wanted[Triple(previewsSince, also, kinds)]
+        fun wanted(previewsSince: Long, kinds: Set<ItemKind>): List<SyncStore.Item> = wanted[previewsSince to kinds]
 
         fun carries(fingerprint: String, kind: ItemKind): Boolean = Triple(fingerprint, kind, kind.version) in carried
 

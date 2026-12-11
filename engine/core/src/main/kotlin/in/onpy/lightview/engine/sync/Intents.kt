@@ -28,7 +28,6 @@ enum class IntentKind(val wire: String) {
     TurnOn("turnOn"),
     Remove("remove"),
     ChangeKey("changeKey"),
-    Restore("restore"),
     DeleteAll("deleteAll"),
 }
 
@@ -40,8 +39,6 @@ data class IntentState(
     val failed: Boolean,
     val left: Int? = null,
 )
-
-data class CopyIntent(val id: Long, val copy: String)
 
 /**
  * A user action never talks to Drive: it writes an intent here in one transaction and asks for the
@@ -84,9 +81,6 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
     fun changeKey(newKey: NewPassphrase, asOf: ClockTime): Long = add(IntentKind.ChangeKey, null, newKey, asOf)
 
     @Synchronized
-    fun restore(copy: String): Long = add(IntentKind.Restore, copy)
-
-    @Synchronized
     fun deleteAll(libraryId: String?): Long {
         q.ofKind(IntentKind.DeleteAll.wire).executeAsList().firstOrNull()?.let { row ->
             q.retryNow(row.id)
@@ -111,11 +105,11 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
     }
 
     @Synchronized
-    fun nextTry(kinds: Set<IntentKind>): Instant? =
+    fun nextTry(): Instant? =
         q
             .all()
             .executeAsList()
-            .filter { row -> row.gave_up == 0L && kinds.any { it.wire == row.kind } }
+            .filter { it.gave_up == 0L }
             .mapNotNull { it.retry_at }
             .filter { it > clock.millis() }
             .minOrNull()
@@ -155,12 +149,6 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
         failed(id, SyncProblem.Damaged(1))
         return null
     }
-
-    @Synchronized
-    fun copyIntents(): List<CopyIntent> =
-        due().mapNotNull { row ->
-            row.target?.takeIf { row.kind == IntentKind.Restore.wire }?.let { CopyIntent(row.id, it) }
-        }
 
     @Synchronized
     override fun satisfied(id: Long) {

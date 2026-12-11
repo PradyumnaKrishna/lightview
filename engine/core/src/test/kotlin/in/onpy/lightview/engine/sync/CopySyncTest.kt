@@ -13,8 +13,6 @@ import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.logOldAlbum
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
-import java.time.Instant
-import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -39,7 +37,7 @@ class CopySyncTest {
         val contents = ContentSync(drive, key, store, backup, budget, clock)
 
         var head: String? = null
-        val copies get() = CopySync(drive, key, user, store, backup, budget, device, clock, ZoneOffset.UTC, head = head)
+        val copies get() = CopySync(drive, key, user, store, backup, budget, device, clock, head = head)
 
         fun choices(key: DataKey = this.key) = ChoiceSync(drive, key, user, store, device, clock).run()
 
@@ -277,16 +275,13 @@ class CopySyncTest {
     }
 
     @Test
-    fun `retention keeps the newest of the last 7 days and of the 4 weeks before, and always the newest copy`() {
-        val start = Instant.parse("2026-01-01T10:00:00Z")
-        val daily = (0L until 60).map { CopySummary(it, start.plus(Duration.ofDays(it)), BackupLevel.Data, 0, 0) }
-        // The newest copy, made today by a phone whose clock runs a month ahead.
-        val newest = CopySummary(60, start.plus(Duration.ofDays(89)), BackupLevel.Data, 0, 0)
-        val now = start.plus(Duration.ofDays(59))
+    fun `a device keeps only its newest copy`() {
+        val phone = Phone("phone")
+        phone.backUp()
+        clock.advance(Duration.ofDays(1))
 
-        val kept = Retention.keep(daily + newest, now, ZoneOffset.UTC)
+        phone.backUp()
 
-        assertEquals((53L..58L).toSet() + 60L, kept.filter { it >= 53 }.toSet())
-        assertEquals(4, kept.count { it < 53 })
+        assertEquals(1, drive.list().count { phone.key.kindOf(it) == FileKind.Copy })
     }
 }

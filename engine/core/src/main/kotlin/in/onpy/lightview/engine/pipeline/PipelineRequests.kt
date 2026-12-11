@@ -14,14 +14,11 @@ import java.time.Instant
  * survives the process but never moves to another phone.
  *
  * @property choicesAt soon after a change, so a burst of changes syncs in one batch.
- * @property restoreCopies each stays until nothing of it is left to fetch, so restores add up.
  */
 data class Asks(
     val walkSince: Instant? = null,
     val choicesAt: Instant? = null,
     val previewsNow: Boolean = false,
-    val backupNow: Boolean = false,
-    val restoreCopies: Set<String> = emptySet(),
     val mobileOnce: MobileGrant? = null,
 )
 
@@ -53,13 +50,6 @@ class PipelineRequests(file: File) {
                 walkSince = json.optLong("walkSince", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
                 choicesAt = json.optLong("choicesAt", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
                 previewsNow = json.optBoolean("previewsNow"),
-                backupNow = json.optBoolean("backupNow"),
-                restoreCopies =
-                    json
-                        .optJSONArray("restoreCopies")
-                        ?.let { list ->
-                            List(list.length(), list::getString).toSet()
-                        }.orEmpty(),
                 mobileOnce = grantOf(json),
             )
         } catch (_: IOException) {
@@ -88,8 +78,6 @@ class PipelineRequests(file: File) {
                 .putOpt("walkSince", asks.walkSince?.toEpochMilli())
                 .putOpt("choicesAt", asks.choicesAt?.toEpochMilli())
                 .put("previewsNow", asks.previewsNow)
-                .put("backupNow", asks.backupNow)
-                .put("restoreCopies", JSONArray(asks.restoreCopies))
                 .putOpt("mobileOnce", asks.mobileOnce?.let { g -> JSONArray(g.kinds.map { it.name }) })
                 .putOpt("mobileOnceAt", asks.mobileOnce?.at?.toEpochMilli())
                 .putOpt("mobileOnceUntil", asks.mobileOnce?.until?.toEpochMilli())

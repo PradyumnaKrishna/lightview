@@ -26,8 +26,6 @@ enum PauseKind { running, until, indefinitely }
 /// Named like a backup's level; [data] is choices alone.
 enum SyncBackupMessage { data, details, complete }
 
-enum BackupEveryMessage { daily, weekly }
-
 class SettingsMessage {
   SettingsMessage({
     required this.dailyLimit,
@@ -39,7 +37,6 @@ class SettingsMessage {
     required this.originalCacheBytes,
     required this.groupByDate,
     required this.syncBackup,
-    required this.backupEvery,
     required this.analysisWhileChargingOnly,
   });
 
@@ -63,7 +60,6 @@ class SettingsMessage {
   int? timelineColumns;
 
   SyncBackupMessage syncBackup;
-  BackupEveryMessage backupEvery;
   bool analysisWhileChargingOnly;
 }
 

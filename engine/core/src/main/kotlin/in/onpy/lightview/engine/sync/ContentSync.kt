@@ -44,11 +44,8 @@ class ContentSync(
      * [previewsSince] is epoch millis as local time; [Long.MAX_VALUE] for none. Previews alone are
      * only those of content kept here, as a preview merges only into kept content.
      */
-    fun wanted(
-        previewsSince: Long,
-        also: Set<String> = emptySet(),
-        kinds: Set<ItemKind> = ALL_KINDS,
-    ): List<SyncStore.Item> = view.now(key).wanted(previewsSince, also, kinds)
+    fun wanted(previewsSince: Long, kinds: Set<ItemKind> = ALL_KINDS): List<SyncStore.Item> =
+        view.now(key).wanted(previewsSince, kinds)
 
     /** Reading their details from originals waits for fetching, so nothing is downloaded twice. */
     fun covered(): Set<String> = view.now(key).covered
@@ -57,14 +54,9 @@ class ContentSync(
      * A read cut short loses at most its span. Nothing is fetched from a library this device
      * stopped writing to: its packs may be gone.
      */
-    fun fetch(
-        previewsSince: Long,
-        also: Set<String> = emptySet(),
-        kinds: Set<ItemKind> = ALL_KINDS,
-        keepGoing: () -> Boolean = { true },
-    ): Report {
+    fun fetch(previewsSince: Long, kinds: Set<ItemKind> = ALL_KINDS, keepGoing: () -> Boolean = { true }): Report {
         if (store.stop != null) return Report()
-        val wanted = wanted(previewsSince, also, kinds)
+        val wanted = wanted(previewsSince, kinds)
         val files = view.now(key).packFiles
         val packs = store.packs().associateBy { it.name.name }
         var damaged = 0

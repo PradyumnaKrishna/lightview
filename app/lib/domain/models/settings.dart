@@ -51,7 +51,6 @@ class AppSettings {
     required this.originalCacheBytes,
     required this.groupByDate,
     required this.syncBackup,
-    this.backupEvery = BackupEvery.daily,
     this.timelineColumns,
     this.analysisWhileChargingOnly = true,
   });
@@ -78,12 +77,8 @@ class AppSettings {
 
   final BackupLevel syncBackup;
 
-  final BackupEvery backupEvery;
-
   final bool analysisWhileChargingOnly;
 }
-
-enum BackupEvery { daily, weekly }
 
 /// One setting changed: sent alone, so two quick changes never undo each other and the
 /// engine's own changes (a pause ending) are never written back stale.

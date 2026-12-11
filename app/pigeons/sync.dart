@@ -23,7 +23,7 @@ enum SyncProblemMessage {
   unknown,
 }
 
-enum SyncIntentKindMessage { turnOn, remove, changeKey, restore, deleteAll }
+enum SyncIntentKindMessage { turnOn, remove, changeKey, deleteAll }
 
 /// [failed] for good: never tried again, it stays until cancelled. [left]: what a deletion of
 /// Drive's data has left, as last counted.
@@ -136,26 +136,6 @@ class RemoveDeviceFailedMessage extends RemoveDeviceMessage {
   SyncProblemMessage problem;
 }
 
-enum CopyLevelMessage { data, details, complete }
-
-/// [at] in epoch ms.
-class SyncCopyMessage {
-  SyncCopyMessage({
-    required this.id,
-    required this.at,
-    required this.device,
-    required this.level,
-    required this.bytes,
-    required this.thisDevice,
-  });
-  String id;
-  int at;
-  String device;
-  CopyLevelMessage level;
-  int bytes;
-  bool thisDevice;
-}
-
 enum DriveDataMessage { exists, none, unknown }
 
 sealed class DeleteDriveDataMessage {}
@@ -176,13 +156,11 @@ class DriveSpaceMessage {
     required this.total,
     required this.choices,
     required this.previews,
-    required this.copies,
     this.free,
   });
   int total;
   int choices;
   int previews;
-  int copies;
   int? free;
 }
 
@@ -204,9 +182,6 @@ abstract class SyncApi {
   @async
   SyncStatusMessage syncNow(bool onMobileData);
 
-  @async
-  void backUpNow();
-
   /// Stops before the next file; what was brought in stays.
   @async
   void cancelSync();
@@ -219,14 +194,6 @@ abstract class SyncApi {
   /// is drawn right after the screen lock passed, so the app asks first.
   @async
   RemoveDeviceMessage removeDevice(String stream);
-
-  /// Newest first; none while sync is off here.
-  @async
-  List<SyncCopyMessage> copies();
-
-  /// Null once asked, else why not.
-  @async
-  SyncProblemMessage? restoreCopy(String id);
 
   /// Pending or failed; what it already did stays done.
   @async

@@ -35,7 +35,7 @@ data class DeviceEntry(
 
     /**
      * An entry naming no copy is not a rollback: a removed device (its copies deleted) writes its
-     * entry again so, and it names no older copy to restore from.
+     * entry again so, and names no older copy either.
      */
     fun wentBack(top: Top): Boolean =
         seq < top.seq || opsNext < top.opsNext || (copies.isNotEmpty() && newestCopy < top.newestCopy)
@@ -135,7 +135,7 @@ data class DeviceEntry(
                 opsNext = root.getLong("opsNext"),
                 copies =
                     copies.objects().mapNotNull { c ->
-                        // A level this app doesn't know is a copy it can't restore at its level; left out.
+                        // A copy at a level from a newer app is left out.
                         BackupLevel.parse(c.getString("level"))?.let { level ->
                             CopySummary(
                                 c.getLong("seq"),

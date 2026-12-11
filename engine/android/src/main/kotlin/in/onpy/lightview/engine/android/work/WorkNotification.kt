@@ -76,7 +76,7 @@ internal class WorkNotification(private val context: Context) {
                 "Checking the library's keys"
             }
 
-            StageId.Choices -> {
+            StageId.Choices, StageId.Copy -> {
                 "Syncing collections"
             }
 
@@ -106,10 +106,6 @@ internal class WorkNotification(private val context: Context) {
 
             StageId.Upload -> {
                 "Backing up details and previews"
-            }
-
-            StageId.Copy -> {
-                "Saving a restore point"
             }
 
             StageId.Analysis -> {

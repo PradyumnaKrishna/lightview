@@ -20,7 +20,6 @@ import `in`.onpy.lightview.engine.ml.PeopleMode
 import `in`.onpy.lightview.engine.pipeline.DataKind
 import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.settings.PreviewScope
-import `in`.onpy.lightview.engine.sync.BackupEvery
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -59,7 +58,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             updated.timelineColumns?.let { prefs[TIMELINE_COLUMNS] = it } ?: prefs.remove(TIMELINE_COLUMNS)
             prefs[IGNORED_HEALTH] = updated.ignoredHealth.map { it.name }.toSet()
             prefs[SYNC_BACKUP] = updated.syncBackup.wire
-            prefs[BACKUP_EVERY] = updated.backupEvery.name
             prefs[ANALYSIS_WHILE_CHARGING_ONLY] = updated.analysisWhileChargingOnly
             prefs[LICENCES_ACCEPTED] = updated.licencesAccepted
             prefs[PEOPLE_MODE] = updated.peopleMode.name
@@ -96,7 +94,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
                         CheckKind.entries.firstOrNull { it.name == name }
                     }.toSet(),
             syncBackup = prefs[SYNC_BACKUP]?.let(BackupLevel::parse) ?: defaults.syncBackup,
-            backupEvery = BackupEvery.entries.firstOrNull { it.name == prefs[BACKUP_EVERY] } ?: defaults.backupEvery,
             analysisWhileChargingOnly = prefs[ANALYSIS_WHILE_CHARGING_ONLY] ?: defaults.analysisWhileChargingOnly,
             licencesAccepted = prefs[LICENCES_ACCEPTED] ?: defaults.licencesAccepted,
             peopleMode = PeopleMode.entries.firstOrNull { it.name == prefs[PEOPLE_MODE] } ?: defaults.peopleMode,
@@ -116,7 +113,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val TIMELINE_COLUMNS = intPreferencesKey("timeline_columns")
         val IGNORED_HEALTH = stringSetPreferencesKey("ignored_health")
         val SYNC_BACKUP = stringPreferencesKey("sync_backup")
-        val BACKUP_EVERY = stringPreferencesKey("backup_every")
         val ANALYSIS_WHILE_CHARGING_ONLY = booleanPreferencesKey("analysis_while_charging_only")
 
         val LICENCES_ACCEPTED = stringSetPreferencesKey("licences_accepted")

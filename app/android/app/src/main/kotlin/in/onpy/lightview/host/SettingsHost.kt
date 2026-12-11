@@ -7,8 +7,6 @@ import `in`.onpy.lightview.engine.pipeline.DataKind
 import `in`.onpy.lightview.engine.pipeline.NowAction
 import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.settings.PreviewScope
-import `in`.onpy.lightview.engine.sync.BackupEvery
-import `in`.onpy.lightview.host.settings.BackupEveryMessage
 import `in`.onpy.lightview.host.settings.DailyLimitMessage
 import `in`.onpy.lightview.host.settings.DataKindMessage
 import `in`.onpy.lightview.host.settings.NowActionMessage
@@ -166,11 +164,6 @@ internal fun EngineSettings.toMessage() =
                 BackupLevel.Data -> SyncBackupMessage.DATA
                 BackupLevel.Details -> SyncBackupMessage.DETAILS
                 BackupLevel.Complete -> SyncBackupMessage.COMPLETE
-            },
-        backupEvery =
-            when (backupEvery) {
-                BackupEvery.Daily -> BackupEveryMessage.DAILY
-                BackupEvery.Weekly -> BackupEveryMessage.WEEKLY
             },
     )
 

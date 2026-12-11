@@ -153,7 +153,7 @@ class LibrarySync(
         known.stop = null
         turningOn.cancel()
         turnOnWait.value = null
-        requests.update { it.copy(choicesAt = null, backupNow = false, restoreCopies = emptySet()) }
+        requests.update { it.copy(choicesAt = null) }
         intents.clear()
         state.update {
             SyncStatus(
@@ -246,7 +246,7 @@ class LibrarySync(
                 }
             }
 
-            override suspend fun later() = intents.nextTry(KEY_INTENTS)
+            override suspend fun later() = intents.nextTry()
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
                 running.withLock {
@@ -340,9 +340,8 @@ class LibrarySync(
         intents.states().map { if (it.kind == IntentKind.DeleteAll) it.copy(left = deleteLeft) else it }
 
     fun cancelIntent(id: Long): Boolean {
-        val kind = intents.states().firstOrNull { it.id == id }?.kind ?: return false
         if (!intents.cancel(id)) return false
-        ask(if (kind in COPY_INTENTS) StageId.Choices else StageId.Keys)
+        ask(StageId.Keys)
         return true
     }
 
@@ -444,9 +443,6 @@ class LibrarySync(
     /** A run ending first comes back then. */
     private fun choicesLater(): Instant? = requests.get().choicesAt?.takeIf { it.isAfter(clock.instant()) }
 
-    /** Not while writes are stopped, as no copy opens. */
-    private fun copyIntentsDue(): Boolean = !stopped() && intents.copyIntents().isNotEmpty()
-
     /**
      * Meeting a change to the keys, it publishes nothing and asks for the Keys stage, which asks
      * for it again once it has taken the change.
@@ -455,11 +451,9 @@ class LibrarySync(
         object : Pipeline.Stage {
             override val id = StageId.Choices
 
-            override suspend fun pending() =
-                Pipeline.Pending(null).takeIf { joining() != null && (choicesDue() || copyIntentsDue()) }
+            override suspend fun pending() = Pipeline.Pending(null).takeIf { joining() != null && choicesDue() }
 
-            override suspend fun later() =
-                joining()?.let { listOfNotNull(intents.nextTry(COPY_INTENTS), choicesLater()).minOrNull() }
+            override suspend fun later() = joining()?.let { choicesLater() }
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
                 running.withLock {
@@ -488,9 +482,6 @@ class LibrarySync(
                                         ?: it.rolledBack?.let(SyncProblem::Rollback)
                                         ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
                                         ?: problemOf(it.otherKey, it.damaged)
-                                }.also {
-                                    // Not while writes are stopped: no copy of the library is restored.
-                                    if (report?.stopped == false && !stopped()) copyIntents(joining)
                                 }
                         } catch (e: SourceException) {
                             SyncProblem.Unreachable(e.error)
@@ -574,16 +565,15 @@ class LibrarySync(
                 if (known.stream().isEmpty() || stopped()) return null
                 val joining = joining() ?: return null
                 val contents = contentSync(joining)
-                val wanted = contents.wanted(previewsSince(), restoring(), kinds)
+                val wanted = contents.wanted(previewsSince(), kinds)
                 return wanted.size.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
             }
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
                 copies(keepGoing) { library, contents, keepCopying ->
                     // Counted by what is wanted: a preview merged into kept content restores no content.
-                    val wanted = contents.wanted(previewsSince(), restoring()).size
-                    contents.fetch(previewsSince(), restoring(), kinds, keepCopying).also {
-                        restoreFetched(contents)
+                    val wanted = contents.wanted(previewsSince()).size
+                    contents.fetch(previewsSince(), kinds = kinds, keepGoing = keepCopying).also {
                         fetchEnded(library, contents, fetched = wanted > 0)
                     }
                 }
@@ -592,64 +582,13 @@ class LibrarySync(
     private fun fetchEnded(library: String, contents: ContentSync, fetched: Boolean) {
         val restored =
             known.fetchedContents(library, fetched) {
-                walkedInFull() && contents.wanted(previewsSince(), restoring()).isEmpty()
+                walkedInFull() && contents.wanted(previewsSince()).isEmpty()
             }
         if (restored) notices.reached(Milestone.ContentsRestored)
     }
 
     private fun reached(library: String, milestone: Milestone): Boolean =
         known.reached(library, milestone).also { if (it) notices.reached(milestone) }
-
-    private fun restoreFetched(contents: ContentSync) {
-        val asked = requests.get().restoreCopies
-        if (asked.isEmpty()) return
-        val wanted = contents.wanted(previewsSince(), restoring()).mapTo(mutableSetOf()) { it.id }
-        val done = asked.filterTo(mutableSetOf()) { copy -> known.copyItems(copy).orEmpty().none { it in wanted } }
-        if (done.isNotEmpty()) requests.update { it.copy(restoreCopies = it.restoreCopies - done) }
-    }
-
-    private fun restoring(): Set<String> =
-        requests
-            .get()
-            .restoreCopies
-            .flatMapTo(mutableSetOf()) { known.copyItems(it).orEmpty() }
-
-    /** The newest change per item wins, so nothing made since is undone. */
-    fun restoreCopy(id: String): CopyAction {
-        joining() ?: return CopyAction.NotJoined
-        Logical.parse(id)?.takeIf { it.kind == FileKind.Copy } ?: return CopyAction.NoSuchCopy
-        intents.restore(id)
-        askChoices(Duration.ZERO)
-        return CopyAction.Done
-    }
-
-    private fun copyIntents(membership: Membership) {
-        for (intent in intents.copyIntents()) {
-            val logical = Logical.parse(intent.copy)
-            if (logical == null) {
-                intents.failed(intent.id, SyncProblem.Damaged(1))
-                continue
-            }
-            val copy =
-                try {
-                    copySync(membership).read(logical)
-                } catch (e: SourceException) {
-                    intents.failed(intent.id, SyncProblem.Unreachable(e.error))
-                    continue
-                }
-            if (copy == null) {
-                intents.failed(intent.id, SyncProblem.Damaged(1))
-                continue
-            }
-            known.sawCopy(logical.name, copy.items)
-            user.mergeLog(copy.choices, synced = true)
-            requests.update { it.copy(restoreCopies = it.restoreCopies + intent.copy) }
-            restoreFetched(contentSync(membership))
-            ask(StageId.FetchDetails)
-            ask(StageId.FetchPreviews)
-            intents.satisfied(intent.id)
-        }
-    }
 
     fun covered(): Set<String> {
         if (known.stream().isEmpty()) return emptySet()
@@ -733,22 +672,20 @@ class LibrarySync(
             override suspend fun pending(): Pipeline.Pending? {
                 if (known.stream().isEmpty() || stopped()) return null
                 val joining = joining() ?: return null
-                val due = copySync(joining).due(settings().backupEvery, requests.get().backupNow)
+                val due = copySync(joining).due()
                 return Pipeline.Pending(null).takeIf { due || known.journaled().isNotEmpty() }
             }
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
                 running.withLock {
                     val joining = joining() ?: return@withLock Pipeline.Slice.Done
-                    val asked = requests.get().backupNow
                     val problem =
                         try {
                             val copies = copySync(joining)
                             copies.finishDeletes()
-                            if (!copies.due(settings().backupEvery, asked)) return@withLock Pipeline.Slice.Done
+                            if (!copies.due()) return@withLock Pipeline.Slice.Done
                             when (copies.commit(settings().syncBackup)) {
                                 is CopySync.Outcome.Committed -> {
-                                    requests.update { it.copy(backupNow = false) }
                                     null
                                 }
 
@@ -774,33 +711,6 @@ class LibrarySync(
                     sliceOf(problem)
                 }
         }
-
-    fun backUpNow() {
-        if (joining() == null) return
-        requests.update { it.copy(backupNow = true) }
-        ask(StageId.Copy)
-    }
-
-    fun copies(): List<SyncCopy> {
-        val own = known.stream()
-        return known
-            .peers()
-            .flatMap { peer ->
-                peer.entry
-                    ?.copies
-                    .orEmpty()
-                    .map {
-                        SyncCopy(
-                            Logical.copy(peer.stream, it.seq).name,
-                            it.at,
-                            peer.name,
-                            it.level,
-                            it.bytes,
-                            peer.stream == own,
-                        )
-                    }
-            }.sortedByDescending { it.at }
-    }
 
     private suspend fun copies(
         keepGoing: () -> Boolean,
@@ -910,9 +820,6 @@ class LibrarySync(
         val OUTCOME_WAIT: Duration = Duration.ofMinutes(1)
 
         val STALE: Duration = Duration.ofDays(90)
-
-        val KEY_INTENTS = setOf(IntentKind.TurnOn, IntentKind.Remove, IntentKind.ChangeKey, IntentKind.DeleteAll)
-        val COPY_INTENTS = setOf(IntentKind.Restore)
     }
 }
 
@@ -928,25 +835,6 @@ sealed interface Devices {
     data class Listed(val devices: List<SyncDevice>) : Devices
 
     data object NeedsKey : Devices
-}
-
-data class SyncCopy(
-    val id: String,
-    val at: Instant,
-    val device: String,
-    val level: BackupLevel,
-    val bytes: Long,
-    val thisDevice: Boolean,
-)
-
-sealed interface CopyAction {
-    data object Done : CopyAction
-
-    data object NotJoined : CopyAction
-
-    data object NoSuchCopy : CopyAction
-
-    data class Failed(val problem: SyncProblem) : CopyAction
 }
 
 sealed interface RemoveDevice {

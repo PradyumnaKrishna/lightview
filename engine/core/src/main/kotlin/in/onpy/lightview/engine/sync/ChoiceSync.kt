@@ -13,7 +13,7 @@ import org.json.JSONObject
 import java.time.Clock
 
 /**
- * Each device writes only its own batches, deleted once one of its dated copies covers them; others
+ * Each device writes only its own batches, deleted once its copy covers them; others
  * merge them, and a device's newest copy when batches it covers were missed. Merging is idempotent
  * and the newest operation per key wins, so files read twice or out of order change nothing;
  * nothing is inferred from a missing file. A change to the keys the Keys stage hasn't read ends the

@@ -24,7 +24,7 @@ enum SyncProblem {
   bool get needsOwner => this != offline && this != unknown;
 }
 
-enum SyncIntentKind { turnOn, remove, changeKey, restore, deleteAll }
+enum SyncIntentKind { turnOn, remove, changeKey, deleteAll }
 
 /// A [failed] intent is never tried again and stays until cancelled; others retry on their own.
 /// [left] is null for other kinds and before the first count.
@@ -153,4 +153,4 @@ final class DeleteDriveDataFailed extends DeleteDriveData {
 
 /// In bytes; all but [total] are 0 before this device has joined. [free] is null when Drive
 /// gives no limit or won't say.
-typedef DriveSpace = ({int total, int choices, int previews, int copies, int? free});
+typedef DriveSpace = ({int total, int choices, int previews, int? free});

@@ -37,23 +37,23 @@ class IntentsTest {
 
     @Test
     fun `an intent that failed for a reason that passes is tried again after a backoff`() {
-        val id = intents.restore("copy-1")
+        val id = intents.changeKey(newKey(), ClockTime(1, 0))
 
         intents.failed(id, SyncProblem.Unreachable(SourceError.Offline))
 
-        assertTrue(intents.copyIntents().isEmpty())
-        clock.now = intents.nextTry(setOf(IntentKind.Restore))!!
-        assertEquals(listOf(id), intents.copyIntents().map { it.id })
+        assertTrue(intents.pending().isEmpty())
+        clock.now = intents.nextTry()!!
+        assertEquals(listOf(id), intents.pending().map { it.id })
     }
 
     @Test
     fun `an intent that failed for good is not tried again and stays until cancelled`() {
-        val id = intents.restore("copy-1")
+        val id = intents.changeKey(newKey(), ClockTime(1, 0))
 
         intents.failed(id, SyncProblem.Damaged(1))
         clock.advance(Duration.ofDays(1))
 
-        assertTrue(intents.copyIntents().isEmpty())
+        assertTrue(intents.pending().isEmpty())
         assertTrue(intents.states().single().failed)
         intents.cancel(id)
         assertTrue(intents.states().isEmpty())

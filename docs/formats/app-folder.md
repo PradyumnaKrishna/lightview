@@ -87,7 +87,7 @@ bytes, same name). Epochs superseded or off the chain for 30 days are deleted wi
 
 `ops/<stream>/<seq>`, from 0: `{"format": "lightview-choice-batch", "version": 5, "readVersion": 5, "stream", "ops"}`,
 with operations as in [choices.json](backup-file.md#choicesjson). A device merges every other device's batches. A
-device's batches are deleted once one of its copies covers them.
+device's batches are deleted once its copy covers them.
 
 ## Device entries
 
@@ -127,10 +127,9 @@ At sync level `details` or `complete` (`EngineSettings.syncBackup`, default `dat
 - `choices`: every key's winning operation, removals included. They cover the device's batches before `opsNext`.
 - `items`: the sorted IDs of every present item holding what the device keeps at `level`, outside condemned packs.
 - **Commit order**: packs and indexes uploaded and checked; the copy written, read back and compared; the entry
-  rewritten to list it; then expired copies, covered batches and the device's orphans (unlisted copies up to its `seq`,
+  rewritten to list it; then its older copies, covered batches and the device's orphans (unlisted copies up to its `seq`,
   packs without an index) deleted through a journal on the phone.
-- **Retention** (`Retention`): of a device's own copies, the newest; the newest of each of the last 7 days that have
-  one; the newest of each of the 4 ISO weeks before those. Copies rank by `seq`; a future date counts as today.
+- **Retention**: a device keeps only its newest copy; its entry lists that one alone.
 
 ## Pack expiry
 
@@ -156,7 +155,7 @@ is then deleted, 8 at a time, epochs and cards last.
 | Keys | epochs, cards, deletion marks | epochs, its card, marks; removed devices' entries and copies; old epochs |
 | Choices | listing and change feed; others' batches, entries, indexes; a peer's newest copy when batches were missed | its batches and entry |
 | Upload | indexes it knows | its packs and indexes |
-| Copy | entries, and the copies they name | its copy and entry; its expired copies, covered batches, dead packs |
+| Copy | entries, and the copies they name | its copy and entry; its older copies, covered batches, dead packs |
 | Fetch | ranges of others' packs | nothing |
 
 Every transfer counts towards the day's data use. Packs, copies written and copies read for the live set wait for room
