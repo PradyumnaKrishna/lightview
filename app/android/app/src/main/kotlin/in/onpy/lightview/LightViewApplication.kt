@@ -8,6 +8,7 @@ import androidx.work.ExperimentalConfigurationApi
 import `in`.onpy.lightview.engine.android.EngineHost
 import `in`.onpy.lightview.engine.android.EngineWorkerFactory
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.diagnostics.LogFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,7 +30,7 @@ class LightViewApplication :
             try {
                 engine.start()
             } catch (e: Exception) {
-                Log.w("LightView", "engine start failed; retried on next use", e)
+                Log.w("LightView", "engine start failed; retried on next use\n" + LogFile.failure(e))
             }
         }
     }

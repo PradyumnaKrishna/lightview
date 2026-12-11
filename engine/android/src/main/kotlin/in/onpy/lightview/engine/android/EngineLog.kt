@@ -27,18 +27,23 @@ internal object EngineLog : Logger {
     }
 
     override fun info(message: String) {
-        Log.i(TAG, message)
-        file?.write('I', message)
+        val line = LogFile.withoutPaths(message)
+        Log.i(TAG, line)
+        file?.write('I', line)
     }
 
     override fun warn(message: String) {
-        Log.w(TAG, message)
-        file?.write('W', message)
+        val line = LogFile.withoutPaths(message)
+        Log.w(TAG, line)
+        file?.write('W', line)
     }
 
-    // Logcat gets the whole stack; the file only classes and frames, as messages may quote names.
+    // Logcat, like the file, gets only classes and frames, as messages may quote names; the whole
+    // stack goes to the debug lines.
     override fun error(message: String, error: Throwable) {
-        Log.e(TAG, message, error)
-        file?.write('E', message, error)
+        val line = LogFile.withoutPaths(message)
+        Log.e(TAG, line + "\n" + LogFile.failure(error))
+        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, line, error)
+        file?.write('E', line, error)
     }
 }

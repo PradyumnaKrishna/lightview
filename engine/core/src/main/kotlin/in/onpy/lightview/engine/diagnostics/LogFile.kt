@@ -10,7 +10,8 @@ import java.time.Instant
 /**
  * Android's own log rolls over within minutes, so what went wrong before would be lost.
  * Like the [DiagnosticsReport], it names no file, folder or device: a failure is written by
- * its classes and frames only, never its message, which may quote a name.
+ * its classes and frames only, never its message, which may quote a name, and a line loses
+ * any absolute path, which the model runtimes' own messages carry.
  */
 class LogFile(private val dir: File, private val most: Long = 1L shl 20, private val clock: Clock = Clock.systemUTC()) {
     private val current = File(dir, "engine.log")
@@ -24,7 +25,7 @@ class LogFile(private val dir: File, private val most: Long = 1L shl 20, private
                     .append(' ')
                     .append(level)
                     .append(' ')
-                    .append(message)
+                    .append(withoutPaths(message))
                     .append('\n')
                 error?.let { append(failure(it)) }
             }
@@ -52,6 +53,9 @@ class LogFile(private val dir: File, private val most: Long = 1L shl 20, private
 
     companion object {
         private const val FRAMES = 12
+        private val PATH = Regex("""(?<![\w.])/[^\s/]+/\S*""")
+
+        fun withoutPaths(message: String): String = PATH.replace(message, "<path>")
 
         fun failure(error: Throwable): String =
             buildString {

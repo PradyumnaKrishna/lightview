@@ -78,4 +78,14 @@ class DiagnosticsReportTest {
         assertTrue("IllegalStateException" in text && "SourceException (Offline)" in text, text)
         assertTrue("Ana" !in text, text)
     }
+
+    @Test
+    fun `a line keeps no path`() {
+        val log = LogFile(createTempDirectory().toFile())
+
+        log.write('W', "search: text won't run: Load model from /data/user/0/app/models/text.onnx failed")
+
+        val text = log.text()
+        assertTrue("text won't run" in text && "/data" !in text, text)
+    }
 }

@@ -22,6 +22,7 @@ These pages describe how Light View is built and how to work on it. Where a page
 - [Change a database schema](developer/database-migrations.md)
 - [Re-derive after changing output](developer/re-derivation.md)
 - [Add or change user-visible text](developer/strings.md)
+- [Build a release](developer/release.md)
 
 **Formats** are the reference for what Light View writes outside the phone.
 

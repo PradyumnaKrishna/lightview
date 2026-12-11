@@ -18,6 +18,14 @@ import 'ui/theme.dart';
 
 void main() {
   ImageBinding();
+  if (kReleaseMode) {
+    // Release logs name no file or person, and an uncaught error's message may quote one.
+    FlutterError.onError = (details) => debugPrint('${details.exception.runtimeType}\n${details.stack}');
+    PlatformDispatcher.instance.onError = (error, stack) {
+      debugPrint('${error.runtimeType}\n$stack');
+      return true;
+    };
+  }
   holdFirstFrame();
   // Credited in Settings › About › Licence (the licences page): GeoNames requires attribution;
   // the engine's native parts aren't Dart packages, so Flutter doesn't list them by itself.

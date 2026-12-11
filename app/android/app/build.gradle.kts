@@ -7,15 +7,14 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Release signing comes from an untracked key.properties (Flutter's documented
-// setup); without it, release builds fall back to debug signing for local testing.
+// Release signing comes from an untracked key.properties (Flutter's documented setup), or the file
+// LIGHTVIEW_KEY_PROPERTIES names; see docs/developer/release.md. Without one a release build fails:
+// an APK signed with another key could not update an installed one.
+val keyProperties =
+    System.getenv("LIGHTVIEW_KEY_PROPERTIES")?.let(::File) ?: rootProject.file("key.properties")
 val keystoreProperties =
     Properties().apply {
-        rootProject
-            .file("key.properties")
-            .takeIf { it.exists() }
-            ?.inputStream()
-            ?.use(::load)
+        keyProperties.takeIf { it.exists() }?.inputStream()?.use(::load)
     }
 
 android {
@@ -50,8 +49,16 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    val missing = keystoreProperties.isEmpty
+    val path = keyProperties.path
+    doFirst {
+        if (missing) throw GradleException("No release signing key: $path is missing. See docs/developer/release.md.")
     }
 }
 

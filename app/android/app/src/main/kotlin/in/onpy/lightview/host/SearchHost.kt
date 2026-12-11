@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.host
 
 import android.util.Log
+import `in`.onpy.lightview.engine.diagnostics.LogFile
 import `in`.onpy.lightview.engine.library.ItemQuery
 import `in`.onpy.lightview.engine.search.Chip
 import `in`.onpy.lightview.engine.search.Clause
@@ -64,7 +65,7 @@ internal class SearchHost(private val scope: CoroutineScope, private val engine:
                 // Superseded: the app has dropped it already.
                 throw e
             } catch (e: Exception) {
-                Log.w("LightView", "search failed", e)
+                Log.w("LightView", "search failed\n" + LogFile.failure(e))
                 return SearchAnswerMessage(
                     chips = emptyList(),
                     items = emptyList(),
