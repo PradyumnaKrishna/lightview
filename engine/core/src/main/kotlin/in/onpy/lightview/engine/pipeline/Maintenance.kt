@@ -164,7 +164,7 @@ class Maintenance(
         // The catalog first: a crash after it leaves kept data a later offer finds again,
         // never a catalog naming kept data that is gone.
         db.transaction { extra.chunked(IN_CHUNK).forEach { db.previewQueries.forgetKeptMastersOf(it) } }
-        kept.forgetMasters(extra, files::master)
+        kept.forgetMadeMasters(extra, files::master)
         return extra.size
     }
 

@@ -22,6 +22,7 @@ import `in`.onpy.lightview.engine.search.SearchIndex
 import `in`.onpy.lightview.engine.search.shortNames
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.user.FaceBox
+import `in`.onpy.lightview.engine.user.Mark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -47,11 +48,14 @@ class Library(
     private val moves: PersonMoves = PersonMoves(),
     private val searchIndex: SearchIndex = SearchIndex(db, moves),
 ) {
-    private companion object {
-        const val PAGE = 256L
+    companion object {
+        /** Browse.sq's `:mark` for every photo neither hidden nor archived. */
+        const val SHOWN = ""
+
+        private const val PAGE = 256L
 
         /** Matches the face model's size bar: smaller faces never build a group People shows. */
-        const val SMALL_FACE = 40
+        private const val SMALL_FACE = 40
     }
 
     suspend fun days(query: ItemQuery = ItemQuery.Timeline): List<DayBucket> =
@@ -69,9 +73,9 @@ class Library(
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (shelf, folder, person) ->
+                    scoped(query) { (mark, sourceId, path, person) ->
                         db.browseQueries
-                            .days(shelf.stored, folder?.first, folder?.second, person, null)
+                            .days(mark, sourceId, path, person, null)
                             .executeAsList()
                             .map(Days::toBucket)
                     }
@@ -90,7 +94,7 @@ class Library(
                     .executeAsOneOrNull()
                     ?.let { Math.floorDiv(it, DAY_MILLIS) * DAY_MILLIS }
             db.browseQueries
-                .days(Shelf.Shown.stored, null, null, null, since)
+                .days(SHOWN, null, null, null, since)
                 .executeAsList()
                 .map(Days::toBucket)
         }
@@ -100,7 +104,7 @@ class Library(
         flow {
             // Each query's first emission is the current state, not a change, so a page loads once.
             combine(
-                db.browseQueries.days(Shelf.Shown.stored, null, null, null, null).asFlow(),
+                db.browseQueries.days(SHOWN, null, null, null, null).asFlow(),
                 db.peopleQueries.persons().asFlow(),
             ) { _, _ -> }
                 .conflate()
@@ -144,12 +148,12 @@ class Library(
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (shelf, folder, person) ->
+                    scoped(query) { (mark, sourceId, path, person) ->
                         db.browseQueries
                             .inRange(
-                                shelf.stored,
-                                folder?.first,
-                                folder?.second,
+                                mark,
+                                sourceId,
+                                path,
                                 person,
                                 from.startMillis(),
                                 until.startMillis(),
@@ -190,9 +194,9 @@ class Library(
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (shelf, folder, person) ->
+                    scoped(query) { (mark, sourceId, path, person) ->
                         db.browseQueries
-                            .scoped(shelf.stored, folder?.first, folder?.second, person, limit, offset)
+                            .scoped(mark, sourceId, path, person, limit, offset)
                             .executeAsList()
                             .map { it.toItem() }
                     }
@@ -208,62 +212,28 @@ class Library(
                 }
 
                 is ItemQuery.Scope -> {
-                    scoped(query) { (shelf, folder, person) ->
-                        db.browseQueries
-                            .scopedCount(
-                                shelf.stored,
-                                folder?.first,
-                                folder?.second,
-                                person,
-                            ).executeAsOne()
+                    scoped(query) { (mark, sourceId, path, person) ->
+                        db.browseQueries.scopedCount(mark, sourceId, path, person).executeAsOne()
                     }
                 }
             }
         }
 
-    /** Which of a scope's photos Browse.sq's `:mark` keeps: [Shown], every one neither hidden nor archived. */
-    private enum class Shelf(val stored: String) {
-        Shown(""),
-        Favorites("favorite"),
-        Archived("archived"),
-        Hidden("hidden"),
-    }
-
-    private data class ScopeArgs(val shelf: Shelf, val folder: Pair<Long, String>? = null, val person: String? = null)
+    private data class ScopeArgs(
+        val mark: String = SHOWN,
+        val sourceId: Long? = null,
+        val path: String? = null,
+        val person: String? = null,
+    )
 
     private fun <T> scoped(query: ItemQuery.Scope, read: (ScopeArgs) -> T): T =
         when (query) {
-            ItemQuery.Timeline -> {
-                read(ScopeArgs(Shelf.Shown))
-            }
-
-            is ItemQuery.Folder -> {
-                read(ScopeArgs(Shelf.Shown, folder = query.sourceId to query.path))
-            }
-
-            ItemQuery.Favorites -> {
-                read(ScopeArgs(Shelf.Favorites))
-            }
-
-            ItemQuery.Archived -> {
-                read(ScopeArgs(Shelf.Archived))
-            }
-
-            ItemQuery.Hidden -> {
-                read(ScopeArgs(Shelf.Hidden))
-            }
-
-            is ItemQuery.Person -> {
-                moves.read { moved, _ ->
-                    read(
-                        ScopeArgs(
-                            Shelf.Shown,
-                            person =
-                                moved[query.id] ?: query.id,
-                        ),
-                    )
-                }
-            }
+            ItemQuery.Timeline -> read(ScopeArgs())
+            is ItemQuery.Folder -> read(ScopeArgs(sourceId = query.sourceId, path = query.path))
+            ItemQuery.Favorites -> read(ScopeArgs(Mark.Favorite.dbValue))
+            ItemQuery.Archived -> read(ScopeArgs(Mark.Archived.dbValue))
+            ItemQuery.Hidden -> read(ScopeArgs(Mark.Hidden.dbValue))
+            is ItemQuery.Person -> moves.read { moved, _ -> read(ScopeArgs(person = moved[query.id] ?: query.id)) }
         }
 
     suspend fun people(): List<PersonSummary> = withContext(Dispatchers.IO) { peopleNow() }

@@ -32,50 +32,34 @@ class Issues(
             }
         }
 
-    suspend fun list(): List<Issue> =
+    suspend fun list(group: ProblemGroup): List<Issue> =
         withContext(Dispatchers.IO) {
-            db.workQueries
-                .problems()
-                .executeAsList()
-                .map { row ->
-                    val kind = IssueKind.fromDb(row.problem)
-                    val preview = db.previewQueries.stateOf(row.content_key).executeAsOneOrNull()
-                    Issue(
-                        assetId = row.asset_id,
-                        kind = kind,
-                        stage = row.stage,
-                        name = row.name,
-                        folder = row.parent_path,
-                        size = row.size,
-                        isVideo = row.kind == MediaKind.Video,
-                        thumbnailPath =
-                            preview?.thumb_tier?.let {
-                                files
-                                    .thumbnail(
-                                        row.content_key,
-                                        it,
-                                        preview.thumb_version!!,
-                                    ).path
-                            },
-                        attempts = row.attempts,
-                        maxAttempts = maxAttempts,
-                        cause = row.error?.let(IssueCause::fromDb),
-                        detail =
-                            when (kind) {
-                                IssueKind.Undecodable -> {
-                                    kept.master(row.content_key)?.failure
-                                }
-
-                                else -> {
-                                    row.detail
-                                }
-                            },
-                        lastAttemptAt = row.last_attempt_at?.let(Instant::ofEpochMilli),
-                        nextAttemptAt = row.next_attempt_at?.let(Instant::ofEpochMilli),
-                        ignored = row.ignored,
-                        hidden = row.hidden,
-                    )
-                }.sortedByDescending { it.lastAttemptAt }
+            val rows = db.workQueries.problemsIn(group.dbValue).executeAsList()
+            val failures =
+                kept.masters(rows.filter { it.problem == IssueKind.Undecodable.dbValue }.map { it.content_key })
+            rows.map { row ->
+                val kind = IssueKind.fromDb(row.problem)
+                Issue(
+                    assetId = row.asset_id,
+                    kind = kind,
+                    stage = row.stage,
+                    name = row.name,
+                    folder = row.parent_path,
+                    size = row.size,
+                    isVideo = row.kind == MediaKind.Video,
+                    thumbnailPath =
+                        row.thumb_tier?.let {
+                            files.thumbnail(row.content_key, it, row.thumb_version!!).path
+                        },
+                    attempts = row.attempts,
+                    maxAttempts = maxAttempts,
+                    cause = row.error?.let(IssueCause::fromDb),
+                    detail = if (kind == IssueKind.Undecodable) failures[row.content_key]?.failure else row.detail,
+                    lastAttemptAt = row.last_attempt_at?.let(Instant::ofEpochMilli),
+                    nextAttemptAt = row.next_attempt_at?.let(Instant::ofEpochMilli),
+                    ignored = row.ignored,
+                )
+            }
         }
 
     suspend fun folders(): List<UnlistedFolder> =
@@ -106,6 +90,14 @@ class Issues(
             )
         }
 
+    suspend fun goneCounts(): GroupCount =
+        withContext(Dispatchers.IO) {
+            db.sourceObjectQueries
+                .goneCounts()
+                .executeAsOne()
+                .let { GroupCount(it.shown.toInt(), it.hidden.toInt()) }
+        }
+
     /** Nothing kept for the files is dropped, so a retry costs only what is still missing. */
     suspend fun retry(assetIds: List<String>): Int {
         var retried = 0
@@ -127,9 +119,7 @@ class Issues(
         return retried
     }
 
-    suspend fun list(group: ProblemGroup): List<Issue> = list().filter { it.group == group && !it.hidden }
-
-    suspend fun retry(group: ProblemGroup): Int = retry(list().filter { it.group == group }.map { it.assetId })
+    suspend fun retry(group: ProblemGroup): Int = retry(assetsIn(group))
 
     suspend fun retryAll() {
         retry(withContext(Dispatchers.IO) { db.workQueries.problemAssets().executeAsList() })
@@ -148,7 +138,7 @@ class Issues(
     }
 
     suspend fun ignore(group: ProblemGroup, ignored: Boolean) {
-        val chosen = list().filter { it.group == group }.map { it.assetId }
+        val chosen = assetsIn(group)
         if (ignored) ignore(chosen) else unignore(chosen)
     }
 
@@ -156,6 +146,9 @@ class Issues(
         if (assetIds.isEmpty()) return
         withContext(Dispatchers.IO) { db.workQueries.unignore(assetIds) }
     }
+
+    private suspend fun assetsIn(group: ProblemGroup): List<String> =
+        withContext(Dispatchers.IO) { db.workQueries.problemAssetsIn(group.dbValue).executeAsList() }
 }
 
 data class Issue(
@@ -175,27 +168,12 @@ data class Issue(
     val lastAttemptAt: Instant?,
     val nextAttemptAt: Instant?,
     val ignored: Boolean,
-    /** The app shows hidden files only behind the device credential. */
-    val hidden: Boolean,
 ) {
     val ownerCause: Cause
         get() =
             when (cause) {
                 IssueCause.NotFound, IssueCause.Changed, IssueCause.ReadFailed, null -> Cause.Unreadable
                 IssueCause.Interrupted, IssueCause.Other -> Cause.Unknown
-            }
-
-    val group: ProblemGroup
-        get() =
-            if (ignored) {
-                ProblemGroup.Ignored
-            } else {
-                when (kind) {
-                    IssueKind.Waiting -> ProblemGroup.Waiting
-                    IssueKind.SetAside -> ProblemGroup.SetAside
-                    IssueKind.Unreadable -> ProblemGroup.Unreadable
-                    IssueKind.Undecodable -> ProblemGroup.NoPreview
-                }
             }
 }
 

@@ -241,4 +241,19 @@ class PlacesTest {
 
         assertFailsWith<IllegalStateException> { Places.load(bytes.toByteArray().inputStream()) }
     }
+
+    @Test
+    fun `readers sharing the table load it once`() {
+        var loads = 0
+        val table =
+            PlaceTable {
+                loads++
+                places
+            }
+
+        table()
+        table()
+
+        assertEquals(1, loads)
+    }
 }

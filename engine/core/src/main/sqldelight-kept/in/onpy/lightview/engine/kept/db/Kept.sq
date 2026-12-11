@@ -80,6 +80,9 @@ SELECT avg(bytes) FROM master WHERE failure IS NULL;
 contentFor:
 SELECT content_id FROM content WHERE fingerprint = ?;
 
+contentsFor:
+SELECT content_id, fingerprint FROM content WHERE fingerprint IN ?;
+
 fingerprintOf:
 SELECT fingerprint FROM content WHERE content_id = ?;
 
@@ -93,9 +96,6 @@ backupBytes:
 SELECT
     CAST((SELECT coalesce(sum(length(tags)), 0) FROM tag_dump WHERE content_key IN (SELECT content_id FROM content)) AS INTEGER) AS details,
     CAST((SELECT coalesce(sum(bytes), 0) FROM master WHERE failure IS NULL AND content_key IN (SELECT content_id FROM content)) AS INTEGER) AS previews;
-
-madeMastersAmong:
-SELECT count(*) FROM master WHERE failure IS NULL AND content_key IN ?;
 
 madeMasterIds:
 SELECT content_key FROM master WHERE failure IS NULL AND content_key IN (SELECT content_id FROM content);
@@ -126,11 +126,9 @@ SELECT CAST(coalesce(sum(bytes), 0) AS INTEGER) FROM master;
 outdatedFailures:
 SELECT content_key FROM master WHERE failure IS NOT NULL AND decoder_version < :decoderVersion;
 
--- A kept master is never dropped here: it cost a download and nothing replaces it.
-forgetMasters:
+forgetFailures:
 DELETE FROM master WHERE content_key IN ? AND failure IS NOT NULL;
 
--- Only ever on the user's confirmation; never automatic.
 keptBytes:
 SELECT
     CAST((SELECT coalesce(sum(length(tags)), 0) FROM tag_dump WHERE content_key IN :keys) +
@@ -162,7 +160,7 @@ forgetArchived {
     DELETE FROM master WHERE content_key IN :keys AND failure IS NULL;
 }
 
-forgetMastersOf:
+forgetMadeMasters:
 DELETE FROM master WHERE content_key IN ? AND failure IS NULL;
 
 anyBlocks:

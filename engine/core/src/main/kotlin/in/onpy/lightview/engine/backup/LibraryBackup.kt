@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.io.readBytesUpTo
 import `in`.onpy.lightview.engine.kept.db.Master
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
+import `in`.onpy.lightview.engine.store.BackupBytes
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.store.TableChanges
 import `in`.onpy.lightview.engine.user.ChoiceLogFile
@@ -40,15 +41,16 @@ class LibraryBackup(
     private val forgetAnalysis: (contentKeys: List<String>) -> Unit,
 ) {
     fun sizes(): Map<BackupLevel, Long> {
-        val choices = user.log().size.toLong() * OP_BYTES
+        val ops = user.log().size
         val totals = kept.backupBytes()
+        return BackupLevel.entries.associateWith { bytes(it, ops, totals, tiles(it, made(it))) }
+    }
 
-        fun bytes(tiles: Map<String, Tile>) = tiles.entries.sumOf { (key, tile) -> tile.file(key).length() }
-        return mapOf(
-            BackupLevel.Data to choices,
-            BackupLevel.Details to choices + totals.details + bytes(tiles(BackupLevel.Details)),
-            BackupLevel.Complete to choices + totals.details + totals.previews + bytes(tiles(BackupLevel.Complete)),
-        )
+    private fun bytes(level: BackupLevel, ops: Int, totals: BackupBytes, tiles: Map<String, Tile>): Long {
+        val choices = ops.toLong() * OP_BYTES
+        if (level == BackupLevel.Data) return choices
+        val previews = if (level == BackupLevel.Complete) totals.previews else 0
+        return choices + totals.details + previews + tiles.entries.sumOf { (key, tile) -> tile.file(key).length() }
     }
 
     /**
@@ -80,9 +82,9 @@ class LibraryBackup(
                         ops = ops.size,
                         contents = contents.size,
                         thumbnails = plan.thumbnails.keys.count { it in ids },
-                        previews = if (level == BackupLevel.Complete) kept.madeMasters(ids) else 0,
+                        previews = plan.previews,
                     ),
-                bytes = sizes().getValue(level),
+                bytes = bytes(level, ops.size, kept.backupBytes(), plan.thumbnails),
             )
         val zip = ZipOutputStream(out.buffered(BUFFER))
         zip.deflated(MANIFEST, manifest.encode().toByteArray())
@@ -101,8 +103,9 @@ class LibraryBackup(
         return manifest
     }
 
-    private fun plan(level: BackupLevel) =
-        Plan(
+    private fun plan(level: BackupLevel): Plan {
+        val made = made(level)
+        return Plan(
             level = level,
             files = if (level == BackupLevel.Data) emptyMap() else listedFiles(),
             ignored =
@@ -110,24 +113,30 @@ class LibraryBackup(
                     { it.content_key },
                     { it.stage },
                 ),
-            thumbnails = tiles(level),
+            thumbnails = tiles(level, made),
+            previews = made.size,
         )
+    }
 
     internal class Plan(
         val level: BackupLevel,
         val files: Map<String, ContentRecord.File>,
         val ignored: Map<String, List<String>>,
         val thumbnails: Map<String, Tile>,
+        val previews: Int,
     )
 
     internal inner class Tile(val tier: String, val version: Long) {
         fun file(key: String): File = previews.thumbnail(key, tier, version)
     }
 
+    /** The contents whose made preview [level] carries. */
+    private fun made(level: BackupLevel): Set<String> =
+        if (level == BackupLevel.Complete) kept.madeMasterIds() else emptySet()
+
     /** Rebuilt from the preview when the backup has one, so carried only without it. */
-    private fun tiles(level: BackupLevel): Map<String, Tile> {
+    private fun tiles(level: BackupLevel, made: Set<String>): Map<String, Tile> {
         if (level == BackupLevel.Data) return emptyMap()
-        val made = if (level == BackupLevel.Complete) kept.madeMasterIds() else emptySet()
         return catalog.backupQueries
             .tiles()
             .executeAsList()
@@ -396,7 +405,8 @@ class LibraryBackup(
     private fun merge(batch: List<Content>): Int {
         if (batch.isEmpty()) return 0
         val now = clock.millis()
-        val keptAs = batch.associateWith { kept.idFor(it.record.fingerprint) }
+        val ids = kept.idsFor(batch.map { it.record.fingerprint })
+        val keptAs = batch.associateWith { ids[it.record.fingerprint] }
         // A preview item alone (no tags) only adds to content kept already.
         val keyed =
             batch
@@ -411,9 +421,10 @@ class LibraryBackup(
         kept.restore(keyed.map { (key, content) -> restoredData(key, content) }, now)
         // A preview for content kept already without a made one (a pack sent once it was made).
         val previewed = mutableListOf<String>()
+        val masters = kept.masters(keptAs.filterKeys { it.preview != null }.values.filterNotNull())
         for ((content, key) in keptAs) {
             val preview = content.preview ?: continue
-            if (key == null || kept.master(key)?.let { it.failure == null } == true) continue
+            if (key == null || masters[key]?.let { it.failure == null } == true) continue
             val master = masterOf(key, content) ?: continue
             previews.write(previews.master(key), preview)
             kept.putMaster(master)

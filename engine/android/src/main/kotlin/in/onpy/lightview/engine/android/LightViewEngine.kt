@@ -65,6 +65,7 @@ import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.pipeline.Rules
 import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.Wait
+import `in`.onpy.lightview.engine.places.PlaceTable
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.scan.Scanner
@@ -88,7 +89,8 @@ import `in`.onpy.lightview.engine.sync.Intents
 import `in`.onpy.lightview.engine.sync.LibrarySync
 import `in`.onpy.lightview.engine.sync.SyncStatus
 import `in`.onpy.lightview.engine.sync.SyncStore
-import `in`.onpy.lightview.engine.user.Choices
+import `in`.onpy.lightview.engine.user.ItemsChange
+import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
@@ -267,8 +269,11 @@ class LightViewEngine internal constructor(
         )
 
     // Local work brings back what archiving cleaned up from an item unarchived.
-    val choices =
-        Choices(database, userData, changed = { sync.requestSoon() }, unarchived = { work.ask(StageId.Local) })
+    suspend fun setMark(assetIds: List<String>, mark: Mark, on: Boolean): ItemsChange =
+        withContext(Dispatchers.IO) { userData.setMark(assetIds, mark, on) }.also {
+            sync.requestSoon()
+            if (it.unarchived) work.ask(StageId.Local)
+        }
 
     val smartFeatures: SmartFeaturesOnPhone =
         SmartFeaturesOnPhone(
@@ -380,8 +385,9 @@ class LightViewEngine internal constructor(
 
     val library: Library = Library(database, files, smartFeatures.people.moves, searchIndex)
 
-    private val finder =
-        Search(searchIndex, smartFeatures.search, clock, loadPlaces = { context.bundledPlaces() })
+    private val places = PlaceTable { context.bundledPlaces() }
+
+    private val finder = Search(searchIndex, smartFeatures.search, clock, loadPlaces = places)
 
     /**
      * Words fill clauses with the names they read, and the rest match names and, once Photo search
@@ -515,7 +521,7 @@ class LightViewEngine internal constructor(
             clock,
             requests,
             appRun = { pipeline.appRun },
-            loadPlaces = { context.bundledPlaces() },
+            places = places,
             previewsSince = { previewsSince(live.value) },
             dailyLimit = ::dailyLimit,
             covered = sync::covered,

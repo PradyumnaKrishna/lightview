@@ -21,6 +21,12 @@ enum class Mark(val dbValue: String) {
     Hidden("hidden"),
 }
 
+/**
+ * [changed] names only the items whose mark moved, so undoing touches exactly those. [unarchived]
+ * is set when an item left the archive: the one change with kept data to bring back.
+ */
+data class ItemsChange(val changed: List<String>, val notReady: List<String>, val unarchived: Boolean = false)
+
 data class MarkEntry(val fingerprint: Fingerprint, val mark: Mark, val markedAt: Long)
 
 @JvmInline
@@ -127,6 +133,28 @@ class UserData(
                     choices.marksFor(chunk).executeAsList().forEach { mirror.putMark(it.fingerprint, it.kind) }
                 }
             },
+        )
+    }
+
+    /**
+     * Marks catalog items. One still waiting for metadata has no [Fingerprint] to key the mark by
+     * yet, so it comes back as not ready rather than failing the request.
+     */
+    fun setMark(assetIds: List<String>, mark: Mark, on: Boolean): ItemsChange {
+        val found =
+            assetIds
+                .distinct()
+                .chunked(IN_CHUNK)
+                .flatMap { catalog.assetMetadataQueries.fingerprintsOf(it).executeAsList() }
+                .associate { it.asset_id to Fingerprint(it.fingerprint) }
+        val fingerprints = found.values.toSet()
+        val before = marked(fingerprints, mark)
+        mark(fingerprints, mark, on)
+        val moved = found.filterValues { (it in before) != on }.keys.toList()
+        return ItemsChange(
+            moved,
+            assetIds.filterNot { it in found },
+            unarchived = mark == Mark.Archived && !on && moved.isNotEmpty(),
         )
     }
 

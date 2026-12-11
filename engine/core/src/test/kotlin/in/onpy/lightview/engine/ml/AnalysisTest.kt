@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.ml
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.imageVector
 import `in`.onpy.lightview.engine.library.IssueKind
+import `in`.onpy.lightview.engine.library.ProblemGroup
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.RepairKind
@@ -189,7 +190,7 @@ class AnalysisTest {
             }
 
             assertNull(h.analysis(runtime).pending())
-            val problem = h.issues().list().single()
+            val problem = h.issues().list(ProblemGroup.SetAside).single()
             assertEquals(WorkAttempts.Stage.Analysis, problem.stage)
             assertEquals(IssueKind.SetAside, problem.kind)
         }
@@ -297,19 +298,35 @@ class AnalysisTest {
     private fun PipelineHarness.pixelsOf(locator: String) =
         FakePixelDecoder().decode(files.master(contentKey(locator)), 8)!!.rgb
 
+    private suspend fun crashedOnC(): PipelineHarness {
+        val h = PipelineHarness().apply { indexed(*photos) }
+        h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+        val side = imagePass().encoder.image.width
+        val crashing = Pixels(8, 8, h.pixelsOf("c.jpg")).stretchedTo(side, side).rgb
+        val runtime = FakeRuntime().apply { crashOn = { it.rgb.contentEquals(crashing) } }
+
+        assertFailsWith<SimulatedModelCrash> { h.analysis(runtime).slice { true } }
+        WorkAttempts(h.catalog.db, h.clock).closeInterrupted()
+        return h
+    }
+
     @Test
     fun `a crash counts against the photo it happened on alone`() =
         runTest {
-            val h = PipelineHarness().apply { indexed(*photos) }
-            h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
-            val side = imagePass().encoder.image.width
-            val crashing = Pixels(8, 8, h.pixelsOf("c.jpg")).stretchedTo(side, side).rgb
-            val runtime = FakeRuntime().apply { crashOn = { it.rgb.contentEquals(crashing) } }
+            val h = crashedOnC()
 
-            assertFailsWith<SimulatedModelCrash> { h.analysis(runtime).slice { true } }
-            WorkAttempts(h.catalog.db, h.clock).closeInterrupted()
+            assertEquals(listOf("c.jpg"), h.issues().list(ProblemGroup.Waiting).map { it.name })
+        }
 
-            assertEquals(listOf("c.jpg"), h.issues().list().map { it.name })
+    @Test
+    fun `an ignored problem leaves its group for Ignored`() =
+        runTest {
+            val issues = crashedOnC().issues()
+
+            issues.ignore(ProblemGroup.Waiting, ignored = true)
+
+            assertEquals(emptyList(), issues.list(ProblemGroup.Waiting))
+            assertEquals(listOf("c.jpg"), issues.list(ProblemGroup.Ignored).map { it.name })
         }
 
     @Test

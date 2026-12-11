@@ -11,7 +11,7 @@ import `in`.onpy.lightview.engine.metadata.GeoPoint
 import `in`.onpy.lightview.engine.metadata.MetadataProcessor
 import `in`.onpy.lightview.engine.metadata.StopReason
 import `in`.onpy.lightview.engine.places.PlaceProcessor
-import `in`.onpy.lightview.engine.places.Places
+import `in`.onpy.lightview.engine.places.PlaceTable
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.scan.FeedReport
 import `in`.onpy.lightview.engine.scan.ScanStatus
@@ -25,7 +25,6 @@ import `in`.onpy.lightview.engine.store.TableChanges
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.WorkAttempts
-import java.lang.ref.SoftReference
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -48,7 +47,7 @@ class LibraryStages(
     private val clock: Clock,
     private val requests: PipelineRequests,
     private val appRun: () -> Boolean,
-    private val loadPlaces: () -> Places,
+    private val places: PlaceTable,
     private val previewsSince: () -> Long,
     private val dailyLimit: () -> Wait.DailyLimit,
     private val covered: () -> Set<String>,
@@ -59,10 +58,6 @@ class LibraryStages(
     @Volatile private var localDue = false
 
     @Volatile private var lookedAt: Instant? = null
-
-    private var placeTable: SoftReference<Places>? = null
-
-    private fun places(): Places = placeTable?.get() ?: loadPlaces().also { placeTable = SoftReference(it) }
 
     private fun sources() = database.librarySourceQueries.all().executeAsList()
 
@@ -253,7 +248,7 @@ class LibraryStages(
                 if (lookedAt?.let { now < it + LOOK_AGAIN } == true) return false
                 lookedAt = now
                 val found =
-                    PlaceProcessor(database, loadPlaces = ::places).anyPending() ||
+                    PlaceProcessor(database, places).anyPending() ||
                         maintenance.anyLongGone() ||
                         maintenance.anyArchiveDue() ||
                         kept.restoredSince() != null ||
@@ -270,7 +265,7 @@ class LibraryStages(
                     localDue = true
                     return Pipeline.Slice.More
                 }
-                PlaceProcessor(database, loadPlaces = ::places).process(keepGoing)
+                PlaceProcessor(database, places).process(keepGoing)
                 // After details and places, so the first search after indexing has its words ready.
                 SearchDocs(database).refresh()
                 if (!keepGoing()) {

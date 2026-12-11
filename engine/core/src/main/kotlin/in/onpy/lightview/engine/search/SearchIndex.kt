@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.search
 import `in`.onpy.lightview.engine.catalog.DAY_MILLIS
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.startMillis
+import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.ml.PersonMoves
 import `in`.onpy.lightview.engine.places.AreaCode
 import `in`.onpy.lightview.engine.places.PlaceLevel
@@ -195,7 +196,7 @@ class SearchIndex(
 
     private val browseChanges by lazy {
         TableChanges(
-            db.browseQueries.days("", null, null, null, null),
+            db.browseQueries.days(Library.SHOWN, null, null, null, null),
             db.searchQueries.vocabularyPeople(),
             db.searchQueries.vocabularyPlaces(),
         )

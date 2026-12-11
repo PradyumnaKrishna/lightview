@@ -283,12 +283,15 @@ class DriveSource(
         }
 
         private fun fill(body: InputStream, dst: ByteBuffer, want: Int): Int {
-            val bytes = ByteArray(want)
+            // A whole photo is read in one call: a copy would hold it twice.
+            val direct = dst.hasArray()
+            val bytes = if (direct) dst.array() else ByteArray(want)
+            val start = if (direct) dst.arrayOffset() + dst.position() else 0
             var read = 0
             offlineOnDrop(DROPPED) {
                 try {
                     while (read < want) {
-                        val n = body.read(bytes, read, want - read)
+                        val n = body.read(bytes, start + read, want - read)
                         if (n < 0) break
                         read += n
                     }
@@ -299,7 +302,7 @@ class DriveSource(
             }
             received += read
             if (read == 0) throw SourceException(SourceError.Changed, "The file ended early")
-            dst.put(bytes, 0, read)
+            if (direct) dst.position(dst.position() + read) else dst.put(bytes, 0, read)
             return read
         }
 

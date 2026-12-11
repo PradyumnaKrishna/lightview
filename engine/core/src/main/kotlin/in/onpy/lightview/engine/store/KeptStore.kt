@@ -56,6 +56,9 @@ class KeptStore(private val driver: SqlDriver) {
 
     fun master(key: String): Master? = q.masterFor(key).executeAsOneOrNull()
 
+    fun masters(keys: Collection<String>): Map<String, Master> =
+        keys.chunked(IN_CHUNK).flatMap { q.mastersOf(it).executeAsList() }.associateBy { it.content_key }
+
     /** A made master takes over the tile, so the embedded thumbnail goes. */
     fun putMaster(master: Master) =
         database.writing {
@@ -64,7 +67,7 @@ class KeptStore(private val driver: SqlDriver) {
         }
 
     /** A kept master is never dropped here: it cost a download and nothing replaces it. */
-    fun forgetFailures(keys: Collection<String>) = q.forgetMasters(keys)
+    fun forgetFailures(keys: Collection<String>) = q.forgetFailures(keys)
 
     fun outdatedFailures(decoder: Long): List<String> = q.outdatedFailures(decoder).executeAsList()
 
@@ -84,15 +87,15 @@ class KeptStore(private val driver: SqlDriver) {
             KeptUsage(total.bytes + row.bytes, total.cost + row.cost)
         }
 
-    /** On the user's word only. Rows go first, so a crash leaves only files no row names. */
+    /** Once no present file holds the content. Rows go first, so a crash leaves only files no row names. */
     fun forget(keys: Collection<String>, masterFile: (String) -> File) {
         keys.chunked(IN_CHUNK).forEach { q.forgetContent(it) }
         keys.forEach { masterFile(it).delete() }
     }
 
     /** On the user's word only. */
-    fun forgetMasters(keys: Collection<String>, masterFile: (String) -> File) {
-        keys.chunked(IN_CHUNK).forEach { q.forgetMastersOf(it) }
+    fun forgetMadeMasters(keys: Collection<String>, masterFile: (String) -> File) {
+        keys.chunked(IN_CHUNK).forEach { q.forgetMadeMasters(it) }
         keys.forEach { masterFile(it).delete() }
     }
 
@@ -105,6 +108,12 @@ class KeptStore(private val driver: SqlDriver) {
 
     fun idFor(fingerprint: Fingerprint): String? = q.contentFor(fingerprint.hex).executeAsOneOrNull()
 
+    /** Of [fingerprints], those kept, with their IDs. */
+    fun idsFor(fingerprints: Collection<Fingerprint>): Map<Fingerprint, String> =
+        fingerprints.map { it.hex }.chunked(IN_CHUNK).flatMap { q.contentsFor(it).executeAsList() }.associate {
+            Fingerprint(it.fingerprint) to it.content_id
+        }
+
     // The first ID recorded wins.
     private fun register(id: String, fingerprint: Fingerprint) = q.registerContent(id, fingerprint.hex)
 
@@ -112,9 +121,6 @@ class KeptStore(private val driver: SqlDriver) {
         q.contents().executeAsList().map { it.content_id to Fingerprint(it.fingerprint) }
 
     fun backupBytes(): BackupBytes = q.backupBytes().executeAsOne().let { BackupBytes(it.details, it.previews) }
-
-    fun madeMasters(ids: Collection<String>): Int =
-        ids.chunked(IN_CHUNK).sumOf { q.madeMastersAmong(it).executeAsOne() }.toInt()
 
     fun madeMasterIds(): Set<String> = q.madeMasterIds().executeAsList().toSet()
 

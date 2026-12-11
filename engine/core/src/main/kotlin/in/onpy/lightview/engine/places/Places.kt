@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.places
 
 import java.io.InputStream
+import java.lang.ref.SoftReference
 import java.time.ZoneId
 import java.util.zip.GZIPInputStream
 import kotlin.math.PI
@@ -49,6 +50,17 @@ private const val NEARBY_MIN_KM = 5.0
 private const val NEARBY_MAX_KM = 25.0
 private const val MIN_AREA_KM = 2.0
 private const val MAX_AREA_KM = 30.0
+
+/**
+ * The table every reader shares: loading it takes seconds on a phone and tens of MB, so it is
+ * loaded once for all of them, and again only after memory was short.
+ */
+class PlaceTable(private val load: () -> Places) : () -> Places {
+    private var kept = SoftReference<Places>(null)
+
+    @Synchronized
+    override fun invoke(): Places = kept.get() ?: load().also { kept = SoftReference(it) }
+}
 
 /** A city whose area or nearby ring holds a position. */
 data class InArea(val city: Place, val inside: Boolean, val km: Double)

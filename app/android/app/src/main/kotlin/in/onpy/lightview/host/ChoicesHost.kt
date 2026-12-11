@@ -14,7 +14,7 @@ internal class ChoicesHost(private val engine: EngineCalls) : ChoicesApi {
                 MarkMessage.ARCHIVED -> Mark.Archived
                 MarkMessage.HIDDEN -> Mark.Hidden
             }
-        val change = engine { choices.setMark(itemIds, engineMark, on) }
+        val change = engine { setMark(itemIds, engineMark, on) }
         return ItemsChangeMessage(change.changed, change.notReady)
     }
 }

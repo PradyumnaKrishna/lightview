@@ -218,7 +218,17 @@ WHERE ac.asset_id IN ? AND p.master = 'undecodable';
 problems:
 SELECT * FROM problem;
 
--- Hidden files are counted apart so they are never named.
+-- An ignored problem is shown under Ignored whatever it is; hidden files are never named.
+problemsIn:
+SELECT pr.*, p.thumb_tier, p.thumb_version
+FROM problem pr LEFT JOIN preview_state p ON p.content_key = pr.content_key
+WHERE CASE WHEN pr.ignored THEN 'ignored' ELSE pr.problem END = :grp AND pr.hidden = 0
+ORDER BY pr.last_attempt_at DESC;
+
+problemAssetsIn:
+SELECT DISTINCT asset_id FROM problem WHERE CASE WHEN ignored THEN 'ignored' ELSE problem END = :grp;
+
+-- Hidden files are counted apart so they are never named. Grouped as problemsIn.
 problemCounts:
 SELECT CASE WHEN ignored THEN 'ignored' ELSE problem END AS grp,
        count(DISTINCT CASE WHEN hidden THEN NULL ELSE asset_id END) AS shown,

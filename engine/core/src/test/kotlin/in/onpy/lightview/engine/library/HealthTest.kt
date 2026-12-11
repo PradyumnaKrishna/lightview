@@ -15,10 +15,10 @@ class HealthTest {
     private var spent = false
     private var paused: StorageFull? = null
 
-    private suspend fun check(kind: CheckKind): Check =
+    private fun health() =
         Health(pipeline.catalog.db, pipeline.issues(), { facts }, { spent }, { paused }, { emptySet() }, pipeline.clock)
-            .checks()
-            .single { it.kind == kind }
+
+    private suspend fun check(kind: CheckKind): Check = health().checks().single { it.kind == kind }
 
     private suspend fun listedThenLater(later: Duration) {
         pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
@@ -70,6 +70,20 @@ class HealthTest {
             val gone = issues.gone(pipeline.catalog.sourceId).files
             assertEquals(listOf("trip" to "b.jpg"), gone.map { it.folder to it.name })
             assertEquals(emptyList(), issues.gone(pipeline.catalog.sourceId + 1).files)
+        }
+
+    @Test
+    fun `the report counts the files a complete walk no longer finds`() =
+        runBlocking {
+            pipeline.source.put("a.jpg")
+            pipeline.source.put("b.jpg")
+            pipeline.list()
+            pipeline.source.remove("b.jpg")
+            pipeline.list()
+
+            val report = health().report()
+
+            assertEquals(GroupCount(files = 1, hidden = 0), report.gone)
         }
 
     @Test
