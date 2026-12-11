@@ -194,6 +194,7 @@ class FakeReading {
     this.labels = const [],
     this.candidates = const [],
     this.guessed = false,
+    this.mode = SearchMode.any,
   });
 
   final String words;
@@ -203,6 +204,8 @@ class FakeReading {
 
   /// Read with a typo or stepped up: outlined until the owner keeps it ([picked]).
   final bool guessed;
+
+  final SearchMode mode;
 
   /// Its chip with its words at [start], read as the candidates [picked] when they are some.
   TypedChip chip(int start, List<SearchFilter>? picked) {
@@ -217,7 +220,7 @@ class FakeReading {
     return TypedChip(
       PickedClause([
         for (var i = 0; i < values.length; i++) (value: values[i], label: labels.isEmpty ? null : labels[i]),
-      ], SearchMode.any),
+      ], mode),
       words: range,
       key: words,
       state: candidates.isNotEmpty

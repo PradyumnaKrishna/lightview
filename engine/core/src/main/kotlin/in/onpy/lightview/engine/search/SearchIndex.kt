@@ -204,6 +204,9 @@ class SearchIndex(
 
     private val browsed = Memo<Pair<List<Clause>, Long>, List<String>> { (chosen, _) -> shown(chosen).map { it.id } }
 
+    /** A search's IDs can name most of the library; the names ([vocabulary]) are small and slow to read, so they stay. */
+    fun release() = browsed.clear()
+
     /** Which of [rows] [clause] holds for: people and places by a small indexed read each, the rest by their columns. */
     internal fun holding(clause: Clause, rows: List<Row>): Holding {
         val each = clause.values.map { value(it, rows) }

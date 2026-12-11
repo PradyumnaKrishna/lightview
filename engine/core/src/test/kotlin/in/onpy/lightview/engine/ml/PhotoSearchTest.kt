@@ -27,6 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 
 class PhotoSearchTest {
     private val plans = fakeCatalog()
@@ -180,6 +181,19 @@ class PhotoSearchTest {
             search.search(SearchRequest("dog", listOf(Clause(Filter.Type(MediaType.Photo)))))
 
             assertEquals(1, encodes)
+        }
+
+    @Test
+    fun `release lets the vectors a search read go`() =
+        runTest {
+            val h = searchable().apply { encoded() }
+            val search = h.search()
+            search.scores("dog")
+            val read = h.store.imageVectors(pass.set)
+
+            search.release()
+
+            assertNotSame(read, h.store.imageVectors(pass.set))
         }
 
     @Test

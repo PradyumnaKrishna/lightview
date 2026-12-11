@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/people.dart';
+import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/smart_features.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
 import 'package:light_view/l10n/l10n.dart';
 import 'package:light_view/presentation/people/faces.dart';
 import 'package:light_view/presentation/people/person_page.dart';
+import 'package:light_view/presentation/timeline/item_tile.dart';
 import 'package:light_view/presentation/viewer/details/details_people.dart';
 import 'package:light_view/presentation/viewer/details/faces_sheet.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
@@ -318,6 +320,17 @@ void main() {
       expect(find.text(lookupAppLocalizations(const Locale('en')).peoplePhotos(before - 1)), findsOneWidget);
     });
 
+    testWidgets('her grid is not read again while analysis finds faces that change no one', (tester) async {
+      await openPeople(tester);
+      await tap(tester, find.text('Asha'));
+      int asked() => engine.daysAsked.where((s) => s == const PersonScope(asha)).length;
+      final reads = asked();
+
+      engine.people.analysed();
+      await tester.pumpAndSettle();
+      expect(asked(), reads);
+    });
+
     testWidgets('her grid no longer shows the photo', (tester) async {
       await openPeople(tester);
       await tap(tester, find.text('Asha'));
@@ -492,6 +505,33 @@ void main() {
       await tap(tester, find.text('Undo'));
       expect(engine.people.now.where((p) => p.name == 'Zara'), isEmpty);
       expect(engine.people.now.where((p) => p.name == null), hasLength(groups));
+    });
+
+    testWidgets('an open photo is read again when the name of someone in it changes, not for others', (tester) async {
+      tester.view
+        ..physicalSize = const Size(800, 2000)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await openPeople(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.bySemanticsLabel('Photos'));
+      // The first photo holds everyone; this one, only Asha.
+      final tile = find.byType(ItemTile).at(3);
+      final inPhoto = {for (final f in await engine.people.facesIn(tester.widget<ItemTile>(tile).item.id)) f.personId};
+      final other = engine.people.now.firstWhere((p) => !inPhoto.contains(p.id));
+      await tap(tester, tile);
+      await tester.drag(find.byType(PageView), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      final reads = engine.readied.length;
+
+      await engine.people.rename(other.id, 'Zara');
+      await tester.pumpAndSettle();
+      expect(engine.readied.length, reads);
+
+      await engine.people.rename(asha, 'Asha Rao');
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byType(DetailsPeople), matching: find.text('Asha Rao')), findsOneWidget);
     });
 
     testWidgets('a name given shows on the sheet as soon as the change answers', (tester) async {

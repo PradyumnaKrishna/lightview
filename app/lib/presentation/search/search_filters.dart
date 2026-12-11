@@ -24,13 +24,6 @@ final class Chosen extends Picked {
   final SearchMode? mode;
 }
 
-/// The marks sheet's: every mark [held], together, and every one [leftOut].
-final class MarksChosen extends Picked {
-  const MarksChosen({required this.held, required this.leftOut});
-  final List<Pick> held;
-  final List<Pick> leftOut;
-}
-
 /// The sheet's **Clear**.
 final class Cleared extends Picked {
   const Cleared();
@@ -302,11 +295,11 @@ Future<Picked?> pickMarks(BuildContext context, {required Set<SearchFilter> curr
               ),
             ),
             _ClearRow(
-              cleared: const MarksChosen(held: [], leftOut: []),
+              cleared: const Cleared(),
               trailing: AppButton(
                 onPressed: () => Navigator.pop(
                   context,
-                  MarksChosen(held: [if (favorites) (value: favorite, label: null)], leftOut: const []),
+                  favorites ? const Chosen([(value: favorite, label: null)], mode: SearchMode.all) : const Cleared(),
                 ),
                 label: l10n.searchApply,
               ),

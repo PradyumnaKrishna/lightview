@@ -122,11 +122,13 @@ class PhotoSearch(
 
     override fun indexingLeft(): Int = left()
 
-    /** Opens the text tower ahead of a search, when Photo search is ready; nothing otherwise. */
+    /** Reads the vectors and opens the text tower ahead of a search, when Photo search is ready; nothing otherwise. */
     override suspend fun prepare() {
         withContext(Dispatchers.IO) {
             if (unavailable() != null) return@withContext
-            val query = store.activeImageSet()?.let(catalog::queryFor) ?: return@withContext
+            val set = store.activeImageSet() ?: return@withContext
+            launch { store.imageVectors(set) }
+            val query = catalog.queryFor(set) ?: return@withContext
             lock.withLock {
                 closeLater()
                 session(query)
@@ -134,9 +136,10 @@ class PhotoSearch(
         }
     }
 
-    /** Closes the text tower now, when memory is asked back. */
+    /** Closes the text tower and lets the vectors go, once nobody can search. */
     suspend fun release() {
         synchronized(asked) { asked.clear() }
+        store.dropImageVectors()
         lock.withLock { close() }
     }
 

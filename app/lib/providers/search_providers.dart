@@ -145,14 +145,9 @@ class SearchState {
 
   /// The values of [kind] the search holds photos to now, by hand or from the words; not those of
   /// words still undecided between several, which no one chose.
-  List<Pick> inForce(SearchKind kind) => _values(kind, leftOut: false);
-
-  /// The values of [kind] the search leaves out now, by hand or from the words.
-  List<Pick> leftOut(SearchKind kind) => _values(kind, leftOut: true);
-
-  List<Pick> _values(SearchKind kind, {required bool leftOut}) => [
+  List<Pick> inForce(SearchKind kind) => [
     for (final c in chips)
-      if (c.held.kind == kind && (c.held.mode == SearchMode.none) == leftOut && !_undecided(c)) ...c.held.picks,
+      if (c.held.kind == kind && c.held.mode != SearchMode.none && !_undecided(c)) ...c.held.picks,
   ];
 
   /// How [inForce]'s values of [kind] hold together: as their one chip does, else the kind's own way,
@@ -216,33 +211,19 @@ class SearchController extends Notifier<SearchState> {
   /// Sets [kind]'s clause by hand to [values] held in [mode] (the kind's own by default), or clears
   /// it for none; a clause leaving values of [kind] out stays. Words read as what is set leave the
   /// field: left, they would be searched as words too. Words still undecided stay so.
-  Future<void> choose(SearchKind kind, List<Pick> values, {SearchMode? mode}) => _set(kind, [
-    if (values.isNotEmpty) PickedClause(_distinct(values), mode ?? Clause.handMode(kind)),
-  ], leftOut: false);
-
-  /// Sets the marks [held] together, and those [leftOut], by hand, in place of every mark in force
-  /// or left out, as [choose] does.
-  Future<void> chooseMarks({required List<Pick> held, required List<Pick> leftOut}) => _set(SearchKind.mark, [
-    if (held.isNotEmpty) PickedClause(_distinct(held), SearchMode.all),
-    if (leftOut.isNotEmpty) PickedClause(_distinct(leftOut), SearchMode.none),
-  ], leftOut: true);
-
-  /// Replaces [kind]'s clauses in force, and with [leftOut] those leaving its values out, by
-  /// [clauses].
-  Future<void> _set(SearchKind kind, List<PickedClause> clauses, {required bool leftOut}) {
+  Future<void> choose(SearchKind kind, List<Pick> values, {SearchMode? mode}) {
     final draft = state.draft;
     final text = _cut(draft.text, [
       for (final c in state.chips)
-        if (c is TypedChip && !c.undecided && c.held.kind == kind && (leftOut || c.held.mode != SearchMode.none))
-          c.words,
+        if (c is TypedChip && !c.undecided && c.held.kind == kind && c.held.mode != SearchMode.none) c.words,
     ]);
     state = state.copyWith(
       draft: draft.copyWith(
         text: text,
         chosen: [
           for (final c in draft.chosen)
-            if (c.kind != kind || (!leftOut && c.mode == SearchMode.none)) c,
-          ...clauses,
+            if (c.kind != kind || c.mode == SearchMode.none) c,
+          if (values.isNotEmpty) PickedClause(_distinct(values), mode ?? Clause.handMode(kind)),
         ],
       ),
     );

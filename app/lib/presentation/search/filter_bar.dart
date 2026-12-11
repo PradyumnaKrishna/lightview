@@ -51,11 +51,11 @@ class FilterBar extends ConsumerWidget {
                 ChipView(
                   chip: chip,
                   people: people,
-                  // A picker sets what photos hold, and only Favorites' what they leave out.
+                  // A picker sets only what photos hold, so it has nothing to show for what they leave out.
                   onPressed: switch (chip) {
                     TypedChip(candidates: [_, ...]) => () => unawaited(_decide(context, ref, chip)),
                     TypedChip(state: ChipState.guessed) => () => unawaited(controller.confirm(chip)),
-                    _ when chip.held.mode == SearchMode.none && kind != SearchKind.mark => null,
+                    _ when chip.held.mode == SearchMode.none => null,
                     _ => () => unawaited(openFilter(context, ref, kind)),
                   },
                   onRemove: () => unawaited(controller.remove(chip)),
@@ -137,7 +137,7 @@ class FilterBar extends ConsumerWidget {
         await search.decide(chip, picks, mode: mode ?? SearchMode.any);
       case Cleared():
         await search.decide(chip, const []);
-      case MarksChosen() || null:
+      case null:
     }
   }
 
@@ -184,8 +184,6 @@ Future<void> openFilter(BuildContext context, WidgetRef ref, SearchKind kind) as
   switch (picked) {
     case Chosen(:final picks, :final mode):
       await search.choose(kind, picks, mode: mode);
-    case MarksChosen(:final held, :final leftOut):
-      await search.chooseMarks(held: held, leftOut: leftOut);
     case Cleared():
       await search.clear(kind);
     case null:

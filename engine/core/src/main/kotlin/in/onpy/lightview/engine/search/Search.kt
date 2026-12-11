@@ -209,6 +209,7 @@ class Search(
     /** Gives back what searches keep between them, once nobody can search: the app is out of sight. */
     fun release() {
         gazetteer = null
+        index.release()
     }
 
     private fun gazetteer(load: () -> Places): Gazetteer =

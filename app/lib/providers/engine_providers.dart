@@ -214,8 +214,13 @@ final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>(
       return ref.watch(searchClientProvider).days(chosen);
     case LibraryScope():
       ref.watch(libraryGenerationProvider);
-      // A person's photos change with People.
-      if (scope is PersonScope) ref.watch(peopleProvider);
+      // A person's photos change with their count, or with a change the owner made; not with each
+      // face analysis stores.
+      if (scope is PersonScope) {
+        ref
+          ..watch(personProvider(scope.id).select((p) => (p?.id, p?.photos)))
+          ..watch(peopleProvider.select((p) => p.value?.changes));
+      }
       final library = ref.watch(libraryClientProvider);
       // The first screen is drawn from the newest days ([libraryIndexProvider]); asked beside it,
       // all of them slowed its first months several times over.

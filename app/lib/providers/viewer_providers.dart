@@ -38,16 +38,13 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
   /// Counts reads again: an answer is shown only while no newer read was asked.
   int _reads = 0;
 
-  final _faceImages = <ProviderSubscription<Object?>>[];
+  final _faceWatches = <ProviderSubscription<Object?>>[];
 
   @override
   Future<ViewerItem> build() async {
     ref
       ..keepFor(viewerItemKeep)
-      ..onDispose(_forgetFaces)
-      ..listen(peopleProvider, (before, now) {
-        if (before?.value != null && now.hasValue) unawaited(readAgain());
-      });
+      ..onDispose(_forgetFaces);
     final item = await ref.watch(viewerClientProvider).open(id, fetch: false);
     _readyFaces(item);
     return item;
@@ -85,19 +82,29 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
     ));
   }
 
-  /// Asks for named faces' pictures now, so the details sheet shows them at once.
+  /// Asks for named faces' pictures now, so the details sheet shows them at once, and reads the item
+  /// again when someone its faces show changes. Faces the user moves read it again themselves
+  /// ([People.facesChanged]).
   void _readyFaces(ViewerItem item) {
     _forgetFaces();
     for (final f in item.faces ?? const <FaceInItem>[]) {
-      if (f.name != null) _faceImages.add(ref.listen(faceImageProvider(f.face), (_, _) {}));
+      if (f.name != null) _faceWatches.add(ref.listen(faceImageProvider(f.face), (_, _) {}));
+      if (f.personId case final id?) {
+        // From null, People has only just loaded.
+        _faceWatches.add(
+          ref.listen(personProvider(id).select((p) => p == null ? null : (p.id, p.name, p.hidden)), (before, _) {
+            if (before != null) unawaited(readAgain());
+          }),
+        );
+      }
     }
   }
 
   void _forgetFaces() {
-    for (final s in _faceImages) {
+    for (final s in _faceWatches) {
       s.close();
     }
-    _faceImages.clear();
+    _faceWatches.clear();
   }
 }
 
@@ -234,8 +241,9 @@ final itemPlaceProvider = Provider.autoDispose
       if (scope is RankedScope) {
         final ranked = rankedSnapshot(ref, scope);
         if (ranked == null || ranked.gone.contains(id)) return (number: null, loading: false);
-        final at = ranked.ids.where((i) => !ranked.gone.contains(i)).toList().indexOf(id);
-        return (number: at < 0 ? null : at, loading: false);
+        final at = ranked.ids.indexOf(id);
+        if (at < 0) return (number: null, loading: false);
+        return (number: at - ranked.ids.take(at).where(ranked.gone.contains).length, loading: false);
       }
       final chunks = {
         if (index.contains(near)) index.chunkOf(near),

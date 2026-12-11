@@ -460,6 +460,25 @@ void main() {
     expect(lit(tester, SearchKind.mark), [const MarkFilter(SearchMark.favorite)]);
   });
 
+  testWidgets('typed words leaving favorites out stay through the Favorites picker', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    engine.search.readings['not favorites'] = [
+      const FakeReading('not favorites', [MarkFilter(SearchMark.favorite)], mode: SearchMode.none),
+    ];
+    await openSearch(tester, engine);
+    await submit(tester, 'not favorites');
+    expect(chip('Not Favorites'), findsOneWidget);
+
+    await tester.tap(find.text('Filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(SimpleDialog), matching: find.text('Favorites')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+
+    expect(chip('Not Favorites'), findsOneWidget);
+  });
+
   group('people', () {
     FakeEngine withPeople() =>
         FakeEngine(itemCount: 2000, smartFeatures: FakeSmartFeatures()..set(Feature.people, const FeatureOn()));

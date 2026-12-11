@@ -1096,8 +1096,13 @@ class FakeEngine
     return newest;
   }
 
+  final List<LibraryScope> daysAsked = [];
+
   @override
-  Future<List<LibraryDay>> days(LibraryScope scope) async => _daysOf(scope);
+  Future<List<LibraryDay>> days(LibraryScope scope) async {
+    daysAsked.add(scope);
+    return _daysOf(scope);
+  }
 
   List<LibraryDay> _daysOf(LibraryScope scope) => _days.putIfAbsent(scope, () => _count(_filter(scope)));
 

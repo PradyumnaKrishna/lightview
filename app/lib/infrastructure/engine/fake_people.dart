@@ -371,6 +371,9 @@ class FakePeople implements PeopleClient {
     return p..id = id;
   }
 
+  /// Analysis stored faces: the engine's stream sends People again, though no one changed.
+  void analysed() => _changes.add(_shown);
+
   /// Every change is a choice, which moves the library generation as the engine's do.
   void _changed() {
     _version++;

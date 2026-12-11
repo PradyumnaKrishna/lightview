@@ -44,6 +44,10 @@ class DerivedStore(
 
     fun dropCaches() {
         graphs.clear()
+        dropImageVectors()
+    }
+
+    fun dropImageVectors() {
         synchronized(vectorsLock) { imageVectors = null }
     }
 
@@ -105,7 +109,7 @@ class DerivedStore(
         }
     }
 
-    /** Held strongly (about 43 MB for 50,000 photos) until memory is asked back ([dropCaches]). */
+    /** Held strongly (about 43 MB for 50,000 photos) while search may use them ([dropImageVectors]). */
     private val vectorsLock = Any()
     private var imageVectors: ImageVectors? = null
 

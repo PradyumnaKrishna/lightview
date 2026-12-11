@@ -24,4 +24,8 @@ class Memo<K, V>(private val stale: (V) -> Boolean = { false }, private val comp
         last?.let { (k, v) -> if (k == key && !stale(v)) return v }
         return compute(key).also { last = key to it }
     }
+
+    fun clear() {
+        last = null
+    }
 }
