@@ -1,0 +1,111 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy policy · Light View</title>
+  <meta name="description" content="What Light View reads, why, where it is kept, and how to remove it.">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="page">
+  <header class="site">
+    <a href="/"><img src="/icon.svg" alt="" width="40" height="40">Light View</a>
+  </header>
+
+  <main>
+    <h1>Privacy policy</h1>
+    <p class="updated">Effective 11 December 2026</p>
+
+    <p>Light View is an Android gallery app made by Pradyumna Krishna. This policy covers the Light View app and this website.</p>
+
+    <div class="note">
+      <p><strong>In short:</strong> Light View builds everything it shows on your phone and keeps it there. There is no Light View server and no account with us. We collect no personal data: no analytics, advertising or crash reporting. Your photos and anything derived from them never reach us.</p>
+    </div>
+
+    <h2>What the app reads, and why</h2>
+
+    <h3>Your Google Drive (read only)</h3>
+    <p>When you add a Google Drive folder, Light View asks Google for the <code>drive.readonly</code> permission ("See and download all your Google Drive files"). It uses this permission to list the folders you choose and download the photos and videos in them, together with their names, dates and other details, so it can show them, build previews and keep your library current. If a folder is encrypted with rclone crypt, Light View decrypts it on the phone with the rclone config you give it.</p>
+    <p>Light View never uploads, changes, renames, moves or deletes your files in Drive. Drive needs a broad read permission because a library is a whole folder tree, including files added later, and a permission limited to files you pick one by one can't follow it.</p>
+
+    <h3>Your phone's photos and videos</h3>
+    <p>If you allow it, Light View reads the photos and videos on your phone through Android, all of them or only the ones you select, to show them in the same gallery. With <code>ACCESS_MEDIA_LOCATION</code> it also reads the place stored in a photo, which it uses to show where the photo was taken and to recognise the same photo in Drive. Places are looked up in a table that is part of the app, so a photo's location is never sent anywhere.</p>
+    <p>Light View doesn't change your phone's photos. When you delete one, Android asks you to confirm and moves it to Android's own trash.</p>
+
+    <h3>Your contacts (optional)</h3>
+    <p>When you name a person in People, Light View can suggest names from your contacts if you allow it. It reads only contact names, only while you type, and keeps, logs and sends none of them.</p>
+
+    <h2>Processed on your phone</h2>
+    <p>Light View has no server. It keeps its library on your phone: the list of your files and their details, previews and thumbnails, the faces it finds, and the image vectors that make search work. Both People (finding and grouping faces) and Photo search (finding photos from a few words) run entirely on the phone. Face groups are personal to you, used only to show you your own photos, and never leave the phone except in your own encrypted sync and backups (below).</p>
+    <p>Light View's data is excluded from Android's own cloud backup and device-to-device transfer. Secrets such as your rclone passwords and library keys are protected with the Android Keystore.</p>
+
+    <h2>What leaves your phone</h2>
+
+    <h3>Sync and backups, to your own Drive</h3>
+    <p>If you turn on sync, Light View asks for a second, separate permission, <code>drive.appdata</code>. It lets the app write only to its own hidden app-data folder in your Drive, not to your files. There it keeps your choices (favourites, names, folders) and, at the level you pick, file details and previews, so your other devices can use them. Everything is encrypted with your library's key on the phone before upload, and file names there are scrambled, so neither Google nor we can read it.</p>
+    <p>Backup files you make are encrypted the same way and saved to your phone's Downloads folder, where you control them.</p>
+
+    <h3>Model downloads</h3>
+    <p>The smart features need machine-learning models, which are downloaded only when you turn a feature on:</p>
+    <ul>
+      <li>People downloads face models from InsightFace's releases on <strong>GitHub</strong>, after you accept InsightFace's licence;</li>
+      <li>Photo search downloads its models from <strong>Hugging Face</strong>.</li>
+    </ul>
+    <p>Like any download, these requests show your phone's IP address to GitHub or Hugging Face, under their own privacy policies. Nothing about you or your photos is sent with them, and we receive nothing.</p>
+
+    <h3>Diagnostics, only when you send them</h3>
+    <p>If you choose <em>Send diagnostics</em> in Settings, Light View writes a text report about the app's state (app and Android version, phone model, settings, counts and recent errors) and hands it to the app you pick in Android's share sheet, for example your email app. The report contains no photos and names no files or folders. Nothing is sent unless you do this.</p>
+
+    <h3>Google</h3>
+    <p>Sign-in and permissions for Drive are handled by Google Play services, and your files are read from Google's servers. Google's own <a href="https://policies.google.com/privacy">privacy policy</a> covers that.</p>
+
+    <h2>Google user data</h2>
+    <p>Light View's use and transfer of information received from Google APIs will adhere to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements.</p>
+    <ul>
+      <li>Data from Google Drive is used only to show you your own library and to provide the features described above.</li>
+      <li>It is not transferred to anyone. The only copies outside your phone are the encrypted ones in your own Drive's app-data folder.</li>
+      <li>It is not used for advertising, sold, or used to judge creditworthiness.</li>
+      <li>No person reads it: there is no server where anyone could.</li>
+      <li>It is never used to develop, train or improve machine-learning or AI models. The models only run on your phone, and the face groups they produce are yours alone.</li>
+    </ul>
+
+    <h2>Removing your data</h2>
+    <ul>
+      <li><strong>Data on your phone:</strong> uninstall Light View, or clear its storage in Android's settings. Everything it kept on the phone is deleted.</li>
+      <li><strong>Data in your Drive:</strong> in Light View, use <em>Delete Light View data in Drive</em> in the sync settings. Or, in Google Drive on the web, open Settings › Manage apps, find Light View and choose <em>Delete hidden app data</em>.</li>
+      <li><strong>Access to your Google account:</strong> remove Light View at <a href="https://myaccount.google.com/connections">myaccount.google.com/connections</a>. The app can then no longer read your Drive.</li>
+      <li><strong>Phone permissions:</strong> photos, contacts and notifications can be turned off at any time in Android's settings for Light View.</li>
+    </ul>
+    <p>Because we hold no data about you, there is nothing for us to delete or hand over on request; all of it is in your hands.</p>
+
+    <h2>This website</h2>
+    <p>This website uses no cookies, analytics, trackers or third-party fonts. It is hosted on GitHub Pages, which may log visitors' IP addresses for security, as described in <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub's privacy statement</a>.</p>
+
+    <h2>Children</h2>
+    <p>Light View collects no personal data from anyone, including children.</p>
+
+    <h2>Changes</h2>
+    <p>If what Light View reads or sends changes, this policy is updated first, with a new effective date. Its history is public in the app's <a href="https://github.com/PradyumnaKrishna/lightview/commits/main/site/privacy/index.html">source repository</a>.</p>
+
+    <h2>Contact</h2>
+    <p>Questions about this policy: Pradyumna Krishna, <a href="mailto:git@onpy.in">git@onpy.in</a>.</p>
+  </main>
+
+  <footer class="site">
+    <nav>
+      <a href="/">Home</a>
+      <a href="/privacy/">Privacy policy</a>
+      <a href="/terms/">Terms of service</a>
+      <a href="https://github.com/PradyumnaKrishna/lightview">Source code</a>
+      <a href="https://github.com/PradyumnaKrishna/lightview/blob/main/LICENSE">Licence (GPL-3.0-or-later)</a>
+    </nav>
+    <div>Light View by Pradyumna Krishna · <a href="mailto:git@onpy.in">git@onpy.in</a></div>
+  </footer>
+</div>
+</body>
+</html>
