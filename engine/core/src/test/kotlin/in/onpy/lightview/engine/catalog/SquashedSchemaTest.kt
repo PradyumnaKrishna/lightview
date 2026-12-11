@@ -49,7 +49,7 @@ class SquashedSchemaTest {
             driver.close()
         }
         // The newest catalog a build before the squash wrote.
-        write("catalog.db", 2009)
+        write("catalog.db", 2014)
         listOf("user.db", "derived.db").forEach { write(it, SquashedSchema.SQUASHED) }
 
         discard(CatalogSchema, "catalog.db")

@@ -52,8 +52,11 @@ abstract class SquashedSchema(
     companion object {
         const val SQUASHED = 2000L
 
-        /** Builds up to 0.7.0 wrote catalogs up to 2009 through migrations since squashed back into the `.sq` files. */
-        const val CATALOG_SQUASHED = 2009L
+        /**
+         * 0.7.0 and the development builds after it wrote catalogs up to 2014, through migrations since squashed back
+         * into the `.sq` files.
+         */
+        const val CATALOG_SQUASHED = 2014L
 
         /** `kept.db` is never replaced: it migrates from its squash. */
         const val KEPT_SQUASHED = 1000L
