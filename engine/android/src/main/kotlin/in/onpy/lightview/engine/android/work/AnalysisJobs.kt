@@ -16,12 +16,12 @@ import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.jobDelay
 import java.time.Duration
 import java.time.Instant
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Away from the app, the Analysis stage runs only in a job the system starts. Some OEM freezers
- * stop long work started inside an already running process, and WorkManager may run a worker
- * in-process.
+ * The Analysis stage runs only in a job the system starts, whether the app is open or not, so it
+ * keeps one pace. Some OEM freezers stop long work started inside an already running process, and
+ * WorkManager may run a worker in-process.
  */
 object AnalysisJobs {
     // Two, as a start queues its next under the other: scheduling under the ID of a start the system
@@ -33,18 +33,19 @@ object AnalysisJobs {
         val delay = jobDelay(StageId.Analysis, outcome, now) ?: return
         val due = now.plus(delay)
         val scheduler = context.getSystemService(JobScheduler::class.java)
-        val busy = finishing ?: running.get().takeIf { it != NONE }
-        if (finishing == null && busy != null) return
+        if (finishing == null && running.isNotEmpty()) return
+        val busy = running + listOfNotNull(finishing)
         // getPendingJob returns a running job too, so only the ID tells them apart.
-        val waiting = JOB_IDS.filter { it != busy }.firstNotNullOfOrNull(scheduler::getPendingJob)
+        val waiting = JOB_IDS.filter { it !in busy }.firstNotNullOfOrNull(scheduler::getPendingJob)
         if (finishing == null && waiting != null && waiting.isRequireCharging == charging &&
             waiting.extras.getLong(DUE, Long.MAX_VALUE) <= due.toEpochMilli()
         ) {
             return
         }
-        val id = waiting?.id ?: JOB_IDS.first { it != busy }
+        // Both IDs' starts run only after a process death; the one still running queues the next.
+        val id = waiting?.id ?: JOB_IDS.firstOrNull { it !in busy } ?: return
         // Only one job waits: a second, left by a process that died, would be a start too many.
-        if (busy == null) JOB_IDS.filter { it != id }.forEach(scheduler::cancel)
+        if (busy.isEmpty()) JOB_IDS.filter { it != id }.forEach(scheduler::cancel)
         schedule(scheduler, context, id, charging, delay, due)
     }
 
@@ -57,9 +58,7 @@ object AnalysisJobs {
         schedule(scheduler, context, JOB_IDS.first(), charging, Duration.ZERO, Instant.now())
     }
 
-    internal val running = AtomicInteger(NONE)
-
-    internal const val NONE = 0
+    internal val running: MutableSet<Int> = ConcurrentHashMap.newKeySet()
 
     private fun schedule(
         scheduler: JobScheduler,
@@ -103,7 +102,7 @@ object AnalysisJobs {
 class AnalysisJobService :
     PipelineJobService(RunTrigger.Analysis, foreground = false, JOB_PASS, Pipeline.Turn.Await, systemJob = true) {
     override fun executing(job: Int, running: Boolean) {
-        if (running) AnalysisJobs.running.set(job) else AnalysisJobs.running.compareAndSet(job, AnalysisJobs.NONE)
+        if (running) AnalysisJobs.running.add(job) else AnalysisJobs.running.remove(job)
     }
 
     override suspend fun ranTo(outcome: RunOutcome, job: Int) =

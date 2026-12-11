@@ -164,7 +164,6 @@ class Pipeline(
         deadline: Instant,
         turn: Turn = Turn.Skip,
         systemJob: Boolean = false,
-        inFront: () -> Boolean = { false },
         appRun: Boolean = false,
         onSlice: (StageId, Slice) -> Unit = { _, _ -> },
     ): RunOutcome {
@@ -191,7 +190,7 @@ class Pipeline(
         while (true) {
             try {
                 this.appRun = appRun
-                outcome = loop(deadline, systemJob, inFront, onSlice)
+                outcome = loop(deadline, systemJob, onSlice)
             } finally {
                 this.appRun = false
                 state.update { it.copy(running = null) }
@@ -211,13 +210,8 @@ class Pipeline(
         return outcome
     }
 
-    private suspend fun loop(
-        deadline: Instant,
-        systemJob: Boolean,
-        inFront: () -> Boolean,
-        onSlice: (StageId, Slice) -> Unit,
-    ): RunOutcome {
-        val phone = { conditions().copy(systemJob = systemJob, inFront = inFront()) }
+    private suspend fun loop(deadline: Instant, systemJob: Boolean, onSlice: (StageId, Slice) -> Unit): RunOutcome {
+        val phone = { conditions().copy(systemJob = systemJob) }
         val settled = mutableMapOf<StageId, SetAside>()
         // Stages held back until a time: a run ending with them must come back then.
         val later = mutableMapOf<StageId, Instant>()

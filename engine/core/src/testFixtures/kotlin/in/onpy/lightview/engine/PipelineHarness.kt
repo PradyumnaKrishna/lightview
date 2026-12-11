@@ -39,7 +39,6 @@ import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
-import `in`.onpy.lightview.engine.work.Placement
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import java.io.File
 import java.nio.file.Files
@@ -112,7 +111,6 @@ class PipelineHarness(
         unloadable: (ModelPack, String) -> Unit = { pack, reason -> models.markBrokenIfDamaged(pack, reason) },
         phone: PhoneLoad = PhoneLoad.Idle,
         mode: PeopleMode = PeopleMode.Standard,
-        placement: () -> Placement = { Placement(null) },
         towers: Towers = Towers(),
     ): Analysis =
         Analysis(
@@ -129,7 +127,6 @@ class PipelineHarness(
             unloadable,
             phone = phone,
             batch = batch,
-            placement = placement,
             mode = { mode },
             towers = towers,
         )

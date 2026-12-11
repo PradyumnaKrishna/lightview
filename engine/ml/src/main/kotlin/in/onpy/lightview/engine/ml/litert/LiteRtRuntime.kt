@@ -15,6 +15,7 @@ import `in`.onpy.lightview.engine.ml.Model
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.Role
+import `in`.onpy.lightview.engine.ml.SESSION_THREADS
 import `in`.onpy.lightview.engine.ml.TextEncoder
 import `in`.onpy.lightview.engine.ml.map
 import `in`.onpy.lightview.engine.ml.orElse
@@ -146,7 +147,7 @@ internal class LiteRtModel private constructor(
                         }
                     } else {
                         CompiledModel.Options(Accelerator.CPU).apply {
-                            cpuOptions = CompiledModel.CpuOptions(numThreads = acceleration.threading(model).threads)
+                            cpuOptions = CompiledModel.CpuOptions(numThreads = SESSION_THREADS)
                         }
                     }
                 Compiled.create(file, options, gpu)

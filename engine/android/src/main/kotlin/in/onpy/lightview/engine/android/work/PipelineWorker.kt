@@ -42,7 +42,7 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
                 }
                 return Result.success()
             }
-            val foreground = promoteIfAllowed(notification, engine.settings().workInForeground)
+            val foreground = promoteIfAllowed(notification)
             run =
                 withContext(
                     Dispatchers.IO,
@@ -53,8 +53,7 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
                     run,
                     notification,
                     Pipeline.Turn.Await,
-                    // WorkManager may run a worker in-process: away from the app, analysis waits
-                    // for its own job.
+                    // WorkManager may run a worker in-process, so analysis waits for its own job.
                     systemJob = false,
                 )
             if (outcome == RunOutcome.Retry) Result.retry() else Result.success()
@@ -105,9 +104,9 @@ internal val TRANSFER_JOB_PASS: Duration = Duration.ofMinutes(30)
 
 // Only an app exempt from battery optimisation may start a foreground service from the background
 // (Android 12+). A refusal, such as Android 15's daily dataSync limit, leaves it a normal job.
-internal suspend fun CoroutineWorker.promoteIfAllowed(notification: WorkNotification, allowed: Boolean): Boolean {
+internal suspend fun CoroutineWorker.promoteIfAllowed(notification: WorkNotification): Boolean {
     val power = applicationContext.getSystemService(PowerManager::class.java)
-    if (!allowed || !power.isIgnoringBatteryOptimizations(applicationContext.packageName)) return false
+    if (!power.isIgnoringBatteryOptimizations(applicationContext.packageName)) return false
     return try {
         setForeground(
             ForegroundInfo(notification.id, notification.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC),

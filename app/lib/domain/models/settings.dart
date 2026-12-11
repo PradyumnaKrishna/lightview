@@ -48,7 +48,6 @@ class AppSettings {
     required this.backupsWhileChargingOnly,
     required this.previewScope,
     required this.pause,
-    required this.workInForeground,
     required this.originalCacheBytes,
     required this.groupByDate,
     required this.syncBackup,
@@ -68,7 +67,6 @@ class AppSettings {
   final bool backupsWhileChargingOnly;
   final PreviewScope previewScope;
   final Pause pause;
-  final bool workInForeground;
 
   /// 0 keeps only the original being viewed.
   final int originalCacheBytes;

@@ -12,7 +12,6 @@ import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.work.Activity
-import `in`.onpy.lightview.engine.work.Placement
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -42,8 +41,6 @@ import kotlin.coroutines.EmptyCoroutineContext
  * - The lowest-ranked pass with photos due runs first, so a new photo's first pass comes before any old
  *   photo's deeper one.
  * - A pass's models stay open between slices, as opening costs about half a second in a background job.
- *   Threads are set when a session opens, so ports reopen when the process moves between front and
- *   background.
  * - Each photo's attempt is counted before its models run, so a photo that keeps killing the process is
  *   set aside. A photo a model refuses is recorded as failed, not retried.
  * - A model that won't load holds back only its pass, for this process.
@@ -66,7 +63,6 @@ class Analysis(
     private val phone: PhoneLoad = PhoneLoad.Idle,
     private val log: Logger = Logger.None,
     private val batch: Int = BATCH,
-    private val placement: () -> Placement = Placement::current,
     private val mode: () -> PeopleMode,
     private val work: CoroutineContext = EmptyCoroutineContext,
     private val towers: Towers = Towers(),
@@ -83,17 +79,8 @@ class Analysis(
     @Volatile
     private var rest: Rest? = null
 
-    private class Kept(
-        val files: Map<Model, File>,
-        val installs: List<Long>,
-        val placement: Placement,
-        val ports: PassPorts,
-    ) {
-        fun fits(target: Target, now: Placement) =
-            files == target.files &&
-                installs == target.installs &&
-                placement.inFront == now.inFront &&
-                placement.cores == now.cores
+    private class Kept(val files: Map<Model, File>, val installs: List<Long>, val ports: PassPorts) {
+        fun fits(target: Target) = files == target.files && installs == target.installs
     }
 
     /** Taken by a slice while it runs, so [release] closes only ports no slice uses. */
@@ -181,10 +168,9 @@ class Analysis(
             while (true) {
                 val pass = lowestDue() ?: return settled()
                 val target = targets[pass] ?: return settled()
-                val now = placement()
-                val reused = kept?.takeIf { it.fits(target, now) }
+                val reused = kept?.takeIf { it.fits(target) }
                 val open =
-                    reused ?: Kept(target.files, target.installs, now, PassPorts(runtime, target.files, towers)).also {
+                    reused ?: Kept(target.files, target.installs, PassPorts(runtime, target.files, towers)).also {
                         kept?.ports?.close()
                         kept = it
                     }

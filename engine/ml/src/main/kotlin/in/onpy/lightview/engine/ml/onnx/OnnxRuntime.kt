@@ -15,9 +15,9 @@ import `in`.onpy.lightview.engine.ml.Model
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.Role
+import `in`.onpy.lightview.engine.ml.SESSION_THREADS
 import `in`.onpy.lightview.engine.ml.Scrfd
 import `in`.onpy.lightview.engine.ml.TextEncoder
-import `in`.onpy.lightview.engine.ml.Threading
 import `in`.onpy.lightview.engine.ml.map
 import java.io.File
 import java.nio.ByteBuffer
@@ -111,7 +111,6 @@ class OnnxModel private constructor(
     private val file: File,
     private var session: OrtSession?,
     private var heard: Heard?,
-    private val threading: Threading,
 ) : AutoCloseable {
     private class Heard(val model: Model, val acceleration: Acceleration, var xnnpack: Boolean)
 
@@ -133,7 +132,7 @@ class OnnxModel private constructor(
             session?.close()
             // A reopen that fails must not leave a closed session for close() to close again.
             session = null
-            session = createSession(file, xnnpack = false, threading)
+            session = createSession(file, xnnpack = false)
             infer()
         }
     }
@@ -176,40 +175,34 @@ class OnnxModel private constructor(
         private val ENV: OrtEnvironment by lazy { OrtEnvironment.getEnvironment().apply { setTelemetry(false) } }
 
         internal fun open(file: File, model: Model, acceleration: Acceleration): Inferred<OnnxModel> {
-            val threading = acceleration.threading(model)
             val heard = Heard(model, acceleration, acceleration.accelerates(model))
             if (heard.xnnpack) {
                 try {
-                    val session = createSession(file, xnnpack = true, threading)
-                    return Inferred.Done(OnnxModel(file, session, heard, threading))
+                    val session = createSession(file, xnnpack = true)
+                    return Inferred.Done(OnnxModel(file, session, heard))
                 } catch (e: OrtException) {
                     heard.xnnpack = false
                     acceleration.refused(model, "${e.code}: ${e.message}")
                 }
             }
             return broken {
-                OnnxModel(file, createSession(file, xnnpack = false, threading), heard, threading)
+                OnnxModel(file, createSession(file, xnnpack = false), heard)
             }.also { if (it !is Inferred.Done) acceleration.closed(model) }
         }
 
-        private fun createSession(file: File, xnnpack: Boolean, threading: Threading): OrtSession =
-            options(xnnpack, threading).use { ENV.createSession(file.path, it) }
+        private fun createSession(file: File, xnnpack: Boolean): OrtSession =
+            options(xnnpack).use { ENV.createSession(file.path, it) }
 
-        // XNNPACK runs its own thread pool; ORT's single thread has nothing to spin for, as its XNNPACK guide says.
-        internal fun options(xnnpack: Boolean, threading: Threading) =
+        // Under XNNPACK, which runs its own thread pool, ORT keeps a single thread, as its XNNPACK guide says.
+        internal fun options(xnnpack: Boolean) =
             OrtSession.SessionOptions().apply {
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                if (xnnpack || threading.spin == Threading.Spin.Off) {
-                    addConfigEntry("session.intra_op.allow_spinning", "0")
-                } else {
-                    addConfigEntry("session.intra_op.spin_duration_us", "1000")
-                    addConfigEntry("session.intra_op.spin_backoff_max", "8")
-                }
+                addConfigEntry("session.intra_op.allow_spinning", "0")
                 if (xnnpack) {
                     setIntraOpNumThreads(1)
-                    addXnnpack(mapOf("intra_op_num_threads" to threading.threads.toString()))
+                    addXnnpack(mapOf("intra_op_num_threads" to SESSION_THREADS.toString()))
                 } else {
-                    setIntraOpNumThreads(threading.threads)
+                    setIntraOpNumThreads(SESSION_THREADS)
                 }
             }
     }

@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.ml
 
 import `in`.onpy.lightview.engine.diagnostics.Logger
-import `in`.onpy.lightview.engine.work.Placement
 import java.io.File
 import java.io.IOException
 
@@ -45,15 +44,6 @@ class Device(
             open.delete()
         }
         started = true
-    }
-
-    override fun threading(model: Model): Threading {
-        val placement = Placement.current()
-        return Threading.at(placement).also {
-            log.debug(
-                "analysis: ${model.name} opens with ${it.threads} threads, spin ${it.spin.name.lowercase()}: $placement",
-            )
-        }
     }
 
     override fun holds(model: Model) = model.accelerator != null && (!started || memoryExits(model.key.value) >= HOLD)

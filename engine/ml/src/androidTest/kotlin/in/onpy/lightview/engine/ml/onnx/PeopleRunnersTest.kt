@@ -18,7 +18,6 @@ import `in`.onpy.lightview.engine.ml.Model
 import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.Pixels
 import `in`.onpy.lightview.engine.ml.Role
-import `in`.onpy.lightview.engine.ml.Threading
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
@@ -164,7 +163,7 @@ class PeopleRunnersTest {
                 .image
         val profiles = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         val env = OrtEnvironment.getEnvironment()
-        val options = OnnxModel.options(xnnpack = true, Threading.Default)
+        val options = OnnxModel.options(xnnpack = true)
         options.enableProfiling(File(profiles, "r50").path)
         val profile =
             env.createSession(file.path, options).use { session ->

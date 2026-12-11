@@ -14,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 @RunWith(AndroidJUnit4::class)
@@ -52,6 +53,16 @@ class OnnxModelTest {
         val out = arcFace.use { it.embed(listOf(Pixels(side, side, ByteArray(side * side * 3)))) }
 
         assertIs<Inferred.ModelBroken>(out)
+    }
+
+    @Test
+    fun sessionsNeverSpinWhereverTheProcessRuns() {
+        val spinning =
+            listOf(false, true).map { xnnpack ->
+                OnnxModel.options(xnnpack).use { it.configEntries["session.intra_op.allow_spinning"] }
+            }
+
+        assertEquals(listOf("0", "0"), spinning)
     }
 
     private object OnCpu : Acceleration {

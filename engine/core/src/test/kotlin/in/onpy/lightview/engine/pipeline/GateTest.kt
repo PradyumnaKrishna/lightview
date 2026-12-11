@@ -99,11 +99,11 @@ class GateTest {
     }
 
     @Test
-    fun `analysis runs only in a run the system's scheduler started, or while the app is in front`() {
+    fun `analysis runs only in a run the system's scheduler started`() {
         val charging = ready.copy(onCharger = true)
 
         assertEquals(Wait.SystemJob, Gate.waitFor(StageId.Analysis.needs, charging, rules))
-        assertNull(Gate.waitFor(StageId.Analysis.needs, charging.copy(inFront = true), rules))
+        assertNull(Gate.waitFor(StageId.Analysis.needs, charging.copy(systemJob = true), rules))
         assertNull(Gate.waitFor(StageId.Previews.needs, charging, rules))
     }
 }

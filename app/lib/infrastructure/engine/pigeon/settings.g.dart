@@ -113,7 +113,6 @@ class SettingsMessage {
     required this.previewScope,
     required this.pause,
     this.pausedUntil,
-    required this.workInForeground,
     required this.originalCacheBytes,
     required this.groupByDate,
     this.timelineColumns,
@@ -139,8 +138,6 @@ class SettingsMessage {
   /// Epoch millis, set with [PauseKind.until].
   int? pausedUntil;
 
-  bool workInForeground;
-
   int originalCacheBytes;
 
   bool groupByDate;
@@ -163,7 +160,6 @@ class SettingsMessage {
       previewScope,
       pause,
       pausedUntil,
-      workInForeground,
       originalCacheBytes,
       groupByDate,
       timelineColumns,
@@ -187,13 +183,12 @@ class SettingsMessage {
       previewScope: result[4]! as PreviewScopeMessage,
       pause: result[5]! as PauseKind,
       pausedUntil: result[6] as int?,
-      workInForeground: result[7]! as bool,
-      originalCacheBytes: result[8]! as int,
-      groupByDate: result[9]! as bool,
-      timelineColumns: result[10] as int?,
-      syncBackup: result[11]! as SyncBackupMessage,
-      backupEvery: result[12]! as BackupEveryMessage,
-      analysisWhileChargingOnly: result[13]! as bool,
+      originalCacheBytes: result[7]! as int,
+      groupByDate: result[8]! as bool,
+      timelineColumns: result[9] as int?,
+      syncBackup: result[10]! as SyncBackupMessage,
+      backupEvery: result[11]! as BackupEveryMessage,
+      analysisWhileChargingOnly: result[12]! as bool,
     );
   }
 
@@ -213,7 +208,6 @@ class SettingsMessage {
         _deepEquals(previewScope, other.previewScope) &&
         _deepEquals(pause, other.pause) &&
         _deepEquals(pausedUntil, other.pausedUntil) &&
-        _deepEquals(workInForeground, other.workInForeground) &&
         _deepEquals(originalCacheBytes, other.originalCacheBytes) &&
         _deepEquals(groupByDate, other.groupByDate) &&
         _deepEquals(timelineColumns, other.timelineColumns) &&
@@ -228,7 +222,7 @@ class SettingsMessage {
 
   @override
   String toString() {
-    return 'SettingsMessage(dailyLimit: $dailyLimit, onMobile: $onMobile, previewsWhileChargingOnly: $previewsWhileChargingOnly, backupsWhileChargingOnly: $backupsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, workInForeground: $workInForeground, originalCacheBytes: $originalCacheBytes, groupByDate: $groupByDate, timelineColumns: $timelineColumns, syncBackup: $syncBackup, backupEvery: $backupEvery, analysisWhileChargingOnly: $analysisWhileChargingOnly)';
+    return 'SettingsMessage(dailyLimit: $dailyLimit, onMobile: $onMobile, previewsWhileChargingOnly: $previewsWhileChargingOnly, backupsWhileChargingOnly: $backupsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, originalCacheBytes: $originalCacheBytes, groupByDate: $groupByDate, timelineColumns: $timelineColumns, syncBackup: $syncBackup, backupEvery: $backupEvery, analysisWhileChargingOnly: $analysisWhileChargingOnly)';
   }
 }
 

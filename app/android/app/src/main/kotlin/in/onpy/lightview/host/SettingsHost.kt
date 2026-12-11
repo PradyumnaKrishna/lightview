@@ -158,7 +158,6 @@ internal fun EngineSettings.toMessage() =
                 else -> PauseKind.INDEFINITELY
             },
         pausedUntil = pausedUntil?.toEpochMilli(),
-        workInForeground = workInForeground,
         originalCacheBytes = originalCacheBytes,
         groupByDate = groupByDate,
         timelineColumns = timelineColumns?.toLong(),

@@ -32,7 +32,6 @@ class PigeonSettings implements SettingsClient {
         pigeon.PauseKind.until => PausedUntil(_time(m.pausedUntil)!),
         pigeon.PauseKind.indefinitely => const PausedIndefinitely(),
       },
-      workInForeground: m.workInForeground,
       originalCacheBytes: m.originalCacheBytes,
       groupByDate: m.groupByDate,
       timelineColumns: m.timelineColumns,

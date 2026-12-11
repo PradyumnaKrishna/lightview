@@ -55,7 +55,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
             prefs[PREVIEW_SCOPE] = updated.previewScope.name
             prefs[DOWNLOADS_PAUSED] = updated.downloadsPaused
             updated.pausedUntil?.let { prefs[PAUSED_UNTIL] = it.toEpochMilli() } ?: prefs.remove(PAUSED_UNTIL)
-            prefs[WORK_IN_FOREGROUND] = updated.workInForeground
+            prefs.remove(WORK_IN_FOREGROUND)
             prefs[ORIGINAL_CACHE] = updated.originalCacheBytes
             prefs[GROUP_BY_DATE] = updated.groupByDate
             updated.timelineColumns?.let { prefs[TIMELINE_COLUMNS] = it } ?: prefs.remove(TIMELINE_COLUMNS)
@@ -89,7 +89,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
                     ?: defaults.previewScope,
             downloadsPaused = paused,
             pausedUntil = prefs[PAUSED_UNTIL]?.takeIf { paused }?.let(Instant::ofEpochMilli),
-            workInForeground = prefs[WORK_IN_FOREGROUND] ?: defaults.workInForeground,
             originalCacheBytes = prefs[ORIGINAL_CACHE]?.takeIf { it >= 0 } ?: defaults.originalCacheBytes,
             groupByDate = prefs[GROUP_BY_DATE] ?: defaults.groupByDate,
             timelineColumns = prefs[TIMELINE_COLUMNS]?.takeIf { it > 0 },
@@ -122,7 +121,10 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         val MOBILE_DATA = stringPreferencesKey("mobile_data")
         val PREVIEW_SCOPE = stringPreferencesKey("preview_scope")
         val PAUSED_UNTIL = longPreferencesKey("paused_until")
+
+        // A hidden switch, always on since; the next write drops it.
         val WORK_IN_FOREGROUND = booleanPreferencesKey("work_in_foreground")
+
         val ORIGINAL_CACHE = longPreferencesKey("original_cache_bytes")
         val MASTERS_WHILE_CHARGING_ONLY = booleanPreferencesKey("masters_while_charging_only")
         val BACKUPS_WHILE_CHARGING_ONLY = booleanPreferencesKey("backups_while_charging_only")

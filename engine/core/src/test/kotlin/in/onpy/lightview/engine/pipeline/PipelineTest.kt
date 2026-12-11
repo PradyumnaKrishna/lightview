@@ -90,31 +90,16 @@ class PipelineTest {
         }
 
     @Test
-    fun `an app run in front runs analysis, and one that is not in front leaves it to its job`() =
+    fun `the open app's run leaves analysis to its job, which runs it`() =
         runBlocking<Unit> {
-            val analysis = Items(StageId.Analysis, 2)
+            val analysis = Items(StageId.Analysis, 1)
             val pipeline = pipeline(analysis)
 
-            val behind = pipeline.run(forever)
-            val inFront = pipeline.run(forever, inFront = { true })
+            val app = pipeline.run(forever, appRun = true)
+            val job = pipeline.run(forever, systemJob = true)
 
-            assertEquals(RunOutcome.WaitFor(mapOf(StageId.Analysis to Wait.SystemJob)), behind)
-            assertEquals(RunOutcome.Idle, inFront)
-            assertEquals(listOf("Analysis", "Analysis"), events)
-        }
-
-    @Test
-    fun `an app run whose app leaves mid-analysis stops with the rest left to the job`() =
-        runBlocking<Unit> {
-            var front = true
-            val analysis = Items(StageId.Analysis, 3) { left -> if (left == 1) front = false }
-            val pipeline = pipeline(analysis)
-
-            val outcome = pipeline.run(forever, inFront = { front })
-
-            assertEquals(listOf("Analysis", "Analysis"), events.take(2))
-            assertEquals(1, analysis.items)
-            assertEquals(RunOutcome.WaitFor(mapOf(StageId.Analysis to Wait.SystemJob)), outcome)
+            assertEquals(RunOutcome.WaitFor(mapOf(StageId.Analysis to Wait.SystemJob)), app)
+            assertEquals(RunOutcome.Idle, job)
         }
 
     @Test

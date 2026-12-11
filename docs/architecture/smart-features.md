@@ -23,7 +23,7 @@ A photo is due for a pass when its result is missing or was made under another *
 
 **Robustness.** Each attempt is counted in `WorkAttempts` before models run, so a photo that keeps killing the process is set aside. Before each photo the stage checks memory headroom against the models still to open and the thermal forecast; under strain it ends the slice and rests. Results are written to `derived.db` first, then mirrored into the catalog, so a process dying in between leaves those photos due, never claimed.
 
-**When it runs.** By default only on the charger with a battery that is not low. Away from the app it runs only inside a job the system starts (`AnalysisJobs`), and its threads run at background priority.
+**When it runs.** By default only on the charger with a battery that is not low, and never under Battery Saver. It runs only inside a job the system starts (`AnalysisJobs`), whether the app is open or closed: the app's own run leaves it waiting for that job, so opening or closing the app neither starts, stops nor speeds it up. Each job runs for at most eight minutes, inside JobScheduler's ten, and queues the next with what is left. Its threads run at background priority.
 
 ## Finding and describing faces
 
@@ -102,7 +102,7 @@ Removing a feature deletes its packs and its analysis (`SmartFeatures.remove`): 
 
 ## Runtime and licences
 
-`OnnxRuntime` runs People's models and Photo search's text tower on ONNX Runtime for Android. In a background job it uses the cores the background cpuset allows. XNNPACK is used only for ArcFace R50, on capable phones with enough memory headroom; a session XNNPACK refuses reopens on the CPU. The text tower (4-bit weights, fp16 activations) runs on the CPU.
+`OnnxRuntime` runs People's models and Photo search's text tower on ONNX Runtime for Android. Every session, here and on LiteRT, opens with two threads that never spin (`SESSION_THREADS`), the same with the app open or closed, so a session is never reopened as the app comes and goes. XNNPACK is used only for ArcFace R50, on capable phones with enough memory headroom; a session XNNPACK refuses reopens on the CPU. The text tower (4-bit weights, fp16 activations) runs on the CPU.
 
 `LiteRtRuntime` runs Photo search's image encoder on LiteRT's `CompiledModel`, on the GPU at fp16 precision. The GPU session is compiled and run once on a blank image when it opens. If either fails, or a later run fails or gives values that aren't numbers, the GPU is refused: the same file runs on LiteRT's CPU for the rest of the session, that photo again included (`LiteRtModel`). `Device` gives the GPU up for good at its third refusal, or at a native crash inside a GPU call (a marker brackets each one); both last until the OS build changes, as GPU drivers come with OS updates. Like r50, the encoder is held until `Device` has read what the last process died with, and after two memory exits in a row with it open. The GPU needs the vendor OpenCL libraries, which LiteRT's own manifest declares as optional.
 

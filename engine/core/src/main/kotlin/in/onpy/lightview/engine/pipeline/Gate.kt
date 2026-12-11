@@ -36,8 +36,8 @@ enum class StageId(val needs: Needs) {
 
 /**
  * [mobile] empty means a few KB, fine on any network. A [systemJob] stage runs only in a scheduler
- * job or while the app is in front: Samsung's process freezer stops long work in an in-process
- * WorkManager worker but leaves scheduler jobs and the app on screen alone. A [restsOnSaver] stage is
+ * job, whether the app is open or not, so it keeps one pace: Samsung's process freezer stops long
+ * work in an in-process WorkManager worker but leaves scheduler jobs alone. A [restsOnSaver] stage is
  * heavy enough that Battery Saver holds it at any battery level.
  */
 data class Needs(
@@ -98,7 +98,6 @@ data class Conditions(
     val budgetLeft: Long,
     val budgetResetsAt: Instant,
     val systemJob: Boolean = false,
-    val inFront: Boolean = false,
 )
 
 sealed interface Wait {
@@ -157,7 +156,7 @@ object Gate {
             needs.network && !conditions.online -> Wait.Offline
             needs.network && conditions.metered && !onMobile -> Wait.Wifi
             charger && !conditions.onCharger -> Wait.Charger
-            needs.systemJob && !conditions.systemJob && !conditions.inFront -> Wait.SystemJob
+            needs.systemJob && !conditions.systemJob -> Wait.SystemJob
             needs.budgeted && conditions.budgetLeft <= 0 -> Wait.DailyLimit(conditions.budgetResetsAt)
             else -> null
         }

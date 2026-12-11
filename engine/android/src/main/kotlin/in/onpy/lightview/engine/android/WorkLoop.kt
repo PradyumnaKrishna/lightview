@@ -70,10 +70,7 @@ internal class WorkLoop(
         }
     }
 
-    /**
-     * Each slice is logged as it ends, as a frozen process never reaches the end. A run whose
-     * notification is required never analyses, as analysis would keep that notification up.
-     */
+    // Each slice is logged as it ends, as a frozen process never reaches the end.
     suspend fun runInBackground(
         deadline: Instant,
         log: Reliability.Run,
@@ -88,12 +85,7 @@ internal class WorkLoop(
             try {
                 outcome =
                     withContext(Dispatchers.IO) {
-                        pipeline.run(
-                            deadline,
-                            turn,
-                            systemJob,
-                            inFront = { inFront && !notification.required },
-                        ) { stage, slice ->
+                        pipeline.run(deadline, turn, systemJob) { stage, slice ->
                             val note = note(stage, slice)
                             slices += note
                             EngineLog.debug("background: $note")
@@ -122,7 +114,7 @@ internal class WorkLoop(
     // the app is open; the app's loop queues the follow-up as it leaves.
     private fun queueFollowUp(outcome: RunOutcome, queueAnalysis: Boolean = true) {
         val rules = rules()
-        // Analysis's own job even with the app in front: the app's loop may leave it unfinished.
+        // Analysis's own job even with the app in front, as only that job runs it.
         if (queueAnalysis) schedule.analysisAfter(outcome, rules.analysisWhileCharging, clock.instant())
         if (inFront) return
         schedule.after(nextRequest(outcome, rules, clock.instant()), replaceWaiting = outcome != RunOutcome.Busy)
@@ -172,7 +164,7 @@ internal class WorkLoop(
                     coroutineScope {
                         val showing = launch { pipeline.status.collect(shown::show) }
                         try {
-                            pipeline.run(Instant.MAX, inFront = { inFront }, appRun = true) { stage, slice ->
+                            pipeline.run(Instant.MAX, appRun = true) { stage, slice ->
                                 sliced = true
                                 EngineLog.debug("app: ${note(stage, slice)}")
                             }

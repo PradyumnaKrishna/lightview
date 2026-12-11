@@ -10,10 +10,6 @@ import java.io.IOException
  * phone. Null off Android or when unreadable. It changes as the app comes and goes: read it fresh.
  */
 data class Placement(val cpuset: String?, val cores: Int? = null) {
-    /** Whether a thread may spin waiting for work; also true off Android, where nothing is known. */
-    val inFront: Boolean
-        get() = cpuset == null || cpuset == "/" || cpuset.endsWith("top-app") || cpuset.endsWith("foreground")
-
     fun threads(most: Int): Int = minOf(most, cores ?: most)
 
     override fun toString() = "cpuset ${cpuset ?: "unknown"}, cores ${cores ?: "unknown"}"

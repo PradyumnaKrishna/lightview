@@ -17,8 +17,6 @@ import java.time.ZoneOffset
  *
  * @property dailyLimit per local day, for background work only; opening an item is never limited.
  * @property pausedUntil null while not paused, or paused until the user resumes.
- * @property workInForeground a foreground service outlives a job's ten minutes and OEM battery
- *   managers; used only when the app is exempt from battery optimisation.
  * @property originalCacheBytes 0 keeps only the original being viewed.
  * @property timelineColumns null for the default at the screen's width.
  * @property licencesAccepted per device, never synced or backed up.
@@ -32,7 +30,6 @@ data class EngineSettings(
     val previewScope: PreviewScope = PreviewScope.All,
     val downloadsPaused: Boolean = false,
     val pausedUntil: Instant? = null,
-    val workInForeground: Boolean = true,
     val originalCacheBytes: Long = 1_000_000_000,
     val groupByDate: Boolean = true,
     val timelineColumns: Int? = null,

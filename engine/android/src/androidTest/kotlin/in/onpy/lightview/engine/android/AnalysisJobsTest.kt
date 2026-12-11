@@ -23,21 +23,21 @@ class AnalysisJobsTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val scheduler = context.getSystemService(JobScheduler::class.java)
 
-    // Unplugged, so no job queued here starts and sets the running flag; a job an earlier test class
+    // Unplugged, so no job queued here starts and counts as running; a job an earlier test class
     // queued may still run in this process, so it is stopped and waited for.
     @Before
     fun quiet() {
         shell("dumpsys battery unplug")
         AnalysisJobs.JOB_IDS.forEach(scheduler::cancel)
         val until = System.nanoTime() + Duration.ofSeconds(30).toNanos()
-        while (AnalysisJobs.running.get() != AnalysisJobs.NONE && System.nanoTime() < until) Thread.sleep(50)
-        check(AnalysisJobs.running.get() == AnalysisJobs.NONE) { "An analysis job kept running" }
+        while (AnalysisJobs.running.isNotEmpty() && System.nanoTime() < until) Thread.sleep(50)
+        check(AnalysisJobs.running.isEmpty()) { "An analysis job kept running" }
     }
 
     @After
     fun cancel() {
         AnalysisJobs.JOB_IDS.forEach(scheduler::cancel)
-        AnalysisJobs.running.set(AnalysisJobs.NONE)
+        AnalysisJobs.running.clear()
         shell("dumpsys battery reset")
     }
 
@@ -63,7 +63,7 @@ class AnalysisJobsTest {
         val now = Instant.now()
         val (first, second) = AnalysisJobs.JOB_IDS
         AnalysisJobs.after(context, heldBack(now.plus(Duration.ofMinutes(10))), charging = true, now)
-        AnalysisJobs.running.set(first)
+        AnalysisJobs.running.add(first)
 
         AnalysisJobs.after(context, RunOutcome.More(StageId.Analysis), charging = true, now)
         assertNull(scheduler.getPendingJob(second))
@@ -71,6 +71,21 @@ class AnalysisJobsTest {
         AnalysisJobs.after(context, RunOutcome.More(StageId.Analysis), charging = true, now, finishing = first)
         assertEquals(Duration.ofMinutes(10).toMillis(), pendingLatency(first))
         assertEquals(0L, pendingLatency(second))
+    }
+
+    @Test
+    fun aStartEndingNeverReplacesTheOtherIDsStart() {
+        val now = Instant.now()
+        val (first, second) = AnalysisJobs.JOB_IDS
+        AnalysisJobs.running.add(first)
+        AnalysisJobs.after(context, heldBack(now.plus(Duration.ofMinutes(10))), charging = true, now, finishing = first)
+        AnalysisJobs.running.clear()
+        AnalysisJobs.running.add(second)
+
+        AnalysisJobs.after(context, RunOutcome.More(StageId.Analysis), charging = true, now, finishing = first)
+
+        assertEquals(Duration.ofMinutes(10).toMillis(), pendingLatency(second))
+        assertNull(scheduler.getPendingJob(first))
     }
 
     @Test

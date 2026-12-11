@@ -56,7 +56,7 @@ Work lives in the stores, not in a queue: each stage computes what is due from t
 
 **The gate.** Before each slice and each file, `Gate.waitFor` checks the user's pause, low storage, low battery, sign-in, network, metered networks (each `DataKind` has its own mobile-data switch), the charger rules and the daily limit (`DailyLimit`). The user's own reads are counted but never refused, and background work yields to them, since every read shares one Drive rate limit (`DrivePacer`).
 
-**Scheduling.** Only `engine/android/.../work/` names WorkManager or JobScheduler. `Schedule` keeps two periodic runs (every six hours, and one on the charger) and queues one-time runs named by their constraints, so a run never waits behind a stricter one. `AnalysisJobs` runs analysis only in a job the system starts, because some OEM process freezers stop long work inside an already running process. While the app is open, `WorkLoop` runs the pipeline in-process.
+**Scheduling.** Only `engine/android/.../work/` names WorkManager or JobScheduler. `Schedule` keeps two periodic runs (every six hours, and one on the charger) and queues one-time runs named by their constraints, so a run never waits behind a stricter one. `AnalysisJobs` runs analysis only in a job the system starts, with the app open or closed, because some OEM process freezers stop long work inside an already running process and so it keeps one pace. While the app is open, `WorkLoop` runs the other stages in-process.
 
 ## The Pigeon boundary
 

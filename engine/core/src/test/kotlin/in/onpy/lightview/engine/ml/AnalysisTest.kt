@@ -11,7 +11,6 @@ import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.FaceKey
-import `in`.onpy.lightview.engine.work.Placement
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -732,21 +731,19 @@ class AnalysisTest {
         }
 
     @Test
-    fun `models kept open in front are opened again once the process runs in the background`() =
+    fun `the next slice reuses the models a stopped slice kept open`() =
         runTest {
             val h = PipelineHarness().apply { indexed(*photos) }
             h.models.installFake(fakeCatalog().packFor(Component.People))
             val runtime = FakeRuntime()
-            var placement = Placement("/top-app", 8)
-            val analysis = h.analysis(runtime, placement = { placement })
+            val analysis = h.analysis(runtime)
             var photosLeft = 1
             analysis.slice { photosLeft-- > 0 }
 
-            placement = Placement("/background", 4)
             photosLeft = 1
             analysis.slice { photosLeft-- > 0 }
 
-            assertEquals(setOf("scrfd-500m", "arcface-mbf"), runtime.closed.map { it.name }.toSet())
+            assertEquals(emptyList(), runtime.closed)
         }
 
     @Test

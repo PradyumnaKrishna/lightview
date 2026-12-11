@@ -36,7 +36,6 @@ class SettingsMessage {
     required this.backupsWhileChargingOnly,
     required this.previewScope,
     required this.pause,
-    required this.workInForeground,
     required this.originalCacheBytes,
     required this.groupByDate,
     required this.syncBackup,
@@ -57,7 +56,6 @@ class SettingsMessage {
 
   /// Epoch millis, set with [PauseKind.until].
   int? pausedUntil;
-  bool workInForeground;
   int originalCacheBytes;
   bool groupByDate;
 

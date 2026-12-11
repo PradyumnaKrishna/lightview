@@ -54,7 +54,6 @@ internal suspend fun diagnosticsReport(
                     "Model licences accepted: ${settings.licencesAccepted.sorted().joinToString().ifEmpty { "none" }}",
                     "Downloads paused: ${settings.downloadsPaused}" +
                         (settings.pausedUntil?.let { " until ${time(it)}" } ?: ""),
-                    "Work in foreground: ${settings.workInForeground}",
                     "Original cache: ${bytes(settings.originalCacheBytes)}",
                 ),
             ).catalog(db, previewsSince)

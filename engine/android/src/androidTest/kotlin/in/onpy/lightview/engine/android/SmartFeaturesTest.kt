@@ -54,7 +54,6 @@ import java.time.Instant
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
 class SmartFeaturesTest {
@@ -146,8 +145,8 @@ class SmartFeaturesTest {
             assertEquals(Wait.Charger, analysisWait())
             assertEquals(0, runtime.detected)
 
-            // On the charger, a run that is neither a system job nor in front still leaves it to
-            // analysis's own job. The phone's state follows the battery broadcast a moment later.
+            // On the charger, a run that is not a system job still leaves it to analysis's own job.
+            // The phone's state follows the battery broadcast a moment later.
             shell("dumpsys battery set ac 1")
             withTimeout(10_000) {
                 while (analysisWait() != Wait.SystemJob) {
@@ -169,7 +168,7 @@ class SmartFeaturesTest {
         }
 
     @Test
-    fun aRunWithARequiredNotificationLeavesAnalysisToTheAppsOwnRun() =
+    fun withTheAppInFrontARunOutsideAJobLeavesAnalysisToItsJob() =
         runBlocking {
             engine.start()
             engine.smartFeatures.acceptLicence(Component.People)
@@ -185,31 +184,24 @@ class SmartFeaturesTest {
             }
 
             inFront(true)
+            val notification = WorkNotification(context)
             try {
-                val required = WorkNotification(context).apply { this.required = true }
-                val outcome = runInBackground(required)
+                val outcome =
+                    engine.work.runInBackground(
+                        Instant.MAX,
+                        engine.reliability.begin(Reliability.Work.Pipeline, RunTrigger.Job, foreground = false),
+                        notification,
+                        Pipeline.Turn.Await,
+                        systemJob = false,
+                    )
+
                 assertEquals(Wait.SystemJob, (outcome as RunOutcome.WaitFor).waits[StageId.Analysis])
                 assertEquals(0, runtime.detected)
-
-                runInBackground(WorkNotification(context))
-                assertTrue(runtime.detected > 0)
             } finally {
+                notification.dismiss()
                 inFront(false)
                 AnalysisJobs.JOB_IDS.forEach(context.getSystemService(JobScheduler::class.java)::cancel)
             }
-        }
-
-    private suspend fun runInBackground(notification: WorkNotification): RunOutcome =
-        try {
-            engine.work.runInBackground(
-                Instant.MAX,
-                engine.reliability.begin(Reliability.Work.Pipeline, RunTrigger.Job, foreground = notification.required),
-                notification,
-                Pipeline.Turn.Await,
-                systemJob = false,
-            )
-        } finally {
-            notification.dismiss()
         }
 
     private fun inFront(started: Boolean) {
