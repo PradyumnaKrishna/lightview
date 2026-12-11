@@ -46,6 +46,7 @@ The catalog (`catalog.db`) and what smart features found (`derived.db`) are rebu
 Bump these after changing their output; re-derivation then needs no downloads:
 
 - `MediaRules.RULES_VERSION` when rule output changes;
+- `Places.VERSION` when the place table or how photos are placed in it changes;
 - `Analysis.FACES_VERSION` and `Analysis.IMAGE_VERSION` when pre-processing for faces or image vectors changes (a new model pack version re-derives by itself).
 
 Two download again, within the daily limit:

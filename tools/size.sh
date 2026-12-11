@@ -24,7 +24,8 @@ fi
 apk="${1:-}"
 
 if [[ -z $apk ]]; then
-  export PATH="$HOME/development/flutter/bin:$PATH"
+  export PATH="$PATH:$HOME/development/flutter/bin"
+  export GRADLE_OPTS="-Dorg.gradle.daemon.registry.base=$root/.gradle/daemon-registry ${GRADLE_OPTS:-}"
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
   keytool -genkeypair -noprompt -keystore "$work/throwaway.jks" -storepass throwaway -keypass throwaway \

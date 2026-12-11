@@ -41,7 +41,7 @@ Each database has its own SQLDelight source set under `engine/core/src/main/`:
 | Database | Source set | Migrations and snapshots |
 |---|---|---|
 | `CatalogDatabase` | `sqldelight/` | `.sqm` migrations and snapshots in `databases/`, verified |
-| `KeptDatabase` | `sqldelight-kept/` | a snapshot in `databases/`, verified |
+| `KeptDatabase` | `sqldelight-kept/` | `.sqm` migrations and snapshots in `databases/`, verified |
 | `UserDatabase` | `sqldelight-user/` | `.sqm` migrations and snapshots in `databases/`, verified |
 | `DerivedDatabase` | `sqldelight-derived/` | `.sqm` migrations and snapshots in `databases/`, verified |
 

@@ -15,7 +15,10 @@ set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-export PATH="$HOME/development/flutter/bin:$PATH"
+export PATH="$PATH:$HOME/development/flutter/bin"
+# --stop reaches every daemon in a registry; this checkout's own keeps it from stopping other
+# checkouts' builds. A registry the caller sets still wins.
+export GRADLE_OPTS="-Dorg.gradle.daemon.registry.base=$root/.gradle/daemon-registry ${GRADLE_OPTS:-}"
 
 mode=all
 since=HEAD~1
@@ -40,16 +43,15 @@ onnxruntime() {
 }
 
 # A second Gradle build (app/android, for the APK and the host) must not sit beside the engine's.
-stop_daemons() {
-  ./gradlew -q --stop >/dev/null 2>&1 || true
-  (cd app/android && ./gradlew -q --stop >/dev/null 2>&1) || true
-}
+# They can't share a daemon: Flutter runs Gradle on Android Studio's JDK, not the one on the PATH.
+stop_daemons() { ./gradlew -q --stop >/dev/null 2>&1 || true; }
 
 if [[ $mode != changed ]]; then
   trap stop_daemons EXIT
 
   step "Kotlin: format, engine tests, migrations, lint"
-  nice -n 10 ./gradlew -q spotlessCheck :engine:core:check :engine:ml:lintDebug :engine:android:lintDebug
+  nice -n 10 ./gradlew -q spotlessCheck :engine:core:check :engine:ml:testDebugUnitTest \
+    :engine:ml:lintDebug :engine:android:lintDebug
 
   if [[ $mode == device ]]; then
     : "${ANDROID_SERIAL:?set ANDROID_SERIAL to the emulator, never a personal device}"
@@ -103,6 +105,13 @@ for file in "${changed[@]}"; do
     tools/onnxruntime/* | engine/ml/libs/*) ort=true ;;
   esac
   case "$file" in
+    # Versions and build settings reach every module.
+    gradle/* | gradle.properties | settings.gradle.kts | build.gradle.kts | engine/*/build.gradle.kts | \
+      app/android/gradle/* | app/android/gradle.properties | app/android/*.gradle.kts)
+      all_core_tests=true
+      host=true
+      tasks+=(:engine:core:check :engine:ml:testDebugUnitTest :engine:android:compileDebugKotlin)
+      ;;
     "$core"/main/* | "$core"/test/* | "$core"/testFixtures/*)
       [[ $file == "$core"/main/* ]] && core_main=true
       [[ $file == "$core"/testFixtures/* ]] && all_core_tests=true
@@ -116,6 +125,7 @@ for file in "${changed[@]}"; do
       case "$file" in
         "$core"/main/sqldelight/*) tasks+=(:engine:core:verifyMainCatalogDatabaseMigration) ;;
         "$core"/main/sqldelight-kept/*) tasks+=(:engine:core:verifyMainKeptDatabaseMigration) ;;
+        "$core"/main/sqldelight-user/*) tasks+=(:engine:core:verifyMainUserDatabaseMigration) ;;
         "$core"/main/sqldelight-derived/*) tasks+=(:engine:core:verifyMainDerivedDatabaseMigration) ;;
       esac
       ;;

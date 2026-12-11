@@ -13,9 +13,10 @@ This guide shows you how to install the tools, build the app, and run it without
    export PATH="$HOME/development/flutter/bin:$PATH"
    ```
 
-   `tools/check.sh` puts `~/development/flutter/bin` first on its `PATH`. On macOS, avoid Homebrew's Flutter: Gatekeeper can stall its Dart binary on a prompt, and `flutter` then hangs. Inside a sandboxed shell, `flutter` and `dart` may also hang; run them unsandboxed.
+   `tools/check.sh` and `tools/size.sh` use the Flutter on your `PATH`, and fall back to `~/development/flutter/bin`. On macOS, avoid Homebrew's Flutter: Gatekeeper can stall its Dart binary on a prompt, and `flutter` then hangs. Inside a sandboxed shell, `flutter` and `dart` may also hang; run them unsandboxed.
 
-4. Install the tools the fixtures and checks use: `exiftool`, `ffmpeg`, `cwebp`, `jq` and `git` for `tools/fixtures/build.sh`; `rclone` and `python3` for `tools/fixtures/crypt.sh`; `shellcheck` for `tools/check.sh`.
+4. Build the ONNX Runtime library the engine links with `tools/onnxruntime/build.sh` (about an hour; it lists what it needs). It is not committed: keep the built `engine/ml/libs/onnxruntime-android.aar` and copy it into a new clone rather than building again.
+5. Install the tools the fixtures and checks use: `exiftool`, `ffmpeg`, `cwebp`, `jq` and `git` for `tools/fixtures/build.sh`; `rclone` and `python3` for `tools/fixtures/crypt.sh`; `shellcheck` for `tools/check.sh`.
 
 ## Build and install
 
@@ -44,7 +45,7 @@ To run the real engine on a debug build in the emulator, serve a local folder as
 2. In the app, add any subfolder of the served folder.
 3. To return the app to Google's Drive, run `tools/fakedrive.sh --off`.
 
-The script accepts only an `emulator-*` serial, and release builds ignore the switch. To run the tests, see [testing.md](testing.md).
+Without `--device`, the script accepts only an `emulator-*` serial. On a phone or tablet kept for testing, pass `--device` first with its serial (`ANDROID_SERIAL=<serial> tools/fakedrive.sh --device`, and `--device --off`): it reaches the host at `127.0.0.1` through `adb reverse`, which the script removes when it stops. Release builds ignore the switch. To run the tests, see [testing.md](testing.md).
 
 ## Regenerate the Pigeon bridge
 

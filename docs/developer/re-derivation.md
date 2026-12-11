@@ -9,6 +9,7 @@ The catalog records which version produced each derived row (`Derivations`), and
 | You changed | Bump | Rebuilds, from |
 |---|---|---|
 | how `MediaRules` reads tags into dates, sizes or places | `MediaRules.RULES_VERSION` | metadata, from kept tag dumps |
+| the place table (`tools/geonames/build.sh`) or how photos are placed in it | `Places.VERSION` | places and areas, from kept metadata |
 | how thumbnails are made | `Previews.THUMB_VERSION` | thumbnails, from masters, or kept embedded previews for items without one |
 | face pre-processing (decoding, cropping, alignment, what is kept), or `FaceGraph.K` | `Analysis.FACES_VERSION` | faces, from kept masters |
 | image-vector pre-processing | `Analysis.IMAGE_VERSION` | image vectors, from kept masters, into a new set that replaces the old once complete |
