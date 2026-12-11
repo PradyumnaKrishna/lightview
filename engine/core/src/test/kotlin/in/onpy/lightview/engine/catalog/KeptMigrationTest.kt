@@ -32,7 +32,7 @@ class KeptMigrationTest {
     /** A kept store as 0.7.0 left it: header blocks beside each dump. */
     private fun keptFrom07(
         blocks: Int,
-        tags: ByteArray = byteArrayOf(1),
+        tags: ByteArray = RawTags(emptyMap()).encode(),
         made: Boolean = true,
         block: (Int) -> ByteArray = { Random.nextBytes(CRYPT_BLOCK_SIZE) },
     ) {

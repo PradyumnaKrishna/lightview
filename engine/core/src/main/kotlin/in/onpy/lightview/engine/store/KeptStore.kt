@@ -46,8 +46,7 @@ class KeptStore(private val driver: SqlDriver) {
         database.writing {
             val id = idFor(fingerprint) ?: key
             q.putDump(id, extractor, tags, bytesRead, error)
-            val master = q.masterFor(id).executeAsOneOrNull()
-            if (embedded != null && (master == null || master.failure != null)) q.putEmbedded(id, embedded)
+            if (embedded != null) q.putEmbedded(id, embedded)
             register(id, fingerprint)
             id
         }
@@ -59,12 +58,7 @@ class KeptStore(private val driver: SqlDriver) {
     fun masters(keys: Collection<String>): Map<String, Master> =
         keys.chunked(IN_CHUNK).flatMap { q.mastersOf(it).executeAsList() }.associateBy { it.content_key }
 
-    /** A made master takes over the tile, so the embedded thumbnail goes. */
-    fun putMaster(master: Master) =
-        database.writing {
-            q.putMaster(master)
-            if (master.failure == null) q.forgetEmbedded(master.content_key)
-        }
+    fun putMaster(master: Master) = q.putMaster(master)
 
     /** A kept master is never dropped here: it cost a download and nothing replaces it. */
     fun forgetFailures(keys: Collection<String>) = q.forgetFailures(keys)

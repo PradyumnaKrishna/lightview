@@ -34,7 +34,8 @@ CREATE TABLE master (
     decoder_version INTEGER NOT NULL DEFAULT 1
 );
 
--- A thumbnail embedded in the original, for its tile until its own preview is made.
+-- A thumbnail embedded in the original, kept for good: it is the tile's one kept source once a
+-- preview leaves the phone (archive clean-up, freed space).
 CREATE TABLE embedded_preview (
     content_key TEXT NOT NULL PRIMARY KEY,
     data BLOB NOT NULL
@@ -69,9 +70,6 @@ SELECT data FROM embedded_preview WHERE content_key = ?;
 
 putEmbedded:
 INSERT OR REPLACE INTO embedded_preview(content_key, data) VALUES (?, ?);
-
-forgetEmbedded:
-DELETE FROM embedded_preview WHERE content_key = ?;
 
 -- Average size of a kept master, for storage estimates; null before the first.
 masterAverage:
@@ -155,10 +153,8 @@ archivedLeft:
 SELECT content_key FROM master WHERE content_key IN :keys AND failure IS NULL
 UNION SELECT content_key FROM embedded_preview WHERE content_key IN :keys;
 
-forgetArchived {
-    DELETE FROM embedded_preview WHERE content_key IN :keys;
-    DELETE FROM master WHERE content_key IN :keys AND failure IS NULL;
-}
+forgetArchived:
+DELETE FROM master WHERE content_key IN :keys AND failure IS NULL;
 
 forgetMadeMasters:
 DELETE FROM master WHERE content_key IN ? AND failure IS NULL;
@@ -174,8 +170,7 @@ SELECT CAST(rowid AS INTEGER) AS row, content_key FROM block LIMIT 256;
 dumpsWantingEmbedded:
 SELECT d.content_key, d.tags FROM tag_dump d
 WHERE d.content_key IN ?
-  AND NOT EXISTS (SELECT 1 FROM embedded_preview e WHERE e.content_key = d.content_key)
-  AND NOT EXISTS (SELECT 1 FROM master m WHERE m.content_key = d.content_key AND m.failure IS NULL);
+  AND NOT EXISTS (SELECT 1 FROM embedded_preview e WHERE e.content_key = d.content_key);
 
 blocksBetween:
 SELECT block_index, data FROM block WHERE content_key = ? AND block_index BETWEEN ? AND ? ORDER BY block_index;

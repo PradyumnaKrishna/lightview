@@ -54,6 +54,25 @@ class ArchiveCleanupTest {
         }
 
     @Test
+    fun `a cleaned-up item gets its tile back from kept data on a rebuilt catalog`() =
+        runBlocking<Unit> {
+            pipeline.source.put("a.jpg", testJpeg("2025:07:10 10:00:00", thumbnail = ByteArray(3_000) { 7 }))
+            pipeline.list()
+            pipeline.readDetails()
+            pipeline.fetchPreviews()
+            pipeline.deriveThumbnails()
+            archive("a.jpg")
+            pipeline.clock.advance(Maintenance.ARCHIVED_FOR.plusDays(1))
+            pipeline.maintenance().settleArchive()
+
+            val rebuilt = pipeline.rebuilt()
+            rebuilt.list()
+            rebuilt.readDetails()
+
+            assertEquals(1, rebuilt.deriveThumbnails().fromEmbedded)
+        }
+
+    @Test
     fun `unarchiving after the clean-up downloads the preview again`() =
         runBlocking<Unit> {
             pipeline.indexed("a.jpg")

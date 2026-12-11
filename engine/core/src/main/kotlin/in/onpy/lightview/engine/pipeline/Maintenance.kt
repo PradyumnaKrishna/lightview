@@ -231,9 +231,9 @@ class Maintenance(
     }
 
     /**
-     * Content archived [ARCHIVED_FOR] loses its master and embedded thumbnail. Its tile stays, and
-     * so do the user's mark, what analysis found (so unarchiving needs no analysis again) and the
-     * tag dump (so a catalog rebuild needs no download). Content unarchived since has its preview
+     * Content archived [ARCHIVED_FOR] loses its master. Its tile stays, and so do the user's mark,
+     * what analysis found (so unarchiving needs no analysis again), the tag dump and the embedded
+     * thumbnail (so a catalog rebuild needs no download and still has a tile). Content unarchived since has its preview
      * downloaded again, within the daily limit, as work then does.
      *
      * @return the content cleaned up or brought back.

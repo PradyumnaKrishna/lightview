@@ -28,8 +28,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PreviewProcessorTest {
@@ -324,25 +322,6 @@ class PreviewProcessorTest {
             assertEquals(1, report.fromEmbedded)
             assertEquals(opens, source.opens)
             assertEquals(3_000, codec.embeddedInputs.single().size)
-        }
-
-    @Test
-    fun `a made preview takes over the tile from the embedded thumbnail, which goes`() =
-        runTest {
-            source.put("p.jpg", testJpeg("2025:07:14 18:32:10", thumbnail = ByteArray(3_000) { 7 }))
-            pipeline.list()
-            pipeline.readDetails()
-            val key =
-                pipeline.kept
-                    .contents()
-                    .single()
-                    .first
-            val before = pipeline.kept.embedded(key)
-
-            pipeline.fetchPreviews()
-
-            assertNotNull(before)
-            assertNull(pipeline.kept.embedded(key))
         }
 
     @Test
