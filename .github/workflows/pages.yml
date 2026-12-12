@@ -4,7 +4,7 @@ name: pages
 
 on:
   push:
-    branches: [main]
+    branches: [website]
     paths: [site/**]
   workflow_dispatch:
 
