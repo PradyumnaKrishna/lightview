@@ -51,6 +51,8 @@ class MetadataProcessor(
     private val parallelReads: Int = 4,
     private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val storage: LocalStorage = LocalStorage.Unchecked,
+    // The phone's own files are read where they are, so nothing of theirs is kept.
+    private val keeps: Boolean = true,
 ) {
     private val runner = StageRunner(attempts, activity, storage, parallelReads, readDispatcher)
 
@@ -133,7 +135,7 @@ class MetadataProcessor(
         // Kept stores are keyed by the file, never by the asset, so a rebuilt catalog
         // finds them again; the `asset_content` view owns the key rule.
         val contentKey = item.content_key
-        val dump = kept.dump(contentKey)?.takeIf(derivations::reuses)
+        val dump = kept.takeIf { keeps }?.dump(contentKey)?.takeIf(derivations::reuses)
         val fingerprint = dump?.let { kept.fingerprint(contentKey) }
         if (dump != null && fingerprint != null) {
             return Stage.Plan.Ready(
@@ -163,15 +165,19 @@ class MetadataProcessor(
     private fun keep(item: Pending, file: BlockFile, read: TagRead): Result {
         val fingerprint = Fingerprint.of(item.size, read.firstBlock)
         val id =
-            kept.putRead(
-                item.content_key,
-                fingerprint,
-                file.fetched.values.sumOf { it.size.toLong() },
-                derivations.extractor,
-                read.tags.encode(),
-                read.error,
-                read.embedded,
-            )
+            if (!keeps) {
+                item.content_key
+            } else {
+                kept.putRead(
+                    item.content_key,
+                    fingerprint,
+                    file.fetched.values.sumOf { it.size.toLong() },
+                    derivations.extractor,
+                    read.tags.encode(),
+                    read.error,
+                    read.embedded,
+                )
+            }
         return derived(item, id, read.tags, read.error, fingerprint, readFromSource = file.fetched.isNotEmpty())
     }
 

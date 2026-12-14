@@ -203,15 +203,19 @@ class FlutterError (
 /**
  * [stopped]: the user stopped the download from its notification. [notKept]: opened without
  * fetching, and no preview is on the phone yet.
+ * [tooLarge]: a video larger than this phone's hardware decodes. [phoneNoAccess]: the app may no longer read
+ * the phone's photos.
  */
 enum class NotOpenedReason(val raw: Int) {
   WAITING_FOR_WIFI(0),
   UNDECODABLE(1),
   NO_ACCESS(2),
-  UNAVAILABLE(3),
-  GONE(4),
-  STOPPED(5),
-  NOT_KEPT(6);
+  PHONE_NO_ACCESS(3),
+  UNAVAILABLE(4),
+  GONE(5),
+  STOPPED(6),
+  NOT_KEPT(7),
+  TOO_LARGE(8);
 
   companion object {
     fun ofRaw(raw: Int): NotOpenedReason? {
@@ -230,7 +234,9 @@ enum class NotExportedMessage(val raw: Int) {
   NO_PERMISSION(6),
   NO_SPACE(7),
   UNREADABLE(8),
-  UNKNOWN(9);
+  /** Saving: it is already on this phone. */
+  ON_PHONE(9),
+  UNKNOWN(10);
 
   companion object {
     fun ofRaw(raw: Int): NotExportedMessage? {

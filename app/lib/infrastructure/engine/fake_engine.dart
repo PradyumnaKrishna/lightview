@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:clock/clock.dart';
 
@@ -160,6 +161,9 @@ class FakeEngine
   static const _analysisBytes = 30000000;
 
   Set<String> repaired = const {};
+
+  @override
+  Future<Uint8List?> phoneThumbnail(String itemId, int side) async => null;
 
   @override
   Stream<LibraryStatus> status() async* {
@@ -520,6 +524,7 @@ class FakeEngine
           everywhere: everywhere.contains('$prefix$name'),
           byId: true,
           hiddenBelow: [...hidden, ...everywhere].any((h) => h.startsWith('$prefix$name/')),
+          coverId: null,
         ),
     ];
   }

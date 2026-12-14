@@ -17,8 +17,10 @@ import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
+import '../../ui/tokens.dart';
 import 'folders_text.dart';
 import 'own_photos_section.dart';
+import 'phone_folder_tile.dart';
 import 'subfolder_tile.dart';
 
 class CloudFolderPage extends ConsumerWidget {
@@ -39,7 +41,12 @@ class CloudFolderPage extends ConsumerWidget {
     final top = path.isEmpty;
     final at = (folderId: id ?? -1, path: path);
     final subfolders = id == null ? const AsyncData(<Subfolder>[]) : ref.watch(subfoldersProvider(at));
-    final parent = (folderId: at.folderId, path: path.contains('/') ? path.substring(0, path.lastIndexOf('/')) : '');
+    final phone = folder?.onPhone ?? false;
+    // The phone's folders are one flat list under its root.
+    final parent = (
+      folderId: at.folderId,
+      path: !phone && path.contains('/') ? path.substring(0, path.lastIndexOf('/')) : '',
+    );
     final self = top || id == null
         ? null
         : ref.watch(subfoldersProvider(parent)).value?.where((s) => s.path == path).firstOrNull;
@@ -51,6 +58,15 @@ class CloudFolderPage extends ConsumerWidget {
     return PageScaffold(
       title: top ? (folder == null ? '' : folderName(l10n, folder)) : path.split('/').last,
       actions: [
+        if (!top && phone && self != null)
+          IconButton(
+            icon: Icon(self.shown ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+            tooltip: self.shown ? l10n.foldersHideTitle : l10n.foldersShowHere,
+            onPressed: () => ref
+                .read(libraryFoldersProvider.notifier)
+                .showSubfolder(at.folderId, path, shown: !self.shown)
+                .then((_) => ref.invalidate(subfoldersProvider(parent))),
+          ),
         if (top && folder != null && folder.onPhone)
           IconButton(
             icon: const Icon(Icons.delete_outline),
@@ -79,6 +95,35 @@ class CloudFolderPage extends ConsumerWidget {
           ..invalidate(subfoldersProvider(at)),
         builder: (context) => folder == null
             ? StateView.empty(icon: Icons.folder_off_outlined, title: l10n.foldersNoLongerInLibrary)
+            : phone
+            ? CustomScrollView(
+                slivers: [
+                  if (top)
+                    SliverPadding(
+                      padding: const EdgeInsets.all(Space.l),
+                      sliver: SliverGrid.builder(
+                        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 180,
+                          mainAxisSpacing: Space.l,
+                          crossAxisSpacing: Space.m,
+                          childAspectRatio: 0.78,
+                        ),
+                        itemCount: subfolders.requireValue.length,
+                        itemBuilder: (context, i) {
+                          final s = subfolders.requireValue[i];
+                          return PhoneFolderTile(key: ValueKey(s.path), folderId: folder.id, folder: s);
+                        },
+                      ),
+                    ),
+                  if (!top)
+                    OwnPhotosSection(
+                      scope: FolderScope(folder.id, path),
+                      hidden: hidden,
+                      divider: false,
+                      titled: false,
+                    ),
+                ],
+              )
             : CustomScrollView(
                 slivers: [
                   SliverList.list(

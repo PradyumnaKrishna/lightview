@@ -12,6 +12,7 @@ import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.store.KeptStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -21,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.time.Duration
+import kotlin.math.roundToInt
 
 class OwnerReads internal constructor(
     private val context: Context,
@@ -31,6 +33,8 @@ class OwnerReads internal constructor(
     private val originals: Originals,
     private val downloads: OwnerDownloads,
     private val source: (sourceId: Long) -> MediaSource,
+    private val phone: PhoneMediaStore,
+    private val onPhone: (sourceId: Long) -> Boolean,
     private val openedOnMobile: () -> Boolean,
     private val isMetered: () -> Boolean,
 ) {
@@ -60,9 +64,11 @@ class OwnerReads internal constructor(
             val content =
                 database.previewQueries.contentOf(assetId).executeAsOneOrNull()
                     ?: return@withContext OpenResult.Gone
+            if (onPhone(content.source_id)) return@withContext openOnPhone(assetId, content)
             // With opened photos not allowed on mobile data, playing would stream the original, and a
             // photo without a kept master would be downloaded now.
             val video = content.kind == MediaKind.Video
+            if (video && !playable(assetId)) return@withContext OpenResult.TooLarge
             if (!fetch && !video && !files.master(content.content_key).isFile) return@withContext OpenResult.NotKept
             val noMobileData = noMobileData()
             if (noMobileData && (video || !files.master(content.content_key).isFile)) {
@@ -102,6 +108,49 @@ class OwnerReads internal constructor(
                 }
             }
         }
+
+    /** Nothing is fetched or kept: Android's own file is shown, decoded no larger than [PHONE_VIEW_SIDE]. */
+    private fun openOnPhone(assetId: String, content: Asset_content): OpenResult {
+        val id = content.locator.toLong()
+        val shown =
+            try {
+                phone.shown(id)
+            } catch (_: SourceException) {
+                return OpenResult.NoPhoneAccess
+            } ?: return OpenResult.Gone
+        if (content.kind == MediaKind.Video) {
+            return if (HardwareVideo.plays(shown.width, shown.height)) {
+                OpenResult.Video(phone.uri(id).toString(), posterPath = null)
+            } else {
+                OpenResult.TooLarge
+            }
+        }
+        val scale = PHONE_VIEW_SIDE.toDouble() / maxOf(shown.width, shown.height, PHONE_VIEW_SIDE)
+        return OpenResult.Photo(
+            masterPath = shown.path,
+            width = (shown.width * scale).roundToInt(),
+            height = (shown.height * scale).roundToInt(),
+            motionClipUri = motionClipOf(assetId, content.motion_video_length),
+            originalBytes = 0,
+        )
+    }
+
+    private fun onPhone(content: Asset_content): ItemExport.OnPhone? =
+        if (onPhone(content.source_id)) {
+            ItemExport.OnPhone(
+                phone.uri(content.locator.toLong()).toString(),
+                MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                    content.name.substringAfterLast('.', "").lowercase(),
+                ),
+            )
+        } else {
+            null
+        }
+
+    private fun playable(assetId: String): Boolean {
+        val row = database.browseQueries.details(assetId).executeAsOneOrNull() ?: return true
+        return HardwareVideo.plays(row.width?.toInt() ?: 0, row.height?.toInt() ?: 0)
+    }
 
     private fun motionClipOf(assetId: String, motionVideoLength: Long?): String? =
         when {
@@ -151,8 +200,10 @@ class OwnerReads internal constructor(
     suspend fun saveOriginals(assetIds: List<String>): ExportRun =
         ownerRead {
             withContext(Dispatchers.IO) {
-                if (noMobileData()) return@withContext ExportRun(assetIds.map { ItemExport.WaitingForWifi })
                 val items = exportable(assetIds)
+                if (noMobileData() && items.any { it is Exportable.Found }) {
+                    return@withContext ExportRun(assetIds.map { ItemExport.WaitingForWifi })
+                }
                 val found = items.filterIsInstance<Exportable.Found>().map { it.content }
                 downloads.run(
                     OwnerDownloads.Kind.Save,
@@ -206,8 +257,10 @@ class OwnerReads internal constructor(
     suspend fun shareOriginals(assetIds: List<String>): ExportRun =
         ownerRead {
             withContext(Dispatchers.IO) {
-                if (noMobileData()) return@withContext ExportRun(assetIds.map { ItemExport.WaitingForWifi })
                 val items = exportable(assetIds)
+                if (noMobileData() && items.any { it is Exportable.Found }) {
+                    return@withContext ExportRun(assetIds.map { ItemExport.WaitingForWifi })
+                }
                 val found = items.filterIsInstance<Exportable.Found>().map { it.content }
                 downloads.run(
                     OwnerDownloads.Kind.Share,
@@ -272,7 +325,7 @@ class OwnerReads internal constructor(
                     database.previewQueries
                         .contentOf(id)
                         .executeAsOneOrNull()
-                        ?.let { Exportable.Found(it) }
+                        ?.let { content -> onPhone(content)?.let(Exportable::Refused) ?: Exportable.Found(content) }
                         ?: Exportable.Refused(ItemExport.Gone)
                 }
             }
@@ -297,6 +350,9 @@ class OwnerReads internal constructor(
 
     private companion object {
         val OWNER_YIELD = Duration.ofMinutes(1).toMillis()
+
+        /** A phone's original can be 50 MP; at this long side five fit the viewer's image cache. */
+        const val PHONE_VIEW_SIDE = 3072
 
         /** Stays well under SQLite's bound-parameter limit. */
         const val CHUNK = 500
@@ -329,6 +385,12 @@ sealed interface OpenResult {
     ) : OpenResult
 
     data class Video(val uri: String, val posterPath: String?) : OpenResult
+
+    /** Larger than any of this phone's hardware decoders takes. */
+    data object TooLarge : OpenResult
+
+    /** The app may no longer read the phone's photos. */
+    data object NoPhoneAccess : OpenResult
 
     data class Undecodable(val reason: String) : OpenResult
 

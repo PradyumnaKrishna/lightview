@@ -201,6 +201,9 @@ class SubfolderMessage {
   bool everywhere;
   bool byId;
   bool hiddenBelow;
+
+  /// The phone's folders only: the item whose thumbnail its tile shows.
+  String? coverId;
 }
 
 class LibraryOnlyFolderMessage {

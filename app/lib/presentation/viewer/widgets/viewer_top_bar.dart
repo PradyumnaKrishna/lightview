@@ -201,7 +201,8 @@ class _More extends ConsumerWidget {
       tooltip: l10n.commonMore,
       itemBuilder: (_) => [
         entry(Icons.info_outline_rounded, l10n.viewerInfo, onInfo),
-        if (!hidden)
+        // A phone item is already on the phone.
+        if (!hidden && !item.onPhone)
           entry(Icons.save_alt_rounded, l10n.commonSave, () => saveItems(context, ref, {item.id}, showsProgress: true)),
         entry(
           Icons.build_outlined,

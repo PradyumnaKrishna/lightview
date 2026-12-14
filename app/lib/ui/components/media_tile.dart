@@ -57,6 +57,10 @@ class MediaTile extends StatelessWidget {
             image: image,
             fit: BoxFit.cover,
             gaplessPlayback: true,
+            errorBuilder: (context, _, _) => ColoredBox(
+              color: palette.placeholder,
+              child: Icon(video ? Icons.movie_outlined : Icons.image_outlined, color: palette.muted),
+            ),
             // Decoded at about the tile's size, so mipmaps would cost the GPU for nothing.
             filterQuality: FilterQuality.low,
             frameBuilder: (context, child, frame, synchronous) => synchronous

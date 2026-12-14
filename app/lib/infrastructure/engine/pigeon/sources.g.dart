@@ -1049,6 +1049,7 @@ class SubfolderMessage {
     required this.everywhere,
     required this.byId,
     required this.hiddenBelow,
+    this.coverId,
   });
 
   String name;
@@ -1073,8 +1074,11 @@ class SubfolderMessage {
 
   bool hiddenBelow;
 
+  /// The phone's folders only: the item whose thumbnail its tile shows.
+  String? coverId;
+
   List<Object?> _toList() {
-    return <Object?>[name, path, photos, videos, folders, shown, everywhere, byId, hiddenBelow];
+    return <Object?>[name, path, photos, videos, folders, shown, everywhere, byId, hiddenBelow, coverId];
   }
 
   Object encode() {
@@ -1093,6 +1097,7 @@ class SubfolderMessage {
       everywhere: result[6]! as bool,
       byId: result[7]! as bool,
       hiddenBelow: result[8]! as bool,
+      coverId: result[9] as String?,
     );
   }
 
@@ -1113,7 +1118,8 @@ class SubfolderMessage {
         _deepEquals(shown, other.shown) &&
         _deepEquals(everywhere, other.everywhere) &&
         _deepEquals(byId, other.byId) &&
-        _deepEquals(hiddenBelow, other.hiddenBelow);
+        _deepEquals(hiddenBelow, other.hiddenBelow) &&
+        _deepEquals(coverId, other.coverId);
   }
 
   @override
@@ -1122,7 +1128,7 @@ class SubfolderMessage {
 
   @override
   String toString() {
-    return 'SubfolderMessage(name: $name, path: $path, photos: $photos, videos: $videos, folders: $folders, shown: $shown, everywhere: $everywhere, byId: $byId, hiddenBelow: $hiddenBelow)';
+    return 'SubfolderMessage(name: $name, path: $path, photos: $photos, videos: $videos, folders: $folders, shown: $shown, everywhere: $everywhere, byId: $byId, hiddenBelow: $hiddenBelow, coverId: $coverId)';
   }
 }
 

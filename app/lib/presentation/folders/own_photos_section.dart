@@ -14,7 +14,13 @@ import '../timeline/timeline_thumbnails.dart';
 import '../timeline/timeline_view.dart';
 
 class OwnPhotosSection extends ConsumerStatefulWidget {
-  const OwnPhotosSection({super.key, required this.scope, required this.hidden, required this.divider});
+  const OwnPhotosSection({
+    super.key,
+    required this.scope,
+    required this.hidden,
+    required this.divider,
+    this.titled = true,
+  });
 
   final Scope scope;
 
@@ -22,6 +28,9 @@ class OwnPhotosSection extends ConsumerStatefulWidget {
   final String? hidden;
 
   final bool divider;
+
+  /// False where the photos are all the page holds, so a heading would only repeat its title.
+  final bool titled;
 
   @override
   ConsumerState<OwnPhotosSection> createState() => _OwnPhotosSectionState();
@@ -37,7 +46,7 @@ class _OwnPhotosSectionState extends ConsumerState<OwnPhotosSection> {
     if (widget.hidden case final hidden?) {
       return SliverList.list(
         children: [
-          GroupTitle(context.l10n.foldersPhotos, divider: widget.divider),
+          if (widget.titled) GroupTitle(context.l10n.foldersPhotos, divider: widget.divider),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.l),
             child: Text(hidden, style: context.textStyles.muted),
@@ -50,7 +59,7 @@ class _OwnPhotosSectionState extends ConsumerState<OwnPhotosSection> {
     final thisYear = DateTime.now().year;
     return SliverMainAxisGroup(
       slivers: [
-        SliverToBoxAdapter(child: GroupTitle(context.l10n.foldersPhotos, divider: widget.divider)),
+        if (widget.titled) SliverToBoxAdapter(child: GroupTitle(context.l10n.foldersPhotos, divider: widget.divider)),
         SliverGrid.builder(
           gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
             maxCrossAxisExtent: TimelineView.defaultTile,

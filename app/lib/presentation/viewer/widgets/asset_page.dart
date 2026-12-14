@@ -22,7 +22,9 @@ import '../../../ui/image_cache.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../people/faces.dart';
+import '../../timeline/phone_thumbnail.dart';
 import '../../timeline/timeline_text.dart';
+import '../../timeline/timeline_thumbnails.dart';
 import '../viewer_page.dart';
 import '../viewer_state.dart';
 import 'download_pill.dart';
@@ -212,7 +214,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
             if (atLimit != _atLimit) setState(() => _atLimit = atLimit);
           },
           child: _framed(item, width, height, [
-            if (preview != null) _layer(ViewerImage(preview.path)),
+            if (preview != null) _layer(ViewerImage(preview.path, maxSide: math.max(preview.width, preview.height))),
             if (shown != null) _layer(ViewerImage(shown.path)),
             if ((widget.settled, widget.onFace) case (true, final onFace?)) FaceTargets(itemId: item.id, onTap: onFace),
             if (selected != null) HighlightRing(box: selected.face.box),
@@ -284,7 +286,16 @@ class _AssetPageState extends ConsumerState<AssetPage> {
 
   Widget _framed(MediaItem item, int width, int height, List<Widget> layers) {
     final palette = context.palette;
-    final thumbnail = item.thumbnailPath;
+    // A phone item's is Android's own, the size the grid asks for at most.
+    final ImageProvider? thumbnail = switch (item.thumbnailPath) {
+      final path? => FileImage(File(path)),
+      null when item.onPhone => PhoneThumbnail(
+        item.id,
+        thumbnailShortSide,
+        ref.read(libraryClientProvider).phoneThumbnail,
+      ),
+      null => null,
+    };
     return Center(
       child: AspectRatio(
         aspectRatio: width > 0 && height > 0 ? width / height : 1,
@@ -295,7 +306,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
           child: Hero(
             tag: ViewerPage.heroTag(item.id),
             flightShuttleBuilder: (_, _, _, _, _) => switch (thumbnail) {
-              final path? => Image(image: FileImage(File(path)), fit: BoxFit.cover, gaplessPlayback: true),
+              final image? => Image(image: image, fit: BoxFit.cover, gaplessPlayback: true),
               null => ColoredBox(color: palette.placeholder),
             },
             child: Stack(
@@ -303,7 +314,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
               children: [
                 if (thumbnail != null)
                   Image(
-                    image: FileImage(File(thumbnail)),
+                    image: thumbnail,
                     fit: BoxFit.contain,
                     gaplessPlayback: true,
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),

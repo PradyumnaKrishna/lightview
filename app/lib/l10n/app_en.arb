@@ -276,7 +276,7 @@
       }
     }
   },
-  "choicesNotExportedReason": "{reason, select, hidden{hidden items stay in the app} gone{no longer in the library} waitingForWifi{mobile data is set to download nothing} noPreview{no preview on the phone yet} offline{can't reach Drive} signedOut{signed out of Drive} noPermission{no access to its folder} noSpace{the phone is full} unreadable{the file couldn't be read} other{something went wrong}}",
+  "choicesNotExportedReason": "{reason, select, hidden{hidden items stay in the app} gone{no longer in the library} waitingForWifi{mobile data is set to download nothing} noPreview{no preview on the phone yet} offline{can't reach Drive} signedOut{signed out of Drive} noPermission{no access to its folder} noSpace{the phone is full} unreadable{the file couldn't be read} onPhone{it's already on this phone} other{something went wrong}}",
   "@choicesNotExportedReason": {
     "description": "Why a file wasn't saved or shared, inside a sentence.",
     "placeholders": {
@@ -770,7 +770,7 @@
       }
     }
   },
-  "viewerNotOpened": "{reason, select, waitingForWifi{Photos you open are set to Wi-Fi only. Connect to Wi-Fi, or change it in Settings › Data and battery.} undecodable{This phone can't display this file.} noAccess{Light View can't read Drive. Sign in again in Library › Cloud.} unavailable{Can't reach Drive right now.} gone{This file is no longer in the library.} other{Download stopped.}}",
+  "viewerNotOpened": "{reason, select, waitingForWifi{Photos you open are set to Wi-Fi only. Connect to Wi-Fi, or change it in Settings › Data and battery.} undecodable{This phone can't display this file.} noAccess{Light View can't read Drive. Sign in again in Library › Cloud.} phoneNoAccess{Light View can't read this phone's photos. Allow them in Library › Folders.} unavailable{Can't reach Drive right now.} gone{This file is no longer in the library.} tooLarge{This phone can't play videos this large.} other{Download stopped.}}",
   "@viewerNotOpened": {
     "description": "Why a photo's original didn't open.",
     "placeholders": {

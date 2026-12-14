@@ -376,6 +376,7 @@ class ItemMessage {
     required this.isFavorite,
     required this.markable,
     this.thumbnailPath,
+    required this.onPhone,
   });
 
   String id;
@@ -401,6 +402,9 @@ class ItemMessage {
 
   String? thumbnailPath;
 
+  /// Read where it is on the phone: its tile is Android's own thumbnail ([LibraryApi.phoneThumbnail]).
+  bool onPhone;
+
   List<Object?> _toList() {
     return <Object?>[
       id,
@@ -414,6 +418,7 @@ class ItemMessage {
       isFavorite,
       markable,
       thumbnailPath,
+      onPhone,
     ];
   }
 
@@ -435,6 +440,7 @@ class ItemMessage {
       isFavorite: result[8]! as bool,
       markable: result[9]! as bool,
       thumbnailPath: result[10] as String?,
+      onPhone: result[11]! as bool,
     );
   }
 
@@ -457,7 +463,8 @@ class ItemMessage {
         _deepEquals(isLivePhoto, other.isLivePhoto) &&
         _deepEquals(isFavorite, other.isFavorite) &&
         _deepEquals(markable, other.markable) &&
-        _deepEquals(thumbnailPath, other.thumbnailPath);
+        _deepEquals(thumbnailPath, other.thumbnailPath) &&
+        _deepEquals(onPhone, other.onPhone);
   }
 
   @override
@@ -466,7 +473,7 @@ class ItemMessage {
 
   @override
   String toString() {
-    return 'ItemMessage(id: $id, isVideo: $isVideo, capturedAt: $capturedAt, width: $width, height: $height, durationMs: $durationMs, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, isFavorite: $isFavorite, markable: $markable, thumbnailPath: $thumbnailPath)';
+    return 'ItemMessage(id: $id, isVideo: $isVideo, capturedAt: $capturedAt, width: $width, height: $height, durationMs: $durationMs, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, isFavorite: $isFavorite, markable: $markable, thumbnailPath: $thumbnailPath, onPhone: $onPhone)';
   }
 }
 
@@ -634,6 +641,26 @@ class LibraryApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<DayMessage>();
+  }
+
+  /// Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none.
+  Future<Uint8List?> phoneThumbnail(String itemId, int side) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.LibraryApi.phoneThumbnail$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemId, side]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as Uint8List?;
   }
 
   /// Whole days, covering at least the [items] newest items.

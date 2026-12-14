@@ -177,6 +177,7 @@ class PigeonSources implements SourcesClient {
         everywhere: f.everywhere,
         byId: f.byId,
         hiddenBelow: f.hiddenBelow,
+        coverId: f.coverId,
       ),
   ];
 

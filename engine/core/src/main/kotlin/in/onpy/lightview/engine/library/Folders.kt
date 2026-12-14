@@ -238,10 +238,16 @@ class Folders(
 
     fun exists(sourceId: Long): Boolean = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
 
-    /** Hidden folders are listed even with no files, so they can be shown again. */
+    /**
+     * Hidden folders are listed even with no files, so they can be shown again. The phone's folders are one flat
+     * list of those holding photos, as its own gallery shows them, rather than the tree of its storage.
+     */
     fun subfolders(sourceId: Long, path: String): List<Subfolder> {
-        val prefix = if (path.isEmpty()) "" else "$path/"
         val queries = database.librarySourceQueries
+        if (queries.byId(sourceId).executeAsOneOrNull()?.on_phone == 1L) {
+            return if (path.isEmpty()) phoneFolders(sourceId) else emptyList()
+        }
+        val prefix = if (path.isEmpty()) "" else "$path/"
         val everywhere = queries.excludedPaths(sourceId).executeAsList().toSet()
         val hidden = queries.skippedPaths(sourceId).executeAsList().toSet() + everywhere
         val below =
@@ -275,6 +281,42 @@ class Folders(
                 hiddenBelow = hidden.any { it.startsWith("$at/") },
             )
         }
+    }
+
+    /** Whether [path] is one of the folders [subfolders] lists, as the phone's flat list or Drive's tree has it. */
+    fun lists(sourceId: Long, path: String): Boolean {
+        val phone =
+            database.librarySourceQueries
+                .byId(sourceId)
+                .executeAsOneOrNull()
+                ?.on_phone == 1L
+        return subfolders(sourceId, if (phone) "" else path.substringBeforeLast('/', "")).any { it.path == path }
+    }
+
+    /** Named by their last part, or in full where two share it ("DCIM/Camera" beside "Pictures/Camera"). */
+    private fun phoneFolders(sourceId: Long): List<Subfolder> {
+        val queries = database.librarySourceQueries
+        val hidden = queries.skippedPaths(sourceId).executeAsList().toSet()
+        val rows = queries.filesBelow(sourceId, "").executeAsList().associateBy { it.parent_path }
+        val covers = queries.folderCovers(sourceId).executeAsList().associate { it.parent_path to it.id }
+        val paths = rows.keys + hidden
+        val names = paths.groupingBy { it.substringAfterLast('/') }.eachCount()
+        return paths
+            .map { at ->
+                val name = at.substringAfterLast('/')
+                Subfolder(
+                    name = if (names.getValue(name) > 1) at else name,
+                    path = at,
+                    photos = rows[at]?.photos ?: 0,
+                    videos = rows[at]?.videos ?: 0,
+                    folders = 0,
+                    hidden = at in hidden,
+                    everywhere = false,
+                    byId = false,
+                    hiddenBelow = false,
+                    coverId = covers[at],
+                )
+            }.sortedBy { it.name.lowercase() }
     }
 
     /** Hiding [everywhere] needs the folder's ID ([Subfolder.byId]); false without one. */
@@ -428,6 +470,8 @@ data class Subfolder(
     val everywhere: Boolean,
     val byId: Boolean,
     val hiddenBelow: Boolean,
+    /** The phone's folders only: the item its tile shows. */
+    val coverId: String? = null,
 )
 
 sealed interface ShowFolderResult {

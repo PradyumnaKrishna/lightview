@@ -13,7 +13,19 @@ import 'package:pigeon/pigeon.dart';
 )
 /// [stopped]: the user stopped the download from its notification. [notKept]: opened without
 /// fetching, and no preview is on the phone yet.
-enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone, stopped, notKept }
+/// [tooLarge]: a video larger than this phone's hardware decodes. [phoneNoAccess]: the app may no longer read
+/// the phone's photos.
+enum NotOpenedReason {
+  waitingForWifi,
+  undecodable,
+  noAccess,
+  phoneNoAccess,
+  unavailable,
+  gone,
+  stopped,
+  notKept,
+  tooLarge,
+}
 
 sealed class OpenedMessage {}
 
@@ -52,6 +64,9 @@ enum NotExportedMessage {
   noPermission,
   noSpace,
   unreadable,
+
+  /// Saving: it is already on this phone.
+  onPhone,
   unknown,
 }
 

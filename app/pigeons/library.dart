@@ -56,6 +56,7 @@ class ItemMessage {
     required this.markable,
     required this.isMotionPhoto,
     required this.isLivePhoto,
+    required this.onPhone,
   });
 
   String id;
@@ -71,6 +72,9 @@ class ItemMessage {
   bool isFavorite;
   bool markable;
   String? thumbnailPath;
+
+  /// Read where it is on the phone: its tile is Android's own thumbnail ([LibraryApi.phoneThumbnail]).
+  bool onPhone;
 }
 
 class SummaryMessage {
@@ -88,6 +92,10 @@ class SummaryMessage {
 abstract class LibraryApi {
   @async
   List<DayMessage> days(ItemQueryMessage query);
+
+  /// Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none.
+  @async
+  Uint8List? phoneThumbnail(String itemId, int side);
 
   /// Whole days, covering at least the [items] newest items.
   @async

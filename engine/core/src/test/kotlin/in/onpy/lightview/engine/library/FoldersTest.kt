@@ -4,6 +4,9 @@ package `in`.onpy.lightview.engine.library
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.io.SecretStore
+import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.source.FakePhoneMedia
+import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.source.Token
 import `in`.onpy.lightview.engine.source.TokenProvider
 import `in`.onpy.lightview.engine.user.Fingerprint
@@ -12,6 +15,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class FoldersTest {
     private val pipeline = PipelineHarness()
@@ -58,6 +62,23 @@ class FoldersTest {
             pipeline.choices.mark(setOf(fingerprint("trip/b.jpg")), Mark.Hidden, true)
 
             assertEquals(1, folders.subfolders(pipeline.catalog.sourceId, "").single().photos)
+        }
+
+    @Test
+    fun `the phone's folders are the ones holding photos, in one flat list`() =
+        runBlocking {
+            val catalog = pipeline.catalog
+            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            val media = FakePhoneMedia()
+            media.add("DCIM/Camera", "a.jpg")
+            media.add("Pictures/Camera", "b.jpg")
+            media.add("Pictures/WhatsApp/Media/Images", "c.jpg")
+            Scanner(catalog.db).scan(catalog.sourceId, PhoneSource(media))
+
+            val listed = folders.subfolders(catalog.sourceId, "")
+
+            assertEquals(listOf("DCIM/Camera", "Images", "Pictures/Camera"), listed.map { it.name })
+            assertTrue(folders.lists(catalog.sourceId, "Pictures/WhatsApp/Media/Images"))
         }
 
     private object NoSecret : SecretStore {

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:typed_data';
+
 import '../../domain/models/activity.dart';
 import '../../domain/models/backup.dart';
 import '../../domain/models/drive_folders.dart';
@@ -24,6 +26,9 @@ import '../../domain/models/viewer_item.dart';
 
 abstract interface class LibraryClient {
   Stream<LibraryStatus> status();
+
+  /// Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none.
+  Future<Uint8List?> phoneThumbnail(String itemId, int side);
 
   Future<List<LibraryDay>> days(LibraryScope scope);
 

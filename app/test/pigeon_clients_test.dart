@@ -39,6 +39,7 @@ class _Host extends LibraryApi {
       isMotionPhoto: false,
       isLivePhoto: false,
       thumbnailPath: '/thumbs/a.webp',
+      onPhone: false,
     ),
   ];
 }

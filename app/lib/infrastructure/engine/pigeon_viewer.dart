@@ -104,6 +104,7 @@ class PigeonViewer implements ViewerClient {
           pigeon.NotExportedMessage.noPermission => NotExported.noPermission,
           pigeon.NotExportedMessage.noSpace => NotExported.noSpace,
           pigeon.NotExportedMessage.unreadable => NotExported.unreadable,
+          pigeon.NotExportedMessage.onPhone => NotExported.onPhone,
           pigeon.NotExportedMessage.unknown => NotExported.unknown,
         },
     ],
@@ -118,9 +119,11 @@ class PigeonViewer implements ViewerClient {
       pigeon.NotOpenedReason.waitingForWifi => const NotOpened(NotOpenedReason.waitingForWifi),
       pigeon.NotOpenedReason.undecodable => const NotOpened(NotOpenedReason.undecodable),
       pigeon.NotOpenedReason.noAccess => const NotOpened(NotOpenedReason.noAccess),
+      pigeon.NotOpenedReason.phoneNoAccess => const NotOpened(NotOpenedReason.phoneNoAccess),
       pigeon.NotOpenedReason.unavailable => const NotOpened(NotOpenedReason.unavailable),
       pigeon.NotOpenedReason.gone => const NotOpened(NotOpenedReason.gone),
       pigeon.NotOpenedReason.stopped => const NotOpened(NotOpenedReason.stopped),
+      pigeon.NotOpenedReason.tooLarge => const NotOpened(NotOpenedReason.tooLarge),
     },
   };
 }

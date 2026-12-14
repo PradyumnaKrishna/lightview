@@ -3,6 +3,7 @@ package `in`.onpy.lightview.host
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import `in`.onpy.lightview.engine.android.ItemExport
@@ -80,7 +81,7 @@ internal class ViewerHost(
         }
 
     override suspend fun save(itemIds: List<String>): ExportMessage =
-        engine { reads.saveOriginals(itemIds) }.let { it.results.toMessage(cancelled = it.stopped) }
+        engine { reads.saveOriginals(itemIds) }.let { it.results.toMessage(cancelled = it.stopped, shared = false) }
 
     override suspend fun share(itemIds: List<String>, originals: Boolean): ExportMessage {
         val results =
@@ -91,19 +92,37 @@ internal class ViewerHost(
             } else {
                 engine { reads.sharePreviews(itemIds) }
             }
-        val files = results.mapNotNull { (it as? ItemExport.Done)?.path?.let(::File) }
-        if (files.isNotEmpty()) show(shareIntent(files))
-        return results.toMessage(cancelled = false)
+        val shared =
+            results.mapNotNull {
+                when (it) {
+                    is ItemExport.Done -> {
+                        val file = File(it.path)
+                        FileProvider.getUriForFile(context, "${context.packageName}.files", file) to
+                            MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+                    }
+
+                    is ItemExport.OnPhone -> {
+                        Uri.parse(it.uri) to it.mimeType
+                    }
+
+                    else -> {
+                        null
+                    }
+                }
+            }
+        if (shared.isNotEmpty()) show(shareIntent(shared))
+        return results.toMessage(cancelled = false, shared = true)
     }
 
     override fun cancelExport() {
         scope.launch { engine { downloads.stopExport() } }
     }
 
-    private fun List<ItemExport>.toMessage(cancelled: Boolean) =
+    /** A phone item is shared from where it is, but never saved: it is already on the phone. */
+    private fun List<ItemExport>.toMessage(cancelled: Boolean, shared: Boolean) =
         ExportMessage(
-            done = count { it is ItemExport.Done }.toLong(),
-            notDone = mapNotNull { it.notExported() },
+            done = count { it is ItemExport.Done || (shared && it is ItemExport.OnPhone) }.toLong(),
+            notDone = mapNotNull { if (shared && it is ItemExport.OnPhone) null else it.notExported() },
             cancelled = cancelled,
         )
 
@@ -111,6 +130,10 @@ internal class ViewerHost(
         when (this) {
             is ItemExport.Done -> {
                 null
+            }
+
+            is ItemExport.OnPhone -> {
+                NotExportedMessage.ON_PHONE
             }
 
             ItemExport.Hidden -> {
@@ -141,8 +164,8 @@ internal class ViewerHost(
             }
         }
 
-    private fun shareIntent(files: List<File>): Intent {
-        val uris = files.map { FileProvider.getUriForFile(context, "${context.packageName}.files", it) }
+    private fun shareIntent(files: List<Pair<Uri, String?>>): Intent {
+        val uris = files.map { it.first }
         val send =
             if (uris.size == 1) {
                 Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.single())
@@ -150,11 +173,7 @@ internal class ViewerHost(
                 Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
             }
         // Receivers filter on the type: the files' own when they agree, else their family.
-        val types =
-            files
-                .map {
-                    MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.extension.lowercase()) ?: "*/*"
-                }.distinct()
+        val types = files.map { it.second ?: "*/*" }.distinct()
         send.type =
             types.singleOrNull() ?: types
                 .map { it.substringBefore('/') }
@@ -221,6 +240,14 @@ private fun OpenResult.toMessage(): OpenedMessage =
 
         OpenResult.NotKept -> {
             NotOpenedMessage(NotOpenedReason.NOT_KEPT)
+        }
+
+        OpenResult.TooLarge -> {
+            NotOpenedMessage(NotOpenedReason.TOO_LARGE)
+        }
+
+        OpenResult.NoPhoneAccess -> {
+            NotOpenedMessage(NotOpenedReason.PHONE_NO_ACCESS)
         }
     }
 

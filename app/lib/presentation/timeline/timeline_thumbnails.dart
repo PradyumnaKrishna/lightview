@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../../domain/models/media_item.dart';
 import '../../ui/image_cache.dart';
+import 'phone_thumbnail.dart';
 
 /// Hands out decode turns, [parallel] at a time, in the order the eye meets tiles: on screen
 /// from the leading edge, then ahead, then behind. Otherwise every built tile (two screens
@@ -210,11 +211,11 @@ bool _isCached(ImageProvider image) {
 const thumbnailShortSide = 320;
 
 /// Decode sizes round up to 64 px steps (at most the thumbnail's own), so pinching
-/// between column counts reuses decodes.
-ImageProvider? tileThumbnail(MediaItem item, double extent, double pixelRatio) {
-  final path = item.thumbnailPath;
-  if (path == null) return null;
+/// between column counts reuses decodes. A phone item's comes from Android through [phone].
+ImageProvider? tileThumbnail(MediaItem item, double extent, double pixelRatio, PhoneThumbnailLoader phone) {
   final side = min(thumbnailShortSide, (extent * pixelRatio / 64).ceil() * 64);
+  final path = item.thumbnailPath;
+  if (path == null) return item.onPhone ? PhoneThumbnail(item.id, side, phone) : null;
   final landscape = item.width >= item.height;
   return ResizeImage.resizeIfNeeded(landscape ? null : side, landscape ? side : null, FileImage(File(path)));
 }

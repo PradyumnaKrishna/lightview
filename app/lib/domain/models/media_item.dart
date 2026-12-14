@@ -17,6 +17,7 @@ class MediaItem {
     this.isLivePhoto = false,
     this.isMarkable = true,
     this.thumbnailPath,
+    this.onPhone = false,
   });
 
   final String id;
@@ -40,6 +41,9 @@ class MediaItem {
 
   final String? thumbnailPath;
 
+  /// Read where it is on the phone: its tile is Android's own thumbnail.
+  final bool onPhone;
+
   // Every field: providers notify only when a new value is unequal, so an item favorited
   // or given a thumbnail must not equal what it was.
   @override
@@ -55,7 +59,8 @@ class MediaItem {
       other.isMotionPhoto == isMotionPhoto &&
       other.isLivePhoto == isLivePhoto &&
       other.isMarkable == isMarkable &&
-      other.thumbnailPath == thumbnailPath;
+      other.thumbnailPath == thumbnailPath &&
+      other.onPhone == onPhone;
 
   @override
   int get hashCode => Object.hash(
@@ -70,5 +75,6 @@ class MediaItem {
     isLivePhoto,
     isMarkable,
     thumbnailPath,
+    onPhone,
   );
 }

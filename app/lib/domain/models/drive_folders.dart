@@ -179,6 +179,7 @@ typedef Subfolder = ({
   bool everywhere,
   bool byId,
   bool hiddenBelow,
+  String? coverId,
 });
 
 enum ShowSubfolderResult { done, notFound, noSuchSubfolder }

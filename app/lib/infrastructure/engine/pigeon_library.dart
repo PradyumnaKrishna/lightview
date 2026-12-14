@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
+import 'dart:typed_data';
 
 import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
@@ -15,6 +16,9 @@ class PigeonLibrary implements LibraryClient {
   PigeonLibrary([pigeon.LibraryApi? api]) : _library = api ?? pigeon.LibraryApi();
 
   final pigeon.LibraryApi _library;
+
+  @override
+  Future<Uint8List?> phoneThumbnail(String itemId, int side) => _library.phoneThumbnail(itemId, side);
 
   @override
   Stream<LibraryStatus> status() => pigeon.status().map(
@@ -127,6 +131,7 @@ class PigeonLibrary implements LibraryClient {
     isLivePhoto: m.isLivePhoto,
     isMarkable: m.markable,
     thumbnailPath: m.thumbnailPath,
+    onPhone: m.onPhone,
   );
 
   @override

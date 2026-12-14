@@ -5,22 +5,26 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.database.Cursor
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
+import android.util.Size
 import `in`.onpy.lightview.engine.source.PhoneFile
 import `in`.onpy.lightview.engine.source.PhoneMedia
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.Volume
+import java.io.ByteArrayOutputStream
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.time.Instant
+import kotlin.math.roundToInt
 
 enum class PhoneAccess { Full, Partial, None }
 
@@ -84,7 +88,7 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
         files(ALL, "$MEDIA AND ${FileColumns._ID} = ?", arrayOf(id.toString())).firstOrNull()
 
     override fun open(id: Long): SourceFile {
-        val uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL, id)
+        val uri = uri(id)
         val descriptor =
             refusal {
                 try {
@@ -98,6 +102,59 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
             } ?: throw SourceException(SourceError.NotFound, "No file for $id")
         return DescriptorFile(descriptor)
     }
+
+    /** The store's own address for it, which the viewer, the player and other apps read through. */
+    fun uri(id: Long): Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL, id)
+
+    /**
+     * Android's own thumbnail, from its cache, as JPEG with [side] as its short side; null when the store has
+     * none to give. Android shrinks only by whole steps, so what it gives can be twice the size asked for.
+     */
+    fun thumbnail(id: Long, side: Int): ByteArray? =
+        try {
+            val given = resolver.loadThumbnail(uri(id), Size(side, side), null)
+            val scale = side.toFloat() / minOf(given.width, given.height)
+            val bitmap =
+                if (scale >= 1) {
+                    given
+                } else {
+                    Bitmap
+                        .createScaledBitmap(
+                            given,
+                            (given.width * scale).roundToInt(),
+                            (given.height * scale).roundToInt(),
+                            true,
+                        ).also { given.recycle() }
+                }
+            ByteArrayOutputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, THUMBNAIL_QUALITY, out)
+                bitmap.recycle()
+                out.toByteArray()
+            }
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+
+    /**
+     * The file's path, which apps allowed to read the phone's photos may open directly, and its size upright.
+     * Null when the store no longer has it.
+     */
+    fun shown(id: Long): Shown? =
+        query(
+            ALL,
+            arrayOf(FileColumns.DATA, FileColumns.WIDTH, FileColumns.HEIGHT, FileColumns.ORIENTATION),
+            "$MEDIA AND ${FileColumns._ID} = ?",
+            arrayOf(id.toString()),
+        ) { cursor ->
+            if (!cursor.moveToFirst()) return@query null
+            val path = cursor.getString(0) ?: return@query null
+            val (width, height) = cursor.getInt(1) to cursor.getInt(2)
+            if (cursor.getInt(3) % 180 == 0) Shown(path, width, height) else Shown(path, height, width)
+        }
+
+    data class Shown(val path: String, val width: Int, val height: Int)
 
     private fun files(uri: Uri, selection: String, args: Array<String>): List<PhoneFile> =
         query(uri, COLUMNS, selection, args) { cursor ->
@@ -160,6 +217,8 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
     }
 
     private companion object {
+        const val THUMBNAIL_QUALITY = 85
+
         val ALL: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
 
         val MEDIA =

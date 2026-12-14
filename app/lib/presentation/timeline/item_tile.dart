@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/scope.dart';
 import '../../l10n/l10n.dart';
+import '../../providers/engine_providers.dart';
 import '../../providers/selection_provider.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/media_tile.dart';
@@ -49,7 +50,12 @@ class ItemTile extends ConsumerWidget {
     final tile = QueuedThumbnail(
       queue: thumbnails,
       order: number,
-      image: tileThumbnail(item, extent, MediaQuery.devicePixelRatioOf(context)),
+      image: tileThumbnail(
+        item,
+        extent,
+        MediaQuery.devicePixelRatioOf(context),
+        ref.read(libraryClientProvider).phoneThumbnail,
+      ),
       builder: (context, image, waiting) => MediaTile(
         image: image,
         waiting: waiting,

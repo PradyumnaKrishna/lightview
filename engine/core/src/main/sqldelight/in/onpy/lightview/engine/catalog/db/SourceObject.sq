@@ -122,7 +122,8 @@ FROM source_object so LEFT JOIN asset a ON a.source_object_id = so.id
 WHERE so.source_id = ? AND a.id IS NULL;
 
 -- Hidden, never deleted. A stale twin is not gone: its file is present under another locator.
--- hidden: the user hid it, so it is counted, never named. goneCounts counts the same.
+-- hidden: the user hid it, so it is counted, never named. goneCounts counts the same. The phone's own
+-- files are left out: one in Android's trash is in the Trash, and one deleted for good can't come back.
 gone:
 SELECT so.id, so.name, so.parent_path, so.size, so.missing_since,
        EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'hidden') AS hidden
@@ -130,6 +131,7 @@ FROM source_object so
 LEFT JOIN asset a ON a.source_object_id = so.id
 LEFT JOIN processing_state ps ON ps.asset_id = a.id
 WHERE so.missing_since IS NOT NULL AND (:sourceId IS NULL OR so.source_id = :sourceId)
+  AND so.source_id NOT IN (SELECT id FROM library_source WHERE on_phone)
   AND NOT EXISTS (SELECT 1 FROM source_object t WHERE t.source_id = so.source_id AND t.parent_path = so.parent_path
                   AND t.name = so.name AND t.kind = so.kind AND t.size = so.size AND t.missing_since IS NULL)
 ORDER BY so.missing_since DESC, so.parent_path, so.name;
@@ -142,6 +144,7 @@ SELECT count(CASE WHEN hidden THEN NULL ELSE 1 END) AS shown, count(CASE WHEN hi
     LEFT JOIN asset a ON a.source_object_id = so.id
     LEFT JOIN processing_state ps ON ps.asset_id = a.id
     WHERE so.missing_since IS NOT NULL
+      AND so.source_id NOT IN (SELECT id FROM library_source WHERE on_phone)
       AND NOT EXISTS (SELECT 1 FROM source_object t WHERE t.source_id = so.source_id AND t.parent_path = so.parent_path
                       AND t.name = so.name AND t.kind = so.kind AND t.size = so.size AND t.missing_since IS NULL)
 );

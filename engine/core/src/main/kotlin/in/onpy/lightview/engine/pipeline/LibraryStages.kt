@@ -178,7 +178,8 @@ class LibraryStages(
 
     /**
      * Listing the phone costs no data and little time, so a walk runs whenever one is due, in any run, and
-     * every file it no longer finds is asked about rather than the sweep held for the user.
+     * every file it no longer finds is asked about rather than the sweep held for the user. Details are read
+     * from the files where they are, with nothing kept and no budget.
      */
     val phone =
         object : Pipeline.Stage {
@@ -188,8 +189,9 @@ class LibraryStages(
                 val ids = onPhone().map { it.id }
                 val scanner = Scanner(database, clock)
                 val walks = ids.count { scanner.needsWalk(it) }
-                return if (walks > 0 || (ids.isNotEmpty() && (phoneDue || ids.any(scanner::feedDue)))) {
-                    Pipeline.Pending(walks)
+                val details = counts().phone_details.toInt()
+                return if (walks > 0 || details > 0 || (ids.isNotEmpty() && (phoneDue || ids.any(scanner::feedDue)))) {
+                    Pipeline.Pending(walks + details)
                 } else {
                     null
                 }
@@ -215,12 +217,35 @@ class LibraryStages(
                             FeedReport.Expired, FeedReport.NoFeed -> {}
                         }
                     }
-                    if (!scanner.needsWalk(sourceId)) continue
-                    val report = scanner.scan(sourceId, source) { keepGoing() }
-                    changed = changed || report.changedFiles
-                    if (report.status == ScanStatus.Running) {
-                        if (report.cause == null) return Pipeline.Slice.More
-                        failed = report.cause
+                    if (scanner.needsWalk(sourceId)) {
+                        val report = scanner.scan(sourceId, source) { keepGoing() }
+                        changed = changed || report.changedFiles
+                        if (report.status == ScanStatus.Running) {
+                            if (report.cause == null) return Pipeline.Slice.More
+                            failed = report.cause
+                            continue
+                        }
+                    }
+                    val read =
+                        metadata(keeps = false).process(sourceId, source, budget = null) {
+                            ownerIdle()
+                            keepGoing()
+                        }
+                    changed = changed || read.processed > 0
+                    when (val stop = read.stop) {
+                        StopReason.Done, StopReason.BudgetSpent -> {}
+
+                        StopReason.TimeUp -> {
+                            return Pipeline.Slice.More.also { localDue = localDue || changed }
+                        }
+
+                        is StopReason.LocalResource -> {
+                            return storageFull(stop.cause)
+                        }
+
+                        is StopReason.SourceUnavailable -> {
+                            failed = stop.error
+                        }
                     }
                 }
                 if (changed) localDue = true
@@ -229,6 +254,20 @@ class LibraryStages(
                     ?: Pipeline.Slice.Done
             }
         }
+
+    private fun metadata(keeps: Boolean) =
+        MetadataProcessor(
+            database,
+            kept,
+            userData,
+            { p: GeoPoint -> places().zoneAt(p.latitude, p.longitude) },
+            clock,
+            attempts,
+            activity,
+            ZoneId.systemDefault(),
+            storage = storage,
+            keeps = keeps,
+        )
 
     /** Files an index in Drive covers are left to Fetch, so nothing is downloaded twice. */
     val details =
@@ -243,18 +282,7 @@ class LibraryStages(
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 if (freshen()) return Pipeline.Slice.More
-                val processor =
-                    MetadataProcessor(
-                        database,
-                        kept,
-                        userData,
-                        { p: GeoPoint -> places().zoneAt(p.latitude, p.longitude) },
-                        clock,
-                        attempts,
-                        activity,
-                        ZoneId.systemDefault(),
-                        storage = storage,
-                    )
+                val processor = metadata(keeps = true)
                 val leave = covered()
                 var failed: SourceError? = null
                 try {

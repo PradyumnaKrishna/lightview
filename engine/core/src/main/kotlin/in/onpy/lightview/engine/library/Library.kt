@@ -144,7 +144,7 @@ class Library(
                 is ItemQuery.Search -> {
                     if (!until.isAfter(from)) return@withContext emptyList()
                     val window = Clause(Filter.Days(from, until.minusDays(1)))
-                    shown(searchIndex.shown(query.chosen + window).map { it.id }).map { it.toItem() }
+                    shown(searchIndex.shown(query.chosen + window).map { it.id }).toItems()
                 }
 
                 is ItemQuery.Scope -> {
@@ -158,7 +158,7 @@ class Library(
                                 from.startMillis(),
                                 until.startMillis(),
                             ).executeAsList()
-                            .map { it.toItem() }
+                            .toItems()
                     }
                 }
             }
@@ -190,7 +190,7 @@ class Library(
         withContext(Dispatchers.IO) {
             when (query) {
                 is ItemQuery.Search -> {
-                    shown(searchIndex.browse(query.chosen).drop(offset.toInt()).take(limit.toInt())).map { it.toItem() }
+                    shown(searchIndex.browse(query.chosen).drop(offset.toInt()).take(limit.toInt())).toItems()
                 }
 
                 is ItemQuery.Scope -> {
@@ -198,7 +198,7 @@ class Library(
                         db.browseQueries
                             .scoped(mark, sourceId, path, person, limit, offset)
                             .executeAsList()
-                            .map { it.toItem() }
+                            .toItems()
                     }
                 }
             }
@@ -308,8 +308,7 @@ class Library(
         }
 
     /** In [ids]' order, leaving out items hidden, archived or gone since. */
-    suspend fun itemsOf(ids: List<String>): List<TimelineItem> =
-        withContext(Dispatchers.IO) { shown(ids).map { it.toItem() } }
+    suspend fun itemsOf(ids: List<String>): List<TimelineItem> = withContext(Dispatchers.IO) { shown(ids).toItems() }
 
     private fun shown(ids: List<String>): List<Browse_item> {
         val found =
@@ -355,6 +354,7 @@ class Library(
                             thumbnailPath = null,
                             isFavorite = row.favorite,
                             markable = row.fingerprint != null,
+                            onPhone = row.source_id in db.librarySourceQueries.onPhone().executeAsList(),
                         ),
                     isArchived = row.archived,
                     isHidden = row.hidden,
@@ -384,7 +384,16 @@ class Library(
             }
         }
 
-    private fun Browse_item.toItem() =
+    private fun List<Browse_item>.toItems(): List<TimelineItem> {
+        val phone =
+            db.librarySourceQueries
+                .onPhone()
+                .executeAsList()
+                .toSet()
+        return map { it.toItem(onPhone = it.source_id in phone) }
+    }
+
+    private fun Browse_item.toItem(onPhone: Boolean) =
         TimelineItem(
             id = id,
             isVideo = kind == MediaKind.Video,
@@ -399,6 +408,7 @@ class Library(
             thumbnailPath = thumb_tier?.let { files.thumbnail(content_key, it, thumb_version!!).path },
             isFavorite = favorite,
             markable = fingerprint != null,
+            onPhone = onPhone,
         )
 
     private fun wallClock(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC)
@@ -432,6 +442,8 @@ data class TimelineItem(
     val thumbnailPath: String?,
     val isFavorite: Boolean,
     val markable: Boolean,
+    /** Read where it is on the phone: its tile and pixels come from Android, not from files of ours. */
+    val onPhone: Boolean = false,
 ) {
     val turned: Boolean get() = turned(orientation)
 

@@ -479,7 +479,9 @@ data class ItemMessage (
   val isLivePhoto: Boolean,
   val isFavorite: Boolean,
   val markable: Boolean,
-  val thumbnailPath: String? = null
+  val thumbnailPath: String? = null,
+  /** Read where it is on the phone: its tile is Android's own thumbnail ([LibraryApi.phoneThumbnail]). */
+  val onPhone: Boolean
 )
  {
   companion object {
@@ -495,7 +497,8 @@ data class ItemMessage (
       val isFavorite = pigeonVar_list[8] as Boolean
       val markable = pigeonVar_list[9] as Boolean
       val thumbnailPath = pigeonVar_list[10] as String?
-      return ItemMessage(id, isVideo, capturedAt, width, height, durationMs, isMotionPhoto, isLivePhoto, isFavorite, markable, thumbnailPath)
+      val onPhone = pigeonVar_list[11] as Boolean
+      return ItemMessage(id, isVideo, capturedAt, width, height, durationMs, isMotionPhoto, isLivePhoto, isFavorite, markable, thumbnailPath, onPhone)
     }
   }
   fun toList(): List<Any?> {
@@ -511,6 +514,7 @@ data class ItemMessage (
       isFavorite,
       markable,
       thumbnailPath,
+      onPhone,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -521,7 +525,7 @@ data class ItemMessage (
       return true
     }
     val other = other as ItemMessage
-    return LibraryPigeonUtils.deepEquals(this.id, other.id) && LibraryPigeonUtils.deepEquals(this.isVideo, other.isVideo) && LibraryPigeonUtils.deepEquals(this.capturedAt, other.capturedAt) && LibraryPigeonUtils.deepEquals(this.width, other.width) && LibraryPigeonUtils.deepEquals(this.height, other.height) && LibraryPigeonUtils.deepEquals(this.durationMs, other.durationMs) && LibraryPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && LibraryPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && LibraryPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && LibraryPigeonUtils.deepEquals(this.markable, other.markable) && LibraryPigeonUtils.deepEquals(this.thumbnailPath, other.thumbnailPath)
+    return LibraryPigeonUtils.deepEquals(this.id, other.id) && LibraryPigeonUtils.deepEquals(this.isVideo, other.isVideo) && LibraryPigeonUtils.deepEquals(this.capturedAt, other.capturedAt) && LibraryPigeonUtils.deepEquals(this.width, other.width) && LibraryPigeonUtils.deepEquals(this.height, other.height) && LibraryPigeonUtils.deepEquals(this.durationMs, other.durationMs) && LibraryPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && LibraryPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && LibraryPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && LibraryPigeonUtils.deepEquals(this.markable, other.markable) && LibraryPigeonUtils.deepEquals(this.thumbnailPath, other.thumbnailPath) && LibraryPigeonUtils.deepEquals(this.onPhone, other.onPhone)
   }
 
   override fun hashCode(): Int {
@@ -537,10 +541,11 @@ data class ItemMessage (
     result = 31 * result + LibraryPigeonUtils.deepHash(this.isFavorite)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.markable)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.thumbnailPath)
+    result = 31 * result + LibraryPigeonUtils.deepHash(this.onPhone)
     return result
   }
   override fun toString(): String {
-    return "ItemMessage(id=$id, isVideo=$isVideo, capturedAt=$capturedAt, width=$width, height=$height, durationMs=$durationMs, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, isFavorite=$isFavorite, markable=$markable, thumbnailPath=$thumbnailPath)"
+    return "ItemMessage(id=$id, isVideo=$isVideo, capturedAt=$capturedAt, width=$width, height=$height, durationMs=$durationMs, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, isFavorite=$isFavorite, markable=$markable, thumbnailPath=$thumbnailPath, onPhone=$onPhone)"
   }
 }
 
@@ -698,6 +703,8 @@ private open class LibraryPigeonCodec : StandardMessageCodec() {
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface LibraryApi {
   suspend fun days(query: ItemQueryMessage): List<DayMessage>
+  /** Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none. */
+  suspend fun phoneThumbnail(itemId: String, side: Long): ByteArray?
   /** Whole days, covering at least the [items] newest items. */
   suspend fun newestDays(items: Long): List<DayMessage>
   suspend fun between(query: ItemQueryMessage, fromDay: Long, untilDay: Long): List<ItemMessage>
@@ -723,6 +730,26 @@ interface LibraryApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.days(queryArg))
+              } catch (exception: Throwable) {
+                LibraryPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.LibraryApi.phoneThumbnail$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val itemIdArg = args[0] as String
+            val sideArg = args[1] as Long
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.phoneThumbnail(itemIdArg, sideArg))
               } catch (exception: Throwable) {
                 LibraryPigeonUtils.wrapError(exception)
               }

@@ -296,6 +296,9 @@ sealed interface ViewResult {
 sealed interface ItemExport {
     data class Done(val path: String) : ItemExport
 
+    /** The phone's own file, shared from where it is and never copied. */
+    data class OnPhone(val uri: String, val mimeType: String?) : ItemExport
+
     data object Hidden : ItemExport
 
     data object Gone : ItemExport

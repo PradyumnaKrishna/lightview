@@ -47,14 +47,15 @@ class ViewerBottomBar extends ConsumerWidget {
                 IconAction(
                   icon: Icons.share_rounded,
                   label: context.l10n.commonShare,
-                  // A video has no preview to share: its original goes, without asking.
+                  // A video has no preview to share, and a phone item is shown from its original: the original
+                  // goes, without asking.
                   onPressed: item == null
                       ? null
                       : () => shareItems(
                           context,
                           ref,
                           {item.id},
-                          originals: item.kind == MediaKind.video ? true : null,
+                          originals: item.kind == MediaKind.video || item.onPhone ? true : null,
                           originalBytes: ref.read(viewerItemProvider(item.id)).value?.details?.sizeBytes,
                           showsProgress: true,
                         ),
@@ -73,7 +74,7 @@ class ViewerBottomBar extends ConsumerWidget {
                   onPressed: item == null ? null : () => onMark(item, Mark.archived, on: !archived),
                   color: palette.onMedia,
                 ),
-              if (item?.kind == MediaKind.photo) _OriginalButton(item: item!),
+              if (item != null && item.kind == MediaKind.photo && !item.onPhone) _OriginalButton(item: item),
             ],
           ),
         ),

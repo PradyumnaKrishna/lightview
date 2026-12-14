@@ -227,9 +227,13 @@ FROM problem GROUP BY grp;
 problemCount:
 SELECT count(DISTINCT asset_id) FROM problem WHERE ignored = 0;
 
--- details: files whose headers are downloaded; the phone's own are read in the phone's stage.
+-- details: files whose headers are downloaded; phone_details the phone's own, read in its stage.
 pipelineCounts:
 SELECT
+    (SELECT count(*) FROM metadata_due d WHERE NOT EXISTS (
+        SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key
+            AND (w.parked OR w.next_attempt_at > :now)
+    ) AND d.source_id IN (SELECT id FROM library_source WHERE on_phone)) AS phone_details,
     (SELECT count(*) FROM metadata_due d WHERE NOT EXISTS (
         SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key
             AND (w.parked OR w.next_attempt_at > :now)

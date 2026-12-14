@@ -11,6 +11,9 @@ enum NotExported {
   noPermission,
   noSpace,
   unreadable,
+
+  /// Saving: it is already on this phone.
+  onPhone,
   unknown,
 }
 

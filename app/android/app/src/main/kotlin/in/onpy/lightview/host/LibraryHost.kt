@@ -19,6 +19,9 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 
 internal class LibraryHost(private val engine: EngineCalls) : LibraryApi {
+    override suspend fun phoneThumbnail(itemId: String, side: Long): ByteArray? =
+        engine { phoneThumbnail(itemId, side.toInt()) }
+
     override suspend fun days(query: ItemQueryMessage): List<DayMessage> =
         engine { library.days(query.toEngine()).map { it.toMessage() } }
 
@@ -64,6 +67,7 @@ internal class LibraryHost(private val engine: EngineCalls) : LibraryApi {
             isMotionPhoto = isMotionPhoto,
             isLivePhoto = isLivePhoto,
             thumbnailPath = thumbnailPath,
+            onPhone = onPhone,
         )
 }
 

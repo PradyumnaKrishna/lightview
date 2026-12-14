@@ -128,6 +128,17 @@ WHERE so.source_id = :sourceId AND so.missing_since IS NULL
       WHERE a.source_object_id = so.id AND um.kind IN ('hidden', 'archived'))
 GROUP BY so.parent_path;
 
+onPhone:
+SELECT id FROM library_source WHERE on_phone;
+
+-- Each folder's newest shown item; SQLite gives the bare id from the row max() picks.
+folderCovers:
+SELECT so.parent_path, a.id, max(a.local_date_time) AS newest
+FROM source_object so
+JOIN asset a ON a.source_object_id = so.id
+WHERE so.source_id = ? AND so.missing_since IS NULL AND a.id NOT IN (SELECT id FROM unshown_asset)
+GROUP BY so.parent_path;
+
 lastInsertedId:
 SELECT last_insert_rowid();
 
@@ -152,7 +163,7 @@ SELECT
           AND o.id NOT IN (SELECT id FROM skipped_object)
           AND EXISTS (SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
                       WHERE still.live_photo_id = m.live_photo_id AND sa.kind = 'image')) AS motion_clips,
-    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL
+    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL AND s.on_phone = 0
         AND NOT EXISTS (SELECT 1 FROM source_object t WHERE t.source_id = o.source_id AND t.parent_path = o.parent_path
                         AND t.name = o.name AND t.kind = o.kind AND t.size = o.size AND t.missing_since IS NULL)
     ) AS missing_now,

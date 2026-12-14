@@ -27,7 +27,7 @@ final class OpenedVideo extends Opened {
   final String? posterPath;
 }
 
-enum NotOpenedReason { waitingForWifi, undecodable, noAccess, unavailable, gone, stopped }
+enum NotOpenedReason { waitingForWifi, undecodable, noAccess, phoneNoAccess, unavailable, gone, stopped, tooLarge }
 
 final class NotOpened extends Opened {
   const NotOpened(this.reason);

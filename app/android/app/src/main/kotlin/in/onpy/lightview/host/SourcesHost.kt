@@ -237,11 +237,12 @@ internal class SourcesHost(
                 everywhere = it.everywhere,
                 byId = it.byId,
                 hiddenBelow = it.hiddenBelow,
+                coverId = it.coverId,
             )
         }
 
-    // Only a path the folder's subfolders list, asked of its parent: never the root, never
-    // a path the app made up, so the scanner gets a folder that is there.
+    // Only a path the folder's subfolders list: never the root, never a path the app made up, so the
+    // scanner gets a folder that is there.
     override suspend fun showSubfolder(
         folderId: Long,
         path: String,
@@ -254,7 +255,7 @@ internal class SourcesHost(
                     ShowSubfolderMessage.NOT_FOUND
                 }
 
-                folders.subfolders(folderId, path.substringBeforeLast('/', "")).none { it.path == path } -> {
+                !folders.lists(folderId, path) -> {
                     ShowSubfolderMessage.NO_SUCH_SUBFOLDER
                 }
 

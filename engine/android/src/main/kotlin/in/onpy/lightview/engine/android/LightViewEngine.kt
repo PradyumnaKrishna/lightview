@@ -169,6 +169,8 @@ class LightViewEngine internal constructor(
 
     private val userData = UserData(user, database, clock)
 
+    private val phoneMedia = PhoneMediaStore(context)
+
     private val storagePause = MutableStateFlow<StorageFull?>(null)
 
     private val descriptors = SourceDescriptors(context.getSystemService(StorageManager::class.java))
@@ -221,6 +223,13 @@ class LightViewEngine internal constructor(
             originals,
             downloads,
             ::ownerSource,
+            phoneMedia,
+            onPhone = {
+                database.librarySourceQueries
+                    .byId(it)
+                    .executeAsOneOrNull()
+                    ?.on_phone == 1L
+            },
             openedOnMobile = { DataKind.Opened in live.value.onMobile },
             isMetered = { signals.now.value.metered },
         )
@@ -511,8 +520,6 @@ class LightViewEngine internal constructor(
             driveApi,
         )
 
-    private val phoneMedia = PhoneMediaStore(context)
-
     /** A copy of many files notifies for each, so the phone's stage is asked once they settle. */
     private val phoneWatch =
         object : ContentObserver(null) {
@@ -537,6 +544,20 @@ class LightViewEngine internal constructor(
     }
 
     fun phoneAccess(): PhoneAccess = phoneMedia.access()
+
+    /** Android's own thumbnail of a phone item, as JPEG; null for anything else or when Android has none. */
+    suspend fun phoneThumbnail(assetId: String, side: Int): ByteArray? =
+        withContext(Dispatchers.IO) {
+            val content = database.previewQueries.contentOf(assetId).executeAsOneOrNull() ?: return@withContext null
+            if (database.librarySourceQueries
+                    .byId(content.source_id)
+                    .executeAsOneOrNull()
+                    ?.on_phone != 1L
+            ) {
+                return@withContext null
+            }
+            phoneMedia.thumbnail(content.locator.toLong(), side)
+        }
 
     /** Lists what Android lets the app read, at once and again whenever it changes. */
     suspend fun addPhone(): AddFolderResult = withContext(Dispatchers.IO) { folders.addPhone().also { phoneChanged() } }
