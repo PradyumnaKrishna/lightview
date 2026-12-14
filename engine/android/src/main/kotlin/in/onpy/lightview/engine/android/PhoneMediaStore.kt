@@ -23,6 +23,7 @@ import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.Volume
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -175,17 +176,43 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
     fun shown(id: Long): Shown? =
         query(
             ALL,
-            arrayOf(FileColumns.DATA, FileColumns.WIDTH, FileColumns.HEIGHT, FileColumns.ORIENTATION),
+            arrayOf(
+                FileColumns.DATA,
+                FileColumns.WIDTH,
+                FileColumns.HEIGHT,
+                FileColumns.ORIENTATION,
+                FileColumns.MEDIA_TYPE,
+            ),
             "$MEDIA AND ${FileColumns._ID} = ?",
             arrayOf(id.toString()),
         ) { cursor ->
             if (!cursor.moveToFirst()) return@query null
             val path = cursor.getString(0) ?: return@query null
             val (width, height) = cursor.getInt(1) to cursor.getInt(2)
-            if (cursor.getInt(3) % 180 == 0) Shown(path, width, height) else Shown(path, height, width)
+            val video = cursor.getInt(4) == FileColumns.MEDIA_TYPE_VIDEO
+            if (cursor.getInt(3) % 180 == 0) Shown(path, width, height, video) else Shown(path, height, width, video)
         }
 
-    data class Shown(val path: String, val width: Int, val height: Int)
+    data class Shown(val path: String, val width: Int, val height: Int, val video: Boolean)
+
+    /**
+     * Upright and subsampled to about [longSide]: a photo decoded from its file, a video as the frame Android
+     * gives for it. Null when gone or unreadable.
+     */
+    fun upright(id: Long, longSide: Int): Bitmap? {
+        val shown =
+            try {
+                shown(id)
+            } catch (_: SourceException) {
+                null
+            } ?: return null
+        if (!shown.video) return decodeUpright(File(shown.path), longSide)
+        return try {
+            resolver.loadThumbnail(uri(id), Size(longSide, longSide), null)
+        } catch (_: IOException) {
+            null
+        }
+    }
 
     private fun files(uri: Uri, selection: String, args: Array<String>): List<PhoneFile> =
         query(uri, COLUMNS, selection, args) { cursor ->

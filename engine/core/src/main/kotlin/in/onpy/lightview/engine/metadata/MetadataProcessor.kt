@@ -164,12 +164,16 @@ class MetadataProcessor(
     /** On the runner's coroutine. */
     private fun keep(item: Pending, file: BlockFile, read: TagRead): Result {
         val fingerprint = Fingerprint.of(item.size, read.firstBlock)
+        // One photo on the phone and in Drive shares a key, whichever was read first, so it is analysed once.
+        val shared =
+            kept.idFor(fingerprint)
+                ?: catalog.assetMetadataQueries.phoneContentOf(fingerprint.hex).executeAsOneOrNull()
         val id =
             if (!keeps) {
-                item.content_key
+                shared ?: item.content_key
             } else {
                 kept.putRead(
-                    item.content_key,
+                    shared ?: item.content_key,
                     fingerprint,
                     file.fetched.values.sumOf { it.size.toLong() },
                     derivations.extractor,

@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.android
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.StatFs
 import android.os.SystemClock
 import app.cash.sqldelight.coroutines.asFlow
@@ -64,6 +65,7 @@ class SmartFeaturesOnPhone internal constructor(
     schemes: Set<String>,
     runtime: ModelRuntime,
     pixels: PixelDecoder,
+    phoneUpright: (locator: String, longSide: Int) -> Bitmap?,
     phone: PhoneLoad,
     capable: () -> Boolean,
     attempts: WorkAttempts,
@@ -114,7 +116,13 @@ class SmartFeaturesOnPhone internal constructor(
             models = catalog,
         )
 
-    private val crops = FaceCrops(File(context.cacheDir, "faces"), files)
+    private val crops =
+        FaceCrops(File(context.cacheDir, "faces"), files) { key, longSide ->
+            database.previewQueries
+                .phoneLocatorOf(key)
+                .executeAsOneOrNull()
+                ?.let { phoneUpright(it, longSide) }
+        }
 
     private val towers = Towers(capable, phone)
 
@@ -136,6 +144,15 @@ class SmartFeaturesOnPhone internal constructor(
             mode = { settings().peopleMode },
             work = backgroundThread("lightview-analysis"),
             towers = towers,
+            originals = { locator, longSide ->
+                phoneUpright(locator, longSide)?.let { bitmap ->
+                    try {
+                        bitmap.toPixels()
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }
+            },
         )
 
     val search =

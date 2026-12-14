@@ -66,6 +66,7 @@ class Analysis(
     private val mode: () -> PeopleMode,
     private val work: CoroutineContext = EmptyCoroutineContext,
     private val towers: Towers = Towers(),
+    private val originals: PhoneOriginals = PhoneOriginals.NONE,
 ) : Pipeline.Stage {
     override val id = StageId.Analysis
 
@@ -369,9 +370,19 @@ class Analysis(
     }
 
     private fun analyse(pass: Pass, contentKey: String, ports: PassPorts, report: PassReport): PassResult {
+        val side = PassRunner.decodeSide(pass)
+        val master = files.master(contentKey)
         val pixels =
-            report.time(Step.Decode) { decoder.decode(files.master(contentKey), PassRunner.decodeSide(pass)) }
-                ?: return PassResult.PhotoFailed(UNDECODABLE)
+            report.time(Step.Decode) {
+                if (master.isFile) {
+                    decoder.decode(master, side)
+                } else {
+                    catalog.previewQueries
+                        .phoneLocatorOf(contentKey)
+                        .executeAsOneOrNull()
+                        ?.let { originals.decode(it, side) }
+                }
+            } ?: return PassResult.PhotoFailed(UNDECODABLE)
         return PassRunner.run(pass, ports, pixels, report) { store.points(contentKey) }
     }
 

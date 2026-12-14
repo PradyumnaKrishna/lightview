@@ -16,10 +16,15 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 // Made once per face key and preview, so a preview made again gets new crops.
-internal class FaceCrops(private val dir: File, private val files: PreviewFiles) {
+// A phone photo without a kept preview is cut from its original, read where it is.
+internal class FaceCrops(
+    private val dir: File,
+    private val files: PreviewFiles,
+    private val original: (contentKey: String, longSide: Int) -> Bitmap? = { _, _ -> null },
+) {
     fun crop(face: FaceKey, contentKey: String): File? {
         val master = files.master(contentKey)
-        if (!master.isFile) return null
+        if (!master.isFile) return cropOriginal(face, contentKey)
         val out =
             File(
                 dir,
@@ -100,6 +105,60 @@ internal class FaceCrops(private val dir: File, private val files: PreviewFiles)
             }
     }
 
+    /** A phone photo's: decoded whole and upright, at the size that gives the face [SIDE] pixels, then cut. */
+    private fun cropOriginal(face: FaceKey, contentKey: String): File? {
+        val out = File(dir, "${name(face.toString())}-${name(contentKey)}.jpg")
+        if (out.isFile) return out
+        val bitmap = cutOriginal(face, contentKey) ?: return null
+        return try {
+            dir.mkdirs()
+            val partial = File.createTempFile("crop", PART, dir)
+            try {
+                partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
+                if (partial.renameTo(out)) out else null
+            } finally {
+                partial.delete()
+            }
+        } catch (e: IOException) {
+            EngineLog.error("face crop failed", e)
+            null
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun cutOriginal(face: FaceKey, contentKey: String): Bitmap? {
+        val box = face.box
+        val scale = FaceBox.SCALE.toFloat()
+        val share = max(box.x1 - box.x0, box.y1 - box.y0) / scale * MARGIN
+        val longSide = (SIDE / share.coerceAtLeast(MIN_SHARE)).roundToInt()
+        val whole = original(contentKey, longSide) ?: return null
+        try {
+            val w = whole.width
+            val h = whole.height
+            val cx = (box.x0 + box.x1) / 2f / scale * w
+            val cy = (box.y0 + box.y1) / 2f / scale * h
+            val half =
+                min(
+                    max((box.x1 - box.x0) / scale * w, (box.y1 - box.y0) / scale * h) * MARGIN / 2,
+                    min(w, h) / 2f,
+                )
+            val left = (cx - half).coerceIn(0f, w - 2 * half).roundToInt()
+            val top = (cy - half).coerceIn(0f, h - 2 * half).roundToInt()
+            val size = (2 * half).roundToInt().coerceIn(1, min(w - left, h - top))
+            val cut = Bitmap.createBitmap(whole, left, top, size, size)
+            return Bitmap.createScaledBitmap(cut, SIDE, SIDE, true).also {
+                if (it !== cut &&
+                    cut !== whole
+                ) {
+                    cut.recycle()
+                }
+            }
+        } finally {
+            whole.recycle()
+        }
+    }
+
     private fun name(face: String): String =
         MessageDigest
             .getInstance("SHA-256")
@@ -109,6 +168,9 @@ internal class FaceCrops(private val dir: File, private val files: PreviewFiles)
 
     private companion object {
         const val SIDE = 256
+
+        /** A face this small of its photo is cut from a decode no larger than [SIDE] / this. */
+        const val MIN_SHARE = 0.06f
         const val QUALITY = 88
         const val MARGIN = 1.6f
         const val PART = ".part"

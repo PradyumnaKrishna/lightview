@@ -238,6 +238,19 @@ interface ModelRuntime {
     }
 }
 
+/**
+ * The phone's own files, read where they are when no preview is kept: a photo upright, its own orientation
+ * applied, a video as a frame Android gives, both subsampled as [PixelDecoder.decode]. Null once the file is
+ * gone or unreadable.
+ */
+fun interface PhoneOriginals {
+    fun decode(locator: String, longSide: Int): Pixels?
+
+    companion object {
+        val NONE = PhoneOriginals { _, _ -> null }
+    }
+}
+
 fun interface PixelDecoder {
     /**
      * Subsampled by the largest power of two that keeps the long side at least [longSide], and no

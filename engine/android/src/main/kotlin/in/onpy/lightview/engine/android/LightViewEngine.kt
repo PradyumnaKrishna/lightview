@@ -306,6 +306,7 @@ class LightViewEngine internal constructor(
             modelSchemes,
             modelRuntime,
             pixels,
+            { locator, longSide -> phoneMedia.upright(locator.toLong(), longSide) },
             phone,
             capable,
             attempts,

@@ -47,6 +47,18 @@ WHERE d.source_id = :sourceId
 ORDER BY d.local_date_time DESC
 LIMIT :limit;
 
+-- Analysed from the original, as no preview is kept for them.
+onPhoneAmong:
+SELECT DISTINCT ac.content_key FROM asset_content ac
+WHERE ac.content_key IN ? AND ac.source_id IN (SELECT id FROM library_source WHERE on_phone)
+  AND NOT EXISTS (SELECT 1 FROM preview_state p WHERE p.content_key = ac.content_key AND p.master IS NOT NULL);
+
+-- A phone file holding [contentKey], whose original analysis reads when no preview is kept.
+phoneLocatorOf:
+SELECT ac.locator FROM asset_content ac
+WHERE ac.content_key = ? AND ac.source_id IN (SELECT id FROM library_source WHERE on_phone)
+LIMIT 1;
+
 contentOf:
 SELECT * FROM asset_content WHERE asset_id = ?;
 

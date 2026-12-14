@@ -178,12 +178,13 @@ class DerivedStore(
         // A preview being replaced (a repair) is analysed again once the new one is kept.
         val replaced = keys.flatMapTo(HashSet()) { catalog.analysisQueries.replacedAmong(it).executeAsList() }
         val masters = keys.flatMapTo(HashSet()) { catalog.previewQueries.masterAmong(it, KEPT).executeAsList() }
+        val originals = keys.flatMapTo(HashSet()) { catalog.previewQueries.onPhoneAmong(it).executeAsList() }
         val points = pointsOf(all.filter { it.result is Result.Vectors }.map { it.contentKey })
         val records =
             all.filter {
                 (it.pass.value to it.derivation) in current &&
                     it.contentKey !in replaced &&
-                    it.contentKey in masters &&
+                    (it.contentKey in masters || it.contentKey in originals) &&
                     (it.result !is Result.Vectors || it.result.points == points[it.contentKey].orEmpty())
             }
         if (records.isEmpty()) return 0

@@ -29,11 +29,13 @@ CREATE VIEW analysis_due AS
 SELECT d.content_key, t.pass, t.rank,
        min(d.asset_id) AS asset_id, min(d.name) AS name, max(d.local_date_time) AS local_date_time
 FROM metadata_done d
-JOIN preview_state p ON p.content_key = d.content_key AND p.master = 'kept'
+LEFT JOIN preview_state p ON p.content_key = d.content_key
 CROSS JOIN analysis_target t
--- A preview asked for again is analysed once it is replaced, not before. Archived items show
--- nowhere analysis feeds, so they wait until unarchived.
-WHERE d.content_key NOT IN (SELECT content_key FROM master_again)
+-- Pixels come from the kept preview, or for the phone's own files without one from the original. A
+-- preview asked for again is analysed once it is replaced, not before. Archived items show nowhere
+-- analysis feeds, so they wait until unarchived.
+WHERE (p.master = 'kept' OR (p.master IS NULL AND d.source_id IN (SELECT id FROM library_source WHERE on_phone)))
+  AND d.content_key NOT IN (SELECT content_key FROM master_again)
   AND NOT EXISTS (SELECT 1 FROM processing_state ps JOIN user_mark um ON um.fingerprint = ps.fingerprint
                   WHERE ps.asset_id = d.asset_id AND um.kind = 'archived')
   AND NOT EXISTS (
