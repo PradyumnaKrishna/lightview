@@ -6,9 +6,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.ApplicationInfo
+import android.database.ContentObserver
 import android.os.Build
 import android.os.StatFs
 import android.os.storage.StorageManager
+import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
@@ -79,6 +81,7 @@ import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.settings.PreviewScope
 import `in`.onpy.lightview.engine.source.DRIVE_API
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.sync.DeviceInfo
@@ -90,6 +93,7 @@ import `in`.onpy.lightview.engine.sync.LibrarySync
 import `in`.onpy.lightview.engine.sync.SyncStatus
 import `in`.onpy.lightview.engine.sync.SyncStore
 import `in`.onpy.lightview.engine.user.ItemsChange
+import `in`.onpy.lightview.engine.user.KIND_PHONE
 import `in`.onpy.lightview.engine.user.Mark
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.db.UserDatabase
@@ -99,7 +103,9 @@ import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -501,9 +507,39 @@ class LightViewEngine internal constructor(
             sync::requestSoon,
             KeystoreSecretStore(File(context.noBackupFilesDir, "crypt.conf.enc")),
             drive,
-            sources,
+            { kind, root -> sources(kind, root) ?: PhoneSource(phoneMedia).takeIf { kind == KIND_PHONE } },
             driveApi,
         )
+
+    private val phoneMedia = PhoneMediaStore(context)
+
+    /** A copy of many files notifies for each, so the phone's stage is asked once they settle. */
+    private val phoneWatch =
+        object : ContentObserver(null) {
+            private var settling: Job? = null
+
+            @Synchronized
+            override fun onChange(selfChange: Boolean) {
+                settling?.cancel()
+                settling =
+                    onDemand.launch {
+                        delay(PHONE_SETTLE)
+                        phoneChanged()
+                    }
+            }
+        }
+
+    /** After the phone's media or the app's access to it changed. Blocks on the catalog briefly. */
+    fun phoneChanged() {
+        if (!folders.hasPhone()) return
+        stages.phoneChanged()
+        work.ask(StageId.Phone)
+    }
+
+    fun phoneAccess(): PhoneAccess = phoneMedia.access()
+
+    /** Lists what Android lets the app read, at once and again whenever it changes. */
+    suspend fun addPhone(): AddFolderResult = withContext(Dispatchers.IO) { folders.addPhone().also { phoneChanged() } }
 
     private val stages =
         LibraryStages(
@@ -535,6 +571,7 @@ class LightViewEngine internal constructor(
         listOf(
             sync.keysStage,
             sync.choices,
+            stages.phone,
             stages.walk,
             sync.fetchDetails,
             sync.fetchPreviews,
@@ -619,6 +656,8 @@ class LightViewEngine internal constructor(
             clock,
             start = ::start,
             opened = {
+                // Access may have changed in Settings meanwhile.
+                phoneChanged()
                 sync.opened()
                 smartFeatures.downloads.resume()
             },
@@ -837,6 +876,8 @@ class LightViewEngine internal constructor(
         /** A 543 MB fixture video read under 1 MB for its frame. */
         private const val TYPICAL_VIDEO_FRAME_BYTES = 2_000_000L
 
+        private val PHONE_SETTLE = 1.seconds
+
         /** Call once per process, off the main thread: it opens and may migrate the databases. */
         fun create(context: Context): LightViewEngine {
             val app = context.applicationContext
@@ -853,7 +894,14 @@ class LightViewEngine internal constructor(
                 schedule = Schedule(app),
                 drive = if (fake != null) FakeDriveAccess else DriveAuth(app),
                 driveApi = fake ?: DRIVE_API,
-            ).apply { work.followTheApp() }
+            ).apply {
+                work.followTheApp()
+                resolver.registerContentObserver(
+                    MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
+                    true,
+                    phoneWatch,
+                )
+            }
         }
 
         // Never in a release build.

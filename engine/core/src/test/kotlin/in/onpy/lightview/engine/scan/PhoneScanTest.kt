@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.scan
+
+import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.source.FakePhoneMedia
+import `in`.onpy.lightview.engine.source.PhoneSource
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+
+class PhoneScanTest {
+    private val catalog = TestCatalog()
+    private val media = FakePhoneMedia()
+    private val scanner = Scanner(catalog.db, sweepGuard = SweepGuard.PROBES_ONLY)
+
+    private suspend fun walk() =
+        assertEquals(ScanStatus.Complete, scanner.scan(catalog.sourceId, PhoneSource(media)).status)
+
+    private suspend fun follow() = scanner.follow(catalog.sourceId, PhoneSource(media))
+
+    private fun file(id: Long) =
+        catalog.db.sourceObjectQueries
+            .knownAt(catalog.sourceId, id.toString())
+            .executeAsOneOrNull()
+
+    @Test
+    fun `a generation step adds and changes files, and a removal brings a walk that hides only it`() =
+        runTest {
+            val kept = media.add("DCIM/Camera", "a.jpg")
+            val changed = media.add("DCIM/Camera", "b.jpg")
+            val removed = media.add("Pictures", "c.jpg")
+            walk()
+            assertEquals("DCIM/Camera", file(kept)?.parent_path)
+
+            val added = media.add("Pictures/Trip/Day 1", "d.jpg")
+            media.change(changed, ByteArray(200))
+            assertIs<FeedReport.Read>(follow())
+            assertEquals("Pictures/Trip/Day 1", file(added)?.parent_path)
+            assertEquals(200, file(changed)?.size)
+
+            media.remove(removed)
+            assertEquals(FeedReport.Expired, follow())
+            assertEquals(true, scanner.needsWalk(catalog.sourceId))
+            walk()
+            assertNotNull(file(removed)?.missing_since)
+            assertNull(file(kept)?.missing_since)
+            assertIs<FeedReport.Read>(follow())
+        }
+
+    @Test
+    fun `with only picked photos readable, a walk marks nothing missing`() =
+        runTest {
+            val picked = media.add("DCIM/Camera", "a.jpg")
+            val other = media.add("DCIM/Camera", "b.jpg")
+            walk()
+            media.picked = setOf(picked)
+            walk()
+            assertNull(file(other)?.missing_since)
+        }
+}

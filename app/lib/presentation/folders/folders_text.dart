@@ -22,6 +22,8 @@ String cryptUnusableText(AppLocalizations l10n, CryptUnusable u) => switch (u.pr
   CryptProblem.doesNotOpenLibrary => l10n.foldersCryptDoesNotOpenLibrary,
 };
 
+String folderName(AppLocalizations l10n, LibraryFolder folder) => folder.onPhone ? l10n.phoneOnThisPhone : folder.name;
+
 String folderContentsText(AppLocalizations l10n, {required int photos, required int videos, required int folders}) => [
   if (photos > 0) l10n.foldersCount(photos, 'photo'),
   if (videos > 0) l10n.foldersCount(videos, 'video'),

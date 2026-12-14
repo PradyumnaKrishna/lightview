@@ -16,6 +16,7 @@ import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.scan.FeedReport
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.scan.SweepGuard
 import `in`.onpy.lightview.engine.search.SearchDocs
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
@@ -59,7 +60,18 @@ class LibraryStages(
 
     @Volatile private var lookedAt: Instant? = null
 
+    @Volatile private var phoneDue = false
+
     private fun sources() = database.librarySourceQueries.all().executeAsList()
+
+    private fun remote() = sources().filter { it.on_phone == 0L }
+
+    private fun onPhone() = sources().filter { it.on_phone != 0L }
+
+    /** The phone's media changed, or access to it may have: its feed is read at once. */
+    fun phoneChanged() {
+        phoneDue = true
+    }
 
     private val catalogChanges =
         TableChanges(database.workQueries.pipelineCounts(0, 0), database.workQueries.workableDetailKeys(0))
@@ -102,12 +114,12 @@ class LibraryStages(
             private fun due(background: Boolean = !appRun()): List<Long> {
                 val since = requests.get().walkSince?.toEpochMilli()
                 val scanner = Scanner(database, clock)
-                return sources().map { it.id }.filter { scanner.needsWalk(it, since, background) }
+                return remote().map { it.id }.filter { scanner.needsWalk(it, since, background) }
             }
 
             private fun feeds(walks: List<Long>): List<Long> {
                 val scanner = Scanner(database, clock)
-                return sources().map { it.id }.filter { it !in walks && scanner.feedDue(it) }
+                return remote().map { it.id }.filter { it !in walks && scanner.feedDue(it) }
             }
 
             override suspend fun pending(): Pipeline.Pending? {
@@ -164,6 +176,60 @@ class LibraryStages(
             }
         }
 
+    /**
+     * Listing the phone costs no data and little time, so a walk runs whenever one is due, in any run, and
+     * every file it no longer finds is asked about rather than the sweep held for the user.
+     */
+    val phone =
+        object : Pipeline.Stage {
+            override val id = StageId.Phone
+
+            override suspend fun pending(): Pipeline.Pending? {
+                val ids = onPhone().map { it.id }
+                val scanner = Scanner(database, clock)
+                val walks = ids.count { scanner.needsWalk(it) }
+                return if (walks > 0 || (ids.isNotEmpty() && (phoneDue || ids.any(scanner::feedDue)))) {
+                    Pipeline.Pending(walks)
+                } else {
+                    null
+                }
+            }
+
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+                phoneDue = false
+                val scanner = Scanner(database, clock, activity = activity, sweepGuard = SweepGuard.PROBES_ONLY)
+                var failed: SourceError? = null
+                var changed = false
+                for (sourceId in onPhone().map { it.id }) {
+                    val source = sourceOf(sourceId)
+                    if (!scanner.needsWalk(sourceId)) {
+                        when (val report = scanner.follow(sourceId, source)) {
+                            is FeedReport.Read -> {
+                                changed = changed || report.changedFiles
+                            }
+
+                            is FeedReport.Failed -> {
+                                failed = report.error
+                            }
+
+                            FeedReport.Expired, FeedReport.NoFeed -> {}
+                        }
+                    }
+                    if (!scanner.needsWalk(sourceId)) continue
+                    val report = scanner.scan(sourceId, source) { keepGoing() }
+                    changed = changed || report.changedFiles
+                    if (report.status == ScanStatus.Running) {
+                        if (report.cause == null) return Pipeline.Slice.More
+                        failed = report.cause
+                    }
+                }
+                if (changed) localDue = true
+                alert()
+                return failed?.let { Pipeline.Slice.Problem(it.mayPassOnItsOwn, "phone: ${it.name}") }
+                    ?: Pipeline.Slice.Done
+            }
+        }
+
     /** Files an index in Drive covers are left to Fetch, so nothing is downloaded twice. */
     val details =
         object : Pipeline.Stage {
@@ -192,7 +258,7 @@ class LibraryStages(
                 val leave = covered()
                 var failed: SourceError? = null
                 try {
-                    for (source in sources()) {
+                    for (source in remote()) {
                         val report =
                             processor.process(source.id, sourceOf(source.id), budget(), leave) {
                                 ownerIdle()
@@ -293,7 +359,7 @@ class LibraryStages(
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 val since = previewsSince()
                 var failed: SourceError? = null
-                for (source in sources()) {
+                for (source in remote()) {
                     val report =
                         previewProcessor.fetchMasters(
                             source.id,

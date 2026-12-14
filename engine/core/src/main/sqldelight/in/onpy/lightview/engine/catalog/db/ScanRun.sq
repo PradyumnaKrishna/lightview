@@ -91,10 +91,11 @@ UPDATE scan_run SET held_missing = NULL WHERE source_id = ? AND held_missing IS 
 byId:
 SELECT * FROM scan_run WHERE id = ?;
 
+-- The phone's own access is asked for in Photos, where its photos go missing.
 accessLost:
 SELECT s.display_name FROM library_source s
 JOIN scan_run r ON r.id = (SELECT max(id) FROM scan_run WHERE source_id = s.id)
-WHERE r.cause = 'PermissionRevoked'
+WHERE r.cause = 'PermissionRevoked' AND s.on_phone = 0
 ORDER BY s.id;
 
 walkedInFull:

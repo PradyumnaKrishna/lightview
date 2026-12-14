@@ -2,7 +2,7 @@
 
 This page explains how Light View fits together: its components, how a file in the cloud becomes a tile on screen, how background work runs, and which code enforces each rule.
 
-Light View is a Flutter UI over a Kotlin engine. The engine indexes a library kept in cloud storage (Google Drive folders today, read plain or through rclone crypt), downloads what it needs once, and builds everything the app shows on the phone.
+Light View is a Flutter UI over a Kotlin engine. The engine indexes a library kept in cloud storage (Google Drive folders today, read plain or through rclone crypt), downloads what it needs once, and builds everything the app shows on the phone. The phone's own photos join the same library, read where they are through Android's media store.
 
 ## Components
 
@@ -27,6 +27,8 @@ Drive ──list──▶ Scanner ──▶ catalog.db (source_object, asset)
 
 **Listing.** `Scanner` brings the catalog in line with one library folder by mark and sweep. A walk lists one folder per transaction and keeps its frontier in `walk_dir`, so a killed walk resumes where it stopped. Only a walk that listed every folder may treat unseen files as missing, because absence from a partial listing proves nothing. Even then, a large sweep waits for the user (`SweepGuard`), since a truncated listing reported as success looks exactly like mass deletion, and a small one hides only files the source confirms gone (`MediaSource.probe`). Missing files are hidden, not deleted; `Maintenance` removes them when the user deletes them or 30 days after a complete walk found them gone. It also takes an archived item's preview off the phone 30 days after it was archived, keeping its tile and what the catalog is rebuilt from, and asks for the preview again once it is unarchived ([Archive](../ui/archive.md)).
 
+**The phone's photos.** `PhoneSource` presents Android's media store as one library folder whose folders are its relative paths and whose locators are the store's IDs. Its feed follows the store's generations; a `ContentObserver` asks for it while the app runs, and coming back to the app does too, as access may have changed in Settings. The feed can't name what was removed, so when fewer files are there than it expects it expires and a walk follows, which asks the store about each file it no longer finds rather than holding the sweep (`SweepGuard.PROBES_ONLY`). With only the photos the user picked readable, a probe can't tell gone from not picked, so nothing is marked missing. The folder is in `user.db` with this phone's own operations, which never sync or export: no other device can read it. `library_source.on_phone` keeps its files out of downloads, kept data and backups.
+
 **The change feed.** Walks are costly, so they run about daily. Between walks, a source that implements `ChangeFeed` is read at most every 15 minutes, and `Scanner.follow` records new, changed and moved files. A removal in the feed only makes a file a suspect; only a walk hides it.
 
 **Details.** `MetadataProcessor` prefers a kept tag dump and reads the original's headers only without a current one, usually its first 64 KiB block. `TagReader` parses only the part of a file that holds metadata (`ParsedPart`). `kept.db` keeps a dump of every tag, the file's fingerprint and, until the item's preview is made, its embedded preview, so a grid thumbnail needs no further download. An extractor change reads again only the file types it names. `MediaRules` turns raw tags into dates, sizes and places, following Immich's server rules, with place names from the bundled GeoNames table (`Places`).
@@ -44,6 +46,7 @@ All background work is one `Pipeline` of stages, run one at a time in `StageId` 
 | Stage | Does | Owner |
 |---|---|---|
 | `Keys`, `Choices` | sync's key epochs and choice log | `LibrarySync` |
+| `Phone` | the phone's photos: walks and its feed, with no network or budget | `LibraryStages`, `Scanner` |
 | `Walk` | walks and change feeds | `LibraryStages`, `Scanner` |
 | `FetchDetails`, `FetchPreviews` | takes what another device uploaded | `LibrarySync` |
 | `Details` | header reads and metadata | `MetadataProcessor` |

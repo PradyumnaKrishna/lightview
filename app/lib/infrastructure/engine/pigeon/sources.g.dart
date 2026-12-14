@@ -106,6 +106,9 @@ enum CryptProblemMessage {
   doesNotOpenLibrary,
 }
 
+/// [partial]: only photos the user picked. [settings]: Android no longer asks, so only its settings can grant it.
+enum PhoneAccessMessage { full, partial, ask, settings }
+
 enum ShowFolderMessage { shown, notFound, needsConfig, configDoesNotFit }
 
 enum RenameFolderMessage { renamed, notFound, invalidName }
@@ -949,6 +952,7 @@ class LibraryFolderMessage {
     required this.id,
     required this.name,
     required this.encryption,
+    required this.onPhone,
     required this.photos,
     required this.videos,
     required this.missing,
@@ -962,6 +966,9 @@ class LibraryFolderMessage {
   String name;
 
   EncryptionMessage encryption;
+
+  /// The phone's own photos rather than a cloud folder; its [name] is not for showing.
+  bool onPhone;
 
   /// Present files, outside the subfolders hidden on this phone.
   int photos;
@@ -977,7 +984,7 @@ class LibraryFolderMessage {
   ScanMessage scan;
 
   List<Object?> _toList() {
-    return <Object?>[id, name, encryption, photos, videos, missing, unreadable, awaitingDetails, scan];
+    return <Object?>[id, name, encryption, onPhone, photos, videos, missing, unreadable, awaitingDetails, scan];
   }
 
   Object encode() {
@@ -990,12 +997,13 @@ class LibraryFolderMessage {
       id: result[0]! as int,
       name: result[1]! as String,
       encryption: result[2]! as EncryptionMessage,
-      photos: result[3]! as int,
-      videos: result[4]! as int,
-      missing: result[5]! as int,
-      unreadable: result[6]! as int,
-      awaitingDetails: result[7]! as int,
-      scan: result[8]! as ScanMessage,
+      onPhone: result[3]! as bool,
+      photos: result[4]! as int,
+      videos: result[5]! as int,
+      missing: result[6]! as int,
+      unreadable: result[7]! as int,
+      awaitingDetails: result[8]! as int,
+      scan: result[9]! as ScanMessage,
     );
   }
 
@@ -1011,6 +1019,7 @@ class LibraryFolderMessage {
     return _deepEquals(id, other.id) &&
         _deepEquals(name, other.name) &&
         _deepEquals(encryption, other.encryption) &&
+        _deepEquals(onPhone, other.onPhone) &&
         _deepEquals(photos, other.photos) &&
         _deepEquals(videos, other.videos) &&
         _deepEquals(missing, other.missing) &&
@@ -1025,7 +1034,7 @@ class LibraryFolderMessage {
 
   @override
   String toString() {
-    return 'LibraryFolderMessage(id: $id, name: $name, encryption: $encryption, photos: $photos, videos: $videos, missing: $missing, unreadable: $unreadable, awaitingDetails: $awaitingDetails, scan: $scan)';
+    return 'LibraryFolderMessage(id: $id, name: $name, encryption: $encryption, onPhone: $onPhone, photos: $photos, videos: $videos, missing: $missing, unreadable: $unreadable, awaitingDetails: $awaitingDetails, scan: $scan)';
   }
 }
 
@@ -1181,83 +1190,86 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is CryptProblemMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    } else if (value is ShowFolderMessage) {
+    } else if (value is PhoneAccessMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    } else if (value is RenameFolderMessage) {
+    } else if (value is ShowFolderMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    } else if (value is ShowSubfolderMessage) {
+    } else if (value is RenameFolderMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.index);
-    } else if (value is SignedInMessage) {
+    } else if (value is ShowSubfolderMessage) {
       buffer.putUint8(135);
-      writeValue(buffer, value.encode());
-    } else if (value is SignInCancelledMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is SignedInMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is SignInOtherAccountMessage) {
+    } else if (value is SignInCancelledMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is SignInFailedMessage) {
+    } else if (value is SignInOtherAccountMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is PickableFolderMessage) {
+    } else if (value is SignInFailedMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseAtMessage) {
+    } else if (value is PickableFolderMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseNotFoundMessage) {
+    } else if (value is BrowseAtMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseNoConfigMessage) {
+    } else if (value is BrowseNotFoundMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseFailedMessage) {
+    } else if (value is BrowseNoConfigMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is CryptImportedMessage) {
+    } else if (value is BrowseFailedMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is CryptUnusableMessage) {
+    } else if (value is CryptImportedMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is CryptImportCancelledMessage) {
+    } else if (value is CryptUnusableMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is FolderAddedMessage) {
+    } else if (value is CryptImportCancelledMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is FolderAlreadyAddedMessage) {
+    } else if (value is FolderAddedMessage) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is FolderOverlapsMessage) {
+    } else if (value is FolderAlreadyAddedMessage) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is FolderUnreadableMessage) {
+    } else if (value is FolderOverlapsMessage) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is ScanListingMessage) {
+    } else if (value is FolderUnreadableMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is ScanCompleteMessage) {
+    } else if (value is ScanListingMessage) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    } else if (value is ScanIncompleteMessage) {
+    } else if (value is ScanCompleteMessage) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    } else if (value is ScanFailedMessage) {
+    } else if (value is ScanIncompleteMessage) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    } else if (value is LibraryFolderMessage) {
+    } else if (value is ScanFailedMessage) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    } else if (value is SubfolderMessage) {
+    } else if (value is LibraryFolderMessage) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is LibraryOnlyFolderMessage) {
+    } else if (value is SubfolderMessage) {
       buffer.putUint8(157);
+      writeValue(buffer, value.encode());
+    } else if (value is LibraryOnlyFolderMessage) {
+      buffer.putUint8(158);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1278,58 +1290,61 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : CryptProblemMessage.values[value];
       case 132:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ShowFolderMessage.values[value];
+        return value == null ? null : PhoneAccessMessage.values[value];
       case 133:
         final value = readValue(buffer) as int?;
-        return value == null ? null : RenameFolderMessage.values[value];
+        return value == null ? null : ShowFolderMessage.values[value];
       case 134:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ShowSubfolderMessage.values[value];
+        return value == null ? null : RenameFolderMessage.values[value];
       case 135:
-        return SignedInMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ShowSubfolderMessage.values[value];
       case 136:
-        return SignInCancelledMessage.decode(readValue(buffer)!);
+        return SignedInMessage.decode(readValue(buffer)!);
       case 137:
-        return SignInOtherAccountMessage.decode(readValue(buffer)!);
+        return SignInCancelledMessage.decode(readValue(buffer)!);
       case 138:
-        return SignInFailedMessage.decode(readValue(buffer)!);
+        return SignInOtherAccountMessage.decode(readValue(buffer)!);
       case 139:
-        return PickableFolderMessage.decode(readValue(buffer)!);
+        return SignInFailedMessage.decode(readValue(buffer)!);
       case 140:
-        return BrowseAtMessage.decode(readValue(buffer)!);
+        return PickableFolderMessage.decode(readValue(buffer)!);
       case 141:
-        return BrowseNotFoundMessage.decode(readValue(buffer)!);
+        return BrowseAtMessage.decode(readValue(buffer)!);
       case 142:
-        return BrowseNoConfigMessage.decode(readValue(buffer)!);
+        return BrowseNotFoundMessage.decode(readValue(buffer)!);
       case 143:
-        return BrowseFailedMessage.decode(readValue(buffer)!);
+        return BrowseNoConfigMessage.decode(readValue(buffer)!);
       case 144:
-        return CryptImportedMessage.decode(readValue(buffer)!);
+        return BrowseFailedMessage.decode(readValue(buffer)!);
       case 145:
-        return CryptUnusableMessage.decode(readValue(buffer)!);
+        return CryptImportedMessage.decode(readValue(buffer)!);
       case 146:
-        return CryptImportCancelledMessage.decode(readValue(buffer)!);
+        return CryptUnusableMessage.decode(readValue(buffer)!);
       case 147:
-        return FolderAddedMessage.decode(readValue(buffer)!);
+        return CryptImportCancelledMessage.decode(readValue(buffer)!);
       case 148:
-        return FolderAlreadyAddedMessage.decode(readValue(buffer)!);
+        return FolderAddedMessage.decode(readValue(buffer)!);
       case 149:
-        return FolderOverlapsMessage.decode(readValue(buffer)!);
+        return FolderAlreadyAddedMessage.decode(readValue(buffer)!);
       case 150:
-        return FolderUnreadableMessage.decode(readValue(buffer)!);
+        return FolderOverlapsMessage.decode(readValue(buffer)!);
       case 151:
-        return ScanListingMessage.decode(readValue(buffer)!);
+        return FolderUnreadableMessage.decode(readValue(buffer)!);
       case 152:
-        return ScanCompleteMessage.decode(readValue(buffer)!);
+        return ScanListingMessage.decode(readValue(buffer)!);
       case 153:
-        return ScanIncompleteMessage.decode(readValue(buffer)!);
+        return ScanCompleteMessage.decode(readValue(buffer)!);
       case 154:
-        return ScanFailedMessage.decode(readValue(buffer)!);
+        return ScanIncompleteMessage.decode(readValue(buffer)!);
       case 155:
-        return LibraryFolderMessage.decode(readValue(buffer)!);
+        return ScanFailedMessage.decode(readValue(buffer)!);
       case 156:
-        return SubfolderMessage.decode(readValue(buffer)!);
+        return LibraryFolderMessage.decode(readValue(buffer)!);
       case 157:
+        return SubfolderMessage.decode(readValue(buffer)!);
+      case 158:
         return LibraryOnlyFolderMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1546,6 +1561,64 @@ class SourcesApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<LibraryFolderMessage>();
+  }
+
+  Future<PhoneAccessMessage> phoneAccess() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.phoneAccess$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as PhoneAccessMessage;
+  }
+
+  /// Android's own dialog, or the app's settings once it no longer asks. Asked again with partial access,
+  /// it lets the user pick more photos.
+  Future<PhoneAccessMessage> askForPhotos() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.SourcesApi.askForPhotos$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as PhoneAccessMessage;
+  }
+
+  /// Adds this phone's photos to the library here; they never show on other devices.
+  Future<AddFolderMessage> addPhone() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.addPhone$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as AddFolderMessage;
   }
 
   /// With [fromLibrary], removes it on every device; choices and backups stay. False when not shown.

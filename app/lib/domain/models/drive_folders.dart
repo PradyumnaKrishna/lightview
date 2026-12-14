@@ -153,10 +153,12 @@ enum RenameFolderResult { renamed, notFound, invalidName }
 
 /// [id] is the engine's source ID, not Drive's. [photos] and [videos] leave out subfolders
 /// hidden on this phone.
+/// [onPhone]: the phone's own photos, whose [name] is not for showing.
 typedef LibraryFolder = ({
   int id,
   String name,
   Encryption encryption,
+  bool onPhone,
   int photos,
   int videos,
   int missing,
@@ -184,3 +186,6 @@ enum ShowSubfolderResult { done, notFound, noSuchSubfolder }
 typedef LibraryOnlyFolder = ({String key, String name, Encryption encryption});
 
 enum ShowFolderResult { shown, notFound, needsConfig, configDoesNotFit }
+
+/// [partial]: only the photos the user picked. [settings]: Android no longer asks, so only its settings can grant it.
+enum PhoneAccess { full, partial, ask, settings }

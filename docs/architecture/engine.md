@@ -10,7 +10,7 @@ All packages live under `in.onpy.lightview.engine`.
 
 ### Reading the cloud
 
-**`source`** owns the only contract that touches cloud data. `MediaSource` has `list`, `open` and `probe`, and nothing else. `SourceFile` reads by position, because metadata often sits at both ends of a file and crypt decrypts independent blocks. `DriveSource` implements it, and `ChangeFeed`, over the Drive v3 API, with Drive file IDs as locators so moves and renames keep them.
+**`source`** owns the only contract that touches cloud data. `MediaSource` has `list`, `open` and `probe`, and nothing else. `SourceFile` reads by position, because metadata often sits at both ends of a file and crypt decrypts independent blocks. `DriveSource` implements it, and `ChangeFeed`, over the Drive v3 API, with Drive file IDs as locators so moves and renames keep them. `PhoneSource` implements both over the `PhoneMedia` port, Android's media store.
 
 - `DriveSource.classify` turns an HTTP status and reason into a `SourceError`. `SourceError.perFile` separates a bad file from a bad source; `cause` groups errors by what the user can do.
 - A read that receives nothing for the stall limit fails, so one stuck file never holds up a pass.
@@ -43,7 +43,7 @@ All packages live under `in.onpy.lightview.engine`.
 
 ### Running work
 
-**`pipeline`** is all background work as one loop ([overview](README.md#background-work)). A stage that throws becomes `Slice.Problem` and is held back with a doubling backoff, so one bug neither crashes the app nor eats every run. `LibraryStages` provides Walk, Details, Local and Previews; `Maintenance` does repairs through the stages that own the data; `nextRequest` in `FollowUp.kt` decides the follow-up run.
+**`pipeline`** is all background work as one loop ([overview](README.md#background-work)). A stage that throws becomes `Slice.Problem` and is held back with a doubling backoff, so one bug neither crashes the app nor eats every run. `LibraryStages` provides Phone, Walk, Details, Local and Previews; `Maintenance` does repairs through the stages that own the data; `nextRequest` in `FollowUp.kt` decides the follow-up run.
 
 **`work`**: `WorkAttempts` counts an attempt before any read, so content that kills the process still uses up its attempts. `Derivations` records which version made each derived row.
 
@@ -76,6 +76,7 @@ All packages live under `in.onpy.lightview.engine`.
 | Port (core) | Android implementation |
 |---|---|
 | `MediaSource`, `ChangeFeed`, `TokenProvider` | `DriveSource` (core), with tokens from `DriveAccess` |
+| `PhoneMedia` | `PhoneMediaStore`, read through `PhoneSource` (core) |
 | `AppData` | `DriveAppData` (core), with the app-data token |
 | `PreviewCodec` | `AndroidPreviewCodec` |
 | `SecretStore`, `UnlockedSecretStore` | `KeystoreSecretStore`, `KeystoreUnlockedSecretStore` |

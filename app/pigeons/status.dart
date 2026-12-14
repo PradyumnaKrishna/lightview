@@ -26,7 +26,7 @@ enum SyncStateMessage {
 enum WaitReasonMessage { charger, wifi, dailyLimit }
 
 /// In the order they run.
-enum StageMessage { keys, choices, walk, fetchDetails, fetchPreviews, details, local, previews, upload, copy, analysis }
+enum StageMessage { keys, choices, phone, walk, fetchDetails, fetchPreviews, details, local, previews, upload, copy, analysis }
 
 /// [metered]: mobile data, a hotspot or metered Wi-Fi.
 enum NetworkMessage { unmetered, metered, offline }

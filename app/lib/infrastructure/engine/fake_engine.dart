@@ -90,6 +90,7 @@ class FakeEngine
         id: 1,
         name: 'Library',
         encryption: Encryption.crypt,
+        onPhone: false,
         photos: itemCount - videos,
         videos: videos,
         missing: 3,
@@ -361,6 +362,7 @@ class FakeEngine
       id: id,
       name: folder.name,
       encryption: encryption,
+      onPhone: false,
       photos: 0,
       videos: 0,
       missing: 0,
@@ -378,6 +380,37 @@ class FakeEngine
   @override
   Future<List<LibraryFolder>> libraryFolders() async => List.unmodifiable(_folders);
 
+  PhoneAccess phoneAccessIs = PhoneAccess.ask;
+
+  /// What Android's dialog leaves.
+  PhoneAccess askGives = PhoneAccess.full;
+
+  @override
+  Future<PhoneAccess> phoneAccess() async => phoneAccessIs;
+
+  @override
+  Future<PhoneAccess> askForPhotos() async => phoneAccessIs = askGives;
+
+  @override
+  Future<AddFolderResult> addPhone() async {
+    final existing = _folders.where((f) => f.onPhone).firstOrNull;
+    if (existing != null) return FolderAlreadyAdded(existing.id);
+    final id = _folders.fold(0, (top, f) => max(top, f.id)) + 1;
+    _folders.add((
+      id: id,
+      name: 'phone',
+      encryption: Encryption.plain,
+      onPhone: true,
+      photos: 0,
+      videos: 0,
+      missing: 0,
+      unreadable: 0,
+      awaitingDetails: 0,
+      scan: ScanComplete(DateTime.now(), added: 0, changed: 0, missing: 0),
+    ));
+    return FolderAdded(id);
+  }
+
   void setFolderScan(int id, ScanState scan, {int awaitingDetails = 0}) {
     final i = _folders.indexWhere((f) => f.id == id);
     final f = _folders[i];
@@ -385,6 +418,7 @@ class FakeEngine
       id: f.id,
       name: f.name,
       encryption: f.encryption,
+      onPhone: f.onPhone,
       photos: f.photos,
       videos: f.videos,
       missing: f.missing,
@@ -404,6 +438,7 @@ class FakeEngine
       id: f.id,
       name: name.trim(),
       encryption: f.encryption,
+      onPhone: f.onPhone,
       photos: f.photos,
       videos: f.videos,
       missing: f.missing,
@@ -436,6 +471,7 @@ class FakeEngine
       id: _folders.fold(0, (top, f) => max(top, f.id)) + 1,
       name: folder.name,
       encryption: folder.encryption,
+      onPhone: false,
       photos: 0,
       videos: 0,
       missing: 0,
@@ -530,6 +566,7 @@ class FakeEngine
         id: f.id,
         name: f.name,
         encryption: f.encryption,
+        onPhone: f.onPhone,
         photos: _items.length - videos,
         videos: videos,
         missing: f.missing,
@@ -655,6 +692,7 @@ class FakeEngine
         id: f.id,
         name: f.name,
         encryption: f.encryption,
+        onPhone: f.onPhone,
         photos: f.photos,
         videos: f.videos,
         missing: _gone.length,

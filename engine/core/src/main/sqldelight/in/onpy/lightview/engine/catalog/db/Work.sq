@@ -46,9 +46,11 @@ JOIN work_target t
 LEFT JOIN preview_state p ON p.content_key = d.content_key
 WHERE (p.content_key IS NULL OR p.thumb_version IS NULL OR p.thumb_version < t.thumb_version
        OR (p.master = 'kept' AND (p.thumb_tier IS NULL OR p.thumb_tier != 'master')))
-  AND p.master IS NOT 'cleaned';
+  AND p.master IS NOT 'cleaned'
+  AND d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone);
 
--- Archived items get no preview: archiving takes them off the phone.
+-- Archived items get no preview: archiving takes them off the phone. The phone's own files are
+-- shown from Android's thumbnails and decoders.
 CREATE VIEW master_due AS
 SELECT d.asset_id, d.kind, d.source_id, d.locator, d.content_key, d.orientation, d.local_date_time
 FROM metadata_done d
@@ -56,7 +58,8 @@ LEFT JOIN preview_state p ON p.content_key = d.content_key
 WHERE (p.master IS NULL OR d.content_key IN (SELECT content_key FROM master_again))
   AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = d.content_key)
   AND NOT EXISTS (SELECT 1 FROM processing_state ps JOIN user_mark um ON um.fingerprint = ps.fingerprint
-                  WHERE ps.asset_id = d.asset_id AND um.kind = 'archived');
+                  WHERE ps.asset_id = d.asset_id AND um.kind = 'archived')
+  AND d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone);
 
 -- An attempt counts when it starts, so content that kills the process still uses up its
 -- attempts; running still set when the engine opens means the attempt died with the process.
@@ -224,15 +227,17 @@ FROM problem GROUP BY grp;
 problemCount:
 SELECT count(DISTINCT asset_id) FROM problem WHERE ignored = 0;
 
+-- details: files whose headers are downloaded; the phone's own are read in the phone's stage.
 pipelineCounts:
 SELECT
     (SELECT count(*) FROM metadata_due d WHERE NOT EXISTS (
         SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key
             AND (w.parked OR w.next_attempt_at > :now)
-    )) AS details,
+    ) AND d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone)) AS details,
     (SELECT min(w.next_attempt_at) FROM metadata_due d
      JOIN work_attempt w ON w.stage = 'metadata' AND w.content_key = d.content_key
-     WHERE w.parked = 0 AND w.next_attempt_at > :now) AS details_retry_at,
+     WHERE w.parked = 0 AND w.next_attempt_at > :now
+       AND d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone)) AS details_retry_at,
     (SELECT count(*) FROM thumbnail_due) AS thumbnails,
     (SELECT count(*) FROM master_due m
      WHERE (m.local_date_time >= :since OR m.content_key IN (SELECT content_key FROM master_again))
@@ -265,4 +270,4 @@ workableDetailKeys:
 SELECT d.content_key FROM metadata_due d WHERE NOT EXISTS (
     SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key
         AND (w.parked OR w.next_attempt_at > :now)
-);
+) AND d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone);

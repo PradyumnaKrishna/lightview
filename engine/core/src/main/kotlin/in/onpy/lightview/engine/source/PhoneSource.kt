@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.source
+
+import java.time.Instant
+
+/**
+ * The phone's own photos and videos as Android's media store indexes them. Methods block on the
+ * store and throw [SourceException] when it refuses or fails ([SourceError.PermissionRevoked] once
+ * access is withdrawn).
+ */
+interface PhoneMedia {
+    /** True while only photos the user picked are readable: what isn't listed may still be there. */
+    val partial: Boolean
+
+    /** Each external volume by name; a volume's version changes when Android rebuilds its index. */
+    fun volumes(): Map<String, Volume>
+
+    /** Every folder holding media, as relative paths without the trailing slash (`"DCIM/Camera"`). */
+    fun folders(): Set<String>
+
+    fun files(folder: String): List<PhoneFile>
+
+    /** Files added or changed on [volume] after [generation]. */
+    fun changedSince(volume: String, generation: Long): List<PhoneFile>
+
+    fun count(): Long
+
+    fun find(id: Long): PhoneFile?
+
+    fun open(id: Long): SourceFile
+}
+
+data class Volume(val version: String, val generation: Long)
+
+/** @property addedAt the generation the store added it in. */
+data class PhoneFile(
+    val id: Long,
+    val name: String,
+    val folder: String,
+    val size: Long,
+    val modifiedAt: Instant,
+    val mimeType: String?,
+    val volume: String,
+    val addedAt: Long,
+)
+
+/**
+ * Folders are their paths, so a folder renamed on the phone is a new folder. Locators are the store's
+ * IDs, which survive renames and moves. The feed follows the store's generations; it can't tell what
+ * was removed, so when fewer files are there than it expects it answers [Changes.Expired] and the walk
+ * that follows probes each file it no longer finds.
+ */
+class PhoneSource(private val media: PhoneMedia) :
+    MediaSource,
+    ChangeFeed {
+    override val root = SourceDir("", "")
+
+    private val folders by lazy { media.folders() }
+
+    override fun list(dir: SourceDir): Listing =
+        answer(Listing::Failed) {
+            val prefix = if (dir.path.isEmpty()) "" else "${dir.path}/"
+            val below =
+                folders
+                    .filter { it.startsWith(prefix) && it != dir.path }
+                    .mapTo(sortedSetOf()) { prefix + it.removePrefix(prefix).substringBefore('/') }
+            Listing.Listed(
+                files = if (dir.path.isEmpty()) emptyList() else media.files(dir.path).map { it.entry() },
+                dirs = below.map { SourceDir(it, it) },
+            )
+        }
+
+    override fun open(locator: String, pattern: ReadPattern): SourceFile = media.open(locator.toLong())
+
+    override fun probe(locator: String): Presence =
+        answer(Presence::Unknown) {
+            when {
+                media.find(locator.toLong()) != null -> Presence.Present
+                media.partial -> Presence.Unknown(SourceError.PermissionRevoked)
+                else -> Presence.Gone
+            }
+        }
+
+    override fun cursor(): FeedCursor =
+        answer(FeedCursor::Failed) {
+            FeedCursor.At(Cursor(media.volumes(), media.count()).text)
+        }
+
+    override fun changesSince(cursor: String): Changes =
+        answer(Changes::Failed) {
+            val then = Cursor.of(cursor) ?: return@answer Changes.Expired
+            val volumes = media.volumes()
+            if (volumes.mapValues { it.value.version } != then.volumes.mapValues { it.value.version }) {
+                return@answer Changes.Expired
+            }
+            val changed = then.volumes.flatMap { (name, volume) -> media.changedSince(name, volume.generation) }
+            val added = changed.count { it.addedAt > then.volumes.getValue(it.volume).generation }
+            val count = media.count()
+            if (count < then.count + added) return@answer Changes.Expired
+            val folders =
+                changed
+                    .filter { it.folder.isNotEmpty() }
+                    .flatMapTo(sortedSetOf()) { file ->
+                        file.folder
+                            .split('/')
+                            .runningReduce { path, name -> "$path/$name" }
+                    }.map {
+                        Change.Folder(
+                            SourceDir(it, it.substringAfterLast('/')),
+                            listOf(it.substringBeforeLast('/', "")),
+                        )
+                    }
+            Changes.Read(
+                folders +
+                    changed.map {
+                        Change.File(it.id.toString(), it.name, it.size, it.modifiedAt, it.mimeType, listOf(it.folder))
+                    },
+                Cursor(volumes, count).text,
+            )
+        }
+
+    private fun PhoneFile.entry() = SourceEntry(id.toString(), id.toString(), name, folder, size, modifiedAt, mimeType)
+
+    private inline fun <T> answer(failed: (SourceError) -> T, read: () -> T): T =
+        try {
+            read()
+        } catch (e: SourceException) {
+            failed(e.error)
+        }
+
+    /** `count` then one `volume:version:generation` per line; names and versions hold no ':' or newline. */
+    private class Cursor(val volumes: Map<String, Volume>, val count: Long) {
+        val text: String
+            get() =
+                (listOf(count.toString()) + volumes.map { (name, v) -> "$name:${v.version}:${v.generation}" })
+                    .joinToString("\n")
+
+        companion object {
+            fun of(text: String): Cursor? {
+                val lines = text.lines()
+                val count = lines.first().toLongOrNull() ?: return null
+                val volumes =
+                    lines.drop(1).associate { line ->
+                        val parts = line.split(':')
+                        if (parts.size != 3) return null
+                        parts[0] to Volume(parts[1], parts[2].toLongOrNull() ?: return null)
+                    }
+                return Cursor(volumes, count)
+            }
+        }
+    }
+}

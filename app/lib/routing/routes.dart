@@ -20,6 +20,8 @@ abstract final class Routes {
 
   static const firstRun = '/first-run';
 
+  static const phonePhotos = '/phone-photos';
+
   static String cloudFolder(int id) => '$cloudFolders/folder/$id';
   static const cloudFolderPattern = 'folder/:id';
 

@@ -51,10 +51,15 @@ class CloudFoldersPage extends ConsumerWidget {
         builder: (context) => ListView(
           children: [
             const FolderReadingHeader(),
+            GroupTitle(l10n.phoneOnThisPhone),
+            switch (folders.requireValue.where((f) => f.onPhone).firstOrNull) {
+              final phone? => FolderEntry(folder: phone),
+              null => ListRow(icon: Icons.add, title: l10n.phoneAdd, onTap: () => context.push(Routes.phonePhotos)),
+            },
             GroupTitle(l10n.foldersGroupFolders),
-            if (folders.requireValue.isEmpty)
+            if (!folders.requireValue.any((f) => !f.onPhone))
               ListRow(icon: Icons.add, title: l10n.foldersAddTitle, onTap: () => context.push(Routes.addFolder)),
-            for (final f in folders.requireValue) FolderEntry(folder: f),
+            for (final f in folders.requireValue.where((f) => !f.onPhone)) FolderEntry(folder: f),
             if (notShown.isNotEmpty) ...[
               GroupTitle(l10n.foldersInLibrary),
               for (final f in notShown) NotShownEntry(folder: f),

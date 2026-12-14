@@ -721,6 +721,11 @@ data class SweepGuard(val maxShare: Double = 0.05, val maxFiles: Int = 500, val 
     fun holds(candidates: Int, present: Long): Boolean =
         candidates > maxFiles ||
             (candidates > present * maxShare && (candidates >= minFiles || candidates >= present))
+
+    companion object {
+        /** For a source whose probes are cheap and certain, such as the phone's: each file is asked instead. */
+        val PROBES_ONLY = SweepGuard(maxShare = 1.0, maxFiles = Int.MAX_VALUE)
+    }
 }
 
 /** Counts cover the whole walk so far, across every pass it took. */

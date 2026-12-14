@@ -148,6 +148,7 @@ class LibraryFolderMessage {
     required this.id,
     required this.name,
     required this.encryption,
+    required this.onPhone,
     required this.photos,
     required this.videos,
     required this.missing,
@@ -159,6 +160,9 @@ class LibraryFolderMessage {
   int id;
   String name;
   EncryptionMessage encryption;
+
+  /// The phone's own photos rather than a cloud folder; its [name] is not for showing.
+  bool onPhone;
 
   /// Present files, outside the subfolders hidden on this phone.
   int photos;
@@ -206,6 +210,9 @@ class LibraryOnlyFolderMessage {
   EncryptionMessage encryption;
 }
 
+/// [partial]: only photos the user picked. [settings]: Android no longer asks, so only its settings can grant it.
+enum PhoneAccessMessage { full, partial, ask, settings }
+
 enum ShowFolderMessage { shown, notFound, needsConfig, configDoesNotFit }
 
 enum RenameFolderMessage { renamed, notFound, invalidName }
@@ -249,6 +256,17 @@ abstract class SourcesApi {
 
   @async
   List<LibraryFolderMessage> libraryFolders();
+
+  PhoneAccessMessage phoneAccess();
+
+  /// Android's own dialog, or the app's settings once it no longer asks. Asked again with partial access,
+  /// it lets the user pick more photos.
+  @async
+  PhoneAccessMessage askForPhotos();
+
+  /// Adds this phone's photos to the library here; they never show on other devices.
+  @async
+  AddFolderMessage addPhone();
 
   /// With [fromLibrary], removes it on every device; choices and backups stay. False when not shown.
   @async

@@ -12,6 +12,9 @@ enum class StageId(val needs: Needs) {
 
     Choices(Needs()),
 
+    /** The phone's own photos: listed as they change, with no network, downloads or budget. */
+    Phone(Needs(network = false)),
+
     Walk(Needs(setOf(DataKind.Check))),
 
     /** Split from previews so each follows its own mobile-data switch. */

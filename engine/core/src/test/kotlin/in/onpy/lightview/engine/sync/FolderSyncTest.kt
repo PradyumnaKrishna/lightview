@@ -11,7 +11,9 @@ import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.testUser
 import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.Fingerprint
+import `in`.onpy.lightview.engine.user.KIND_PHONE
 import `in`.onpy.lightview.engine.user.Mark
+import `in`.onpy.lightview.engine.user.PHONE_KEY
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.folderKey
 import kotlinx.coroutines.test.runTest
@@ -47,6 +49,26 @@ class FolderSyncTest {
                 .filter { it.kind == KIND }
 
         fun later() = clock.advance(Duration.ofMinutes(1))
+    }
+
+    @Test
+    fun `the phone's own folder and what it hides stay on that phone`() {
+        val phone = Device("phone")
+        val tablet = Device("tablet")
+        phone.choices.addFolder(KIND_PHONE, "", "phone", cryptCheck = null)
+        phone.choices.skipHere(PHONE_KEY, "DCIM/Screenshots", skipped = true)
+        phone.sync()
+        tablet.sync()
+
+        assertTrue(tablet.choices.libraryFolders().isEmpty())
+        assertTrue(phone.choices.log().isEmpty())
+        assertEquals(
+            1,
+            phone.catalog.db.librarySourceQueries
+                .all()
+                .executeAsList()
+                .count { it.on_phone == 1L },
+        )
     }
 
     @Test

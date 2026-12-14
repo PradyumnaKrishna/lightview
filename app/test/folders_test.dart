@@ -28,19 +28,28 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('a first run goes from Sign in to adding a folder', (tester) async {
+  testWidgets('a first run goes from Google Drive to adding a folder', (tester) async {
     await start(tester, FakeEngine(itemCount: 0, signedIn: false));
     // With no library in Drive, signing in goes straight on to Add a folder.
-    await tap(tester, find.text('Sign in'));
+    await tap(tester, find.text('Google Drive'));
     await tap(tester, find.text('Library'));
     await tap(tester, find.text('Add this folder'));
 
     expect((await engine.libraryFolders()).map((f) => f.name), ['Library']);
   });
 
+  testWidgets('the phone\'s photos join the library from the first question, without an account', (tester) async {
+    await start(tester, FakeEngine(itemCount: 0, signedIn: false)..askGives = PhoneAccess.partial);
+    await tap(tester, find.text('On this phone'));
+    await tap(tester, find.text('Continue'));
+
+    expect((await engine.libraryFolders()).map((f) => f.onPhone), [true]);
+    expect(find.text('Pick more'), findsOneWidget);
+  });
+
   testWidgets('a library found in Drive after signing in asks for its recovery key, then syncs', (tester) async {
     await start(tester, FakeEngine(itemCount: 0, signedIn: false)..libraryPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E');
-    await tap(tester, find.text('Sign in'));
+    await tap(tester, find.text('Google Drive'));
     await tap(tester, find.text('Continue'));
     await tester.enterText(find.byType(TextField), 'K7M29QXAH4TB0WZ1R8CDNP3E');
     await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Continue')));
@@ -53,7 +62,7 @@ void main() {
       ..libraryPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E'
       ..notShown.add((key: 'drive:tablet', name: 'Tablet photos', encryption: Encryption.plain));
     await start(tester, fake);
-    await tap(tester, find.text('Sign in'));
+    await tap(tester, find.text('Google Drive'));
     await tap(tester, find.text('Continue'));
     await tester.enterText(find.byType(TextField), 'K7M29QXAH4TB0WZ1R8CDNP3E');
     await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Continue')));
@@ -66,7 +75,7 @@ void main() {
 
   testWidgets('a crypt remote asks for rclone.conf once, then browses its folder', (tester) async {
     await start(tester, FakeEngine(itemCount: 0));
-    await tap(tester, find.text('Add a folder'));
+    await tap(tester, find.text('Google Drive'));
     await tap(tester, find.text('Encrypted (rclone)'));
     await tap(tester, find.text('Import rclone.conf').last);
     expect(find.text('2024'), findsOneWidget);
@@ -83,7 +92,7 @@ void main() {
       tester,
       FakeEngine(itemCount: 0)..importGives = const CryptUnusable(CryptProblem.doesNotOpenFolder, subject: 'Library'),
     );
-    await tap(tester, find.text('Add a folder'));
+    await tap(tester, find.text('Google Drive'));
     await tap(tester, find.text('Encrypted (rclone)'));
     await tap(tester, find.text('Import rclone.conf').last);
 
@@ -99,7 +108,7 @@ void main() {
 
   Future<void> openFolder(WidgetTester tester) async {
     await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Cloud folders'));
+    await tap(tester, find.text('Folders'));
     await tap(tester, find.text('Library').last);
   }
 
@@ -140,7 +149,7 @@ void main() {
       ..cryptFits = false;
     await start(tester, fake);
     await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Cloud folders'));
+    await tap(tester, find.text('Folders'));
     await tap(tester, find.text('Show on this phone'));
 
     expect(await engine.libraryFolders(), isEmpty);
@@ -232,7 +241,7 @@ void main() {
   Future<void> openCloudFolders(WidgetTester tester, FakeEngine fake) async {
     await start(tester, fake);
     await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Cloud folders'));
+    await tap(tester, find.text('Folders'));
   }
 
   testWidgets('an idle folder row shows what the folder holds', (tester) async {
@@ -263,7 +272,7 @@ void main() {
   testWidgets('gone files selected and deleted leave the list; the others stay', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Cloud folders'));
+    await tap(tester, find.text('Folders'));
     // Gone files are listed from their folder's page, not its row.
     await tap(tester, find.text('Library').last);
     await tap(tester, find.text('3 gone from Drive'));

@@ -27,6 +27,7 @@ import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.TokenProvider
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.user.DisplayName
+import `in`.onpy.lightview.engine.user.KIND_PHONE
 import `in`.onpy.lightview.engine.user.LibraryFolder
 import `in`.onpy.lightview.engine.user.UserData
 import `in`.onpy.lightview.engine.user.folderKey
@@ -121,6 +122,15 @@ class Folders(
             }
         }
     }
+
+    /** Lists nothing until Android grants access to photos; a walk then finds them. */
+    fun addPhone(): AddFolderResult = add(KIND_PHONE, root = "", name = KIND_PHONE)
+
+    fun hasPhone(): Boolean =
+        database.librarySourceQueries
+            .all()
+            .executeAsList()
+            .any { it.on_phone != 0L }
 
     fun hasDriveFolders(): Boolean =
         database.librarySourceQueries

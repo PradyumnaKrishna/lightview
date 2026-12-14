@@ -2,18 +2,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../domain/models/scope.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/folders_providers.dart';
-import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/first_frame.dart';
 import '../../ui/palette.dart';
 import '../folders/sign_in.dart';
+import '../onboarding/phone_photos.dart';
 import '../timeline/timeline_view.dart';
 
 class PhotosPage extends ConsumerWidget {
@@ -63,32 +62,17 @@ class _NoItems extends ConsumerWidget {
       );
     }
     if (!account.hasValue || !folders.hasValue) return const StateView.loading();
-    return switch ((account.requireValue != null, folders.requireValue.isNotEmpty)) {
-      (false, false) => StateView.empty(
-        icon: Icons.cloud_outlined,
-        title: context.l10n.foldersSignInTitle,
-        message: context.l10n.foldersSignInMessage,
-        action: AppButton(
-          onPressed: () async {
-            if (await signIn(context, ref) && context.mounted) await context.push(Routes.firstRun);
-          },
-          label: context.l10n.commonSignIn,
-        ),
-      ),
-      (true, false) => StateView.empty(
-        icon: Icons.photo_library_outlined,
-        title: context.l10n.photosNoFolderTitle,
-        message: context.l10n.photosNoFolderMessage,
-        action: AppButton(onPressed: () => context.push(Routes.addFolder), label: context.l10n.foldersAddTitle),
-      ),
-      (final signedIn, true) => _timeline(context, ref, signedOut: !signedIn),
-    };
+    final library = folders.requireValue;
+    if (library.isEmpty) return const PhotosWhere();
+    // Signing out of Drive leaves the phone's own photos as they were.
+    return _timeline(context, ref, signedOut: account.requireValue == null && library.any((f) => !f.onPhone));
   }
 }
 
 /// One shape signed in or out, so the timeline keeps its place and decodes when the account answers.
 Widget _timeline(BuildContext context, WidgetRef ref, {required bool signedOut}) => Column(
   children: [
+    const PhoneAccessBanner(),
     if (signedOut)
       SafeArea(
         bottom: false,

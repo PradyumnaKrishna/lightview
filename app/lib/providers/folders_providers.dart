@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/models/drive_folders.dart';
@@ -52,6 +53,9 @@ class LibraryFolders extends AsyncNotifier<List<LibraryFolder>> {
   Future<AddFolderResult> reconnect(int id, PickableFolder folder, Encryption encryption) =>
       _added(ref.command((read) => read(sourcesClientProvider).reconnectFolder(id, folder, encryption)));
 
+  Future<AddFolderResult> addPhone() =>
+      _added(ref.command((read) => read(sourcesClientProvider).addPhone(), refresh: [phoneAccessProvider]));
+
   Future<AddFolderResult> _added(Future<AddFolderResult> adding) async {
     final container = ref.container;
     final result = await adding;
@@ -92,6 +96,24 @@ class LibraryFolders extends AsyncNotifier<List<LibraryFolder>> {
 
   Future<Outcome<void>> checkNow({bool onMobileData = false}) =>
       ref.command((read) => read(sourcesClientProvider).checkNow(onMobileData: onMobileData));
+}
+
+/// Asked again whenever the app comes back, as the user may have changed it in Android's settings.
+final phoneAccessProvider = AsyncNotifierProvider.autoDispose<PhoneAccessed, PhoneAccess>(PhoneAccessed.new);
+
+class PhoneAccessed extends AsyncNotifier<PhoneAccess> {
+  @override
+  Future<PhoneAccess> build() {
+    final listener = AppLifecycleListener(onResume: ref.invalidateSelf);
+    ref.onDispose(listener.dispose);
+    return ref.watch(sourcesClientProvider).phoneAccess();
+  }
+
+  /// Folders are asked again too: what Android lets the app read is listed at once.
+  Future<PhoneAccess> ask() => ref.command(
+    (read) => read(sourcesClientProvider).askForPhotos(),
+    refresh: [phoneAccessProvider, libraryFoldersProvider],
+  );
 }
 
 final notShownFoldersProvider = FutureProvider.autoDispose((ref) {

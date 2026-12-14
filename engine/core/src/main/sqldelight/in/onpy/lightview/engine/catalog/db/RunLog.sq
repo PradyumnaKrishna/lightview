@@ -42,9 +42,11 @@ SELECT * FROM run_log ORDER BY started_at DESC LIMIT :limit;
 lastFinishedRun:
 SELECT max(finished_at) AS at FROM run_log WHERE work IN ('pipeline', 'index', 'previews') AND outcome IN ('done', 'more');
 
+-- The phone is listed as it changes, so only cloud folders can fall behind.
 lastCompleteWalks:
 SELECT s.id, s.display_name, (SELECT max(finished_at) FROM scan_run r WHERE r.source_id = s.id AND r.status = 'complete') AS finished_at
-FROM library_source s;
+FROM library_source s
+WHERE s.on_phone = 0;
 
 oldestPendingMetadata:
 SELECT min(r.started_at) AS since FROM metadata_due d

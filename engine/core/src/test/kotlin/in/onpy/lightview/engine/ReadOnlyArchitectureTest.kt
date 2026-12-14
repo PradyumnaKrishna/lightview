@@ -30,16 +30,18 @@ class ReadOnlyArchitectureTest {
             .toSet()
 
     @Test
-    fun `nothing that reaches the cloud calls a write`() {
-        val cloudCode =
+    fun `nothing that reaches the user's media calls a write`() {
+        val mediaCode =
             root.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/source").walk() +
-                root.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/crypt").walk()
-        val files = cloudCode.filter { it.isFile }.toList()
+                root.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/crypt").walk() +
+                root.resolve("engine/android/src/main/kotlin/in/onpy/lightview/engine/android/PhoneMediaStore.kt")
+        val files = mediaCode.filter { it.isFile }.toList()
         val writes =
             Regex(
                 // A request body (every OkHttp write but DELETE needs one), DELETE, a method by
-                // name, and file write modes.
-                """openOutputStream|requestMethod|RequestBody|\.(post|patch|delete|method)\(|"w[ta]?"|"rw[t]?"""",
+                // name, file write modes, and the media store's own writes and write requests.
+                """openOutputStream|requestMethod|RequestBody|create\w*Request|""" +
+                    """\.(post|patch|delete|method|insert|update|applyBatch)\(|"w[ta]?"|"rw[t]?"""",
             )
         val found =
             files

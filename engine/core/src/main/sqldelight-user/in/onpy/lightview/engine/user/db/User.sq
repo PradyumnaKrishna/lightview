@@ -34,7 +34,7 @@ CREATE TABLE choice_op (
     id TEXT NOT NULL PRIMARY KEY,
     at INTEGER NOT NULL,               -- hybrid logical clock: wall millis
     n INTEGER NOT NULL,                -- and a counter
-    origin TEXT NOT NULL,              -- the install that wrote it; 'local' for this phone's clean-up
+    origin TEXT NOT NULL,              -- the install that wrote it; 'local' for this phone's clean-up and its own folder
     subject TEXT NOT NULL,
     field TEXT NOT NULL,
     item TEXT NOT NULL DEFAULT '',

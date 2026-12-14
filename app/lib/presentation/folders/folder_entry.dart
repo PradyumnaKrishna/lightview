@@ -34,6 +34,8 @@ class FolderEntry extends StatelessWidget {
       ScanFailed(cause: Cause.offline) => (_Reading.waiting, l10n.foldersWaitingConnection),
       ScanListing(waitingFor: Cause.signedOut) ||
       ScanFailed(cause: Cause.signedOut) => (_Reading.needsOwner, l10n.foldersSignInToRead),
+      ScanListing(waitingFor: Cause.noPermission) ||
+      ScanFailed(cause: Cause.noPermission) when folder.onPhone => (_Reading.needsOwner, l10n.phoneNoAccess),
       // The folder itself stopped answering: gone from where it was, or no access.
       ScanListing() || ScanFailed(cause: Cause.noPermission) => (_Reading.needsOwner, l10n.foldersCantOpen),
       ScanFailed(cause: Cause.unreadable) => (_Reading.needsOwner, l10n.foldersCantReadKeys),
@@ -71,7 +73,7 @@ class FolderEntry extends StatelessWidget {
       button: true,
       excludeSemantics: true,
       label: [
-        folder.name,
+        folderName(l10n, folder),
         if (contents.isNotEmpty) contents,
         reading == _Reading.reading ? l10n.foldersReadingState(said) : said,
       ].join(', '),
@@ -87,7 +89,7 @@ class FolderEntry extends StatelessWidget {
                 dimension: 40,
                 child: Stack(
                   children: [
-                    Icon(Icons.folder, size: 40, color: palette.accent),
+                    Icon(folder.onPhone ? Icons.smartphone : Icons.folder, size: 40, color: palette.accent),
                     Positioned(
                       right: 0,
                       bottom: 0,
@@ -102,7 +104,7 @@ class FolderEntry extends StatelessWidget {
                   spacing: Space.xs,
                   children: [
                     Text(
-                      folder.name,
+                      folderName(l10n, folder),
                       style: Theme.of(context).textTheme.titleMedium,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

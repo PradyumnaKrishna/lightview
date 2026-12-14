@@ -56,6 +56,11 @@ data class LibraryFolder(
 /** `drive:<Drive folder ID>`, alike whether the folder is read plain or through crypt. */
 fun folderKey(kind: String, root: String): String = "${kind.substringBefore('-')}:$root"
 
+/** The phone's own photos: one folder, whose choices never leave the phone, as no other device can read it. */
+const val KIND_PHONE = "phone"
+
+val PHONE_KEY = folderKey(KIND_PHONE, "")
+
 /** Wall time [at] (epoch ms) and a counter [n] within it. */
 data class ClockTime(val at: Long, val n: Long)
 
@@ -482,7 +487,7 @@ class UserData(
                     id = op.id ?: UUID.randomUUID().toString(),
                     at = at,
                     n = n,
-                    origin = op.origin ?: stamp.origin,
+                    origin = op.origin ?: LOCAL.takeIf { op.subject == PHONE_KEY } ?: stamp.origin,
                     subject = op.subject,
                     field_ = op.field,
                     item = op.item,
@@ -749,7 +754,7 @@ class UserData(
             val row = rows[key]
             val id =
                 if (row == null) {
-                    folders.insert(folder.kind, key.substringAfter(':'), folder.name)
+                    folders.insert(folder.kind, key.substringAfter(':'), folder.name, if (key == PHONE_KEY) 1 else 0)
                     folders.lastInsertedId().executeAsOne()
                 } else {
                     if (row.kind != folder.kind || row.display_name != folder.name) {

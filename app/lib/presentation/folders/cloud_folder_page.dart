@@ -17,6 +17,7 @@ import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
+import 'folders_text.dart';
 import 'own_photos_section.dart';
 import 'subfolder_tile.dart';
 
@@ -48,9 +49,15 @@ class CloudFolderPage extends ConsumerWidget {
         ? l10n.foldersHiddenEverywhere
         : l10n.foldersHiddenHere;
     return PageScaffold(
-      title: top ? folder?.name ?? '' : path.split('/').last,
+      title: top ? (folder == null ? '' : folderName(l10n, folder)) : path.split('/').last,
       actions: [
-        if (top && folder != null) ...[
+        if (top && folder != null && folder.onPhone)
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            tooltip: l10n.commonRemove,
+            onPressed: () => _removePhone(context, ref, folder),
+          ),
+        if (top && folder != null && !folder.onPhone) ...[
           IconButton(
             icon: const Icon(Icons.edit_outlined),
             tooltip: l10n.foldersRename,
@@ -90,6 +97,21 @@ class CloudFolderPage extends ConsumerWidget {
               ),
       ),
     );
+  }
+
+  Future<void> _removePhone(BuildContext context, WidgetRef ref, LibraryFolder folder) async {
+    final folders = ref.read(libraryFoldersProvider.notifier);
+    final l10n = context.l10n;
+    final sure = await confirm(
+      context,
+      title: l10n.phoneRemoveTitle,
+      message: l10n.phoneRemoveMessage,
+      action: l10n.commonRemove,
+      destructive: true,
+    );
+    if (!sure) return;
+    await folders.remove(folder.id, fromLibrary: true);
+    if (context.mounted) context.pop();
   }
 
   Future<void> _rename(BuildContext context, WidgetRef ref, LibraryFolder folder) async {
@@ -153,11 +175,12 @@ class _ThisFolder extends StatelessWidget {
             trailing: Icon(Icons.chevron_right, color: context.palette.muted),
             onTap: () => context.push(Routes.gone(folderId: folder.id)),
           ),
-        ListRow(
-          title: l10n.foldersReconnect,
-          subtitle: l10n.foldersReconnectHint,
-          onTap: () => context.push(Routes.reconnectFolder(folder.id, folder.name)),
-        ),
+        if (!folder.onPhone)
+          ListRow(
+            title: l10n.foldersReconnect,
+            subtitle: l10n.foldersReconnectHint,
+            onTap: () => context.push(Routes.reconnectFolder(folder.id, folder.name)),
+          ),
       ],
     );
   }

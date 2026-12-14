@@ -20,6 +20,7 @@ internal class ActivityRequests(activity: ComponentActivity) {
     private var consentAnswer: CompletableDeferred<Intent?>? = null
     private var documentAnswer: CompletableDeferred<Uri?>? = null
     private var permissionAnswer: CompletableDeferred<Boolean>? = null
+    private var permissionsAnswer: CompletableDeferred<Unit>? = null
 
     private val consents =
         activity.registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
@@ -30,6 +31,10 @@ internal class ActivityRequests(activity: ComponentActivity) {
     private val permissions =
         activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) {
             permissionAnswer?.complete(it)
+        }
+    private val permissionSets =
+        activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            permissionsAnswer?.complete(Unit)
         }
 
     /** Null when the user closed the screen. */
@@ -58,9 +63,19 @@ internal class ActivityRequests(activity: ComponentActivity) {
             answer.await()
         }
 
+    /** Returns once Android's dialog closes; what was granted is read from the permissions themselves. */
+    suspend fun permissions(permissions: List<String>) =
+        withContext(Dispatchers.Main.immediate) {
+            permissionsAnswer?.complete(Unit)
+            val answer = CompletableDeferred<Unit>().also { permissionsAnswer = it }
+            permissionSets.launch(permissions.toTypedArray())
+            answer.await()
+        }
+
     fun close() {
         consentAnswer?.complete(null)
         documentAnswer?.complete(null)
         permissionAnswer?.complete(false)
+        permissionsAnswer?.complete(Unit)
     }
 }

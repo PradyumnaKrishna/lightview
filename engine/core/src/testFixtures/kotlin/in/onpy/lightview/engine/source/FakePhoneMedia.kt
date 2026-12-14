@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.source
+
+import java.nio.ByteBuffer
+import java.time.Instant
+
+/** A media store on one volume, keeping generations as Android's does. */
+class FakePhoneMedia : PhoneMedia {
+    private class Stored(val file: PhoneFile, val bytes: ByteArray, val modifiedIn: Long)
+
+    private val stored = sortedMapOf<Long, Stored>()
+    private var generation = 0L
+    private var nextId = 1L
+
+    var version = "1"
+
+    /** IDs the user picked while access is partial; null for full access. */
+    var picked: Set<Long>? = null
+
+    var refused = false
+
+    override val partial: Boolean get() = picked != null
+
+    fun add(folder: String, name: String, bytes: ByteArray = ByteArray(100)): Long {
+        val id = nextId++
+        put(PhoneFile(id, name, folder, bytes.size.toLong(), at(), "image/jpeg", VOLUME, generation + 1), bytes)
+        return id
+    }
+
+    fun change(id: Long, bytes: ByteArray) {
+        val file = stored.getValue(id).file
+        put(file.copy(size = bytes.size.toLong(), modifiedAt = at()), bytes)
+    }
+
+    fun remove(id: Long) {
+        stored.remove(id)
+        generation++
+    }
+
+    private fun put(file: PhoneFile, bytes: ByteArray) {
+        stored[file.id] = Stored(file, bytes, ++generation)
+    }
+
+    private fun at() = Instant.ofEpochSecond(1_700_000_000 + generation)
+
+    private fun visible(): List<Stored> {
+        if (refused) throw SourceException(SourceError.PermissionRevoked, "refused")
+        return stored.values.filter { picked?.contains(it.file.id) ?: true }
+    }
+
+    override fun volumes() = mapOf(VOLUME to Volume(version, generation))
+
+    override fun folders() = visible().mapTo(HashSet()) { it.file.folder }
+
+    override fun files(folder: String) = visible().filter { it.file.folder == folder }.map { it.file }
+
+    override fun changedSince(volume: String, generation: Long) =
+        visible().filter { it.modifiedIn > generation }.map { it.file }
+
+    override fun count() = visible().size.toLong()
+
+    override fun find(id: Long) = visible().firstOrNull { it.file.id == id }?.file
+
+    override fun open(id: Long): SourceFile {
+        val bytes =
+            visible().firstOrNull { it.file.id == id }?.bytes ?: throw SourceException(SourceError.NotFound, "gone")
+        return object : SourceFile {
+            override val size = bytes.size.toLong()
+
+            override fun read(position: Long, dst: ByteBuffer): Int {
+                if (position >= size) return -1
+                val n = minOf(dst.remaining().toLong(), size - position).toInt()
+                dst.put(bytes, position.toInt(), n)
+                return n
+            }
+
+            override fun close() = Unit
+        }
+    }
+
+    companion object {
+        const val VOLUME = "external_primary"
+    }
+}

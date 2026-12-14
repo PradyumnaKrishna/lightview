@@ -93,6 +93,7 @@ class PigeonSources implements SourcesClient {
           pigeon.EncryptionMessage.plain => Encryption.plain,
           pigeon.EncryptionMessage.crypt => Encryption.crypt,
         },
+        onPhone: f.onPhone,
         photos: f.photos,
         videos: f.videos,
         missing: f.missing,
@@ -114,6 +115,22 @@ class PigeonSources implements SourcesClient {
         },
       ),
   ];
+
+  @override
+  Future<PhoneAccess> phoneAccess() async => _phoneAccess(await _api.phoneAccess());
+
+  @override
+  Future<PhoneAccess> askForPhotos() async => _phoneAccess(await _api.askForPhotos());
+
+  static PhoneAccess _phoneAccess(pigeon.PhoneAccessMessage m) => switch (m) {
+    pigeon.PhoneAccessMessage.full => PhoneAccess.full,
+    pigeon.PhoneAccessMessage.partial => PhoneAccess.partial,
+    pigeon.PhoneAccessMessage.ask => PhoneAccess.ask,
+    pigeon.PhoneAccessMessage.settings => PhoneAccess.settings,
+  };
+
+  @override
+  Future<AddFolderResult> addPhone() async => _addResult(await _api.addPhone());
 
   @override
   Future<RemoveFolderResult> removeFolder(int id, {required bool fromLibrary}) async =>

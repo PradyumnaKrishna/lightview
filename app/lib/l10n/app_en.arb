@@ -2103,8 +2103,8 @@
   },
   "foldersReconnect": "Reconnect",
   "foldersReconnectHint": "If it moved in Drive. Its photos stay.",
-  "foldersCloudTitle": "Cloud folders",
-  "foldersGroupFolders": "Folders",
+  "foldersCloudTitle": "Folders",
+  "foldersGroupFolders": "Drive folders",
   "foldersInLibrary": "In your library",
   "@foldersInLibrary": {
     "description": "The library's folders this phone doesn't show."
@@ -2361,10 +2361,10 @@
   "libraryFavorites": "Favorites",
   "libraryArchive": "Archive",
   "libraryHidden": "Hidden",
-  "libraryCloudFolders": "Cloud folders",
+  "libraryCloudFolders": "Folders",
   "libraryCloudFoldersDetail": "{folders, plural, =1{1 folder} other{{folders} folders}} · {files, plural, =1{1 file} other{{files} files}}",
   "@libraryCloudFoldersDetail": {
-    "description": "Under Cloud folders: how many library folders, and the files in them.",
+    "description": "Under Folders: how many library folders, and the files in them.",
     "placeholders": {
       "folders": {
         "type": "int",
@@ -2992,5 +2992,36 @@
         "type": "String"
       }
     }
-  }
+  },
+  "phoneWhereTitle": "Where are your photos?",
+  "phoneWhereMessage": "You can add the other one later. Light View never changes your files.",
+  "phoneOnThisPhone": "On this phone",
+  "@phoneOnThisPhone": {
+    "description": "The phone's own photos and videos, as a place photos come from, beside Google Drive."
+  },
+  "phoneOnThisPhoneDetail": "Shows right away. Nothing is uploaded or copied.",
+  "phoneDrive": "Google Drive",
+  "phoneDriveDetail": "Folders in your Drive, plain or encrypted with rclone.",
+  "phoneAccessTitle": "Photos on this phone",
+  "phoneAccessMessage": "Light View reads your photos and videos to show them and to find people and places. They stay on this phone.",
+  "phoneAccessSettings": "Android no longer asks. Allow photos and videos in Light View's settings.",
+  "phoneAccessOpenSettings": "Open settings",
+  "phoneAccessRefused": "Light View can't show this phone's photos without access",
+  "phonePartialBanner": "{count, plural, =1{Light View can see 1 photo you picked} other{Light View can see {count} photos you picked}}",
+  "@phonePartialBanner": {
+    "description": "Android lets Light View read only the photos and videos the user picked.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "phonePickMore": "Pick more",
+  "phoneNoAccessBanner": "Light View can't see this phone's photos",
+  "phoneAllow": "Allow",
+  "phoneAdd": "Add this phone's photos",
+  "phoneNoAccess": "No access to photos",
+  "phoneRemoveTitle": "Remove this phone's photos?",
+  "phoneRemoveMessage": "They leave Light View; nothing on the phone changes. Favorites stay."
 }

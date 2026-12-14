@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
+import android.Manifest
+import android.app.Activity
 import android.content.ContentResolver
+import android.content.Context
+import android.os.Build
+import `in`.onpy.lightview.engine.android.PhoneAccess
+import `in`.onpy.lightview.engine.android.PhoneMediaStore
 import `in`.onpy.lightview.engine.android.SignInResult
 import `in`.onpy.lightview.engine.android.Start
 import `in`.onpy.lightview.engine.crypt.CryptConfig
@@ -19,6 +25,7 @@ import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.user.DisplayName
+import `in`.onpy.lightview.engine.user.KIND_PHONE
 import `in`.onpy.lightview.host.sources.AddFolderMessage
 import `in`.onpy.lightview.host.sources.BrowseAtMessage
 import `in`.onpy.lightview.host.sources.BrowseFailedMessage
@@ -38,6 +45,7 @@ import `in`.onpy.lightview.host.sources.FolderOverlapsMessage
 import `in`.onpy.lightview.host.sources.FolderUnreadableMessage
 import `in`.onpy.lightview.host.sources.LibraryFolderMessage
 import `in`.onpy.lightview.host.sources.LibraryOnlyFolderMessage
+import `in`.onpy.lightview.host.sources.PhoneAccessMessage
 import `in`.onpy.lightview.host.sources.PickableFolderMessage
 import `in`.onpy.lightview.host.sources.RenameFolderMessage
 import `in`.onpy.lightview.host.sources.ScanCompleteMessage
@@ -59,10 +67,14 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 internal class SourcesHost(
+    private val activity: Activity,
     private val engine: EngineCalls,
     private val requests: ActivityRequests,
     private val resolver: ContentResolver,
+    private val showAppSettings: () -> Boolean,
 ) : SourcesApi {
+    private val prefs get() = activity.getPreferences(Context.MODE_PRIVATE)
+
     override suspend fun account(): String? = engine { drive.account.value }
 
     override suspend fun signIn(): SignInMessage =
@@ -167,6 +179,27 @@ internal class SourcesHost(
     override suspend fun libraryFolders(): List<LibraryFolderMessage> =
         engine { libraryFolders() }.map { it.toMessage() }
 
+    /** As for contacts: once Android has explained and stops explaining, it no longer asks. */
+    override fun phoneAccess(): PhoneAccessMessage {
+        val access = PhoneMediaStore(activity).access()
+        val explains = activity.shouldShowRequestPermissionRationale(PHOTOS.first())
+        return when {
+            access == PhoneAccess.Full -> PhoneAccessMessage.FULL
+            access == PhoneAccess.Partial -> PhoneAccessMessage.PARTIAL
+            explains -> PhoneAccessMessage.ASK.also { prefs.edit().putBoolean(PHOTOS_EXPLAINED, true).apply() }
+            prefs.contains(PHOTOS_EXPLAINED) -> PhoneAccessMessage.SETTINGS
+            else -> PhoneAccessMessage.ASK
+        }
+    }
+
+    override suspend fun askForPhotos(): PhoneAccessMessage {
+        if (phoneAccess() == PhoneAccessMessage.SETTINGS) showAppSettings() else requests.permissions(PHOTOS)
+        engine { phoneChanged() }
+        return phoneAccess()
+    }
+
+    override suspend fun addPhone(): AddFolderMessage = engine { addPhone() }.toMessage()
+
     override suspend fun removeFolder(id: Long, fromLibrary: Boolean): Boolean =
         engine { folders.remove(id, fromLibrary) } == RemoveFolderResult.Removed
 
@@ -263,6 +296,7 @@ internal class SourcesHost(
             id = id,
             name = displayName,
             encryption = if (encryption == Encryption.RcloneCrypt) EncryptionMessage.CRYPT else EncryptionMessage.PLAIN,
+            onPhone = kind == KIND_PHONE,
             photos = presentFiles - videos,
             videos = videos,
             missing = missingFiles,
@@ -285,6 +319,32 @@ internal class SourcesHost(
     private companion object {
         /** An rclone.conf is a few KB; anything far larger is not one. */
         const val MAX_CONFIG_BYTES = 1 shl 20
+
+        const val PHOTOS_EXPLAINED = "photosExplained"
+
+        val PHOTOS =
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
+                    listOf(
+                        Manifest.permission.READ_MEDIA_IMAGES,
+                        Manifest.permission.READ_MEDIA_VIDEO,
+                        Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED,
+                        Manifest.permission.ACCESS_MEDIA_LOCATION,
+                    )
+                }
+
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                    listOf(
+                        Manifest.permission.READ_MEDIA_IMAGES,
+                        Manifest.permission.READ_MEDIA_VIDEO,
+                        Manifest.permission.ACCESS_MEDIA_LOCATION,
+                    )
+                }
+
+                else -> {
+                    listOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.ACCESS_MEDIA_LOCATION)
+                }
+            }
     }
 }
 

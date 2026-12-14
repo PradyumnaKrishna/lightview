@@ -246,6 +246,20 @@ enum class CryptProblemMessage(val raw: Int) {
   }
 }
 
+/** [partial]: only photos the user picked. [settings]: Android no longer asks, so only its settings can grant it. */
+enum class PhoneAccessMessage(val raw: Int) {
+  FULL(0),
+  PARTIAL(1),
+  ASK(2),
+  SETTINGS(3);
+
+  companion object {
+    fun ofRaw(raw: Int): PhoneAccessMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 enum class ShowFolderMessage(val raw: Int) {
   SHOWN(0),
   NOT_FOUND(1),
@@ -1086,6 +1100,8 @@ data class LibraryFolderMessage (
   val id: Long,
   val name: String,
   val encryption: EncryptionMessage,
+  /** The phone's own photos rather than a cloud folder; its [name] is not for showing. */
+  val onPhone: Boolean,
   /** Present files, outside the subfolders hidden on this phone. */
   val photos: Long,
   val videos: Long,
@@ -1100,13 +1116,14 @@ data class LibraryFolderMessage (
       val id = pigeonVar_list[0] as Long
       val name = pigeonVar_list[1] as String
       val encryption = pigeonVar_list[2] as EncryptionMessage
-      val photos = pigeonVar_list[3] as Long
-      val videos = pigeonVar_list[4] as Long
-      val missing = pigeonVar_list[5] as Long
-      val unreadable = pigeonVar_list[6] as Long
-      val awaitingDetails = pigeonVar_list[7] as Long
-      val scan = pigeonVar_list[8] as ScanMessage
-      return LibraryFolderMessage(id, name, encryption, photos, videos, missing, unreadable, awaitingDetails, scan)
+      val onPhone = pigeonVar_list[3] as Boolean
+      val photos = pigeonVar_list[4] as Long
+      val videos = pigeonVar_list[5] as Long
+      val missing = pigeonVar_list[6] as Long
+      val unreadable = pigeonVar_list[7] as Long
+      val awaitingDetails = pigeonVar_list[8] as Long
+      val scan = pigeonVar_list[9] as ScanMessage
+      return LibraryFolderMessage(id, name, encryption, onPhone, photos, videos, missing, unreadable, awaitingDetails, scan)
     }
   }
   fun toList(): List<Any?> {
@@ -1114,6 +1131,7 @@ data class LibraryFolderMessage (
       id,
       name,
       encryption,
+      onPhone,
       photos,
       videos,
       missing,
@@ -1130,7 +1148,7 @@ data class LibraryFolderMessage (
       return true
     }
     val other = other as LibraryFolderMessage
-    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.encryption, other.encryption) && SourcesPigeonUtils.deepEquals(this.photos, other.photos) && SourcesPigeonUtils.deepEquals(this.videos, other.videos) && SourcesPigeonUtils.deepEquals(this.missing, other.missing) && SourcesPigeonUtils.deepEquals(this.unreadable, other.unreadable) && SourcesPigeonUtils.deepEquals(this.awaitingDetails, other.awaitingDetails) && SourcesPigeonUtils.deepEquals(this.scan, other.scan)
+    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.encryption, other.encryption) && SourcesPigeonUtils.deepEquals(this.onPhone, other.onPhone) && SourcesPigeonUtils.deepEquals(this.photos, other.photos) && SourcesPigeonUtils.deepEquals(this.videos, other.videos) && SourcesPigeonUtils.deepEquals(this.missing, other.missing) && SourcesPigeonUtils.deepEquals(this.unreadable, other.unreadable) && SourcesPigeonUtils.deepEquals(this.awaitingDetails, other.awaitingDetails) && SourcesPigeonUtils.deepEquals(this.scan, other.scan)
   }
 
   override fun hashCode(): Int {
@@ -1138,6 +1156,7 @@ data class LibraryFolderMessage (
     result = 31 * result + SourcesPigeonUtils.deepHash(this.id)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.name)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.encryption)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.onPhone)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.photos)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.videos)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.missing)
@@ -1147,7 +1166,7 @@ data class LibraryFolderMessage (
     return result
   }
   override fun toString(): String {
-    return "LibraryFolderMessage(id=$id, name=$name, encryption=$encryption, photos=$photos, videos=$videos, missing=$missing, unreadable=$unreadable, awaitingDetails=$awaitingDetails, scan=$scan)"
+    return "LibraryFolderMessage(id=$id, name=$name, encryption=$encryption, onPhone=$onPhone, photos=$photos, videos=$videos, missing=$missing, unreadable=$unreadable, awaitingDetails=$awaitingDetails, scan=$scan)"
   }
 }
 
@@ -1290,130 +1309,135 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
       }
       132.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          ShowFolderMessage.ofRaw(it.toInt())
+          PhoneAccessMessage.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          RenameFolderMessage.ofRaw(it.toInt())
+          ShowFolderMessage.ofRaw(it.toInt())
         }
       }
       134.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          ShowSubfolderMessage.ofRaw(it.toInt())
+          RenameFolderMessage.ofRaw(it.toInt())
         }
       }
       135.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          SignedInMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          ShowSubfolderMessage.ofRaw(it.toInt())
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SignInCancelledMessage.fromList(it)
+          SignedInMessage.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SignInOtherAccountMessage.fromList(it)
+          SignInCancelledMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SignInFailedMessage.fromList(it)
+          SignInOtherAccountMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PickableFolderMessage.fromList(it)
+          SignInFailedMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseAtMessage.fromList(it)
+          PickableFolderMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseNotFoundMessage.fromList(it)
+          BrowseAtMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseNoConfigMessage.fromList(it)
+          BrowseNotFoundMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseFailedMessage.fromList(it)
+          BrowseNoConfigMessage.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptImportedMessage.fromList(it)
+          BrowseFailedMessage.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptUnusableMessage.fromList(it)
+          CryptImportedMessage.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptImportCancelledMessage.fromList(it)
+          CryptUnusableMessage.fromList(it)
         }
       }
       147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderAddedMessage.fromList(it)
+          CryptImportCancelledMessage.fromList(it)
         }
       }
       148.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderAlreadyAddedMessage.fromList(it)
+          FolderAddedMessage.fromList(it)
         }
       }
       149.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderOverlapsMessage.fromList(it)
+          FolderAlreadyAddedMessage.fromList(it)
         }
       }
       150.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderUnreadableMessage.fromList(it)
+          FolderOverlapsMessage.fromList(it)
         }
       }
       151.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanListingMessage.fromList(it)
+          FolderUnreadableMessage.fromList(it)
         }
       }
       152.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanCompleteMessage.fromList(it)
+          ScanListingMessage.fromList(it)
         }
       }
       153.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanIncompleteMessage.fromList(it)
+          ScanCompleteMessage.fromList(it)
         }
       }
       154.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanFailedMessage.fromList(it)
+          ScanIncompleteMessage.fromList(it)
         }
       }
       155.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          LibraryFolderMessage.fromList(it)
+          ScanFailedMessage.fromList(it)
         }
       }
       156.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SubfolderMessage.fromList(it)
+          LibraryFolderMessage.fromList(it)
         }
       }
       157.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          SubfolderMessage.fromList(it)
+        }
+      }
+      158.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           LibraryOnlyFolderMessage.fromList(it)
         }
@@ -1435,108 +1459,112 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
         stream.write(131)
         writeValue(stream, value.raw.toLong())
       }
-      is ShowFolderMessage -> {
+      is PhoneAccessMessage -> {
         stream.write(132)
         writeValue(stream, value.raw.toLong())
       }
-      is RenameFolderMessage -> {
+      is ShowFolderMessage -> {
         stream.write(133)
         writeValue(stream, value.raw.toLong())
       }
-      is ShowSubfolderMessage -> {
+      is RenameFolderMessage -> {
         stream.write(134)
         writeValue(stream, value.raw.toLong())
       }
-      is SignedInMessage -> {
+      is ShowSubfolderMessage -> {
         stream.write(135)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is SignInCancelledMessage -> {
+      is SignedInMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is SignInOtherAccountMessage -> {
+      is SignInCancelledMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is SignInFailedMessage -> {
+      is SignInOtherAccountMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is PickableFolderMessage -> {
+      is SignInFailedMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is BrowseAtMessage -> {
+      is PickableFolderMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is BrowseNotFoundMessage -> {
+      is BrowseAtMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is BrowseNoConfigMessage -> {
+      is BrowseNotFoundMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is BrowseFailedMessage -> {
+      is BrowseNoConfigMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is CryptImportedMessage -> {
+      is BrowseFailedMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is CryptUnusableMessage -> {
+      is CryptImportedMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is CryptImportCancelledMessage -> {
+      is CryptUnusableMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is FolderAddedMessage -> {
+      is CryptImportCancelledMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is FolderAlreadyAddedMessage -> {
+      is FolderAddedMessage -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is FolderOverlapsMessage -> {
+      is FolderAlreadyAddedMessage -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is FolderUnreadableMessage -> {
+      is FolderOverlapsMessage -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is ScanListingMessage -> {
+      is FolderUnreadableMessage -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is ScanCompleteMessage -> {
+      is ScanListingMessage -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is ScanIncompleteMessage -> {
+      is ScanCompleteMessage -> {
         stream.write(153)
         writeValue(stream, value.toList())
       }
-      is ScanFailedMessage -> {
+      is ScanIncompleteMessage -> {
         stream.write(154)
         writeValue(stream, value.toList())
       }
-      is LibraryFolderMessage -> {
+      is ScanFailedMessage -> {
         stream.write(155)
         writeValue(stream, value.toList())
       }
-      is SubfolderMessage -> {
+      is LibraryFolderMessage -> {
         stream.write(156)
         writeValue(stream, value.toList())
       }
-      is LibraryOnlyFolderMessage -> {
+      is SubfolderMessage -> {
         stream.write(157)
+        writeValue(stream, value.toList())
+      }
+      is LibraryOnlyFolderMessage -> {
+        stream.write(158)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1561,6 +1589,14 @@ interface SourcesApi {
   /** Its photos stay, matched by the walk. */
   suspend fun reconnectFolder(sourceId: Long, id: String, encryption: EncryptionMessage): AddFolderMessage
   suspend fun libraryFolders(): List<LibraryFolderMessage>
+  fun phoneAccess(): PhoneAccessMessage
+  /**
+   * Android's own dialog, or the app's settings once it no longer asks. Asked again with partial access,
+   * it lets the user pick more photos.
+   */
+  suspend fun askForPhotos(): PhoneAccessMessage
+  /** Adds this phone's photos to the library here; they never show on other devices. */
+  suspend fun addPhone(): AddFolderMessage
   /** With [fromLibrary], removes it on every device; choices and backups stay. False when not shown. */
   suspend fun removeFolder(id: Long, fromLibrary: Boolean): Boolean
   suspend fun notShownFolders(): List<LibraryOnlyFolderMessage>
@@ -1782,6 +1818,55 @@ interface SourcesApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.libraryFolders())
+              } catch (exception: Throwable) {
+                SourcesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.phoneAccess$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.phoneAccess())
+            } catch (exception: Throwable) {
+              SourcesPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.askForPhotos$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.askForPhotos())
+              } catch (exception: Throwable) {
+                SourcesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.addPhone$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.addPhone())
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }

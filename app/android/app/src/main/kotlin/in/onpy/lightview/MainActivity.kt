@@ -102,7 +102,7 @@ class MainActivity : FlutterFragmentActivity() {
         SearchApi.setUp(messenger, SearchHost(lifecycleScope, engine))
         ChoicesApi.setUp(messenger, ChoicesHost(engine))
         ViewerApi.setUp(messenger, ViewerHost(lifecycleScope, engine, this, ::show))
-        SourcesApi.setUp(messenger, SourcesHost(engine, requests, contentResolver))
+        SourcesApi.setUp(messenger, SourcesHost(this, engine, requests, contentResolver, ::showAppSettings))
         HealthApi.setUp(messenger, HealthHost(engine, ::show, ::showAppSettings))
         DeviceApi.setUp(messenger, DeviceHost(this, engine))
         NavigationStreamHandler.register(messenger, navigation)

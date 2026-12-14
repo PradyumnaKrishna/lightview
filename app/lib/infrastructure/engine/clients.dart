@@ -129,6 +129,15 @@ abstract interface class SourcesClient {
 
   Future<List<LibraryFolder>> libraryFolders();
 
+  Future<PhoneAccess> phoneAccess();
+
+  /// Android's dialog, or the app's settings once Android no longer asks. With partial access it
+  /// lets the user pick more photos.
+  Future<PhoneAccess> askForPhotos();
+
+  /// This phone's photos, in the library here only; listed as soon as Android lets the app read them.
+  Future<AddFolderResult> addPhone();
+
   /// Renames it on every device; the folder in Drive keeps its name.
   Future<RenameFolderResult> renameFolder(int id, String name);
 

@@ -511,7 +511,7 @@ class LibraryBackup(
         }
 
     fun folders(): List<BackupFolder> =
-        catalog.librarySourceQueries.all().executeAsList().map {
+        catalog.librarySourceQueries.all().executeAsList().filter { it.on_phone == 0L }.map {
             BackupFolder(
                 source = sourceOf(it.kind),
                 crypt = it.kind == CRYPT_KIND,
