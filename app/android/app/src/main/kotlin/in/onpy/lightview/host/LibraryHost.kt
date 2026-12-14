@@ -18,7 +18,12 @@ import `in`.onpy.lightview.host.library.TimelineQueryMessage
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-internal class LibraryHost(private val engine: EngineCalls) : LibraryApi {
+internal class LibraryHost(private val engine: EngineCalls, private val requests: ActivityRequests) : LibraryApi {
+    override suspend fun moveToTrash(itemIds: List<String>, trashed: Boolean): Long =
+        engine { trash(itemIds, trashed, requests::answered) }.toLong()
+
+    override suspend fun trashed(): List<ItemMessage> = engine { trashed() }.map { it.toMessage() }
+
     override suspend fun phoneThumbnail(itemId: String, side: Long): ByteArray? =
         engine { phoneThumbnail(itemId, side.toInt()) }
 
@@ -38,7 +43,15 @@ internal class LibraryHost(private val engine: EngineCalls) : LibraryApi {
     override suspend fun summary(ids: List<String>): SummaryMessage =
         engine {
             val s = library.summary(ids)
-            SummaryMessage(s.items, s.videos, s.bytes, s.favorites, s.first?.toEpochDay(), s.last?.toEpochDay())
+            SummaryMessage(
+                s.items,
+                s.videos,
+                s.bytes,
+                s.favorites,
+                s.onPhone,
+                s.first?.toEpochDay(),
+                s.last?.toEpochDay(),
+            )
         }
 
     override suspend fun itemsOf(ids: List<String>): List<ItemMessage> =

@@ -30,6 +30,13 @@ abstract interface class LibraryClient {
   /// Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none.
   Future<Uint8List?> phoneThumbnail(String itemId, int side);
 
+  /// Moves the phone's own among [ids] to Android's trash, or back, after Android's dialog; the others are left.
+  /// How many moved; 0 when the user said no.
+  Future<int> moveToTrash(Set<String> ids, {required bool trashed});
+
+  /// The phone's items in Android's trash, newest first.
+  Future<List<MediaItem>> trashed();
+
   Future<List<LibraryDay>> days(LibraryScope scope);
 
   /// Whole days covering at least the [items] newest items: a fast start for [days].

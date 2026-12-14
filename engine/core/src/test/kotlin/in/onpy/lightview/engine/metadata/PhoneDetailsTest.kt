@@ -9,11 +9,13 @@ import `in`.onpy.lightview.engine.scan.SweepGuard
 import `in`.onpy.lightview.engine.source.FakePhoneMedia
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.testKept
+import `in`.onpy.lightview.engine.user.Mark
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PhoneDetailsTest {
     @Test
@@ -44,5 +46,22 @@ class PhoneDetailsTest {
             assertEquals(inDrive.fingerprint, onPhone.fingerprint)
             assertEquals(inDrive.local_date_time, onPhone.local_date_time)
             assertNull(kept.fingerprint(onPhone.locator + "|" + photo.size + "|" + onPhone.modified_at))
+        }
+
+    @Test
+    fun `archiving leaves the phone's own photos alone`() =
+        runTest {
+            val phone = TestCatalog()
+            phone.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            val media = FakePhoneMedia()
+            val id = media.add("DCIM/Camera", "a.jpg", testJpeg("2024:07:14 10:00:00"))
+            Scanner(phone.db, sweepGuard = SweepGuard.PROBES_ONLY).scan(phone.sourceId, PhoneSource(media))
+            val user = phone.userData()
+            MetadataProcessor(phone.db, testKept(), user, noZones, keeps = false)
+                .process(phone.sourceId, PhoneSource(media), budget = null)
+
+            val change = user.setMark(listOf(phone.assetAt(id.toString())!!.id), Mark.Archived, on = true)
+
+            assertTrue(change.changed.isEmpty() && change.notReady.isEmpty())
         }
 }

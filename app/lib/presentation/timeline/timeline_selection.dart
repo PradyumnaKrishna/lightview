@@ -111,6 +111,8 @@ class _SelectionSheet extends ConsumerWidget {
     final hidden = scope is HiddenScope;
     final archived = scope is ArchivedScope;
     final allFavorites = summary != null && summary.count > 0 && summary.favorites == summary.count;
+    final count = summary?.count ?? 0;
+    final onPhone = summary?.onPhone ?? 0;
     VoidCallback act(Future<void> Function(Set<String> ids) action) => () async {
       final selection = ref.read(selectionProvider(scope).notifier);
       await action(ref.read(selectionProvider(scope)));
@@ -144,10 +146,21 @@ class _SelectionSheet extends ConsumerWidget {
           label: hidden ? l10n.commonUnhide : l10n.commonHide,
           onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.hidden, on: !hidden)),
         ),
-        if (!hidden)
+        // The phone's own go to Android's trash, the rest to the Archive; a mixed selection says how many each.
+        if (!hidden && onPhone > 0)
+          (
+            icon: Icons.delete_outline_rounded,
+            label: onPhone == count ? l10n.commonMoveToTrash : l10n.timelineSelectionTrashSome(onPhone),
+            onPressed: act((ids) => moveToTrash(context, ref, ids)),
+          ),
+        if (!hidden && onPhone < count)
           (
             icon: archived ? Icons.unarchive_outlined : Icons.archive_outlined,
-            label: archived ? l10n.commonUnarchive : l10n.commonArchive,
+            label: archived
+                ? l10n.commonUnarchive
+                : onPhone == 0
+                ? l10n.commonArchive
+                : l10n.timelineSelectionArchiveSome(count - onPhone),
             onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.archived, on: !archived)),
           ),
         (

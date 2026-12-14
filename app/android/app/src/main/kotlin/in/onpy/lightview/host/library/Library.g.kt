@@ -555,6 +555,8 @@ data class SummaryMessage (
   val videos: Long,
   val bytes: Long,
   val favorites: Long,
+  /** The phone's own: they go to the Trash, where the others are archived. */
+  val onPhone: Long,
   val firstDay: Long? = null,
   val lastDay: Long? = null
 )
@@ -565,9 +567,10 @@ data class SummaryMessage (
       val videos = pigeonVar_list[1] as Long
       val bytes = pigeonVar_list[2] as Long
       val favorites = pigeonVar_list[3] as Long
-      val firstDay = pigeonVar_list[4] as Long?
-      val lastDay = pigeonVar_list[5] as Long?
-      return SummaryMessage(count, videos, bytes, favorites, firstDay, lastDay)
+      val onPhone = pigeonVar_list[4] as Long
+      val firstDay = pigeonVar_list[5] as Long?
+      val lastDay = pigeonVar_list[6] as Long?
+      return SummaryMessage(count, videos, bytes, favorites, onPhone, firstDay, lastDay)
     }
   }
   fun toList(): List<Any?> {
@@ -576,6 +579,7 @@ data class SummaryMessage (
       videos,
       bytes,
       favorites,
+      onPhone,
       firstDay,
       lastDay,
     )
@@ -588,7 +592,7 @@ data class SummaryMessage (
       return true
     }
     val other = other as SummaryMessage
-    return LibraryPigeonUtils.deepEquals(this.count, other.count) && LibraryPigeonUtils.deepEquals(this.videos, other.videos) && LibraryPigeonUtils.deepEquals(this.bytes, other.bytes) && LibraryPigeonUtils.deepEquals(this.favorites, other.favorites) && LibraryPigeonUtils.deepEquals(this.firstDay, other.firstDay) && LibraryPigeonUtils.deepEquals(this.lastDay, other.lastDay)
+    return LibraryPigeonUtils.deepEquals(this.count, other.count) && LibraryPigeonUtils.deepEquals(this.videos, other.videos) && LibraryPigeonUtils.deepEquals(this.bytes, other.bytes) && LibraryPigeonUtils.deepEquals(this.favorites, other.favorites) && LibraryPigeonUtils.deepEquals(this.onPhone, other.onPhone) && LibraryPigeonUtils.deepEquals(this.firstDay, other.firstDay) && LibraryPigeonUtils.deepEquals(this.lastDay, other.lastDay)
   }
 
   override fun hashCode(): Int {
@@ -597,12 +601,13 @@ data class SummaryMessage (
     result = 31 * result + LibraryPigeonUtils.deepHash(this.videos)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.bytes)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.favorites)
+    result = 31 * result + LibraryPigeonUtils.deepHash(this.onPhone)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.firstDay)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.lastDay)
     return result
   }
   override fun toString(): String {
-    return "SummaryMessage(count=$count, videos=$videos, bytes=$bytes, favorites=$favorites, firstDay=$firstDay, lastDay=$lastDay)"
+    return "SummaryMessage(count=$count, videos=$videos, bytes=$bytes, favorites=$favorites, onPhone=$onPhone, firstDay=$firstDay, lastDay=$lastDay)"
   }
 }
 private open class LibraryPigeonCodec : StandardMessageCodec() {
@@ -703,6 +708,13 @@ private open class LibraryPigeonCodec : StandardMessageCodec() {
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface LibraryApi {
   suspend fun days(query: ItemQueryMessage): List<DayMessage>
+  /**
+   * Moves the phone's own among [itemIds] to Android's trash, or back, after Android's dialog; others are left.
+   * Returns how many moved, 0 when the user said no.
+   */
+  suspend fun moveToTrash(itemIds: List<String>, trashed: Boolean): Long
+  /** The phone's items in Android's trash, newest first. */
+  suspend fun trashed(): List<ItemMessage>
   /** Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none. */
   suspend fun phoneThumbnail(itemId: String, side: Long): ByteArray?
   /** Whole days, covering at least the [items] newest items. */
@@ -730,6 +742,43 @@ interface LibraryApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.days(queryArg))
+              } catch (exception: Throwable) {
+                LibraryPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.LibraryApi.moveToTrash$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val itemIdsArg = args[0] as List<String>
+            val trashedArg = args[1] as Boolean
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.moveToTrash(itemIdsArg, trashedArg))
+              } catch (exception: Throwable) {
+                LibraryPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.LibraryApi.trashed$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.trashed())
               } catch (exception: Throwable) {
                 LibraryPigeonUtils.wrapError(exception)
               }

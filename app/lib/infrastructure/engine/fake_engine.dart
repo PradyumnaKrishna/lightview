@@ -165,6 +165,54 @@ class FakeEngine
   @override
   Future<Uint8List?> phoneThumbnail(String itemId, int side) async => null;
 
+  /// The newest [count] items become the phone's own.
+  void putOnPhone(int count) {
+    for (final f in _items.take(count)) {
+      final i = f.item;
+      f.item = MediaItem(
+        id: i.id,
+        kind: i.kind,
+        capturedAt: i.capturedAt,
+        width: i.width,
+        height: i.height,
+        duration: i.duration,
+        isFavorite: i.isFavorite,
+        isMotionPhoto: i.isMotionPhoto,
+        isLivePhoto: i.isLivePhoto,
+        isMarkable: i.isMarkable,
+        thumbnailPath: i.thumbnailPath,
+        onPhone: true,
+      );
+    }
+    _libraryChanged();
+  }
+
+  /// Items in the fake phone's trash; the dialog says yes unless [trashRefused].
+  final List<MediaItem> inTrash = [];
+
+  bool trashRefused = false;
+
+  @override
+  Future<int> moveToTrash(Set<String> ids, {required bool trashed}) async {
+    if (trashRefused) return 0;
+    if (trashed) {
+      final moving = [
+        for (final f in _items)
+          if (ids.contains(f.item.id) && f.item.onPhone) f,
+      ];
+      _items.removeWhere(moving.contains);
+      inTrash.insertAll(0, moving.map((f) => f.item));
+      if (moving.isNotEmpty) _libraryChanged();
+      return moving.length;
+    }
+    final back = inTrash.where((i) => ids.contains(i.id)).length;
+    inTrash.removeWhere((i) => ids.contains(i.id));
+    return back;
+  }
+
+  @override
+  Future<List<MediaItem>> trashed() async => List.unmodifiable(inTrash);
+
   @override
   Stream<LibraryStatus> status() async* {
     yield _withNeeds(_status);
@@ -1368,6 +1416,7 @@ class FakeEngine
       videos: videos,
       bytes: items.fold(0, (sum, f) => sum + f.bytes),
       favorites: items.where((f) => f.item.isFavorite).length,
+      onPhone: items.where((f) => f.item.onPhone).length,
       days: (first: days.first, last: days.last),
     );
   }

@@ -483,6 +483,7 @@ class SummaryMessage {
     required this.videos,
     required this.bytes,
     required this.favorites,
+    required this.onPhone,
     this.firstDay,
     this.lastDay,
   });
@@ -495,12 +496,15 @@ class SummaryMessage {
 
   int favorites;
 
+  /// The phone's own: they go to the Trash, where the others are archived.
+  int onPhone;
+
   int? firstDay;
 
   int? lastDay;
 
   List<Object?> _toList() {
-    return <Object?>[count, videos, bytes, favorites, firstDay, lastDay];
+    return <Object?>[count, videos, bytes, favorites, onPhone, firstDay, lastDay];
   }
 
   Object encode() {
@@ -514,8 +518,9 @@ class SummaryMessage {
       videos: result[1]! as int,
       bytes: result[2]! as int,
       favorites: result[3]! as int,
-      firstDay: result[4] as int?,
-      lastDay: result[5] as int?,
+      onPhone: result[4]! as int,
+      firstDay: result[5] as int?,
+      lastDay: result[6] as int?,
     );
   }
 
@@ -532,6 +537,7 @@ class SummaryMessage {
         _deepEquals(videos, other.videos) &&
         _deepEquals(bytes, other.bytes) &&
         _deepEquals(favorites, other.favorites) &&
+        _deepEquals(onPhone, other.onPhone) &&
         _deepEquals(firstDay, other.firstDay) &&
         _deepEquals(lastDay, other.lastDay);
   }
@@ -542,7 +548,7 @@ class SummaryMessage {
 
   @override
   String toString() {
-    return 'SummaryMessage(count: $count, videos: $videos, bytes: $bytes, favorites: $favorites, firstDay: $firstDay, lastDay: $lastDay)';
+    return 'SummaryMessage(count: $count, videos: $videos, bytes: $bytes, favorites: $favorites, onPhone: $onPhone, firstDay: $firstDay, lastDay: $lastDay)';
   }
 }
 
@@ -641,6 +647,45 @@ class LibraryApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<DayMessage>();
+  }
+
+  /// Moves the phone's own among [itemIds] to Android's trash, or back, after Android's dialog; others are left.
+  /// Returns how many moved, 0 when the user said no.
+  Future<int> moveToTrash(List<String> itemIds, bool trashed) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.moveToTrash$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemIds, trashed]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as int;
+  }
+
+  /// The phone's items in Android's trash, newest first.
+  Future<List<ItemMessage>> trashed() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.trashed$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<ItemMessage>();
   }
 
   /// Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none.

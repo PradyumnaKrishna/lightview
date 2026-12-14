@@ -67,7 +67,17 @@ class ViewerBottomBar extends ConsumerWidget {
                 onPressed: item == null ? null : () => onMark(item, Mark.hidden, on: !hidden),
                 color: palette.onMedia,
               ),
-              if (!hidden)
+              // The phone's own go to Android's trash, not the Archive; the viewer leaves once one has gone.
+              if (!hidden && item != null && item.onPhone)
+                IconAction(
+                  icon: Icons.delete_outline_rounded,
+                  label: context.l10n.commonMoveToTrash,
+                  onPressed: () async {
+                    if (await moveToTrash(context, ref, {item.id}) > 0 && context.mounted) Navigator.of(context).pop();
+                  },
+                  color: palette.onMedia,
+                )
+              else if (!hidden)
                 IconAction(
                   icon: archived ? Icons.unarchive_outlined : Icons.archive_outlined,
                   label: archived ? context.l10n.commonUnarchive : context.l10n.commonArchive,

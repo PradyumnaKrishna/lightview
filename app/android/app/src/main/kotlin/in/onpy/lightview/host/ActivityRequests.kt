@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
  */
 internal class ActivityRequests(activity: ComponentActivity) {
     private var consentAnswer: CompletableDeferred<Intent?>? = null
+    private var yesAnswer: CompletableDeferred<Boolean>? = null
     private var documentAnswer: CompletableDeferred<Uri?>? = null
     private var permissionAnswer: CompletableDeferred<Boolean>? = null
     private var permissionsAnswer: CompletableDeferred<Unit>? = null
@@ -25,6 +26,10 @@ internal class ActivityRequests(activity: ComponentActivity) {
     private val consents =
         activity.registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
             consentAnswer?.complete(it.data.takeIf { _ -> it.resultCode == Activity.RESULT_OK })
+        }
+    private val questions =
+        activity.registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+            yesAnswer?.complete(it.resultCode == Activity.RESULT_OK)
         }
     private val documents =
         activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { documentAnswer?.complete(it) }
@@ -43,6 +48,15 @@ internal class ActivityRequests(activity: ComponentActivity) {
             consentAnswer?.complete(null)
             val answer = CompletableDeferred<Intent?>().also { consentAnswer = it }
             consents.launch(IntentSenderRequest.Builder(sender).build())
+            answer.await()
+        }
+
+    /** Android's own question (a trash request): true when the user said yes. */
+    suspend fun answered(sender: IntentSender): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+            yesAnswer?.complete(false)
+            val answer = CompletableDeferred<Boolean>().also { yesAnswer = it }
+            questions.launch(IntentSenderRequest.Builder(sender).build())
             answer.await()
         }
 
@@ -74,6 +88,7 @@ internal class ActivityRequests(activity: ComponentActivity) {
 
     fun close() {
         consentAnswer?.complete(null)
+        yesAnswer?.complete(false)
         documentAnswer?.complete(null)
         permissionAnswer?.complete(false)
         permissionsAnswer?.complete(Unit)

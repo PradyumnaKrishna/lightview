@@ -8,6 +8,7 @@ import '../../domain/models/export.dart';
 import '../../domain/models/mark.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/choices_providers.dart';
+import '../../providers/engine_providers.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
@@ -41,6 +42,17 @@ String _withNotReady(AppLocalizations l10n, String done, int notReady) =>
     notReady == 0 ? done : l10n.choicesDoneNotReady(done, notReady);
 
 /// The viewer gets no toast as originals download: its pill ([showsProgress]) shows it.
+/// Android asks first, every time; a no changes nothing. Only the phone's own among [ids] move.
+/// Returns how many moved.
+Future<int> moveToTrash(BuildContext context, WidgetRef ref, Set<String> ids, {bool trashed = true}) async {
+  final l10n = context.l10n;
+  final moved = await ref.read(libraryClientProvider).moveToTrash(ids, trashed: trashed);
+  if (moved > 0 && context.mounted) {
+    showToast(context, trashed ? l10n.trashMoved(moved) : l10n.trashRestored(moved), kind: ToastKind.success);
+  }
+  return moved;
+}
+
 Future<void> shareItems(
   BuildContext context,
   WidgetRef ref,

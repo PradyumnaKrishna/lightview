@@ -7,6 +7,7 @@ class SelectionSummary {
     required this.videos,
     required this.bytes,
     this.favorites = 0,
+    this.onPhone = 0,
     required this.days,
   });
 
@@ -17,6 +18,9 @@ class SelectionSummary {
 
   /// When all are, Favorite unfavorites.
   final int favorites;
+
+  /// The phone's own: they go to the Trash, where the others are archived.
+  final int onPhone;
 
   /// Wall-clock dates; null when the engine gave none.
   final ({DateTime first, DateTime last})? days;

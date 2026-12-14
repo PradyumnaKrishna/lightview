@@ -82,6 +82,7 @@ abstract final class Routes {
 
   static const favorites = '/favorites';
   static const archive = '/archive';
+  static const trash = '/trash';
   static const hidden = '/hidden';
 
   /// `at` is where that list had item `id`.

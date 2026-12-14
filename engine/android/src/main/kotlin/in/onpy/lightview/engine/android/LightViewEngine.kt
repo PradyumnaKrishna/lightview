@@ -24,6 +24,7 @@ import `in`.onpy.lightview.engine.backup.BackupKeys
 import `in`.onpy.lightview.engine.backup.LibraryBackup
 import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.budget.MeteredMediaSource
+import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.diagnostics.LogFile
@@ -46,6 +47,7 @@ import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.library.LibraryStatus
 import `in`.onpy.lightview.engine.library.ShowFolderResult
+import `in`.onpy.lightview.engine.library.TimelineItem
 import `in`.onpy.lightview.engine.ml.DerivedStore
 import `in`.onpy.lightview.engine.ml.Device
 import `in`.onpy.lightview.engine.ml.ModelCatalog
@@ -83,6 +85,7 @@ import `in`.onpy.lightview.engine.source.DRIVE_API
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.source.ReadPattern
+import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.store.KeptStore
 import `in`.onpy.lightview.engine.sync.DeviceInfo
 import `in`.onpy.lightview.engine.sync.DriveAppData
@@ -545,18 +548,43 @@ class LightViewEngine internal constructor(
 
     fun phoneAccess(): PhoneAccess = phoneMedia.access()
 
-    /** Android's own thumbnail of a phone item, as JPEG; null for anything else or when Android has none. */
+    /** Android's own thumbnail of a phone item, in its trash too, as JPEG; null for anything else or when it has none. */
     suspend fun phoneThumbnail(assetId: String, side: Int): ByteArray? =
         withContext(Dispatchers.IO) {
-            val content = database.previewQueries.contentOf(assetId).executeAsOneOrNull() ?: return@withContext null
-            if (database.librarySourceQueries
-                    .byId(content.source_id)
-                    .executeAsOneOrNull()
-                    ?.on_phone != 1L
-            ) {
-                return@withContext null
+            val file = database.sourceObjectQueries.phoneFilesOf(listOf(assetId)).executeAsOneOrNull()
+            file?.let { phoneMedia.thumbnail(it.locator.toLong(), side) }
+        }
+
+    /**
+     * Moves the phone's own among [assetIds] to Android's trash, or back, once the user says yes to Android's
+     * dialog ([confirm]); the others are left alone. The catalog follows at once.
+     *
+     * @return how many moved; 0 when the user said no.
+     */
+    suspend fun trash(assetIds: List<String>, trashed: Boolean, confirm: suspend (IntentSender) -> Boolean): Int {
+        val files =
+            withContext(Dispatchers.IO) {
+                assetIds.chunked(IN_CHUNK).flatMap { database.sourceObjectQueries.phoneFilesOf(it).executeAsList() }
             }
-            phoneMedia.thumbnail(content.locator.toLong(), side)
+        if (files.isEmpty() ||
+            !confirm(phoneMedia.trashRequest(files.map { it.locator.toLong() to it.kind }, trashed))
+        ) {
+            return 0
+        }
+        withContext(Dispatchers.IO) { Scanner(database, clock).trashed(files.map { it.id }, trashed) }
+        return files.size
+    }
+
+    /** The phone's items in Android's trash, newest first; empty when access is gone. */
+    suspend fun trashed(): List<TimelineItem> =
+        withContext(Dispatchers.IO) {
+            val ids =
+                try {
+                    phoneMedia.trashedIds()
+                } catch (_: SourceException) {
+                    emptyList()
+                }
+            library.trashed(ids.map(Long::toString))
         }
 
     /** Lists what Android lets the app read, at once and again whenever it changes. */

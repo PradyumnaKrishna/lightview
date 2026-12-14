@@ -39,8 +39,9 @@ class ReadOnlyArchitectureTest {
         val writes =
             Regex(
                 // A request body (every OkHttp write but DELETE needs one), DELETE, a method by
-                // name, file write modes, and the media store's own writes and write requests.
-                """openOutputStream|requestMethod|RequestBody|create\w*Request|""" +
+                // name, file write modes, and the media store's own writes and write requests but
+                // its trash request, which the next test pins.
+                """openOutputStream|requestMethod|RequestBody|create(?!TrashRequest)\w*Request|""" +
                     """\.(post|patch|delete|method|insert|update|applyBatch)\(|"w[ta]?"|"rw[t]?"""",
             )
         val found =
@@ -51,6 +52,24 @@ class ReadOnlyArchitectureTest {
 
         assertTrue(files.size >= 8, "scanned only ${files.size} files")
         assertEquals(emptyList(), found)
+    }
+
+    @Test
+    fun `the phone's media is changed only through android's trash, which asks the user`() {
+        val code =
+            listOf("engine", "app/android")
+                .flatMap {
+                    root
+                        .resolve(it)
+                        .walk()
+                        .filter { f ->
+                            f.extension == "kt" && "/build/" !in f.path
+                        }.toList()
+                }.filter { "/test/" !in it.path && "/androidTest/" !in it.path }
+        val trash = Regex("""MediaStore\.create\w+Request""")
+        val calls = code.flatMap { file -> trash.findAll(file.readText()).map { "${file.name}: ${it.value}" } }
+
+        assertEquals(listOf("PhoneMediaStore.kt: MediaStore.createTrashRequest"), calls)
     }
 
     @Test

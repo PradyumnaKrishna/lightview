@@ -60,6 +60,12 @@ class LibraryPage extends ConsumerWidget {
         onTap: () => context.push(Routes.favorites),
       ),
       GridTileItem(icon: Icons.archive_outlined, label: l10n.libraryArchive, onTap: () => context.push(Routes.archive)),
+      if (folders?.any((f) => f.onPhone) ?? false)
+        GridTileItem(
+          icon: Icons.delete_outline_rounded,
+          label: l10n.trashTitle,
+          onTap: () => context.push(Routes.trash),
+        ),
       GridTileItem(icon: Icons.lock_outline, label: l10n.libraryHidden, onTap: () => context.push(Routes.hidden)),
       GridTileItem(
         icon: Icons.cloud_outlined,

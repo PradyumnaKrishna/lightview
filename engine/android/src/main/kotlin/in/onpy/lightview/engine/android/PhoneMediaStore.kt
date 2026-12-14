@@ -2,16 +2,20 @@
 package `in`.onpy.lightview.engine.android
 
 import android.Manifest
+import android.content.ContentResolver
 import android.content.Context
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
 import android.util.Size
+import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.PhoneFile
 import `in`.onpy.lightview.engine.source.PhoneMedia
 import `in`.onpy.lightview.engine.source.SourceError
@@ -28,7 +32,10 @@ import kotlin.math.roundToInt
 
 enum class PhoneAccess { Full, Partial, None }
 
-/** Android's media store, read-only: only queries and files opened in mode `"r"`. */
+/**
+ * Android's media store, read-only but for [trashRequest]: only queries and files opened in mode `"r"`, and
+ * Android's own request to move the user's chosen items to its trash, which asks the user first.
+ */
 class PhoneMediaStore(private val context: Context) : PhoneMedia {
     private val resolver = context.contentResolver
 
@@ -102,6 +109,30 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
             } ?: throw SourceException(SourceError.NotFound, "No file for $id")
         return DescriptorFile(descriptor)
     }
+
+    /** The one write the app asks for: Android shows its dialog, and only the user's yes moves anything. */
+    fun trashRequest(items: Collection<Pair<Long, MediaKind>>, trashed: Boolean): IntentSender =
+        MediaStore.createTrashRequest(resolver, items.map { (id, kind) -> mediaUri(id, kind) }, trashed).intentSender
+
+    // Android takes only its photo and video collections' addresses in a request.
+    private fun mediaUri(id: Long, kind: MediaKind): Uri =
+        when (kind) {
+            MediaKind.Image -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL, id)
+            MediaKind.Video -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL, id)
+        }
+
+    /** What is in Android's trash now; it empties itself 30 days after each item went in. */
+    fun trashedIds(): List<Long> =
+        refusal {
+            val query =
+                Bundle().apply {
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, MEDIA)
+                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
+                }
+            resolver.query(ALL, arrayOf(FileColumns._ID), query, null)?.use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+            } ?: throw SourceException(SourceError.Unavailable, "The media store did not answer")
+        }
 
     /** The store's own address for it, which the viewer, the player and other apps read through. */
     fun uri(id: Long): Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL, id)

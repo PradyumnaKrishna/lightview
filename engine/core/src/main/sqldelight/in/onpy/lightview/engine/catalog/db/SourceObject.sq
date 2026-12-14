@@ -91,6 +91,28 @@ ORDER BY stale.id, twin.id;
 delete:
 DELETE FROM source_object WHERE id = ?;
 
+-- The phone's own, present or not, by asset: trashing and the Trash work on files a walk no longer lists.
+phoneFilesOf:
+SELECT so.id, so.source_id, so.locator, so.kind, a.id AS asset_id
+FROM asset a
+JOIN source_object so ON so.id = a.source_object_id
+WHERE a.id IN ? AND so.source_id IN (SELECT id FROM library_source WHERE on_phone);
+
+-- Items in Android's trash, as tiles: missing from every other view.
+trashedItems:
+SELECT a.id, a.kind, a.local_date_time, so.name, m.width, m.height, m.orientation, m.duration_ms
+FROM source_object so
+JOIN asset a ON a.source_object_id = so.id
+LEFT JOIN asset_metadata m ON m.asset_id = a.id
+WHERE so.source_id IN (SELECT id FROM library_source WHERE on_phone) AND so.locator IN ?
+ORDER BY a.local_date_time DESC;
+
+markTrashed:
+UPDATE source_object SET missing_since = :now WHERE id IN :ids AND missing_since IS NULL;
+
+markRestored:
+UPDATE source_object SET missing_since = NULL WHERE id IN ?;
+
 -- Their assets go first.
 deleteAll:
 DELETE FROM source_object WHERE id IN ?;

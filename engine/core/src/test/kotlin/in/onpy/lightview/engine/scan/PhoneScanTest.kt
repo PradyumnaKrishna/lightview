@@ -71,6 +71,20 @@ class PhoneScanTest {
         }
 
     @Test
+    fun `moving to the trash and back shows at once, with no listing`() =
+        runTest {
+            val photo = media.add("DCIM/Camera", "a.jpg")
+            walk()
+            val id = file(photo)!!.id
+
+            scanner.trashed(listOf(id), trashed = true)
+            assertEquals(0, catalog.visibleAssets())
+
+            scanner.trashed(listOf(id), trashed = false)
+            assertEquals(1, catalog.visibleAssets())
+        }
+
+    @Test
     fun `with only picked photos readable, a walk marks nothing missing`() =
         runTest {
             val picked = media.add("DCIM/Camera", "a.jpg")

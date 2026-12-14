@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.scan
 
+import `in`.onpy.lightview.engine.catalog.IN_CHUNK
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.KnownForSource
 import `in`.onpy.lightview.engine.catalog.db.SweepCandidates
@@ -509,6 +510,25 @@ class Scanner(
             } else {
                 db.librarySourceQueries.unskip(sourceId, path)
                 db.scanRunQueries.releaseHolds(sourceId)
+            }
+        }
+    }
+
+    /**
+     * The phone's files the user moved to Android's trash ([trashed]) or back. The store's feed would notice only
+     * at the next walk, so the catalog follows at once: a trashed file is the user's own deletion, hidden as gone.
+     */
+    fun trashed(objectIds: Collection<Long>, trashed: Boolean) {
+        db.transaction {
+            objectIds.chunked(IN_CHUNK).forEach {
+                if (trashed) {
+                    db.sourceObjectQueries.markTrashed(
+                        clock.millis(),
+                        it,
+                    )
+                } else {
+                    db.sourceObjectQueries.markRestored(it)
+                }
             }
         }
     }

@@ -174,8 +174,35 @@ class Library(
                     favorites = parts.sumOf { it.favorites ?: 0L },
                     first = parts.mapNotNull { it.first }.minOrNull()?.let { wallClock(it).toLocalDate() },
                     last = parts.mapNotNull { it.last }.maxOrNull()?.let { wallClock(it).toLocalDate() },
+                    onPhone = parts.sumOf { it.on_phone ?: 0L },
                 )
             }
+        }
+
+    /** Of [locators] in Android's trash, those the catalog knows, newest first. */
+    suspend fun trashed(locators: Collection<String>): List<TimelineItem> =
+        withContext(Dispatchers.IO) {
+            locators
+                .chunked(IN_CHUNK)
+                .flatMap { db.sourceObjectQueries.trashedItems(it).executeAsList() }
+                .map {
+                    TimelineItem(
+                        id = it.id,
+                        isVideo = it.kind == MediaKind.Video,
+                        localDateTime = wallClock(it.local_date_time),
+                        name = it.name,
+                        durationMs = it.duration_ms,
+                        width = it.width,
+                        height = it.height,
+                        orientation = it.orientation,
+                        isMotionPhoto = false,
+                        isLivePhoto = false,
+                        thumbnailPath = null,
+                        isFavorite = false,
+                        markable = false,
+                        onPhone = true,
+                    )
+                }.sortedByDescending { it.localDateTime }
         }
 
     suspend fun years(): List<Int> =
@@ -424,6 +451,8 @@ data class SelectionSummary(
     val favorites: Long,
     val first: LocalDate?,
     val last: LocalDate?,
+    /** The phone's own: they go to the Trash, where the others are archived. */
+    val onPhone: Long = 0,
 )
 
 private fun turned(orientation: Long?): Boolean = (orientation ?: 1) in 5..8

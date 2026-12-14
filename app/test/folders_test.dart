@@ -47,6 +47,26 @@ void main() {
     expect(find.text('Pick more'), findsOneWidget);
   });
 
+  testWidgets('a photo of the phone\'s goes to the Trash, not the Archive, and comes back with Restore', (
+    tester,
+  ) async {
+    final fake = FakeEngine(itemCount: 30)..putOnPhone(30);
+    await fake.addPhone();
+    await start(tester, fake);
+    await tester.longPress(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Archive'), findsNothing);
+    await tap(tester, find.text('Move to Trash'));
+
+    expect(engine.inTrash, hasLength(1));
+    await tap(tester, find.bySemanticsLabel('Library'));
+    await tap(tester, find.text('Trash'));
+    await tap(tester, find.byType(MediaTile).first);
+    await tap(tester, find.text('Restore'));
+
+    expect(engine.inTrash, isEmpty);
+  });
+
   testWidgets('a library found in Drive after signing in asks for its recovery key, then syncs', (tester) async {
     await start(tester, FakeEngine(itemCount: 0, signedIn: false)..libraryPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E');
     await tap(tester, find.text('Google Drive'));

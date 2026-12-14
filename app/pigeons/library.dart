@@ -78,12 +78,21 @@ class ItemMessage {
 }
 
 class SummaryMessage {
-  SummaryMessage({required this.count, required this.videos, required this.bytes, required this.favorites});
+  SummaryMessage({
+    required this.count,
+    required this.videos,
+    required this.bytes,
+    required this.favorites,
+    required this.onPhone,
+  });
 
   int count;
   int videos;
   int bytes;
   int favorites;
+
+  /// The phone's own: they go to the Trash, where the others are archived.
+  int onPhone;
   int? firstDay;
   int? lastDay;
 }
@@ -92,6 +101,15 @@ class SummaryMessage {
 abstract class LibraryApi {
   @async
   List<DayMessage> days(ItemQueryMessage query);
+
+  /// Moves the phone's own among [itemIds] to Android's trash, or back, after Android's dialog; others are left.
+  /// Returns how many moved, 0 when the user said no.
+  @async
+  int moveToTrash(List<String> itemIds, bool trashed);
+
+  /// The phone's items in Android's trash, newest first.
+  @async
+  List<ItemMessage> trashed();
 
   /// Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none.
   @async

@@ -18,6 +18,12 @@ class PigeonLibrary implements LibraryClient {
   final pigeon.LibraryApi _library;
 
   @override
+  Future<int> moveToTrash(Set<String> ids, {required bool trashed}) => _library.moveToTrash(ids.toList(), trashed);
+
+  @override
+  Future<List<MediaItem>> trashed() async => [for (final m in await _library.trashed()) _item(m)];
+
+  @override
   Future<Uint8List?> phoneThumbnail(String itemId, int side) => _library.phoneThumbnail(itemId, side);
 
   @override
@@ -145,6 +151,7 @@ class PigeonLibrary implements LibraryClient {
       videos: s.videos,
       bytes: s.bytes,
       favorites: s.favorites,
+      onPhone: s.onPhone,
       days: switch ((s.firstDay, s.lastDay)) {
         (final first?, final last?) => (first: _day(first), last: _day(last)),
         _ => null,

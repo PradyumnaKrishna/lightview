@@ -3023,5 +3023,48 @@
   "phoneAdd": "Add this phone's photos",
   "phoneNoAccess": "No access to photos",
   "phoneRemoveTitle": "Remove this phone's photos?",
-  "phoneRemoveMessage": "They leave Light View; nothing on the phone changes. Favorites stay."
+  "phoneRemoveMessage": "They leave Light View; nothing on the phone changes. Favorites stay.",
+  "commonMoveToTrash": "Move to Trash",
+  "trashTitle": "Trash",
+  "trashEmptyTitle": "Nothing in the Trash",
+  "trashEmptyMessage": "Photos from this phone you move to the Trash stay here for 30 days. Then Android deletes them.",
+  "trashRestore": "Restore",
+  "trashMoved": "{count, plural, =1{Moved to the Trash} other{Moved {count} to the Trash}}",
+  "@trashMoved": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "trashRestored": "{count, plural, =1{Restored} other{Restored {count}}}",
+  "@trashRestored": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "timelineSelectionTrashSome": "{count, plural, =1{Move 1 to Trash} other{Move {count} to Trash}}",
+  "@timelineSelectionTrashSome": {
+    "description": "A selection mixing the phone's photos with Drive's: the phone's go to the Trash.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "timelineSelectionArchiveSome": "{count, plural, =1{Archive 1} other{Archive {count}}}",
+  "@timelineSelectionArchiveSome": {
+    "description": "A selection mixing the phone's photos with Drive's: Drive's are archived.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  }
 }

@@ -149,8 +149,21 @@ class UserData(
      * yet, so it comes back as not ready rather than failing the request.
      */
     fun setMark(assetIds: List<String>, mark: Mark, on: Boolean): ItemsChange {
+        // The phone's own photos have no Archive: they go to Android's trash.
+        val onPhone =
+            if (mark == Mark.Archived && on) {
+                assetIds.chunked(IN_CHUNK).flatMapTo(HashSet()) {
+                    catalog.sourceObjectQueries
+                        .phoneFilesOf(it)
+                        .executeAsList()
+                        .map { f -> f.asset_id }
+                }
+            } else {
+                emptySet()
+            }
         val found =
             assetIds
+                .filterNot { it in onPhone }
                 .distinct()
                 .chunked(IN_CHUNK)
                 .flatMap { catalog.assetMetadataQueries.fingerprintsOf(it).executeAsList() }
@@ -161,7 +174,7 @@ class UserData(
         val moved = found.filterValues { (it in before) != on }.keys.toList()
         return ItemsChange(
             moved,
-            assetIds.filterNot { it in found },
+            assetIds.filterNot { it in found || it in onPhone },
             unarchived = mark == Mark.Archived && !on && moved.isNotEmpty(),
         )
     }
