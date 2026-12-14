@@ -88,7 +88,7 @@ internal class ForegroundOwnerTasks(context: Context) : OwnerTasks {
         fun build(text: String?) =
             Notification
                 .Builder(app, Notifications.SYNC_CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_upload)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(Notifications.open(app, NotificationTap.BACKUP))

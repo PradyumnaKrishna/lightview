@@ -154,7 +154,6 @@ class OwnerDownloads internal constructor(private val context: Context) {
             id,
             builder()
                 .setContentTitle(ending.title)
-                .setSmallIcon(if (ending.failed) ICON_FAILED else ICON_DONE)
                 .setAutoCancel(true)
                 .apply { if (!ending.failed) setTimeoutAfter(DONE_SHOWN_MS) }
                 .build(),
@@ -174,7 +173,6 @@ class OwnerDownloads internal constructor(private val context: Context) {
         return builder()
             .setContentTitle(tracker.title())
             .setContentText(tracker.line())
-            .setSmallIcon(android.R.drawable.stat_sys_download)
             .setOngoing(true)
             .setProgress(1000, permille, p.totalBytes <= 0)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
@@ -182,7 +180,10 @@ class OwnerDownloads internal constructor(private val context: Context) {
     }
 
     private fun builder(): Notification.Builder =
-        Notification.Builder(context, Notifications.TRANSFERS_CHANNEL).setOnlyAlertOnce(true)
+        Notification
+            .Builder(context, Notifications.TRANSFERS_CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setOnlyAlertOnce(true)
 
     private fun cancel(id: Int) = manager().cancel(id)
 
@@ -194,8 +195,6 @@ class OwnerDownloads internal constructor(private val context: Context) {
         private const val FIRST_ID = Notifications.FIRST_DOWNLOAD
         private const val UPDATE_MS = 1_000L
         private const val DONE_SHOWN_MS = 5_000L
-        private val ICON_FAILED = android.R.drawable.stat_notify_error
-        private val ICON_DONE = android.R.drawable.stat_sys_download_done
     }
 }
 

@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import `in`.onpy.lightview.engine.android.Notifications
+import `in`.onpy.lightview.engine.android.R
 import `in`.onpy.lightview.engine.android.runAsync
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.pipeline.PipelineStatus
@@ -160,7 +161,7 @@ internal class WorkNotification(private val context: Context) {
                 intents ?: synchronized(this) { intents ?: setUp(context.applicationContext).also { intents = it } }
             return Notification
                 .Builder(context.applicationContext, Notifications.WORK_CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

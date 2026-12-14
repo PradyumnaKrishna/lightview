@@ -62,7 +62,7 @@ internal class Milestones(private val context: Context) {
     private fun builder(title: String, tap: PendingIntent?): Notification.Builder =
         Notification
             .Builder(context, Notifications.DONE_CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentIntent(tap)
             .setAutoCancel(true)
