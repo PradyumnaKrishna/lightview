@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:vector_graphics/vector_graphics.dart';
 
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
@@ -27,6 +28,13 @@ class AboutPage extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.l),
             child: Column(
               children: [
+                const VectorGraphic(
+                  loader: AssetBytesLoader('assets/brand/light_view_icon.svg'),
+                  width: 96,
+                  height: 96,
+                  excludeFromSemantics: true,
+                ),
+                const SizedBox(height: Space.l),
                 Text(context.l10n.appTitle, style: context.textStyles.figure),
                 const SizedBox(height: Space.m),
                 Text(
