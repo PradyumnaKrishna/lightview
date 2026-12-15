@@ -12,6 +12,7 @@ import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/editable_title.dart';
+import '../../ui/components/overflow_menu.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
@@ -37,12 +38,12 @@ class PersonPage extends ConsumerWidget {
         emptyTitle: context.l10n.peopleNoPhotos,
         header: _Header(person: person),
         actions: [
-          // Not a null value: a menu picking null counts as dismissed, and onSelected never ran.
-          PopupMenuButton<void>(
-            itemBuilder: (_) => [
-              PopupMenuItem(
+          OverflowMenu(
+            entries: [
+              (
+                icon: Icons.portrait_outlined,
+                label: context.l10n.peopleChooseCover,
                 onTap: () => context.push(Routes.personCover(person.id)),
-                child: Text(context.l10n.peopleChooseCover),
               ),
             ],
           ),

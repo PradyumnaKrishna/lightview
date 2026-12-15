@@ -9,11 +9,11 @@ import '../../../domain/models/repair.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/choices_providers.dart';
 import '../../../providers/viewer_providers.dart';
+import '../../../ui/components/overflow_menu.dart';
 import '../../../ui/components/progress_line.dart';
 import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
-import '../../../ui/typography.dart';
 import '../../choices/choice_actions.dart';
 import '../../repair/repair_sheet.dart';
 import '../viewer_state.dart';
@@ -138,7 +138,7 @@ class _Title extends ConsumerWidget {
       children: [
         Text(
           city ?? date,
-          style: text.titleSmall?.merge(context.textStyles.strong).copyWith(color: palette.onMedia),
+          style: text.titleSmall?.copyWith(color: palette.onMedia),
           overflow: TextOverflow.ellipsis,
         ),
         Text(
@@ -185,29 +185,21 @@ class _More extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    PopupMenuItem<void> entry(IconData icon, String label, VoidCallback onTap) => PopupMenuItem(
-      onTap: onTap,
-      child: Row(
-        children: [
-          Icon(icon, size: IconSizes.compact),
-          const SizedBox(width: Space.m),
-          Text(label),
-        ],
-      ),
-    );
     final l10n = context.l10n;
-    return PopupMenuButton<void>(
-      icon: const Icon(Icons.more_vert_rounded),
-      tooltip: l10n.commonMore,
-      itemBuilder: (_) => [
-        entry(Icons.info_outline_rounded, l10n.viewerInfo, onInfo),
+    return OverflowMenu(
+      entries: [
+        (icon: Icons.info_outline_rounded, label: l10n.viewerInfo, onTap: onInfo),
         // A phone item is already on the phone.
         if (!hidden && !item.onPhone)
-          entry(Icons.save_alt_rounded, l10n.commonSave, () => saveItems(context, ref, {item.id}, showsProgress: true)),
-        entry(
-          Icons.build_outlined,
-          l10n.commonRepairMenu,
-          () => showRepairSheet(context, ref, target: ItemsTarget({item.id}), title: l10n.viewerRepair),
+          (
+            icon: Icons.save_alt_rounded,
+            label: l10n.commonSave,
+            onTap: () => saveItems(context, ref, {item.id}, showsProgress: true),
+          ),
+        (
+          icon: Icons.build_outlined,
+          label: l10n.commonRepairMenu,
+          onTap: () => showRepairSheet(context, ref, target: ItemsTarget({item.id}), title: l10n.viewerRepair),
         ),
       ],
     );

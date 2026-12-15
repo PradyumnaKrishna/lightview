@@ -24,12 +24,16 @@ class NavPill extends StatelessWidget {
       shape: const StadiumBorder(),
       child: Padding(
         padding: const EdgeInsets.all(Space.xs),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (i, d) in destinations.indexed)
-              _Item(destination: d, selected: i == selected, onTap: () => onSelected(i)),
-          ],
+        // Every tab as wide as the widest, so the pill keeps its size whichever is selected.
+        child: IntrinsicWidth(
+          child: Row(
+            children: [
+              for (final (i, d) in destinations.indexed)
+                Expanded(
+                  child: _Item(destination: d, selected: i == selected, onTap: () => onSelected(i)),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -58,25 +62,26 @@ class _Item extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           customBorder: const StadiumBorder(),
-          child: AnimatedSize(
-            duration: Motion.normal,
-            curve: Motion.standard,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: minTouchTarget),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Space.l),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (selected) ...[
-                      Icon(destination.icon, size: IconSizes.compact, color: color),
-                      const SizedBox(width: Space.s),
-                    ],
-                    ExcludeSemantics(
-                      child: Text(destination.label, style: theme.textTheme.titleSmall?.copyWith(color: color)),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: minTouchTarget),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.l),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                spacing: Space.s,
+                children: [
+                  Icon(destination.icon, size: IconSizes.compact, color: color),
+                  Flexible(
+                    child: ExcludeSemantics(
+                      child: Text(
+                        destination.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(color: color),
+                      ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),

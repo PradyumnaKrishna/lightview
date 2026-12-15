@@ -10,8 +10,8 @@ import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
 import '../../providers/selection_provider.dart';
 import '../../ui/components/action_sheet.dart';
+import '../../ui/components/floating_pill.dart';
 import '../../ui/format.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../choices/choice_actions.dart';
 import '../people/people_actions.dart';
@@ -25,7 +25,7 @@ class TimelineSelectionBars extends StatelessWidget {
   final bool selecting;
 
   /// How far below the top inset the count reaches, so a drag selecting under it scrolls.
-  static const double countClearance = Space.s + _SelectionCount.height;
+  static const double countClearance = Space.xs + minTouchTarget;
 
   @override
   Widget build(BuildContext context) => Stack(
@@ -57,42 +57,18 @@ class _SelectionCount extends ConsumerWidget {
 
   final Scope scope;
 
-  static const double height = ControlSizes.compact;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final count = ref.watch(selectionProvider(scope)).length;
     return Align(
       alignment: Alignment.topLeft,
       child: Padding(
-        padding: EdgeInsets.fromLTRB(Space.m, MediaQuery.paddingOf(context).top + Space.s, 0, 0),
-        child: Material(
-          color: context.palette.raised,
-          shape: const StadiumBorder(),
-          elevation: Elevations.floating,
-          child: Tooltip(
-            message: context.l10n.timelineClearSelection,
-            child: InkWell(
-              customBorder: const StadiumBorder(),
-              onTap: ref.read(selectionProvider(scope).notifier).clear,
-              child: Container(
-                height: height,
-                padding: const EdgeInsets.symmetric(horizontal: Space.m),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: Space.s,
-                  children: [
-                    const Icon(Icons.close_rounded, size: IconSizes.small),
-                    Text(
-                      '$count',
-                      semanticsLabel: context.l10n.timelineSelectedCount(count),
-                      style: Theme.of(context).textTheme.titleSmall,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        padding: EdgeInsets.fromLTRB(Space.s, MediaQuery.paddingOf(context).top + Space.xs, 0, 0),
+        child: FloatingPill(
+          icon: Icons.close_rounded,
+          label: Text('$count', semanticsLabel: context.l10n.timelineSelectedCount(count)),
+          tooltip: context.l10n.timelineClearSelection,
+          onPressed: ref.read(selectionProvider(scope).notifier).clear,
         ),
       ),
     );

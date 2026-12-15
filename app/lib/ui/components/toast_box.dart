@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
-import '../palette.dart';
 import '../tokens.dart';
-import '../typography.dart';
 
 class ToastBox extends StatelessWidget {
   const ToastBox({super.key, required this.icon, required this.child, this.trailing, this.onTap});
@@ -15,7 +13,6 @@ class ToastBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final trailing = this.trailing;
@@ -37,7 +34,7 @@ class ToastBox extends StatelessWidget {
               const SizedBox(width: Space.m),
               Flexible(
                 child: DefaultTextStyle.merge(
-                  style: theme.textTheme.labelLarge?.merge(context.textStyles.strong).copyWith(color: palette.accent),
+                  style: theme.textTheme.labelLarge?.copyWith(color: colors.onSurface),
                   child: child,
                 ),
               ),

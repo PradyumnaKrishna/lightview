@@ -13,6 +13,7 @@ import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/overflow_menu.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
@@ -79,11 +80,18 @@ class CloudFolderPage extends ConsumerWidget {
             tooltip: l10n.foldersRename,
             onPressed: () => _rename(context, ref, folder),
           ),
-          PopupMenuButton<bool>(
-            onSelected: (fromLibrary) => _remove(context, ref, folder, fromLibrary: fromLibrary),
-            itemBuilder: (_) => [
-              PopupMenuItem(value: false, child: Text(l10n.foldersRemoveHere)),
-              PopupMenuItem(value: true, child: Text(l10n.foldersRemoveFromLibrary)),
+          OverflowMenu(
+            entries: [
+              (
+                icon: Icons.phonelink_erase,
+                label: l10n.foldersRemoveHere,
+                onTap: () => _remove(context, ref, folder, fromLibrary: false),
+              ),
+              (
+                icon: Icons.folder_delete_outlined,
+                label: l10n.foldersRemoveFromLibrary,
+                onTap: () => _remove(context, ref, folder, fromLibrary: true),
+              ),
             ],
           ),
         ],

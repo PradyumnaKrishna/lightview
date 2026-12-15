@@ -378,7 +378,7 @@
     }
   },
   "peopleSuggestFromContacts": "Suggest names from contacts",
-  "peopleFromContacts": "FROM CONTACTS",
+  "peopleFromContacts": "From contacts",
   "peopleBadName": "Names are 1 to 100 characters",
   "peopleMerged": "Merged",
   "peopleHidden": "Hidden",
@@ -690,7 +690,7 @@
       }
     }
   },
-  "viewerPeople": "PEOPLE",
+  "viewerPeople": "People",
   "viewerMoreFaces": "{count, plural, =1{1 more face} other{{count} more faces}}",
   "@viewerMoreFaces": {
     "placeholders": {
@@ -708,7 +708,7 @@
     }
   },
   "viewerFaces": "Faces",
-  "viewerInThisPhoto": "IN THIS PHOTO · {count}",
+  "viewerInThisPhoto": "In this photo · {count}",
   "@viewerInThisPhoto": {
     "placeholders": {
       "count": {
@@ -716,7 +716,7 @@
       }
     }
   },
-  "viewerNotNamedYet": "NOT NAMED YET · {count}",
+  "viewerNotNamedYet": "Not named yet · {count}",
   "@viewerNotNamedYet": {
     "placeholders": {
       "count": {
@@ -2464,7 +2464,7 @@
   "@searchAddFilter": {
     "description": "Title of the dialog listing the kinds to filter by: People, Place, Date…"
   },
-  "searchPeopleHeader": "PEOPLE",
+  "searchPeopleHeader": "People",
   "@searchPeopleHeader": {
     "description": "Heading above the people row, in capitals."
   },
@@ -2486,7 +2486,7 @@
   "@searchHintDescribe": {
     "description": "The search field's hint while Photo search is ready: words match what is in a photo, as well as names."
   },
-  "searchTryHeader": "TRY",
+  "searchTryHeader": "Try",
   "@searchTryHeader": {
     "description": "Heading above the example searches, in capitals, like the people row's."
   },

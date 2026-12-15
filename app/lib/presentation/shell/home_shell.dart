@@ -7,7 +7,7 @@ import '../../domain/models/scope.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/selection_provider.dart';
 import '../../routing/routes.dart';
-import '../../ui/components/floating_icon_button.dart';
+import '../../ui/components/floating_pill.dart';
 import '../../ui/components/nav_pill.dart';
 import '../../ui/tokens.dart';
 
@@ -51,20 +51,22 @@ class HomeShell extends ConsumerWidget {
               curve: Motion.enter,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
-                spacing: Space.s,
+                spacing: Space.xxl,
                 children: [
-                  NavPill(
-                    destinations: [
-                      (icon: Icons.photo_outlined, label: context.l10n.shellPhotos),
-                      (icon: Icons.photo_library_outlined, label: context.l10n.shellLibrary),
-                    ],
-                    selected: shell.currentIndex,
-                    onSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+                  Flexible(
+                    child: NavPill(
+                      destinations: [
+                        (icon: Icons.photo_outlined, label: context.l10n.shellPhotos),
+                        (icon: Icons.photo_library_outlined, label: context.l10n.shellLibrary),
+                      ],
+                      selected: shell.currentIndex,
+                      onSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+                    ),
                   ),
-                  FloatingIconButton(
+                  FloatingPill(
                     icon: Icons.search,
                     tooltip: context.l10n.shellSearch,
-                    size: NavPill.height,
+                    height: NavPill.height,
                     onPressed: () => context.push(Routes.search),
                   ),
                 ],

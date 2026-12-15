@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../palette.dart';
 import '../tokens.dart';
-import '../typography.dart';
+import 'section_header.dart';
 
 class GroupTitle extends StatelessWidget {
   const GroupTitle(this.title, {super.key, this.subtitle, this.divider = true});
@@ -15,23 +15,20 @@ class GroupTitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
     final subtitle = this.subtitle;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (divider) const Divider(height: Space.xxl),
-        Padding(
-          padding: EdgeInsets.fromLTRB(Space.l, divider ? Space.xs : Space.l, Space.l, Space.s),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: Space.xs,
-            children: [
-              Text(title, style: text.titleMedium?.merge(context.textStyles.strong)),
-              if (subtitle != null) Text(subtitle, style: text.bodyMedium?.copyWith(color: context.palette.muted)),
-            ],
+        SectionHeader(title, padding: EdgeInsets.fromLTRB(Space.l, divider ? Space.xs : Space.l, Space.l, Space.s)),
+        if (subtitle != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
+            child: Text(
+              subtitle,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: context.palette.muted),
+            ),
           ),
-        ),
       ],
     );
   }

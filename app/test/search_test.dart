@@ -562,7 +562,7 @@ void main() {
       expect(lit(tester, SearchKind.person), isEmpty, reason: 'no one is picked');
 
       await openPicker(tester, chip('Priya · 2 people'));
-      expect(find.text('Matching “priya”'), findsOneWidget);
+      expect(find.bySemanticsLabel('Matching “priya”'), findsOneWidget);
       expect(tester.widget<TextField>(find.byType(TextField).last).controller!.text, 'priya');
       await tapRow(tester, 'Priya Nair');
       await done(tester);

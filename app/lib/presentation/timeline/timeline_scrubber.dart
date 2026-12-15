@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 
 import '../../domain/library_index.dart';
 import '../../l10n/l10n.dart';
+import '../../ui/components/floating_pill.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
@@ -45,7 +46,7 @@ class TimelineScrubber extends StatefulWidget {
   static const fadeAfter = Duration(milliseconds: 2500);
 
   /// The thumb's track starts below the date pill's row, so the thumb never covers it.
-  static const double topRow = Space.s + ControlSizes.compact + Space.s;
+  static const double topRow = Space.xs + minTouchTarget + Space.s;
   static const thumbHeight = minTouchTarget;
 
   /// Scrolling faster than this many screens a second, the thumb skips: rows it passes
@@ -201,30 +202,22 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
                 widget.child,
                 if (widget.trailing case final trailing?)
                   Positioned(
-                    top: padding.top + Space.s,
-                    right: Space.m,
+                    top: padding.top + Space.xs,
+                    right: Space.s,
                     child: widget.pinned ? trailing : _Fading(shown: _shown, child: trailing),
                   ),
                 if (ready || (widget.pinned && controller.hasClients && widget.layout.itemCount > 0))
                   Positioned(
-                    top: padding.top + Space.s,
+                    top: padding.top + Space.xs,
                     left: 0,
                     right: 0,
                     child: IgnorePointer(
                       child: FadeTransition(
                         opacity: widget.pinned ? kAlwaysCompleteAnimation : _shown,
                         child: Center(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: palette.raised,
-                              borderRadius: BorderRadius.circular(Radii.pill),
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.xs),
-                              child: Text(
-                                formatWeekday(context.l10n, _dayAt(controller.offset), thisYear: DateTime.now().year),
-                                style: Theme.of(context).textTheme.labelLarge,
-                              ),
+                          child: FloatingPill(
+                            label: Text(
+                              formatWeekday(context.l10n, _dayAt(controller.offset), thisYear: DateTime.now().year),
                             ),
                           ),
                         ),

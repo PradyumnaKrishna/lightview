@@ -24,7 +24,16 @@ class AppButton extends StatelessWidget {
     return switch (emphasis) {
       ButtonEmphasis.primary => FilledButton.icon(onPressed: onPressed, icon: icon, label: text),
       ButtonEmphasis.secondary => OutlinedButton.icon(onPressed: onPressed, icon: icon, label: text),
-      ButtonEmphasis.tonal => FilledButton.tonalIcon(onPressed: onPressed, icon: icon, label: text),
+      // Material's tonal fill is the monochrome scheme's grey, which reads as disabled.
+      ButtonEmphasis.tonal => FilledButton.tonalIcon(
+        onPressed: onPressed,
+        icon: icon,
+        label: text,
+        style: FilledButton.styleFrom(
+          backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+          foregroundColor: Theme.of(context).colorScheme.primary,
+        ),
+      ),
       ButtonEmphasis.plain => TextButton.icon(onPressed: onPressed, icon: icon, label: text),
     };
   }

@@ -17,7 +17,7 @@ import '../../providers/selection_provider.dart';
 import '../../providers/settings_providers.dart';
 import '../../ui/components/action_sheet.dart';
 import '../../ui/components/app_button.dart';
-import '../../ui/components/floating_icon_button.dart';
+import '../../ui/components/floating_pill.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/first_frame.dart';
 import '../../ui/format.dart';
@@ -393,7 +393,7 @@ class _TimelineMenu extends ConsumerWidget {
         child: Text(context.l10n.timelineGroupByDate),
       ),
     ],
-    builder: (context, controller, _) => FloatingIconButton(
+    builder: (context, controller, _) => FloatingPill(
       icon: Icons.more_vert,
       tooltip: context.l10n.timelineOptions,
       onPressed: () => controller.isOpen ? controller.close() : controller.open(),

@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/models/people.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/viewer_providers.dart';
+import '../../../ui/components/section_header.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
@@ -36,10 +37,7 @@ class DetailsPeople extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: Space.m,
         children: [
-          Text(
-            context.l10n.viewerPeople,
-            style: Theme.of(context).textTheme.labelMedium?.merge(context.textStyles.muted),
-          ),
+          SectionHeader(context.l10n.viewerPeople, padding: EdgeInsets.zero),
           LayoutBuilder(
             builder: (context, space) {
               final fit = math.max(1, ((space.maxWidth + Space.m) / (faceTileSize + Space.m)).floor());

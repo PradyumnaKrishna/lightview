@@ -16,9 +16,8 @@ class TextStyles {
 
   TextStyle get onMedia => TextStyle(color: _palette.onMedia);
 
-  TextStyle get strong => const TextStyle(fontWeight: FontWeight.w600);
-
-  TextStyle? get figure => _text.headlineSmall?.merge(strong);
+  /// The only bold text: big numbers.
+  TextStyle? get figure => _text.headlineSmall?.copyWith(fontWeight: FontWeight.w600);
 
   TextStyle? get code => _text.titleLarge?.copyWith(fontFamily: 'monospace', letterSpacing: 1.5, height: 1.5);
 }

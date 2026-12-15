@@ -5,10 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/models/people.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/viewer_providers.dart';
+import '../../../ui/components/section_header.dart';
 import '../../../ui/face_avatar.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
-import '../../../ui/typography.dart';
 import '../../people/faces.dart';
 import 'details_people.dart';
 
@@ -52,7 +52,7 @@ class _FacesSheetState extends ConsumerState<FacesSheet> {
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: Space.m,
         children: [
-          Text(title, style: text.labelMedium?.merge(context.textStyles.muted)),
+          SectionHeader(title, padding: EdgeInsets.zero),
           Wrap(
             spacing: Space.m,
             runSpacing: Space.m,

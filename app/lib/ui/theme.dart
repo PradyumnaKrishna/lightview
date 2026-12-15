@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import 'palette.dart';
+import 'tokens.dart';
 
 ThemeData appTheme(Brightness brightness) {
   final palette = brightness == Brightness.dark ? Palette.dark : Palette.light;
@@ -17,6 +18,21 @@ ThemeData appTheme(Brightness brightness) {
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
     ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: palette.raised,
+      elevation: Elevations.floating,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(Radii.m))),
+    ),
+    menuTheme: MenuThemeData(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(palette.raised),
+        elevation: const WidgetStatePropertyAll(Elevations.floating),
+        shape: const WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: BorderRadius.all(Radius.circular(Radii.m))),
+        ),
+      ),
+    ),
+    menuButtonTheme: MenuButtonThemeData(style: ButtonStyle(iconColor: WidgetStatePropertyAll(palette.text))),
     splashFactory: InkSparkle.splashFactory,
     extensions: [palette],
   );

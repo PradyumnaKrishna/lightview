@@ -13,9 +13,9 @@ import '../../providers/people_providers.dart';
 import '../../providers/search_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/section_header.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../../ui/typography.dart';
 import '../people/faces.dart';
 import 'filter_bar.dart';
 
@@ -37,7 +37,7 @@ class SearchStartView extends ConsumerWidget {
       children: [
         if (empty && ref.watch(peopleOnProvider) == true) const _PeopleRows(),
         if (ready == PhotoSearchReadiness.ready && empty) ...[
-          _Label(l10n.searchTryHeader),
+          _heading(l10n.searchTryHeader),
           for (final e in examples)
             ListRow(
               title: l10n.searchExample(e.name),
@@ -69,18 +69,6 @@ class SearchStartView extends ConsumerWidget {
   }
 }
 
-class _Label extends StatelessWidget {
-  const _Label(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.s),
-    child: Text(text, style: Theme.of(context).textTheme.labelMedium?.merge(context.textStyles.muted)),
-  );
-}
-
 /// The named people, most photos first, in at most two rows as many as fit; the last cell opens
 /// everyone when more are left. A tap holds the photos to a person.
 class _PeopleRows extends ConsumerWidget {
@@ -97,7 +85,7 @@ class _PeopleRows extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Label(l10n.searchPeopleHeader),
+        _heading(l10n.searchPeopleHeader),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: Space.l),
           child: LayoutBuilder(
@@ -184,3 +172,6 @@ class _AllPeople extends StatelessWidget {
     );
   }
 }
+
+SectionHeader _heading(String text) =>
+    SectionHeader(text, padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.s));

@@ -4,19 +4,45 @@ import 'package:flutter/material.dart';
 import '../palette.dart';
 import '../tokens.dart';
 
+typedef SectionAction = ({String label, VoidCallback onPressed});
+
+/// The one heading above a group of rows. [text] stays in sentence case; the heading shows it in
+/// capitals, and a screen reader reads it as written.
 class SectionHeader extends StatelessWidget {
   const SectionHeader(
     this.text, {
     super.key,
+    this.action,
     this.padding = const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.s),
   });
 
   final String text;
+  final SectionAction? action;
   final EdgeInsets padding;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: padding,
-    child: Text(text, style: Theme.of(context).textTheme.titleSmall?.copyWith(color: context.palette.muted)),
-  );
+  Widget build(BuildContext context) {
+    final action = this.action;
+    final label = Semantics(
+      header: true,
+      label: text,
+      child: ExcludeSemantics(
+        child: Text(
+          text.toUpperCase(),
+          style: Theme.of(context).textTheme.labelMedium
+              ?.copyWith(color: context.palette.muted, letterSpacing: 0.8, fontWeight: FontWeight.w500),
+        ),
+      ),
+    );
+    if (action == null) return Padding(padding: padding, child: label);
+    return Padding(
+      padding: padding.copyWith(right: Space.xs),
+      child: Row(
+        children: [
+          Expanded(child: label),
+          TextButton(onPressed: action.onPressed, child: Text(action.label)),
+        ],
+      ),
+    );
+  }
 }

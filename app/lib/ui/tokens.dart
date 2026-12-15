@@ -35,6 +35,9 @@ abstract final class IconSizes {
 abstract final class ControlSizes {
   /// Their touch area still reaches [minTouchTarget].
   static const double compact = 36;
+
+  /// Controls floating over content, such as the timeline's count, date and menu.
+  static const double floating = 40;
 }
 
 abstract final class Elevations {

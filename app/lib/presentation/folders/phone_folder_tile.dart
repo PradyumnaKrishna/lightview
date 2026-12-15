@@ -70,7 +70,12 @@ class PhoneFolderTile extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: Space.xs),
-            Text(folder.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.textStyles.strong),
+            Text(
+              folder.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleSmall,
+            ),
             Text(contents, maxLines: 1, overflow: TextOverflow.ellipsis, style: context.textStyles.muted),
           ],
         ),

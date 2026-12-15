@@ -9,6 +9,7 @@ import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
+import '../../ui/components/overflow_menu.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/components/section_header.dart';
 import '../../ui/components/state_view.dart';
@@ -35,11 +36,18 @@ class PeoplePage extends ConsumerWidget {
         title: Text(all ? context.l10n.peopleAllTitle : context.l10n.peopleTitle),
         actions: [
           if (!all)
-            PopupMenuButton<String>(
-              onSelected: context.push,
-              itemBuilder: (_) => [
-                PopupMenuItem(value: Routes.hidePeople, child: Text(context.l10n.peopleHidePeople)),
-                PopupMenuItem(value: Routes.mergePeople, child: Text(context.l10n.peopleMergePeople)),
+            OverflowMenu(
+              entries: [
+                (
+                  icon: Icons.visibility_off_outlined,
+                  label: context.l10n.peopleHidePeople,
+                  onTap: () => context.push(Routes.hidePeople),
+                ),
+                (
+                  icon: Icons.call_merge,
+                  label: context.l10n.peopleMergePeople,
+                  onTap: () => context.push(Routes.mergePeople),
+                ),
               ],
             ),
         ],
