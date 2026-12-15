@@ -12,7 +12,13 @@ abstract final class Space {
   static const double xxl = 32;
 }
 
+abstract final class Insets {
+  /// Around a page's list of rows, so every list page starts and ends alike.
+  static const list = EdgeInsets.only(top: Space.s, bottom: Space.xl);
+}
+
 abstract final class Radii {
+  static const double xs = 4;
   static const double s = 8;
   static const double m = 12;
   static const double l = 20;
@@ -30,6 +36,24 @@ abstract final class IconSizes {
   static const double compact = 20;
   static const double regular = 24;
   static const double large = 48;
+}
+
+abstract final class FaceSizes {
+  static const double chip = 22;
+
+  /// Overlapping in a stack beside a row's title.
+  static const double stack = 32;
+
+  static const double row = 40;
+  static const double tile = 56;
+
+  /// In the viewer's details, where a face is picked from the photo.
+  static const double detail = 64;
+
+  static const double header = 72;
+
+  /// A grid cell at most: three across a phone, five across a tablet.
+  static const double grid = 120;
 }
 
 abstract final class ControlSizes {

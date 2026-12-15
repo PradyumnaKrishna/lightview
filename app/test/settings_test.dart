@@ -268,7 +268,10 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, find.text('Pause'));
 
-    expect(find.byWidgetPredicate((w) => w is RadioListTile), findsWidgets);
+    expect(
+      find.byWidgetPredicate((w) => w is Semantics && w.properties.inMutuallyExclusiveGroup == true),
+      findsWidgets,
+    );
   });
 
   testWidgets('the level picked when turning sync on isn\'t kept if sync doesn\'t turn on', (tester) async {

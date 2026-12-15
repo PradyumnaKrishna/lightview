@@ -141,7 +141,7 @@ class _EditableTitleState extends State<EditableTitle> {
               width: width,
               child: Material(
                 color: context.palette.raised,
-                elevation: 3,
+                elevation: Elevations.floating,
                 borderRadius: BorderRadius.circular(Radii.m),
                 clipBehavior: Clip.antiAlias,
                 child: ConstrainedBox(

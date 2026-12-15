@@ -12,12 +12,12 @@ import '../../providers/engine_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
+import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
+import '../../ui/components/panel.dart';
 import '../../ui/components/progress_line.dart';
-import '../../ui/components/section_header.dart';
 import '../../ui/format.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../settings/backup_text.dart';
 import '../settings/settings_text.dart';
@@ -71,47 +71,42 @@ class _Body extends ConsumerWidget {
     final now = activity?.now ?? const [];
     final recent = activity?.recent ?? const [];
     return ListView(
+      padding: Insets.list,
       children: [
-        Card(
-          margin: const EdgeInsets.all(Space.l),
-          color: context.palette.surface,
-          child: Padding(
-            padding: const EdgeInsets.all(Space.l),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: Space.s,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        // One stage runs at a time: a sync stage or analysis running means indexing is idle.
-                        switch (running) {
-                          final stage? when stage.isSync => syncWorkText(l10n, stage, null),
-                          Stage.analysis => l10n.activityAnalysing,
-                          _ => syncStateText(l10n, status),
-                        },
-                        style: text.titleMedium,
-                      ),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: Space.s,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      // One stage runs at a time: a sync stage or analysis running means indexing is idle.
+                      switch (running) {
+                        final stage? when stage.isSync => syncWorkText(l10n, stage, null),
+                        Stage.analysis => l10n.activityAnalysing,
+                        _ => syncStateText(l10n, status),
+                      },
+                      style: text.titleMedium,
                     ),
-                    if (paused)
-                      AppButton(
-                        emphasis: ButtonEmphasis.plain,
-                        onPressed: () => ref.read(settingsProvider.notifier).change(const SetPause(Running())),
-                        label: l10n.commonResume,
-                      ),
-                  ],
-                ),
-                if (slowedUntil != null)
-                  Text(l10n.activitySlowedDown(slowedUntil.difference(DateTime.now()).inSeconds)),
-                Text(dataUsedText(l10n, status.usedTodayBytes, settings.dailyLimit), style: text.bodySmall),
-                if (settings.dailyLimit.bytes case final limit?)
-                  ProgressLine(value: (status.usedTodayBytes / limit).clamp(0.0, 1.0)),
-              ],
-            ),
+                  ),
+                  if (paused)
+                    AppButton(
+                      emphasis: ButtonEmphasis.tonal,
+                      onPressed: () => ref.read(settingsProvider.notifier).change(const SetPause(Running())),
+                      label: l10n.commonResume,
+                    ),
+                ],
+              ),
+              if (slowedUntil != null) Text(l10n.activitySlowedDown(slowedUntil.difference(DateTime.now()).inSeconds)),
+              Text(dataUsedText(l10n, status.usedTodayBytes, settings.dailyLimit), style: text.bodySmall),
+              if (settings.dailyLimit.bytes case final limit?)
+                ProgressLine(value: (status.usedTodayBytes / limit).clamp(0.0, 1.0)),
+            ],
           ),
         ),
-        SectionHeader(l10n.activityLeftToDo),
+        GroupTitle(l10n.activityLeftToDo, divider: false),
         if (left.isEmpty && sync.isEmpty && analysis == null)
           ListRow(
             title: l10n.activityNothingLeft,
@@ -142,9 +137,9 @@ class _Body extends ConsumerWidget {
               },
             ),
         ],
-        if (now.isNotEmpty) ...[SectionHeader(l10n.activityNow), for (final w in now) _Working(work: w)],
+        if (now.isNotEmpty) ...[GroupTitle(l10n.activityNow), for (final w in now) _Working(work: w)],
         if (recent.isNotEmpty) ...[
-          SectionHeader(l10n.activityRecently),
+          GroupTitle(l10n.activityRecently),
           for (final d in recent)
             ListRow(
               icon: d.result == WorkResult.done ? Icons.check : Icons.close,
@@ -189,17 +184,11 @@ class _WorkingState extends State<_Working> {
     final work = widget.work;
     final total = work.total;
     final l10n = context.l10n;
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: Space.xs,
-        children: [
-          Text('${l10n.activityStage(work.stage.name)} · ${work.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
-          Text(_progress(l10n, work, DateTime.now()), style: Theme.of(context).textTheme.bodySmall),
-          ProgressLine(value: total == null || total == 0 ? null : work.bytes / total),
-        ],
-      ),
+    return ListRow(
+      title: '${l10n.activityStage(work.stage.name)} · ${work.name}',
+      subtitle: _progress(l10n, work, DateTime.now()),
+      progress: total == null || total == 0 ? null : work.bytes / total,
+      busy: true,
     );
   }
 }

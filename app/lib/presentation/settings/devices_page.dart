@@ -17,7 +17,6 @@ import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
-import '../../ui/typography.dart';
 import 'backup_text.dart';
 import 'passphrase_flow.dart';
 
@@ -40,7 +39,7 @@ class DevicesPage extends ConsumerWidget {
         onRetry: () => ref.invalidate(syncDevicesProvider),
         builder: (context) => switch (devices.requireValue) {
           DevicesListed(:final devices) => ListView(
-            padding: const EdgeInsets.symmetric(vertical: Space.s),
+            padding: Insets.list,
             children: [
               for (final d in devices)
                 ListRow(
@@ -54,8 +53,9 @@ class DevicesPage extends ConsumerWidget {
                     null when d.stale => l10n.settingsDevicesNotSeenSince(formatDay(l10n, d.lastSynced)),
                     null => l10n.settingsDevicesSeen(formatWhen(l10n, d.lastSynced)),
                   },
+                  value: d.thisDevice ? l10n.settingsDevicesThisDevice : null,
                   trailing: switch (removals[d.stream]) {
-                    _ when d.thisDevice => Text(l10n.settingsDevicesThisDevice, style: context.textStyles.muted),
+                    _ when d.thisDevice => null,
                     // Only once it failed for good: a removal under way already changed the key here.
                     final removal? when removal.failed => AppButton(
                       emphasis: ButtonEmphasis.plain,

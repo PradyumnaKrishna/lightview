@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../palette.dart';
 import '../tokens.dart';
 import 'late.dart';
+import 'spinner.dart';
 
 enum _Kind { loading, empty, error }
 
@@ -33,7 +34,9 @@ class StateView extends StatelessWidget {
   Widget build(BuildContext context) {
     if (_kind == _Kind.loading && title.isEmpty) {
       return const SizedBox.expand(
-        child: Late(child: Center(child: CircularProgressIndicator())),
+        child: Late(
+          child: Center(child: Spinner(size: IconSizes.large)),
+        ),
       );
     }
     final palette = context.palette;
@@ -47,7 +50,7 @@ class StateView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (_kind == _Kind.loading)
-              const CircularProgressIndicator()
+              const Spinner(size: IconSizes.large)
             else
               Icon(icon, size: IconSizes.large, color: _kind == _Kind.error ? palette.danger : palette.muted),
             const SizedBox(height: Space.l),

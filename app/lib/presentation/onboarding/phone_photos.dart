@@ -40,12 +40,14 @@ class PhotosWhere extends ConsumerWidget {
                 icon: Icons.smartphone_outlined,
                 title: l10n.phoneOnThisPhone,
                 subtitle: l10n.phoneOnThisPhoneDetail,
+                chevron: true,
                 onTap: () => context.push(Routes.phonePhotos),
               ),
               ListRow(
                 icon: Icons.cloud_outlined,
                 title: l10n.phoneDrive,
                 subtitle: l10n.phoneDriveDetail,
+                chevron: true,
                 onTap: () async {
                   final signedIn = await ref.read(accountProvider.future) != null;
                   if (!context.mounted) return;

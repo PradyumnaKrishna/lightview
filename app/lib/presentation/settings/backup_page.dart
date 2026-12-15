@@ -66,7 +66,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     return PageScaffold(
       title: l10n.settingsBackupAndSync,
       body: ListView(
-        padding: const EdgeInsets.only(bottom: Space.xl),
+        padding: Insets.list,
         children: [
           SwitchRow(
             value: on,

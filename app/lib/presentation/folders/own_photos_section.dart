@@ -6,9 +6,9 @@ import '../../domain/models/scope.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/group_title.dart';
+import '../../ui/components/page_note.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../../ui/typography.dart';
 import '../timeline/item_tile.dart';
 import '../timeline/timeline_thumbnails.dart';
 import '../timeline/timeline_view.dart';
@@ -47,10 +47,7 @@ class _OwnPhotosSectionState extends ConsumerState<OwnPhotosSection> {
       return SliverList.list(
         children: [
           if (widget.titled) GroupTitle(context.l10n.foldersPhotos, divider: widget.divider),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.l),
-            child: Text(hidden, style: context.textStyles.muted),
-          ),
+          PageNote(hidden, padding: const EdgeInsets.symmetric(horizontal: Space.l)),
         ],
       );
     }

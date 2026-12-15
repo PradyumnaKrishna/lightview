@@ -9,7 +9,6 @@ import 'package:light_view/domain/models/smart_features.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
 import 'package:light_view/l10n/l10n.dart';
-import 'package:light_view/presentation/people/faces.dart';
 import 'package:light_view/presentation/people/person_page.dart';
 import 'package:light_view/presentation/timeline/item_tile.dart';
 import 'package:light_view/presentation/viewer/details/details_people.dart';
@@ -19,6 +18,7 @@ import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 import 'package:light_view/presentation/viewer/widgets/face_menu.dart';
 import 'package:light_view/presentation/viewer/widgets/face_targets.dart';
 import 'package:light_view/providers/people_providers.dart';
+import 'package:light_view/ui/components/faces.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 import 'pump_app.dart';
@@ -70,6 +70,20 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
   }
+
+  testWidgets('People fits more faces across a wider screen', (tester) async {
+    addTearDown(tester.view.reset);
+    Future<int> across(double width) async {
+      tester.view.physicalSize = Size(width, 800) * tester.view.devicePixelRatio;
+      await tester.pumpAndSettle();
+      final tops = tester.widgetList(find.byType(FaceTile)).map((t) => tester.getTopLeft(find.byWidget(t)).dy);
+      return tops.where((y) => y == tops.first).length;
+    }
+
+    await openPeople(tester);
+    expect(await across(360), 3);
+    expect(await across(600), 5);
+  });
 
   testWidgets('a page on a group follows it once named, and back to the group with Undo', (tester) async {
     await openPeople(tester);

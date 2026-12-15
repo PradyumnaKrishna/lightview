@@ -8,6 +8,7 @@ import '../../l10n/l10n.dart';
 import '../../providers/device_providers.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/app_button.dart';
+import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../timeline/timeline_view.dart';
 
@@ -47,8 +48,8 @@ class _HiddenPageState extends ConsumerState<HiddenPage> {
   @override
   Widget build(BuildContext context) {
     ref.watch(secureScreenProvider);
-    return Scaffold(
-      appBar: AppBar(title: Text(context.l10n.libraryHidden)),
+    return PageScaffold(
+      title: context.l10n.libraryHidden,
       body: switch (ref.watch(hiddenUnlockProvider(context.l10n.libraryHiddenUnlockReason))) {
         AsyncValue(isLoading: true) => const StateView.loading(),
         AsyncData(value: AuthOutcome.passed || AuthOutcome.unavailable) => TimelineView(

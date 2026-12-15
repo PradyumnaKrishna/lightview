@@ -17,7 +17,6 @@ import '../../ui/components/overflow_menu.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import 'folders_text.dart';
 import 'own_photos_section.dart';
@@ -225,13 +224,14 @@ class _ThisFolder extends StatelessWidget {
         if (folder.missing > 0)
           ListRow(
             title: l10n.foldersGoneCount(folder.missing),
-            trailing: Icon(Icons.chevron_right, color: context.palette.muted),
+            chevron: true,
             onTap: () => context.push(Routes.gone(folderId: folder.id)),
           ),
         if (!folder.onPhone)
           ListRow(
             title: l10n.foldersReconnect,
             subtitle: l10n.foldersReconnectHint,
+            chevron: true,
             onTap: () => context.push(Routes.reconnectFolder(folder.id, folder.name)),
           ),
       ],

@@ -57,6 +57,7 @@ class ProblemGroupPage extends ConsumerWidget {
             return StateView.empty(icon: Icons.check_circle_outline, title: l10n.healthNothingHere);
           }
           return ListView(
+            padding: Insets.list,
             children: [
               for (final f in list)
                 ListRow(
@@ -83,6 +84,7 @@ class ProblemGroupPage extends ConsumerWidget {
     final l10n = context.l10n;
     return showSheet<void>(
       context,
+      title: f.name,
       builder: (sheet) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.l),
         child: Column(
@@ -90,7 +92,6 @@ class ProblemGroupPage extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: Space.s,
           children: [
-            Text(f.name, style: Theme.of(sheet).textTheme.titleMedium),
             Text(_where(l10n, f)),
             Text(_problem(l10n, f)),
             Text(_tries(l10n, f), style: Theme.of(sheet).textTheme.bodySmall),

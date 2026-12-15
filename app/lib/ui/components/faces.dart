@@ -8,9 +8,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/people.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
-import '../../ui/face_avatar.dart';
-import '../../ui/palette.dart';
-import '../../ui/tokens.dart';
+import '../face_avatar.dart';
+import '../palette.dart';
+import '../tokens.dart';
+import 'corner_badge.dart';
 
 class PersonFace extends ConsumerWidget {
   const PersonFace({super.key, required this.face, required this.size, this.ringed = false});
@@ -69,7 +70,7 @@ class FaceTile extends StatelessWidget {
           Positioned(
             right: 0,
             top: 0,
-            child: _Badge(
+            child: CornerBadge(
               mark == FaceMark.picked ? Icons.check : Icons.close,
               size: size * 0.28,
               color: palette.accent,
@@ -85,7 +86,7 @@ class FaceTile extends StatelessWidget {
           Positioned(
             right: 0,
             top: 0,
-            child: _Badge(
+            child: CornerBadge(
               Icons.question_mark,
               size: size * 0.28,
               color: palette.background,
@@ -99,7 +100,7 @@ class FaceTile extends StatelessWidget {
         alignment: Alignment.center,
         children: [
           Opacity(opacity: Opacities.disabled, child: avatar),
-          _Badge(Icons.visibility_off_outlined, size: size * 0.4, color: palette.scrim, onColor: palette.onMedia),
+          CornerBadge(Icons.visibility_off_outlined, size: size * 0.4, color: palette.scrim, onColor: palette.onMedia),
         ],
       ),
     };
@@ -155,27 +156,102 @@ class FaceTile extends StatelessWidget {
   }
 }
 
-class _Badge extends StatelessWidget {
-  const _Badge(this.icon, {required this.size, required this.color, required this.onColor, this.edge});
+/// The cell after a row of faces that opens the ones left out: "+[more]" in a ring, with [caption]
+/// under it as a [FaceTile] has.
+class MoreFaces extends StatelessWidget {
+  const MoreFaces({
+    super.key,
+    required this.more,
+    required this.size,
+    required this.caption,
+    required this.label,
+    required this.onTap,
+  });
 
-  final IconData icon;
+  final int more;
   final double size;
-  final Color color;
-  final Color onColor;
-
-  final Color? edge;
+  final String caption;
+  final String label;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      color: color,
-      shape: BoxShape.circle,
-      border: edge == null ? Border.all(color: context.palette.background, width: 2) : Border.all(color: edge!),
-    ),
-    child: Icon(icon, size: size * 0.64, color: onColor),
-  );
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      container: true,
+      label: label,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: Space.xs,
+          children: [
+            Material(
+              color: context.palette.background,
+              shape: CircleBorder(side: BorderSide(color: context.palette.muted)),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onTap,
+                customBorder: const CircleBorder(),
+                child: SizedBox.square(
+                  dimension: size,
+                  child: Center(child: Text(context.l10n.peopleMoreBadge(more), style: text.labelLarge)),
+                ),
+              ),
+            ),
+            SizedBox(
+              width: size,
+              child: Text(
+                caption,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Up to three faces, each overlapping the one before, edged in [edge] so they stay apart.
+class FaceStack extends StatelessWidget {
+  const FaceStack({super.key, required this.faces, required this.size, required this.edge});
+
+  final List<Face> faces;
+  final double size;
+  final Color edge;
+
+  static const _edge = 1.5;
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = faces.take(3).toList();
+    final step = size * 0.6;
+    return SizedBox(
+      width: size + step * (shown.length - 1),
+      height: size,
+      child: Stack(
+        children: [
+          for (final (i, f) in shown.indexed)
+            Positioned(
+              left: i * step,
+              child: Container(
+                padding: const EdgeInsets.all(_edge),
+                decoration: BoxDecoration(color: edge, shape: BoxShape.circle),
+                child: PersonFace(face: f, size: size - 2 * _edge),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 double _captionHeight(BuildContext context) => Space.xs + MediaQuery.textScalerOf(context).scale(20);
@@ -189,7 +265,7 @@ class FaceGrid<T> extends StatelessWidget {
     this.caption,
     this.label,
     this.mark,
-    this.maxSize,
+    this.maxSize = FaceSizes.grid,
     this.onLongPress,
   });
 
@@ -198,8 +274,8 @@ class FaceGrid<T> extends StatelessWidget {
   final ValueChanged<T> onTap;
   final ValueChanged<T>? onLongPress;
 
-  /// Fits as many columns as cells of at most this size, instead of three.
-  final double? maxSize;
+  /// Fits as many columns as cells of at most this size, so wider screens show more faces.
+  final double maxSize;
   final String? Function(T item)? caption;
   final String? label;
   final FaceMark Function(T item)? mark;
@@ -211,8 +287,7 @@ class FaceGrid<T> extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
       sliver: SliverLayoutBuilder(
         builder: (context, constraints) {
-          final maxSize = this.maxSize;
-          final columns = maxSize == null ? 3 : max(2, (constraints.crossAxisExtent / maxSize).ceil());
+          final columns = max(2, (constraints.crossAxisExtent / maxSize).ceil());
           final cell = (constraints.crossAxisExtent - (columns - 1) * Space.s) / columns;
           final size = cell * 0.86;
           return SliverGrid.builder(
@@ -293,4 +368,39 @@ class FaceStrip<T> extends StatelessWidget {
       ),
     );
   }
+}
+
+/// As many of [items] as fit in [maxRows] rows of [size] faces; when some are left out, the last cell
+/// is [more] with how many. [hidden] counts others that only that cell stands for.
+class FaceRow<T> extends StatelessWidget {
+  const FaceRow({
+    super.key,
+    required this.items,
+    required this.size,
+    required this.tile,
+    required this.more,
+    this.hidden = 0,
+    this.maxRows = 1,
+  });
+
+  final List<T> items;
+  final double size;
+  final Widget Function(T item) tile;
+  final Widget Function(int more) more;
+  final int hidden;
+  final int maxRows;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, space) {
+      final fit = maxRows * max<int>(1, ((space.maxWidth + Space.m) / (size + Space.m)).floor());
+      final shown = items.length + (hidden > 0 ? 1 : 0) <= fit ? items.length : fit - 1;
+      final left = items.length + hidden - shown;
+      return Wrap(
+        spacing: Space.m,
+        runSpacing: Space.m,
+        children: [for (final item in items.take(shown)) tile(item), if (left > 0) more(left)],
+      );
+    },
+  );
 }

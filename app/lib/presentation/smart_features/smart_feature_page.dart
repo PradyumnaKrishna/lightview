@@ -10,12 +10,13 @@ import '../../domain/models/smart_features.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
 import '../../providers/smart_features_providers.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_note.dart';
 import '../../ui/components/page_scaffold.dart';
-import '../../ui/components/progress_line.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
@@ -41,18 +42,14 @@ class SmartFeaturePage extends ConsumerWidget {
         builder: (context) {
           final f = features.requireValue.firstWhere((f) => f.feature == feature);
           return ListView(
-            padding: const EdgeInsets.only(bottom: Space.xxl),
+            padding: Insets.list,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.m),
-                child: Text(
-                  l10n.smartFeaturesAbout(
-                    feature.name,
-                    l10n.searchExample(SearchExample.dog.name),
-                    l10n.searchExample(SearchExample.cake.name),
-                    l10n.searchExample(SearchExample.snow.name),
-                  ),
-                  style: context.textStyles.muted,
+              PageNote(
+                l10n.smartFeaturesAbout(
+                  feature.name,
+                  l10n.searchExample(SearchExample.dog.name),
+                  l10n.searchExample(SearchExample.cake.name),
+                  l10n.searchExample(SearchExample.snow.name),
                 ),
               ),
               _Analysis(f),
@@ -143,58 +140,63 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
     final features = ref.read(smartFeaturesProvider.notifier);
     final mode = f.mode ?? PeopleMode.standard;
     final l10n = context.l10n;
-    return RadioGroup<PeopleMode>(
-      groupValue: mode,
-      onChanged: (picked) {
-        if (picked != null && picked != mode && change is! ModeDownloading) unawaited(_choose(picked));
-      },
-      child: Column(
-        children: [
-          _ModeRow(
-            mode: PeopleMode.standard,
-            subtitle: switch (change) {
-              ModeSwitching(to: PeopleMode.mostAccurate, updating: false) => l10n.smartFeaturesStandardWhileSwitching,
-              _ => l10n.smartFeaturesStandardAbout,
-            },
-          ),
-          switch (change) {
-            ModeDownloading(:final done, :final total, :final fraction) => _ModeRow(
-              mode: PeopleMode.mostAccurate,
-              subtitle: l10n.smartFeaturesDownloadingProgress(_doneOf(l10n, done, total)),
-              progress: fraction,
-              action: (
-                MaterialLocalizations.of(context).cancelButtonLabel,
-                () => unawaited(features.cancelDownload(Feature.people)),
-              ),
-            ),
-            ModeFailed(:final failure) => _ModeRow(
-              mode: PeopleMode.mostAccurate,
-              subtitle: failureText(
-                l10n,
-                Feature.people,
-                failure,
-                f.accurateBytes,
-                title: _modeName(l10n, PeopleMode.mostAccurate),
-              ),
-              failed: true,
-              action: (l10n.commonTryAgain, () => unawaited(_choose(PeopleMode.mostAccurate))),
-            ),
-            _ when mode == PeopleMode.mostAccurate => _ModeRow(
-              mode: PeopleMode.mostAccurate,
-              subtitle: l10n.smartFeaturesAccurateAbout,
-            ),
-            _ => _ModeRow(
-              mode: PeopleMode.mostAccurate,
-              subtitle: f.accurateSeconds > 0
-                  ? l10n.smartFeaturesAccurateOfferTimed(
-                      formatBytes(l10n, f.accurateBytes),
-                      analysisHours(f.accurateSeconds) ?? 0,
-                    )
-                  : l10n.smartFeaturesAccurateOffer(formatBytes(l10n, f.accurateBytes)),
-            ),
+    Widget row(PeopleMode option, String subtitle, {double? progress, bool failed = false, Widget? action}) =>
+        ListRow.radio(
+          title: _modeName(l10n, option),
+          subtitle: subtitle,
+          progress: progress,
+          failed: failed,
+          trailing: action,
+          checked: option == mode,
+          onTap: () {
+            if (option != mode && change is! ModeDownloading) unawaited(_choose(option));
           },
-        ],
-      ),
+        );
+    return Column(
+      children: [
+        row(PeopleMode.standard, switch (change) {
+          ModeSwitching(to: PeopleMode.mostAccurate, updating: false) => l10n.smartFeaturesStandardWhileSwitching,
+          _ => l10n.smartFeaturesStandardAbout,
+        }),
+        switch (change) {
+          ModeDownloading(:final done, :final total, :final fraction) => row(
+            PeopleMode.mostAccurate,
+            l10n.smartFeaturesDownloadingProgress(_doneOf(l10n, done, total)),
+            progress: fraction,
+            action: AppButton(
+              emphasis: ButtonEmphasis.plain,
+              label: MaterialLocalizations.of(context).cancelButtonLabel,
+              onPressed: () => unawaited(features.cancelDownload(Feature.people)),
+            ),
+          ),
+          ModeFailed(:final failure) => row(
+            PeopleMode.mostAccurate,
+            failureText(
+              l10n,
+              Feature.people,
+              failure,
+              f.accurateBytes,
+              title: _modeName(l10n, PeopleMode.mostAccurate),
+            ),
+            failed: true,
+            action: AppButton(
+              emphasis: ButtonEmphasis.tonal,
+              label: l10n.commonTryAgain,
+              onPressed: () => unawaited(_choose(PeopleMode.mostAccurate)),
+            ),
+          ),
+          _ when mode == PeopleMode.mostAccurate => row(PeopleMode.mostAccurate, l10n.smartFeaturesAccurateAbout),
+          _ => row(
+            PeopleMode.mostAccurate,
+            f.accurateSeconds > 0
+                ? l10n.smartFeaturesAccurateOfferTimed(
+                    formatBytes(l10n, f.accurateBytes),
+                    analysisHours(f.accurateSeconds) ?? 0,
+                  )
+                : l10n.smartFeaturesAccurateOffer(formatBytes(l10n, f.accurateBytes)),
+          ),
+        },
+      ],
     );
   }
 
@@ -239,36 +241,6 @@ class _AccuracyState extends ConsumerState<_Accuracy> {
         await features.acceptLicence(Feature.people);
         if (mounted) await _request(mode);
     }
-  }
-}
-
-class _ModeRow extends StatelessWidget {
-  const _ModeRow({required this.mode, required this.subtitle, this.progress, this.failed = false, this.action});
-
-  final PeopleMode mode;
-  final String subtitle;
-  final double? progress;
-  final bool failed;
-  final (String, VoidCallback)? action;
-
-  @override
-  Widget build(BuildContext context) {
-    final progress = this.progress;
-    final action = this.action;
-    return RadioListTile<PeopleMode>(
-      value: mode,
-      contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
-      title: Text(_modeName(context.l10n, mode)),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: Space.s,
-        children: [
-          Text(subtitle, style: failed ? context.textStyles.danger : context.textStyles.muted),
-          if (progress != null) ProgressLine(value: progress),
-        ],
-      ),
-      secondary: action == null ? null : TextButton(onPressed: action.$2, child: Text(action.$1)),
-    );
   }
 }
 
@@ -317,12 +289,17 @@ class _Models extends ConsumerWidget {
         _ => null,
       },
       trailing: switch (f.state) {
-        FeatureDownloading() => TextButton(
+        FeatureDownloading() => AppButton(
+          emphasis: ButtonEmphasis.plain,
+          label: MaterialLocalizations.of(context).cancelButtonLabel,
           onPressed: () => unawaited(features.cancelDownload(f.feature)),
-          child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
         ),
+        _ => null,
+      },
+      value: switch (f.state) {
+        FeatureDownloading() => null,
         _ when lacking => null,
-        _ => Text(formatBytes(l10n, f.installedBytes), style: Theme.of(context).textTheme.bodyLarge),
+        _ => formatBytes(l10n, f.installedBytes),
       },
       onTap: lacking && f.state is! FeatureDownloading ? download : null,
     );

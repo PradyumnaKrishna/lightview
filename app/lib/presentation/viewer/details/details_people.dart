@@ -1,20 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/models/people.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/viewer_providers.dart';
+import '../../../ui/components/faces.dart';
 import '../../../ui/components/section_header.dart';
-import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
-import '../../../ui/typography.dart';
-import '../../people/faces.dart';
-
-const faceTileSize = 64.0;
 
 /// [onOpen] gets null for "+N".
 class DetailsPeople extends ConsumerWidget {
@@ -38,66 +32,21 @@ class DetailsPeople extends ConsumerWidget {
         spacing: Space.m,
         children: [
           SectionHeader(context.l10n.viewerPeople, padding: EdgeInsets.zero),
-          LayoutBuilder(
-            builder: (context, space) {
-              final fit = math.max(1, ((space.maxWidth + Space.m) / (faceTileSize + Space.m)).floor());
-              final others = found.length - named.length;
-              final shown = named.length + (others > 0 ? 1 : 0) <= fit ? named.length : fit - 1;
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: Space.m,
-                children: [
-                  for (final f in named.take(shown))
-                    FaceTile(face: f.face, size: faceTileSize, caption: f.name, onTap: () => onOpen(f)),
-                  if (found.length > shown) _MoreFaces(count: found.length - shown, onTap: () => onOpen(null)),
-                ],
-              );
-            },
+          FaceRow(
+            items: named,
+            hidden: found.length - named.length,
+            size: FaceSizes.detail,
+            tile: (f) => FaceTile(face: f.face, size: FaceSizes.detail, caption: f.name, onTap: () => onOpen(f)),
+            more: (more) => MoreFaces(
+              more: more,
+              size: FaceSizes.detail,
+              caption: context.l10n.commonMore,
+              label: context.l10n.viewerMoreFaces(more),
+              onTap: () => onOpen(null),
+            ),
           ),
         ],
       ),
     );
   }
-}
-
-class _MoreFaces extends StatelessWidget {
-  const _MoreFaces({required this.count, required this.onTap});
-
-  final int count;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    container: true,
-    label: context.l10n.viewerMoreFaces(count),
-    onTap: onTap,
-    excludeSemantics: true,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        spacing: Space.xs,
-        children: [
-          Material(
-            color: context.palette.background,
-            shape: CircleBorder(side: BorderSide(color: context.palette.muted)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: onTap,
-              customBorder: const CircleBorder(),
-              child: SizedBox.square(
-                dimension: faceTileSize,
-                child: Center(
-                  child: Text(context.l10n.viewerMoreFacesBadge(count), style: Theme.of(context).textTheme.labelLarge),
-                ),
-              ),
-            ),
-          ),
-          Text(context.l10n.commonMore, style: Theme.of(context).textTheme.bodyMedium?.merge(context.textStyles.muted)),
-        ],
-      ),
-    ),
-  );
 }

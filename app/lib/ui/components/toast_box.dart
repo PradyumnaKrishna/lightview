@@ -19,7 +19,7 @@ class ToastBox extends StatelessWidget {
     return Material(
       color: colors.surfaceContainer,
       shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.all(Radius.circular(Space.l)),
+        borderRadius: const BorderRadius.all(Radius.circular(Radii.l)),
         side: BorderSide(color: colors.outline.withValues(alpha: .5)),
       ),
       clipBehavior: Clip.antiAlias,

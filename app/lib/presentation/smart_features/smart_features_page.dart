@@ -12,7 +12,9 @@ import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_note.dart';
 import '../../ui/components/page_scaffold.dart';
+import '../../ui/components/spinner.dart';
 import '../../ui/components/switch_row.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
@@ -51,12 +53,9 @@ class SmartFeaturesPage extends ConsumerWidget {
           ..invalidate(smartFeaturesProvider)
           ..invalidate(settingsProvider),
         builder: (context) => ListView(
-          padding: const EdgeInsets.symmetric(vertical: Space.s),
+          padding: Insets.list,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, Space.m),
-              child: Text(l10n.smartFeaturesIntro, style: context.textStyles.muted),
-            ),
+            PageNote(l10n.smartFeaturesIntro),
             for (final f in features.requireValue)
               ListRow(
                 icon: switch (f.feature) {
@@ -68,10 +67,7 @@ class SmartFeaturesPage extends ConsumerWidget {
                 progress: f.state is FeatureOn ? f.firstPassFraction : null,
                 trailing: switch (f.state) {
                   FeatureOff() => Icon(Icons.download_outlined, color: context.palette.muted),
-                  FeatureDownloading(:final fraction) => SizedBox.square(
-                    dimension: IconSizes.regular,
-                    child: CircularProgressIndicator(value: fraction, strokeWidth: 3),
-                  ),
+                  FeatureDownloading(:final fraction) => Spinner(size: IconSizes.regular, value: fraction),
                   FeatureOn() || FeatureCantLoad() => Icon(Icons.chevron_right, color: context.palette.muted),
                 },
                 onTap: () => switch (f.state) {

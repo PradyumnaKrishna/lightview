@@ -38,14 +38,14 @@ class PhoneFolderTile extends ConsumerWidget {
       onTap: open,
       child: InkWell(
         onTap: open,
-        borderRadius: const BorderRadius.all(Radius.circular(Space.m)),
+        borderRadius: const BorderRadius.all(Radius.circular(Radii.m)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AspectRatio(
               aspectRatio: 1,
               child: ClipRRect(
-                borderRadius: const BorderRadius.all(Radius.circular(Space.m)),
+                borderRadius: const BorderRadius.all(Radius.circular(Radii.m)),
                 child: Opacity(
                   opacity: folder.shown ? 1 : Opacities.disabled,
                   child: ColoredBox(

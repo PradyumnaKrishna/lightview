@@ -47,7 +47,7 @@ class FaceMenu extends ConsumerWidget {
       delegate: _Below(faceRect, MediaQuery.paddingOf(context).top + ViewerTopBar.height),
       child: IntrinsicWidth(
         child: Material(
-          color: palette.background,
+          color: palette.raised,
           elevation: Elevations.floating,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.m)),
           clipBehavior: Clip.antiAlias,

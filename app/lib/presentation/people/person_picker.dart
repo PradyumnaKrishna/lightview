@@ -5,11 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/people.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
+import '../../ui/components/app_button.dart';
+import '../../ui/components/faces.dart';
 import '../../ui/components/section_header.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import 'faces.dart';
 import 'name_suggestions.dart';
 
 sealed class PersonTarget {
@@ -94,7 +95,7 @@ class _PickerState extends ConsumerState<_Picker> {
                   Row(
                     spacing: Space.m,
                     children: [
-                      PersonFace(face: widget.face, size: 56),
+                      PersonFace(face: widget.face, size: FaceSizes.tile),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,18 +147,20 @@ class _PickerState extends ConsumerState<_Picker> {
               child: Row(
                 children: [
                   if (widget.onDontKnow case final dontKnow?)
-                    TextButton.icon(
-                      icon: const Icon(Icons.visibility_off_outlined),
-                      label: Text(context.l10n.peopleDontKnow),
+                    AppButton(
+                      emphasis: ButtonEmphasis.plain,
+                      icon: Icons.visibility_off_outlined,
+                      label: context.l10n.peopleDontKnow,
                       onPressed: () {
                         Navigator.pop(context);
                         dontKnow();
                       },
                     ),
                   const Spacer(),
-                  TextButton(
+                  AppButton(
+                    emphasis: ButtonEmphasis.plain,
+                    label: MaterialLocalizations.of(context).cancelButtonLabel,
                     onPressed: () => Navigator.pop(context),
-                    child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
                   ),
                 ],
               ),
@@ -197,7 +200,7 @@ class _PickerState extends ConsumerState<_Picker> {
         ),
         for (final p in closest)
           nameRow(
-            leading: PersonFace(face: p.cover, size: nameRowLeading),
+            leading: PersonFace(face: p.cover, size: FaceSizes.row),
             title: p.name!,
             onTap: () => Navigator.pop(context, PickedPerson(p)),
           ),

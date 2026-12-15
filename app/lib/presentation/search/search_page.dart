@@ -12,6 +12,7 @@ import '../../providers/search_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/late.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/tokens.dart';
@@ -49,22 +50,20 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         );
       }
     });
-    return Scaffold(
-      appBar: AppBar(
-        title: SearchField(controller: _words),
-        actions: [
-          ListenableBuilder(
-            listenable: _words,
-            builder: (context, _) => _words.text.isEmpty
-                ? const SizedBox.shrink()
-                : IconButton(
-                    icon: const Icon(Icons.close),
-                    tooltip: context.l10n.searchClear,
-                    onPressed: () => unawaited(ref.read(searchProvider.notifier).clearWords()),
-                  ),
-          ),
-        ],
-      ),
+    return PageScaffold(
+      titleWidget: SearchField(controller: _words),
+      actions: [
+        ListenableBuilder(
+          listenable: _words,
+          builder: (context, _) => _words.text.isEmpty
+              ? const SizedBox.shrink()
+              : IconButton(
+                  icon: const Icon(Icons.close),
+                  tooltip: context.l10n.searchClear,
+                  onPressed: () => unawaited(ref.read(searchProvider.notifier).clearWords()),
+                ),
+        ),
+      ],
       body: const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -133,7 +132,7 @@ class TypingAssist extends ConsumerWidget {
             ListRow(
               title: label,
               icon: icon,
-              trailing: s.photos > 0 ? Text(l10n.searchPhotos(s.photos)) : null,
+              value: s.photos > 0 ? l10n.searchPhotos(s.photos) : null,
               onTap: () => unawaited(search.pick(s)),
             ),
       ],

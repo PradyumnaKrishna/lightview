@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/device_providers.dart';
 import '../../routing/routes.dart';
-import '../../ui/components/link_row.dart';
+import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/tokens.dart';
 
@@ -27,26 +27,44 @@ class SettingsPage extends ConsumerWidget {
         ),
       ],
       body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: Space.s),
+        padding: Insets.list,
         children: [
-          LinkRow(
+          ListRow(
+            chevron: true,
             icon: Icons.cloud_outlined,
             title: l10n.settingsBackupAndSync,
             onTap: () => open(Routes.settingsBackup),
           ),
-          LinkRow(icon: Icons.swap_vert, title: l10n.settingsDataAndBattery, onTap: () => open(Routes.settingsData)),
-          LinkRow(
+          ListRow(
+            chevron: true,
+            icon: Icons.swap_vert,
+            title: l10n.settingsDataAndBattery,
+            onTap: () => open(Routes.settingsData),
+          ),
+          ListRow(
+            chevron: true,
             icon: Icons.pie_chart_outline,
             title: l10n.settingsStorage,
             onTap: () => open(Routes.settingsStorage),
           ),
-          LinkRow(icon: Icons.devices_outlined, title: l10n.settingsDevices, onTap: () => open(Routes.settingsDevices)),
-          LinkRow(
+          ListRow(
+            chevron: true,
+            icon: Icons.devices_outlined,
+            title: l10n.settingsDevices,
+            onTap: () => open(Routes.settingsDevices),
+          ),
+          ListRow(
+            chevron: true,
             icon: Icons.auto_awesome_outlined,
             title: l10n.smartFeaturesTitle,
             onTap: () => open(Routes.settingsSmartFeatures),
           ),
-          LinkRow(icon: Icons.help_outline, title: l10n.settingsAbout, onTap: () => open(Routes.settingsAbout)),
+          ListRow(
+            chevron: true,
+            icon: Icons.help_outline,
+            title: l10n.settingsAbout,
+            onTap: () => open(Routes.settingsAbout),
+          ),
         ],
       ),
     );

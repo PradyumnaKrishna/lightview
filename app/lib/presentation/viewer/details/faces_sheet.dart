@@ -5,12 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/models/people.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/viewer_providers.dart';
+import '../../../ui/components/app_button.dart';
+import '../../../ui/components/faces.dart';
+import '../../../ui/components/list_row.dart';
 import '../../../ui/components/section_header.dart';
-import '../../../ui/face_avatar.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
-import '../../people/faces.dart';
-import 'details_people.dart';
 
 /// Keyed by item, so paging folds the faces at the back again.
 class FacesSheet extends ConsumerStatefulWidget {
@@ -60,7 +60,7 @@ class _FacesSheetState extends ConsumerState<FacesSheet> {
               for (final f in faces)
                 FaceTile(
                   face: f.face,
-                  size: faceTileSize,
+                  size: FaceSizes.detail,
                   caption: f.name,
                   label: context.l10n.peopleNotNamedYet,
                   mark: f.name == null ? FaceMark.unknown : FaceMark.none,
@@ -80,7 +80,7 @@ class _FacesSheetState extends ConsumerState<FacesSheet> {
           child: Row(
             children: [
               Expanded(child: Text(context.l10n.viewerFaces, style: text.titleLarge)),
-              TextButton(onPressed: widget.onDone, child: Text(context.l10n.peopleDone)),
+              AppButton(emphasis: ButtonEmphasis.plain, onPressed: widget.onDone, label: context.l10n.peopleDone),
             ],
           ),
         ),
@@ -99,55 +99,20 @@ class _AtTheBack extends StatelessWidget {
   final List<FaceInItem> faces;
   final VoidCallback onTap;
 
-  static const _size = 32.0;
-
   @override
   Widget build(BuildContext context) {
-    final shown = faces.take(3).toList();
     final n = faces.length;
     return Padding(
       padding: const EdgeInsets.only(top: Space.m),
-      child: Semantics(
-        button: true,
-        container: true,
-        child: InkWell(
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: minTouchTarget),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
-              child: Row(
-                spacing: Space.m,
-                children: [
-                  SizedBox(
-                    width: _size + (shown.length - 1) * _size * 0.6,
-                    height: _size,
-                    child: Stack(
-                      children: [
-                        for (final (i, f) in shown.indexed)
-                          Positioned(
-                            left: i * _size * 0.6,
-                            child: Container(
-                              padding: const EdgeInsets.all(1.5),
-                              decoration: BoxDecoration(
-                                color: context.palette.surface,
-                                borderRadius: BorderRadius.circular(faceRadius(_size)),
-                              ),
-                              child: PersonFace(face: f.face, size: _size - 3),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(context.l10n.viewerFacesAtBack(n), style: Theme.of(context).textTheme.bodyLarge),
-                  ),
-                  Icon(Icons.chevron_right, color: context.palette.muted),
-                ],
-              ),
-            ),
-          ),
+      child: ListRow(
+        leading: FaceStack(
+          faces: [for (final f in faces) f.face],
+          size: FaceSizes.stack,
+          edge: context.palette.surface,
         ),
+        title: context.l10n.viewerFacesAtBack(n),
+        chevron: true,
+        onTap: onTap,
       ),
     );
   }

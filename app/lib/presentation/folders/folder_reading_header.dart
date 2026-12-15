@@ -59,7 +59,7 @@ class FolderReadingHeader extends ConsumerWidget {
             ),
           ),
           AppButton(
-            emphasis: ButtonEmphasis.plain,
+            emphasis: ButtonEmphasis.tonal,
             onPressed: checking
                 ? null
                 : () async {

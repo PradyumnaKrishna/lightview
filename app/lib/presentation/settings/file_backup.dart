@@ -40,11 +40,21 @@ Future<void> backUpToFile(BuildContext context, WidgetRef ref, Map<BackupLevel, 
       ),
     );
     if (!context.mounted) return;
-    if (end case BackupSaved(:final path)) {
-      await tell(context, title: context.l10n.backupExported, message: context.l10n.backupExportedIn(path));
-      return;
+    switch (end) {
+      case BackupSaved(:final path):
+        return tell(context, title: context.l10n.backupExported, message: context.l10n.backupExportedIn(path));
+      case BackupFailed(:final cause):
+        return tell(
+          context,
+          title: context.l10n.backupExportFailed,
+          message: context.l10n.backupFailed(cause.name),
+          action: context.l10n.backupClose,
+        );
+      case BackupNeedsPassphrase():
+        if (!await makePassphrase(context, device: device, backup: passphrase)) return;
+      case _:
+        return;
     }
-    if (end is! BackupNeedsPassphrase || !await makePassphrase(context, device: device, backup: passphrase)) return;
   }
 }
 
@@ -144,24 +154,27 @@ class _BackupDialog extends StatefulWidget {
 class _BackupDialogState extends State<_BackupDialog> {
   late final StreamSubscription<BackupEvent> _subscription;
   BackupEvent? _last;
+  var _ended = false;
 
   @override
   void initState() {
     super.initState();
     _subscription = widget.events.listen(
-      (event) {
-        if (event case BackupSaved() || BackupNeedsPassphrase()) {
-          unawaited(_subscription.cancel());
-          if (mounted) Navigator.pop(context, event);
-        } else {
-          setState(() => _last = event);
-        }
+      (event) => switch (event) {
+        BackupSaved() || BackupNeedsPassphrase() || BackupFailed() => _end(event),
+        _ => setState(() => _last = event),
       },
-      onError: (Object _) => setState(() => _last = const BackupFailed(Cause.unknown)),
-      onDone: () {
-        if (mounted && _last is! BackupFailed) setState(() => _last = const BackupFailed(Cause.unknown));
-      },
+      onError: (Object _) => _end(const BackupFailed(Cause.unknown)),
+      onDone: () => _end(const BackupFailed(Cause.unknown)),
     );
+  }
+
+  /// Once only: the route stays mounted while it animates away, and a second pop would close the page under it.
+  void _end(BackupEvent event) {
+    if (_ended) return;
+    _ended = true;
+    unawaited(_subscription.cancel());
+    if (mounted) Navigator.pop(context, event);
   }
 
   @override
@@ -172,15 +185,10 @@ class _BackupDialogState extends State<_BackupDialog> {
 
   @override
   Widget build(BuildContext context) => switch (_last) {
-    BackupFailed(:final cause) => AlertDialog(
-      title: Text(context.l10n.backupExportFailed),
-      content: Text(context.l10n.backupFailed(cause.name)),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(context.l10n.backupClose))],
-    ),
     BackupWriting(:final done, :final total) when total > 0 => ProgressDialog(
       title: context.l10n.backupExporting,
       fraction: done / total,
-      line: context.l10n.backupExportProgress(done, total),
+      lines: [context.l10n.backupExportProgress(done, total)],
     ),
     _ => ProgressDialog(title: context.l10n.backupExporting),
   };
@@ -222,14 +230,16 @@ class _RestoreDialogState extends State<_RestoreDialog> {
     return ProgressDialog(
       title: l10n.backupRestoring,
       fraction: last != null && last.total > 0 ? last.read / last.total : null,
-      line: switch (last) {
-        null => l10n.backupReading,
-        (:final read, :final total) when total > 0 => l10n.backupReadOf(
-          formatBytes(l10n, read),
-          formatBytes(l10n, total),
-        ),
-        (:final read, total: _) => l10n.backupRead(formatBytes(l10n, read)),
-      },
+      lines: [
+        switch (last) {
+          null => l10n.backupReading,
+          (:final read, :final total) when total > 0 => l10n.backupReadOf(
+            formatBytes(l10n, read),
+            formatBytes(l10n, total),
+          ),
+          (:final read, total: _) => l10n.backupRead(formatBytes(l10n, read)),
+        },
+      ],
     );
   }
 }

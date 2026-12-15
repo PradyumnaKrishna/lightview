@@ -14,10 +14,10 @@ import '../../providers/sync_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
+import '../../ui/components/dialogs.dart';
+import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
-import '../../ui/components/section_header.dart';
-import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
@@ -58,6 +58,7 @@ class HealthPage extends ConsumerWidget {
           final needsYou =
               syncProblem != null || failing.isNotEmpty || report.heldSweeps.isNotEmpty || report.unlisted.isNotEmpty;
           return ListView(
+            padding: Insets.list,
             children: [
               Padding(
                 padding: const EdgeInsets.all(Space.l),
@@ -79,10 +80,11 @@ class HealthPage extends ConsumerWidget {
                 ),
               ),
               if (needsYou) ...[
-                SectionHeader(l10n.healthNeedsYou),
+                GroupTitle(l10n.healthNeedsYou),
                 if (syncProblem != null)
                   ListRow(
                     title: syncProblemText(l10n, syncProblem.problem, syncProblem.device),
+                    chevron: true,
                     onTap: () => context.push(Routes.settingsBackup),
                   ),
                 for (final c in failing)
@@ -91,7 +93,7 @@ class HealthPage extends ConsumerWidget {
                     subtitle: checkFactsText(l10n, c.facts),
                     trailing: switch (c.action) {
                       final action? => AppButton(
-                        emphasis: ButtonEmphasis.plain,
+                        emphasis: ButtonEmphasis.tonal,
                         onPressed: () => _fix(context, ref, c.kind, action),
                         label: l10n.healthCheckAction(action.name),
                       ),
@@ -123,7 +125,7 @@ class HealthPage extends ConsumerWidget {
                     title: u.path,
                     subtitle: l10n.healthCause(u.cause.name),
                     trailing: AppButton(
-                      emphasis: ButtonEmphasis.plain,
+                      emphasis: ButtonEmphasis.tonal,
                       onPressed: () {
                         final health = ref.read(healthProvider.notifier);
                         _runNow(
@@ -138,19 +140,21 @@ class HealthPage extends ConsumerWidget {
                   ),
               ],
               if (groups.isNotEmpty || gone > 0) ...[
-                SectionHeader(l10n.healthFiles),
+                GroupTitle(l10n.healthFiles),
                 for (final e in groups)
                   ListRow(
                     icon: _icon(e.key),
                     title: l10n.healthProblemGroup(e.key.name),
-                    trailing: Text('${e.value.files + e.value.hidden}'),
+                    value: '${e.value.files + e.value.hidden}',
+                    chevron: true,
                     onTap: () => context.push(Routes.healthGroup(e.key)),
                   ),
                 if (gone > 0)
                   ListRow(
                     icon: Icons.cloud_off_outlined,
                     title: l10n.healthGoneTitle,
-                    trailing: Text('$gone'),
+                    value: '$gone',
+                    chevron: true,
                     onTap: () => context.push(Routes.gone()),
                   ),
               ],
@@ -161,6 +165,7 @@ class HealthPage extends ConsumerWidget {
                   report.checks.where((c) => c.severity == Severity.fine).length,
                   report.checks.length,
                 ),
+                chevron: true,
                 onTap: () => context.push(Routes.healthChecks),
               ),
             ],
@@ -214,21 +219,14 @@ class HealthPage extends ConsumerWidget {
   };
 
   static Future<void> _choose(BuildContext context, String title, Map<String, VoidCallback> choices) async {
-    final chosen = await showSheet<VoidCallback>(
+    final chosen = await chooseOne(
       context,
-      builder: (context) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
-            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-          ),
-          for (final e in choices.entries) ListRow(title: e.key, onTap: () => Navigator.pop(context, e.value)),
-        ],
-      ),
+      title: title,
+      options: choices.keys.toList(),
+      plain: true,
+      label: (choice) => choice,
     );
-    chosen?.call();
+    if (chosen != null) choices[chosen]!();
   }
 }
 

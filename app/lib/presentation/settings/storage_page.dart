@@ -51,7 +51,7 @@ class StoragePage extends ConsumerWidget {
           final cacheBytes = s.originalCacheBytes;
           final pending = estimates.requireValue.where((e) => e.scope == s.previewScope).firstOrNull;
           return ListView(
-            padding: const EdgeInsets.only(bottom: Space.xxl),
+            padding: Insets.list,
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.m),
@@ -74,12 +74,10 @@ class StoragePage extends ConsumerWidget {
               const SizedBox(height: Space.s),
               for (final (i, part) in StoragePart.values.indexed)
                 if (!_smart.contains(part) || (use[StoragePart.models] ?? 0) > 0)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
+                  ListRow(
                     leading: _Dot(color: _color(context, i)),
-                    minLeadingWidth: Space.m,
-                    title: Text(l10n.settingsStoragePart(part.name)),
-                    trailing: Text(formatBytes(l10n, use[part] ?? 0), style: Theme.of(context).textTheme.bodyLarge),
+                    title: l10n.settingsStoragePart(part.name),
+                    value: formatBytes(l10n, use[part] ?? 0),
                   ),
               GroupTitle(l10n.settingsStoragePreviewsTitle, subtitle: l10n.settingsStoragePreviewsSubtitle),
               ListRow(

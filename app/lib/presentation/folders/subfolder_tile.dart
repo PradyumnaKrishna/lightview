@@ -9,10 +9,9 @@ import '../../l10n/l10n.dart';
 import '../../providers/folders_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/dialogs.dart';
+import '../../ui/components/list_row.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../../ui/typography.dart';
 import 'folders_text.dart';
 
 class SubfolderTile extends ConsumerStatefulWidget {
@@ -91,16 +90,16 @@ class _SubfolderTileState extends ConsumerState<SubfolderTile> {
     final open = s.folders + s.photos + s.videos > 0
         ? () => context.push(Routes.cloudSubfolder(widget.folderId, s.path))
         : null;
-    return ListTile(
-      contentPadding: const EdgeInsets.only(left: Space.xs, right: Space.l),
+    return ListRow(
+      padding: const EdgeInsets.only(left: Space.xs, right: Space.l),
       leading: Checkbox(
         tristate: true,
         value: shown ? (s.hiddenBelow ? null : true) : false,
         onChanged: _busy ? null : (_) => _show(!shown),
       ),
-      title: Text(s.name),
-      subtitle: contents.isEmpty ? null : Text(contents, style: context.textStyles.muted),
-      trailing: open == null ? null : Icon(Icons.chevron_right, color: context.palette.muted),
+      title: s.name,
+      subtitle: contents.isEmpty ? null : contents,
+      chevron: open != null,
       onTap: open ?? (_busy ? null : () => _show(!shown)),
     );
   }

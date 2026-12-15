@@ -691,16 +691,17 @@
     }
   },
   "viewerPeople": "People",
-  "viewerMoreFaces": "{count, plural, =1{1 more face} other{{count} more faces}}",
-  "@viewerMoreFaces": {
+  "peopleMoreBadge": "+{count}",
+  "@peopleMoreBadge": {
+    "description": "Inside the cell after a row of faces: how many more people the row leaves out.",
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
   },
-  "viewerMoreFacesBadge": "+{count}",
-  "@viewerMoreFacesBadge": {
+  "viewerMoreFaces": "{count, plural, =1{1 more face} other{{count} more faces}}",
+  "@viewerMoreFaces": {
     "placeholders": {
       "count": {
         "type": "int"
@@ -2471,11 +2472,6 @@
   "searchPeopleAll": "All",
   "@searchPeopleAll": {
     "description": "Caption of the last cell of Search's faces, opening everyone."
-  },
-  "searchPeopleMoreBadge": "+{count}",
-  "@searchPeopleMoreBadge": {
-    "description": "Inside the last cell of Search's faces: how many named people the rows leave out.",
-    "placeholders": { "count": { "type": "int" } }
   },
   "searchPeopleAllMore": "{count, plural, =1{All people, 1 more} other{All people, {count} more}}",
   "@searchPeopleAllMore": {

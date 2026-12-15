@@ -15,6 +15,7 @@ import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/tokens.dart';
 import 'folder_entry.dart';
 import 'folder_reading_header.dart';
 import 'folders_text.dart';
@@ -49,6 +50,7 @@ class CloudFoldersPage extends ConsumerWidget {
           ..invalidate(libraryFoldersProvider)
           ..invalidate(accountProvider),
         builder: (context) => ListView(
+          padding: Insets.list,
           children: [
             const FolderReadingHeader(),
             GroupTitle(l10n.phoneOnThisPhone),

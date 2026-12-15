@@ -6,6 +6,7 @@ import '../../domain/models/repair.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/health_providers.dart';
 import '../../ui/components/app_button.dart';
+import '../../ui/components/list_row.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
@@ -22,7 +23,8 @@ Future<void> showRepairSheet(
   final repairs = ref.read(repairsProvider.notifier);
   final ids = await showSheet<Set<String>>(
     context,
-    builder: (_) => _RepairSheet(offers: repairs.offers(target), title: title),
+    title: title,
+    builder: (_) => _RepairSheet(offers: repairs.offers(target)),
   );
   if (ids == null || ids.isEmpty) return;
   final touched = await repairs.run(target, ids);
@@ -32,10 +34,9 @@ Future<void> showRepairSheet(
 }
 
 class _RepairSheet extends StatefulWidget {
-  const _RepairSheet({required this.offers, required this.title});
+  const _RepairSheet({required this.offers});
 
   final Future<List<RepairOffer>> offers;
-  final String title;
 
   @override
   State<_RepairSheet> createState() => _RepairSheetState();
@@ -61,16 +62,12 @@ class _RepairSheetState extends State<_RepairSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
-            child: Text(widget.title, style: Theme.of(context).textTheme.titleMedium),
-          ),
           for (final o in offers)
-            CheckboxListTile(
-              value: chosen.contains(o.id),
-              onChanged: (on) => setState(() => on! ? chosen.add(o.id) : chosen.remove(o.id)),
-              title: Text(o.kind == RepairKind.other ? o.label : l10n.repairName(o.kind.name)),
-              subtitle: Text(_repairCost(l10n, o)),
+            ListRow.checkbox(
+              checked: chosen.contains(o.id),
+              onTap: () => setState(() => chosen.contains(o.id) ? chosen.remove(o.id) : chosen.add(o.id)),
+              title: o.kind == RepairKind.other ? o.label : l10n.repairName(o.kind.name),
+              subtitle: _repairCost(l10n, o),
             ),
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 0),

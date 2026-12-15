@@ -12,13 +12,14 @@ import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/editable_title.dart';
+import '../../ui/components/faces.dart';
 import '../../ui/components/overflow_menu.dart';
+import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../library/item_grid_page.dart';
-import 'faces.dart';
 import 'name_suggestions.dart';
 import 'people_actions.dart';
 import 'people_gate.dart';
@@ -49,8 +50,8 @@ class PersonPage extends ConsumerWidget {
           ),
         ],
       ),
-      null => Scaffold(
-        appBar: AppBar(),
+      null => PageScaffold(
+        title: '',
         body: PeopleGate(
           builder: (context, _) => StateView.empty(icon: Icons.person_off_outlined, title: context.l10n.peopleNotFound),
         ),
@@ -76,7 +77,7 @@ class _Header extends ConsumerWidget {
           Row(
             spacing: Space.l,
             children: [
-              PersonFace(face: person.cover, size: 72),
+              PersonFace(face: person.cover, size: FaceSizes.header),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

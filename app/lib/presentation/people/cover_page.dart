@@ -8,9 +8,10 @@ import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
+import '../../ui/components/faces.dart';
+import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/tokens.dart';
-import 'faces.dart';
 import 'people_actions.dart';
 
 class CoverPage extends ConsumerStatefulWidget {
@@ -30,8 +31,9 @@ class _CoverPageState extends ConsumerState<CoverPage> {
   @override
   Widget build(BuildContext context) {
     final faces = ref.watch(personFacesProvider(widget.id));
-    return Scaffold(
-      appBar: AppBar(leading: const CloseButton(), title: Text(context.l10n.peopleChooseCover)),
+    return PageScaffold(
+      close: true,
+      title: context.l10n.peopleChooseCover,
       body: AsyncBody(
         values: [faces],
         onRetry: () => ref.invalidate(personFacesProvider(widget.id)),

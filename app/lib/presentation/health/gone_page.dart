@@ -10,13 +10,12 @@ import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_note.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../../ui/typography.dart';
 
 /// Hidden files are counted, never named.
 class GonePage extends ConsumerStatefulWidget {
@@ -88,30 +87,26 @@ class _GonePageState extends ConsumerState<GonePage> {
               return StateView.empty(icon: Icons.check_circle_outline, title: l10n.healthNothingGone);
             }
             return ListView(
+              padding: Insets.list,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(Space.l, Space.l, Space.l, 0),
-                  child: Text(l10n.healthGoneExplanation, style: context.textStyles.muted),
-                ),
+                PageNote(l10n.healthGoneExplanation),
                 if (folder != null) GroupTitle(folder.name, divider: false),
                 for (final f in files)
-                  ListRow(
-                    icon: !selecting
-                        ? Icons.insert_drive_file_outlined
-                        : _selected.contains(f.id)
-                        ? Icons.check_circle
-                        : Icons.radio_button_unchecked,
-                    iconColor: _selected.contains(f.id) ? context.palette.accent : null,
-                    title: f.name,
-                    subtitle: [
-                      if (f.folder.isNotEmpty) f.folder,
-                      formatBytes(l10n, f.bytes),
-                      formatWhen(l10n, f.since),
-                    ].join(' · '),
-                    selected: _selected.contains(f.id),
-                    onTap: selecting ? () => _toggle(f.id) : null,
-                    onLongPress: () => _toggle(f.id),
-                  ),
+                  if (selecting)
+                    ListRow.checkbox(
+                      icon: Icons.insert_drive_file_outlined,
+                      title: f.name,
+                      subtitle: _about(l10n, f),
+                      checked: _selected.contains(f.id),
+                      onTap: () => _toggle(f.id),
+                    )
+                  else
+                    ListRow(
+                      icon: Icons.insert_drive_file_outlined,
+                      title: f.name,
+                      subtitle: _about(l10n, f),
+                      onLongPress: () => _toggle(f.id),
+                    ),
                 if (hidden > 0) ListRow(icon: Icons.visibility_off_outlined, title: l10n.healthHiddenItems(hidden)),
               ],
             );
@@ -121,3 +116,6 @@ class _GonePageState extends ConsumerState<GonePage> {
     );
   }
 }
+
+String _about(AppLocalizations l10n, GoneFile f) =>
+    [if (f.folder.isNotEmpty) f.folder, formatBytes(l10n, f.bytes), formatWhen(l10n, f.since)].join(' · ');

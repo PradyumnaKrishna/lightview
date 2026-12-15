@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 
 import '../palette.dart';
+import 'list_row.dart';
+import 'panel.dart';
 
 class StatusCard extends StatelessWidget {
   const StatusCard({super.key, required this.icon, required this.text, this.action, this.onTap});
@@ -12,15 +14,17 @@ class StatusCard extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Card(
-    color: context.palette.surface,
-    margin: EdgeInsets.zero,
-    clipBehavior: Clip.antiAlias,
-    child: ListTile(
-      leading: Icon(icon, color: context.palette.accent),
-      title: Text(text),
-      trailing: action,
-      onTap: onTap,
-    ),
-  );
+  Widget build(BuildContext context) {
+    return Panel(
+      padding: EdgeInsets.zero,
+      child: ListRow(
+        icon: icon,
+        iconColor: context.palette.accent,
+        title: text,
+        trailing: action,
+        chevron: onTap != null && action == null,
+        onTap: onTap,
+      ),
+    );
+  }
 }

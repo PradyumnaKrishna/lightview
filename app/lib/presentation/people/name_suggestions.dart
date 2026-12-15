@@ -8,10 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/people.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
+import '../../ui/components/faces.dart';
+import '../../ui/components/list_row.dart';
 import '../../ui/components/section_header.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import 'faces.dart';
 
 class NameSuggestions extends ConsumerStatefulWidget {
   const NameSuggestions({
@@ -94,7 +95,7 @@ class _NameSuggestionsState extends ConsumerState<NameSuggestions> {
                 .take(shown))
           _row(
             leading: CircleAvatar(
-              radius: nameRowLeading / 2,
+              radius: FaceSizes.row / 2,
               backgroundColor: context.palette.placeholder,
               foregroundColor: context.palette.muted,
               child: Text(n.characters.first.toUpperCase()),
@@ -119,7 +120,7 @@ class _NameSuggestionsState extends ConsumerState<NameSuggestions> {
           for (final p in everyone)
             if (!widget.exclude.contains(p.id) && p.name!.toLowerCase().contains(words))
               _row(
-                leading: PersonFace(face: p.cover, size: nameRowLeading),
+                leading: PersonFace(face: p.cover, size: FaceSizes.row),
                 title: p.name!,
                 subtitle: widget.personSubtitle,
                 onTap: () => widget.onPerson(p),
@@ -140,9 +141,7 @@ class _NameSuggestionsState extends ConsumerState<NameSuggestions> {
       nameRow(leading: leading, title: title, subtitle: subtitle, onTap: onTap, padding: widget.padding);
 }
 
-const nameRowLeading = 40.0;
-
-Widget nameRowIcon(IconData icon) => SizedBox.square(dimension: nameRowLeading, child: Icon(icon));
+Widget nameRowIcon(IconData icon) => SizedBox.square(dimension: FaceSizes.row, child: Icon(icon));
 
 Widget nameRow({
   required Widget leading,
@@ -150,10 +149,10 @@ Widget nameRow({
   String? subtitle,
   required VoidCallback onTap,
   double padding = Space.xl,
-}) => ListTile(
-  contentPadding: EdgeInsets.symmetric(horizontal: padding),
+}) => ListRow(
+  padding: EdgeInsets.symmetric(horizontal: padding),
   leading: leading,
-  title: Text(title),
-  subtitle: subtitle == null ? null : Text(subtitle),
+  title: title,
+  subtitle: subtitle,
   onTap: onTap,
 );

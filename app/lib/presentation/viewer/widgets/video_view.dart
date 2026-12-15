@@ -6,11 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../l10n/l10n.dart';
+import '../../../ui/components/spinner.dart';
 import '../../../ui/format.dart';
 import '../../../ui/image_cache.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
 import '../../../ui/typography.dart';
+import 'viewer_bottom_bar.dart';
 import 'viewer_notice.dart';
 
 /// Streamed through the engine's byte-range provider, so seeking reads only nearby blocks.
@@ -76,7 +78,9 @@ class _VideoViewState extends State<VideoView> {
           if (_failed || value.hasError)
             ViewerNotice(context.l10n.viewerVideoFailed, retry: _retry)
           else if (!value.isInitialized)
-            const Center(child: CircularProgressIndicator())
+            Center(
+              child: Spinner(size: IconSizes.large, color: palette.onMedia),
+            )
           else ...[
             if (!value.isPlaying && value.position == Duration.zero)
               Center(
@@ -89,8 +93,7 @@ class _VideoViewState extends State<VideoView> {
             Positioned(
               left: 0,
               right: 0,
-              // Above the viewer's bottom bar.
-              bottom: MediaQuery.paddingOf(context).bottom + 88,
+              bottom: MediaQuery.paddingOf(context).bottom + ViewerBottomBar.height + Space.s,
               child: IgnorePointer(
                 ignoring: !widget.controlsVisible,
                 child: AnimatedOpacity(

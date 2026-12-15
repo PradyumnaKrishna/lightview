@@ -15,13 +15,13 @@ import '../../../l10n/l10n.dart';
 import '../../../providers/choices_providers.dart';
 import '../../../providers/engine_providers.dart';
 import '../../../providers/viewer_providers.dart';
+import '../../../ui/components/faces.dart';
 import '../../../ui/components/highlight_ring.dart';
 import '../../../ui/components/toast.dart';
 import '../../../ui/format.dart';
 import '../../../ui/image_cache.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
-import '../../people/faces.dart';
 import '../../timeline/phone_thumbnail.dart';
 import '../../timeline/timeline_text.dart';
 import '../../timeline/timeline_thumbnails.dart';
@@ -32,6 +32,7 @@ import 'face_menu.dart';
 import 'face_targets.dart';
 import 'motion_clip.dart';
 import 'video_view.dart';
+import 'viewer_bottom_bar.dart';
 import 'viewer_notice.dart';
 import 'viewer_pill.dart';
 import 'zoomable_image.dart';
@@ -141,7 +142,7 @@ class _AssetPageState extends ConsumerState<AssetPage> {
           Positioned(
             left: 0,
             right: 0,
-            bottom: MediaQuery.paddingOf(context).bottom + 112,
+            bottom: MediaQuery.paddingOf(context).bottom + ViewerBottomBar.height + Space.xxl,
             child: ValueListenableBuilder(
               valueListenable: toastShowing,
               builder: (context, toast, pill) => IgnorePointer(

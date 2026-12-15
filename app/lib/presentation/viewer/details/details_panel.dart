@@ -7,6 +7,7 @@ import '../../../domain/models/people.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/viewer_providers.dart';
 import '../../../ui/components/app_button.dart';
+import '../../../ui/components/list_row.dart';
 import '../../../ui/components/state_view.dart';
 import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
@@ -97,7 +98,6 @@ class _DetailsBody extends ConsumerWidget {
             child: StateView.error(
               title: context.l10n.commonLoadFailed,
               action: AppButton(
-                emphasis: ButtonEmphasis.plain,
                 onPressed: () => ref.invalidate(viewerItemProvider(id)),
                 label: context.l10n.commonTryAgain,
               ),
@@ -115,6 +115,14 @@ class _DetailsBody extends ConsumerWidget {
     final taken = d.takenAt;
     final exposure = _exposure(l10n, d);
     final place = d.place;
+    Widget row({required IconData icon, required String title, String? value, VoidCallback? onTap}) => ListRow(
+      icon: icon,
+      title: title,
+      subtitle: value,
+      selectable: onTap == null,
+      chevron: onTap != null,
+      onTap: onTap,
+    );
     return [
       Padding(
         padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.s),
@@ -123,7 +131,7 @@ class _DetailsBody extends ConsumerWidget {
           style: text.titleMedium,
         ),
       ),
-      _Row(
+      row(
         icon: Icons.image_outlined,
         title: d.name,
         value: [
@@ -137,18 +145,18 @@ class _DetailsBody extends ConsumerWidget {
           if (d.folderPath.isNotEmpty) d.folderPath,
         ].join('\n'),
       ),
-      _Row(
+      row(
         icon: Icons.schedule,
         title: d.utcOffset == null ? l10n.viewerTimeZoneUnknown : l10n.viewerUtcOffset(_utcOffset(d.utcOffset!)),
         value: d.dateFromFile ? l10n.viewerDateFromFile : null,
       ),
       if (d.duration case final duration?)
-        _Row(icon: Icons.timer_outlined, title: l10n.viewerDuration, value: formatDuration(duration)),
+        row(icon: Icons.timer_outlined, title: l10n.viewerDuration, value: formatDuration(duration)),
       if (d.camera != null || d.lens != null)
-        _Row(icon: Icons.photo_camera_outlined, title: d.camera ?? l10n.viewerCamera, value: d.lens),
-      if (exposure.isNotEmpty) _Row(icon: Icons.exposure, title: l10n.viewerExposure, value: exposure),
+        row(icon: Icons.photo_camera_outlined, title: d.camera ?? l10n.viewerCamera, value: d.lens),
+      if (exposure.isNotEmpty) row(icon: Icons.exposure, title: l10n.viewerExposure, value: exposure),
       if (place != null || d.latitude != null)
-        _Row(
+        row(
           icon: Icons.place_outlined,
           title: place == null ? l10n.viewerLocation : _place(place),
           value: switch ((d.latitude, d.longitude)) {
@@ -157,14 +165,14 @@ class _DetailsBody extends ConsumerWidget {
           },
         ),
       if (d.description case final description?)
-        _Row(icon: Icons.notes, title: l10n.viewerDescription, value: description),
+        row(icon: Icons.notes, title: l10n.viewerDescription, value: description),
       if (d.rating case final rating? when rating > 0)
-        _Row(icon: Icons.star_outline, title: l10n.viewerRating, value: '★' * rating),
-      if (d.isMotionPhoto) _Row(icon: Icons.motion_photos_on_outlined, title: l10n.viewerMotionPhoto),
-      if (d.isLivePhoto) _Row(icon: Icons.motion_photos_auto_outlined, title: l10n.viewerLivePhoto),
-      if (d.burstId case final burst?) _Row(icon: Icons.burst_mode_outlined, title: l10n.viewerBurst, value: burst),
+        row(icon: Icons.star_outline, title: l10n.viewerRating, value: '★' * rating),
+      if (d.isMotionPhoto) row(icon: Icons.motion_photos_on_outlined, title: l10n.viewerMotionPhoto),
+      if (d.isLivePhoto) row(icon: Icons.motion_photos_auto_outlined, title: l10n.viewerLivePhoto),
+      if (d.burstId case final burst?) row(icon: Icons.burst_mode_outlined, title: l10n.viewerBurst, value: burst),
       if (d.unreadable case final cause?)
-        _Row(icon: Icons.warning_amber, title: l10n.viewerUnreadable, value: l10n.viewerUnreadableCause(cause.name)),
+        row(icon: Icons.warning_amber, title: l10n.viewerUnreadable, value: l10n.viewerUnreadableCause(cause.name)),
     ];
   }
 }
@@ -184,20 +192,6 @@ class _Handle extends StatelessWidget {
       ),
     ),
   );
-}
-
-class _Row extends StatelessWidget {
-  const _Row({required this.icon, required this.title, this.value});
-
-  final IconData icon;
-  final String title;
-  final String? value;
-
-  @override
-  Widget build(BuildContext context) {
-    final value = this.value;
-    return ListTile(leading: Icon(icon), title: Text(title), subtitle: value == null ? null : SelectableText(value));
-  }
 }
 
 String _megapixels(int pixels) => (pixels / 1e6).toStringAsFixed(pixels >= 1e6 ? 0 : 1);

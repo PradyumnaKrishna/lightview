@@ -16,6 +16,7 @@ import '../../providers/settings_providers.dart';
 import '../../providers/sync_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
+import '../../ui/components/faces.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/progress_line.dart';
@@ -26,7 +27,6 @@ import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import '../people/faces.dart';
 import '../settings/backup_text.dart';
 import '../settings/settings_text.dart';
 
@@ -94,7 +94,7 @@ class LibraryPage extends ConsumerWidget {
     ];
     return PageScaffold(
       body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: Space.s),
+        padding: Insets.list,
         children: [
           const _Card(),
           TileGrid(items: tiles, top: ref.watch(peopleOnProvider) == true ? const _PeopleTile() : null),
@@ -111,10 +111,7 @@ class _Card extends ConsumerWidget {
   const _Card();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => switch (_card(context, ref)) {
-    final card? => Padding(padding: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.l), child: card),
-    null => const SizedBox.shrink(),
-  };
+  Widget build(BuildContext context, WidgetRef ref) => _card(context, ref) ?? const SizedBox.shrink();
 
   static Widget? _card(BuildContext context, WidgetRef ref) {
     final state = ref.watch(statusProvider.select((s) => s.value?.state));
@@ -125,7 +122,7 @@ class _Card extends ConsumerWidget {
         icon: Icons.pause_circle_outline,
         text: _paused(context.l10n, settings.pause),
         action: AppButton(
-          emphasis: ButtonEmphasis.plain,
+          emphasis: ButtonEmphasis.tonal,
           onPressed: () => ref.read(settingsProvider.notifier).change(const SetPause(Running())),
           label: context.l10n.commonResume,
         ),
@@ -183,7 +180,7 @@ class _PeopleTile extends ConsumerWidget {
                   FaceStrip(
                     items: top,
                     face: (p) => p.cover,
-                    size: 56,
+                    size: FaceSizes.tile,
                     caption: (p) => p.name,
                     onTap: (p) => context.push(Routes.person(p.id)),
                   ),

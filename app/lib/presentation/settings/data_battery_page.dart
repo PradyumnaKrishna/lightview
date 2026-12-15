@@ -12,7 +12,6 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/switch_row.dart';
 import '../../ui/format.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import 'settings_text.dart';
 
@@ -31,30 +30,29 @@ class DataBatteryPage extends ConsumerWidget {
         onRetry: () => ref.invalidate(settingsProvider),
         builder: (context) {
           final s = settings.requireValue;
-          final valueStyle = Theme.of(context).textTheme.bodyLarge?.copyWith(color: context.palette.muted);
           Widget mobile(String title, DataKind kind) => SwitchRow(
             title: title,
             value: s.onMobile.contains(kind),
             onChanged: (on) => ref.read(settingsProvider.notifier).change(SetOnMobile(kind, on: on)),
           );
           return ListView(
-            padding: const EdgeInsets.only(bottom: Space.xl),
+            padding: Insets.list,
             children: [
               ListRow(
                 title: l10n.settingsDataLimit,
-                trailing: Text(switch (s.dailyLimit) {
+                value: switch (s.dailyLimit) {
                   DailyLimit.notSet => l10n.settingsDataNoLimit,
                   final limit => l10n.settingsDataPerDay(_limitText(l10n, limit)),
-                }, style: valueStyle),
+                },
                 onTap: () => _chooseLimit(context, ref, s.dailyLimit),
               ),
               ListRow(
                 title: l10n.settingsDataPause,
-                trailing: Text(switch (s.pause) {
+                value: switch (s.pause) {
                   Running() => l10n.settingsOff,
                   PausedUntil(:final until) => l10n.settingsDataPausedUntil(formatWhen(l10n, until)),
                   PausedIndefinitely() => l10n.settingsDataPausedIndefinitely,
-                }, style: valueStyle),
+                },
                 onTap: () => _choosePause(context, ref, s.pause),
               ),
               GroupTitle(l10n.settingsDataMobileTitle, subtitle: l10n.settingsDataMobileSubtitle),

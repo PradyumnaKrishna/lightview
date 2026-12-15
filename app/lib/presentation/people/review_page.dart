@@ -9,12 +9,12 @@ import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
+import '../../ui/components/bottom_actions.dart';
+import '../../ui/components/faces.dart';
+import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
-import '../../ui/components/toast.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import 'faces.dart';
 import 'people_actions.dart';
 import 'people_text.dart';
 
@@ -50,22 +50,22 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       onPopInvokedWithResult: (popped, _) {
         if (!popped) setState(_marked.clear);
       },
-      child: Scaffold(
-        appBar: AppBar(
-          leading: const CloseButton(),
-          title: Text(switch ((id, name)) {
-            (null, _) => context.l10n.peopleReviewAllTitle,
-            (_, final name?) => context.l10n.peopleReviewName(name),
-            (_, null) => context.l10n.peopleReviewTitle,
-          }),
-          actions: [
-            if (queue != null && _at < queue.length)
-              Center(
+      child: PageScaffold(
+        close: true,
+        title: switch ((id, name)) {
+          (null, _) => context.l10n.peopleReviewAllTitle,
+          (_, final name?) => context.l10n.peopleReviewName(name),
+          (_, null) => context.l10n.peopleReviewTitle,
+        },
+        actions: [
+          if (queue != null && _at < queue.length)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.m),
+              child: Center(
                 child: Text(context.l10n.peopleQuestionOf(_at + 1, queue.length), style: context.textStyles.muted),
               ),
-            const SizedBox(width: Space.s),
-          ],
-        ),
+            ),
+        ],
         body: AsyncBody(
           values: [asked],
           onRetry: () => id == null ? ref.invalidate(questionsProvider) : ref.invalidate(suggestionsProvider(id)),
@@ -86,8 +86,8 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final l10n = context.l10n;
     return _QuestionCard(
       faces: [
-        PersonFace(face: person.cover, size: 56),
-        if (other case final other?) PersonFace(face: other.cover, size: 56),
+        PersonFace(face: person.cover, size: FaceSizes.tile),
+        if (other case final other?) PersonFace(face: other.cover, size: FaceSizes.tile),
       ],
       question: switch ((group.person, name, other?.name)) {
         (true, _, final other?) => l10n.peopleSamePersonAs(other),
@@ -225,8 +225,6 @@ class _QuestionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hint = this.hint;
-    final bottom = MediaQuery.paddingOf(context).bottom;
-    final bar = 2 * Space.m + MediaQuery.textScalerOf(context).scale(minTouchTarget);
     return Column(
       children: [
         Expanded(
@@ -263,29 +261,9 @@ class _QuestionCard extends StatelessWidget {
             ],
           ),
         ),
-        ToastClearance(
-          height: bar + bottom,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: context.palette.background,
-              border: Border(top: BorderSide(color: context.palette.divider)),
-            ),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.m + bottom),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 600),
-                  child: Row(
-                    spacing: Space.s,
-                    children: [
-                      AppButton(emphasis: ButtonEmphasis.plain, onPressed: onSkip, label: context.l10n.peopleSkip),
-                      for (final answer in answers) Expanded(child: answer),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
+        BottomActions(
+          leading: AppButton(emphasis: ButtonEmphasis.plain, onPressed: onSkip, label: context.l10n.peopleSkip),
+          children: answers,
         ),
       ],
     );

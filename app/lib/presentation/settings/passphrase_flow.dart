@@ -69,32 +69,21 @@ Future<bool> _showSecret(
   await device.setSecureScreen(on: true);
   try {
     if (!context.mounted) return false;
-    return await showDialog<bool>(
-          context: context,
-          barrierDismissible: false,
-          builder: (context) => AlertDialog(
-            title: Text(title),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              spacing: Space.l,
-              children: [
-                if (message != null) Text(message),
-                PassphraseBlock(passphrase, device: device),
-              ],
-            ),
-            actionsAlignment: cancellable ? MainAxisAlignment.spaceBetween : null,
-            actions: [
-              if (cancellable)
-                TextButton(
-                  onPressed: () => Navigator.pop(context, false),
-                  child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
-                ),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(context.l10n.backupKeyGotIt)),
-            ],
-          ),
-        ) ??
-        false;
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Space.l,
+      children: [
+        if (message != null) Text(message),
+        PassphraseBlock(passphrase, device: device),
+      ],
+    );
+    final gotIt = context.l10n.backupKeyGotIt;
+    if (cancellable) {
+      return await confirm(context, title: title, content: content, action: gotIt, dismissible: false);
+    }
+    await tell(context, title: title, content: content, action: gotIt, dismissible: false);
+    return true;
   } finally {
     await device.setSecureScreen(on: false);
   }

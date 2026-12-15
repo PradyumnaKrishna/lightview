@@ -22,6 +22,11 @@ class ViewerBottomBar extends ConsumerWidget {
   final MarkedOf marked;
   final SetMark onMark;
 
+  /// Above the system's bar: its padding around one [IconAction] of an icon and a one-line label.
+  static const double height = Space.l + Space.s + IconSizes.regular + Space.xs + _labelLine + Space.s + Space.xs;
+
+  static const double _labelLine = 16;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final item = this.item;

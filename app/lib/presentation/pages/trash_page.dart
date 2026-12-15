@@ -8,6 +8,7 @@ import '../../providers/engine_providers.dart';
 import '../../providers/folders_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
+import '../../ui/components/bottom_actions.dart';
 import '../../ui/components/media_tile.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
@@ -64,8 +65,8 @@ class _TrashPageState extends ConsumerState<TrashPage> {
                 child: GridView.builder(
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                     maxCrossAxisExtent: TimelineView.defaultTile,
-                    mainAxisSpacing: 2,
-                    crossAxisSpacing: 2,
+                    mainAxisSpacing: Space.gap,
+                    crossAxisSpacing: Space.gap,
                   ),
                   itemCount: items.length,
                   itemBuilder: (context, i) {
@@ -86,12 +87,8 @@ class _TrashPageState extends ConsumerState<TrashPage> {
                 ),
               ),
               if (_selected.isNotEmpty)
-                SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.all(Space.l),
-                    child: AppButton(label: l10n.trashRestore, onPressed: _restore),
-                  ),
+                BottomActions(
+                  children: [AppButton(label: l10n.trashRestore, onPressed: _restore)],
                 ),
             ],
           );

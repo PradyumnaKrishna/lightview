@@ -131,11 +131,10 @@ Future<Picked?> pickFacet(
                   shrinkWrap: true,
                   children: [
                     for (final (:pick, :count) in list)
-                      ListRow(
+                      ListRow.radio(
                         title: pick.value.look(context.l10n, pick.label).name,
-                        trailing: Text(context.l10n.searchPhotos(count)),
-                        icon: current.contains(pick.value) ? Icons.check : null,
-                        selected: current.contains(pick.value),
+                        value: context.l10n.searchPhotos(count),
+                        checked: current.contains(pick.value),
                         onTap: () => Navigator.pop(context, Chosen([pick])),
                       ),
                   ],
@@ -187,10 +186,9 @@ Future<Picked?> pickDate(
               monthsBack(9),
               for (final y in known) (DaysFilter(DateTime.utc(y), DateTime.utc(y, 12, 31)), l10n.searchInYear(y)),
             ])
-              ListRow(
+              ListRow.radio(
                 title: label,
-                icon: current.contains(filter) ? Icons.check : null,
-                selected: current.contains(filter),
+                checked: current.contains(filter),
                 onTap: () => Navigator.pop(context, chosen(filter)),
               ),
             ListRow(

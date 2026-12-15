@@ -173,7 +173,7 @@ class _Chip extends StatelessWidget {
   Widget build(BuildContext context) {
     final onMedia = context.palette.onMedia;
     return DecoratedBox(
-      decoration: BoxDecoration(color: context.palette.scrim, borderRadius: BorderRadius.circular(Space.xs)),
+      decoration: BoxDecoration(color: context.palette.scrim, borderRadius: BorderRadius.circular(Radii.xs)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: 1),
         child: icon != null

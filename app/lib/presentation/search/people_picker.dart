@@ -6,10 +6,13 @@ import '../../domain/models/people.dart';
 import '../../domain/models/search_query.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
+import '../../ui/components/app_button.dart';
+import '../../ui/components/bottom_actions.dart';
+import '../../ui/components/faces.dart';
+import '../../ui/components/list_row.dart';
+import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/section_header.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../people/faces.dart';
 import 'search_filters.dart';
 
 /// A full-screen checklist of people, as a long list with a search field needs the height and the
@@ -67,49 +70,36 @@ class _PeoplePickerState extends ConsumerState<_PeoplePicker> {
     final l10n = context.l10n;
     final everyone = ref.watch(visiblePeopleProvider) ?? const <Person>[];
     return Dialog.fullscreen(
-      child: Scaffold(
-        appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.close),
-            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-            onPressed: () => Navigator.pop(context),
+      child: PageScaffold(
+        close: true,
+        title: l10n.searchPeopleChosen(_chosen.length),
+        actions: [
+          AppButton(
+            emphasis: ButtonEmphasis.plain,
+            onPressed: () => Navigator.pop(context, Chosen(_chosen.values.toList(), mode: _mode)),
+            label: l10n.peopleDone,
           ),
-          title: Text(l10n.searchPeopleChosen(_chosen.length)),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, Chosen(_chosen.values.toList(), mode: _mode)),
-              child: Text(l10n.peopleDone),
+        ],
+        // Always shown, so how several hold together is never a surprise; it matters from two on.
+        bottomBar: BottomActions(
+          leading: ExcludeSemantics(child: Text(l10n.searchPeopleWith)),
+          children: [
+            SegmentedButton<SearchMode>(
+              segments: [
+                for (final (mode, label) in [
+                  (SearchMode.all, l10n.searchPeopleAllOf),
+                  (SearchMode.any, l10n.searchPeopleAnyOf),
+                ])
+                  ButtonSegment(
+                    value: mode,
+                    label: Text(label, semanticsLabel: l10n.searchPeopleMode(mode.name)),
+                  ),
+              ],
+              selected: {_mode},
+              showSelectedIcon: false,
+              onSelectionChanged: _chosen.length < 2 ? null : (mode) => setState(() => _mode = mode.single),
             ),
           ],
-        ),
-        // Always shown, so how several hold together is never a surprise; it matters from two on.
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.all(Space.l),
-            child: Row(
-              spacing: Space.m,
-              children: [
-                ExcludeSemantics(child: Text(l10n.searchPeopleWith)),
-                Expanded(
-                  child: SegmentedButton<SearchMode>(
-                    segments: [
-                      for (final (mode, label) in [
-                        (SearchMode.all, l10n.searchPeopleAllOf),
-                        (SearchMode.any, l10n.searchPeopleAnyOf),
-                      ])
-                        ButtonSegment(
-                          value: mode,
-                          label: Text(label, semanticsLabel: l10n.searchPeopleMode(mode.name)),
-                        ),
-                    ],
-                    selected: {_mode},
-                    showSelectedIcon: false,
-                    onSelectionChanged: _chosen.length < 2 ? null : (mode) => setState(() => _mode = mode.single),
-                  ),
-                ),
-              ],
-            ),
-          ),
         ),
         body: Column(
           children: [
@@ -158,20 +148,12 @@ class _PeoplePickerState extends ConsumerState<_PeoplePicker> {
 
   Widget _row(BuildContext context, Person p) {
     final l10n = context.l10n;
-    final palette = context.palette;
-    final chosen = _chosen.containsKey(PersonFilter(p.id));
-    return Semantics(
-      checked: chosen,
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
-        leading: PersonFace(face: p.cover, size: 40),
-        title: Text(p.name ?? l10n.peopleNotNamedYet),
-        subtitle: Text(l10n.peoplePhotos(p.photos)),
-        trailing: chosen
-            ? Icon(Icons.check_circle, color: palette.accent)
-            : Icon(Icons.circle_outlined, color: palette.muted),
-        onTap: () => _toggle(p),
-      ),
+    return ListRow.checkbox(
+      leading: PersonFace(face: p.cover, size: FaceSizes.row),
+      title: p.name ?? l10n.peopleNotNamedYet,
+      subtitle: l10n.peoplePhotos(p.photos),
+      checked: _chosen.containsKey(PersonFilter(p.id)),
+      onTap: () => _toggle(p),
     );
   }
 }

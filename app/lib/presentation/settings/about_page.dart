@@ -22,7 +22,7 @@ class AboutPage extends ConsumerWidget {
     return PageScaffold(
       title: context.l10n.settingsAbout,
       body: ListView(
-        padding: const EdgeInsets.only(bottom: Space.xxl),
+        padding: Insets.list,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.l),

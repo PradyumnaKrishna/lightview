@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/models/scope.dart';
+import '../../ui/components/page_scaffold.dart';
 import '../timeline/timeline_view.dart';
 
 class ItemGridPage extends StatelessWidget {
@@ -26,8 +27,9 @@ class ItemGridPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final grid = TimelineView(scope: scope, emptyTitle: emptyTitle, emptyMessage: emptyMessage);
     final header = this.header;
-    return Scaffold(
-      appBar: AppBar(title: Text(title), actions: actions),
+    return PageScaffold(
+      title: title,
+      actions: actions,
       body: header == null
           ? grid
           : Column(

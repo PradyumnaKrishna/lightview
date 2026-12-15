@@ -267,11 +267,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     AsyncError(:final error) => StateView.error(
       title: scope == timelineScope ? context.l10n.timelineLoadFailed : context.l10n.timelinePageLoadFailed,
       message: formatReason(error),
-      action: AppButton(
-        emphasis: ButtonEmphasis.plain,
-        onPressed: () => ref.invalidate(daysProvider(scope)),
-        label: context.l10n.commonTryAgain,
-      ),
+      action: AppButton(onPressed: () => ref.invalidate(daysProvider(scope)), label: context.l10n.commonTryAgain),
     ),
     _ => _loading(),
   };

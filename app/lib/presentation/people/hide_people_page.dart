@@ -6,11 +6,13 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/people.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
+import '../../ui/components/app_button.dart';
+import '../../ui/components/faces.dart';
+import '../../ui/components/page_note.dart';
+import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/tokens.dart';
-import '../../ui/typography.dart';
-import 'faces.dart';
 import 'people_gate.dart';
 
 class HidePeoplePage extends ConsumerStatefulWidget {
@@ -26,26 +28,18 @@ class _HidePeoplePageState extends ConsumerState<HidePeoplePage> {
   bool _saving = false;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      leading: const CloseButton(),
-      title: Text(context.l10n.peopleHidePeople),
-      actions: [
-        TextButton(onPressed: _saving ? null : _save, child: Text(context.l10n.peopleDone)),
-        const SizedBox(width: Space.s),
-      ],
-    ),
+  Widget build(BuildContext context) => PageScaffold(
+    close: true,
+    title: context.l10n.peopleHidePeople,
+    actions: [
+      AppButton(emphasis: ButtonEmphasis.plain, onPressed: _saving ? null : _save, label: context.l10n.peopleDone),
+    ],
     body: PeopleGate(
       builder: (context, everyone) {
         if (everyone.isEmpty) return StateView.empty(icon: Icons.people_outline, title: context.l10n.peopleNoPeopleYet);
         return CustomScrollView(
           slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 0),
-                child: Text(context.l10n.peopleHideHint, style: context.textStyles.muted),
-              ),
-            ),
+            SliverToBoxAdapter(child: PageNote(context.l10n.peopleHideHint)),
             FaceGrid(
               items: everyone,
               face: (p) => p.cover,

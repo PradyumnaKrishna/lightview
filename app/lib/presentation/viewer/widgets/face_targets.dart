@@ -5,8 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/models/people.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/viewer_providers.dart';
+import '../../../ui/components/faces.dart';
 import '../../../ui/components/highlight_ring.dart';
-import '../../people/faces.dart';
 
 /// A smaller face sits above a larger one it overlaps, so both stay tappable.
 class FaceTargets extends ConsumerWidget {

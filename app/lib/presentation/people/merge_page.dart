@@ -6,10 +6,11 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/people.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
+import '../../ui/components/app_button.dart';
+import '../../ui/components/faces.dart';
+import '../../ui/components/page_note.dart';
+import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
-import '../../ui/tokens.dart';
-import '../../ui/typography.dart';
-import 'faces.dart';
 import 'people_actions.dart';
 import 'people_gate.dart';
 import 'people_text.dart';
@@ -35,18 +36,15 @@ class _MergePageState extends ConsumerState<MergePage> {
     final target = into == null ? null : ref.watch(personProvider(into));
     final first = _picked.isEmpty ? null : ref.watch(personProvider(_picked.first));
     final ready = !_merging && (into == null ? _picked.length >= 2 : _picked.isNotEmpty);
-    return Scaffold(
-      appBar: AppBar(
-        leading: const CloseButton(),
-        title: Text(switch (into) {
-          null => context.l10n.peopleMergePeople,
-          _ => context.l10n.peopleMergeWith(called(context.l10n, target)),
-        }),
-        actions: [
-          TextButton(onPressed: ready ? _merge : null, child: Text(context.l10n.peopleMerge)),
-          const SizedBox(width: Space.s),
-        ],
-      ),
+    return PageScaffold(
+      close: true,
+      title: switch (into) {
+        null => context.l10n.peopleMergePeople,
+        _ => context.l10n.peopleMergeWith(called(context.l10n, target)),
+      },
+      actions: [
+        AppButton(emphasis: ButtonEmphasis.plain, onPressed: ready ? _merge : null, label: context.l10n.peopleMerge),
+      ],
       body: PeopleGate(
         builder: (context, _) {
           final others = [
@@ -57,18 +55,15 @@ class _MergePageState extends ConsumerState<MergePage> {
           return CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(Space.l, Space.s, Space.l, 0),
-                  child: Text(switch (first) {
-                    _ when _picked.isEmpty =>
-                      into == null ? context.l10n.peoplePickToMerge : context.l10n.peoplePickUpTo(_most),
-                    final first? when into == null => context.l10n.peoplePickedInto(
-                      _picked.length,
-                      called(context.l10n, first),
-                    ),
-                    _ => context.l10n.peoplePicked(_picked.length),
-                  }, style: context.textStyles.muted),
-                ),
+                child: PageNote(switch (first) {
+                  _ when _picked.isEmpty =>
+                    into == null ? context.l10n.peoplePickToMerge : context.l10n.peoplePickUpTo(_most),
+                  final first? when into == null => context.l10n.peoplePickedInto(
+                    _picked.length,
+                    called(context.l10n, first),
+                  ),
+                  _ => context.l10n.peoplePicked(_picked.length),
+                }),
               ),
               FaceGrid(
                 items: others,

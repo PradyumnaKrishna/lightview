@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,11 +11,10 @@ import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
 import '../../providers/search_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/faces.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/section_header.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../people/faces.dart';
 import 'filter_bar.dart';
 
 void openPhotoSearch(BuildContext context) => unawaited(context.push(Routes.smartFeature(Feature.photoSearch)));
@@ -74,8 +72,6 @@ class SearchStartView extends ConsumerWidget {
 class _PeopleRows extends ConsumerWidget {
   const _PeopleRows();
 
-  static const _size = 56.0;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final named = ref.watch(namedPeopleProvider);
@@ -88,87 +84,26 @@ class _PeopleRows extends ConsumerWidget {
         _heading(l10n.searchPeopleHeader),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: Space.l),
-          child: LayoutBuilder(
-            builder: (context, space) {
-              final columns = max(1, ((space.maxWidth + Space.m) / (_size + Space.m)).floor());
-              final fit = 2 * columns;
-              final shown = named.length <= fit ? named : named.take(fit - 1).toList();
-              return Wrap(
-                spacing: Space.m,
-                runSpacing: Space.m,
-                children: [
-                  for (final p in shown)
-                    FaceTile(
-                      face: p.cover,
-                      size: _size,
-                      caption: p.name,
-                      onTap: () => unawaited(search.add((value: PersonFilter(p.id), label: p.name))),
-                    ),
-                  if (named.length > shown.length)
-                    _AllPeople(
-                      size: _size,
-                      more: named.length - shown.length,
-                      onTap: () => unawaited(openFilter(context, ref, SearchKind.person)),
-                    ),
-                ],
-              );
-            },
+          child: FaceRow(
+            items: named,
+            size: FaceSizes.tile,
+            maxRows: 2,
+            tile: (p) => FaceTile(
+              face: p.cover,
+              size: FaceSizes.tile,
+              caption: p.name,
+              onTap: () => unawaited(search.add((value: PersonFilter(p.id), label: p.name))),
+            ),
+            more: (more) => MoreFaces(
+              size: FaceSizes.tile,
+              more: more,
+              caption: l10n.searchPeopleAll,
+              label: l10n.searchPeopleAllMore(more),
+              onTap: () => unawaited(openFilter(context, ref, SearchKind.person)),
+            ),
           ),
         ),
       ],
-    );
-  }
-}
-
-class _AllPeople extends StatelessWidget {
-  const _AllPeople({required this.size, required this.more, required this.onTap});
-
-  final double size;
-  final int more;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Semantics(
-      button: true,
-      container: true,
-      label: context.l10n.searchPeopleAllMore(more),
-      onTap: onTap,
-      excludeSemantics: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          spacing: Space.xs,
-          children: [
-            Material(
-              color: context.palette.background,
-              shape: CircleBorder(side: BorderSide(color: context.palette.muted)),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onTap,
-                customBorder: const CircleBorder(),
-                child: SizedBox.square(
-                  dimension: size,
-                  child: Center(child: Text(context.l10n.searchPeopleMoreBadge(more), style: text.labelLarge)),
-                ),
-              ),
-            ),
-            SizedBox(
-              width: size,
-              child: Text(
-                context.l10n.searchPeopleAll,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.bodyMedium,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

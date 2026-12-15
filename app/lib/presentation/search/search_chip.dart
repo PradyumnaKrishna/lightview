@@ -5,8 +5,8 @@ import '../../domain/models/people.dart';
 import '../../domain/models/photo_search.dart';
 import '../../domain/models/search_query.dart';
 import '../../l10n/l10n.dart';
+import '../../ui/components/faces.dart';
 import '../../ui/tokens.dart';
-import '../people/faces.dart';
 import 'search_filters.dart';
 
 /// One chip, whatever it holds and wherever it came from. A chip in force is filled, a guess only
@@ -54,7 +54,7 @@ class ChipView extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               spacing: Space.s,
               children: [
-                _Faces(faces),
+                FaceStack(faces: faces, size: FaceSizes.chip, edge: Theme.of(context).colorScheme.secondaryContainer),
                 Flexible(child: text),
               ],
             )
@@ -157,37 +157,4 @@ extension on Pick {
     PersonFilter(:final id) => people[id]?.name ?? label,
     _ => label,
   }).name;
-}
-
-const _chipFace = 22.0;
-
-/// Up to three faces, each overlapping the one before.
-class _Faces extends StatelessWidget {
-  const _Faces(this.faces);
-
-  final List<Face> faces;
-
-  @override
-  Widget build(BuildContext context) {
-    const step = _chipFace * 0.6;
-    return SizedBox(
-      width: _chipFace + step * (faces.length - 1),
-      height: _chipFace,
-      child: Stack(
-        children: [
-          for (var i = faces.length - 1; i >= 0; i--)
-            Positioned(
-              left: i * step,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Theme.of(context).colorScheme.secondaryContainer),
-                ),
-                child: PersonFace(face: faces[i], size: _chipFace),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }

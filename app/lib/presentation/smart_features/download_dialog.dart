@@ -8,10 +8,9 @@ import '../../domain/models/smart_features.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/smart_features_providers.dart';
-import '../../ui/components/progress_line.dart';
-import '../../ui/components/spinner.dart';
+import '../../ui/components/app_button.dart';
+import '../../ui/components/progress_dialog.dart';
 import '../../ui/format.dart';
-import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import 'licence_dialog.dart';
 import 'smart_features_text.dart';
@@ -45,36 +44,28 @@ class _DownloadDialog extends ConsumerWidget {
     final bytes = now == null ? 0 : (now.missingBytes > 0 ? now.missingBytes : now.downloadBytes);
     // A call that failed outright leaves the dialog as it was, to try again.
     void start() => unawaited(features.download(feature).catchError((Object _) {}));
-    final close = TextButton(
+    final close = AppButton(
+      emphasis: ButtonEmphasis.plain,
       onPressed: () => Navigator.pop(context),
-      child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+      label: MaterialLocalizations.of(context).cancelButtonLabel,
     );
-    if (now == null) return const AlertDialog(content: Spinner());
+    if (now == null) return ProgressDialog(title: title, actions: [close]);
     if (now.state case FeatureDownloading(:final done, :final total, :final fraction)) {
-      return AlertDialog(
-        title: Text(l10n.smartFeaturesDownloadingTitle(title)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: Space.s,
-          children: [
-            Row(
-              spacing: Space.m,
-              children: [
-                Expanded(child: ProgressLine(value: fraction)),
-                Text(percentText(l10n, fraction)),
-              ],
-            ),
-            Text(l10n.smartFeaturesDoneOf(formatBytes(l10n, done), formatBytes(l10n, total))),
-            Text(l10n.smartFeaturesYouCanLeave),
-          ],
-        ),
+      return ProgressDialog(
+        title: l10n.smartFeaturesDownloadingTitle(title),
+        fraction: fraction,
+        percent: percentText(l10n, fraction),
+        lines: [
+          l10n.smartFeaturesDoneOf(formatBytes(l10n, done), formatBytes(l10n, total)),
+          l10n.smartFeaturesYouCanLeave,
+        ],
         actions: [
-          TextButton(
+          AppButton(
+            emphasis: ButtonEmphasis.plain,
             onPressed: () => unawaited(features.cancelDownload(feature)),
-            child: Text(MaterialLocalizations.of(context).cancelButtonLabel),
+            label: MaterialLocalizations.of(context).cancelButtonLabel,
           ),
-          FilledButton(onPressed: () => Navigator.pop(context), child: Text(l10n.commonHide)),
+          AppButton(onPressed: () => Navigator.pop(context), label: l10n.commonHide),
         ],
       );
     }
@@ -84,7 +75,7 @@ class _DownloadDialog extends ConsumerWidget {
         content: Text(failureText(l10n, feature, failure, bytes), style: context.textStyles.danger),
         actions: [
           close,
-          FilledButton(onPressed: start, child: Text(l10n.commonTryAgain)),
+          AppButton(onPressed: start, label: l10n.commonTryAgain),
         ],
       );
     }
@@ -100,7 +91,7 @@ class _DownloadDialog extends ConsumerWidget {
       ),
       actions: [
         close,
-        FilledButton(onPressed: start, child: Text(l10n.smartFeaturesDownload)),
+        AppButton(onPressed: start, label: l10n.smartFeaturesDownload),
       ],
     );
   }

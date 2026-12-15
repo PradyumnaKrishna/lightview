@@ -471,7 +471,7 @@ void main() {
 
     await tester.tap(find.text('Filter'));
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(SimpleDialog), matching: find.text('Favorites')));
+    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text('Favorites')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();

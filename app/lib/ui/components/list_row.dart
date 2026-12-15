@@ -6,6 +6,14 @@ import '../tokens.dart';
 import '../typography.dart';
 import 'progress_line.dart';
 
+enum _Control { none, checkbox, radio }
+
+/// One line of a list. [value] is the row's current setting or count, in the one style for it, before any
+/// [trailing] widget; [chevron] marks a row that opens a page, after both. The [ListRow.checkbox] and
+/// [ListRow.radio] forms put their mark at the end, and a tap anywhere on the row toggles or picks it.
+///
+/// Under a [subtitle], [progress] draws a line at that fraction; [busy] draws a moving one while there
+/// is no fraction yet.
 class ListRow extends StatelessWidget {
   const ListRow({
     super.key,
@@ -14,13 +22,64 @@ class ListRow extends StatelessWidget {
     this.progress,
     this.icon,
     this.iconColor,
+    this.leading,
+    this.value,
     this.trailing,
+    this.chevron = false,
     this.onTap,
     this.onLongPress,
-    this.selected = false,
     this.destructive = false,
     this.failed = false,
-  });
+    this.busy = false,
+    this.selectable = false,
+    this.padding = const EdgeInsets.symmetric(horizontal: Space.l),
+  }) : assert(!selectable || onTap == null),
+       _control = _Control.none,
+       checked = false;
+
+  /// [onTap] toggles the mark; null disables the row.
+  const ListRow.checkbox({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.icon,
+    this.leading,
+    required this.checked,
+    required this.onTap,
+    this.padding = const EdgeInsets.symmetric(horizontal: Space.l),
+  }) : _control = _Control.checkbox,
+       progress = null,
+       iconColor = null,
+       value = null,
+       trailing = null,
+       chevron = false,
+       onLongPress = null,
+       destructive = false,
+       failed = false,
+       busy = false,
+       selectable = false;
+
+  /// One of a group where one is [checked]; [onTap] picks this one.
+  const ListRow.radio({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.icon,
+    this.leading,
+    this.value,
+    this.progress,
+    this.failed = false,
+    this.trailing,
+    required this.checked,
+    required this.onTap,
+    this.padding = const EdgeInsets.symmetric(horizontal: Space.l),
+  }) : _control = _Control.radio,
+       iconColor = null,
+       chevron = false,
+       onLongPress = null,
+       destructive = false,
+       busy = false,
+       selectable = false;
 
   final String title;
   final String? subtitle;
@@ -28,38 +87,82 @@ class ListRow extends StatelessWidget {
   final IconData? icon;
 
   final Color? iconColor;
+
+  /// In place of [icon], for a face, a dot or a control.
+  final Widget? leading;
+  final String? value;
   final Widget? trailing;
+  final bool chevron;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
-  final bool selected;
+
   final bool destructive;
   final bool failed;
+  final bool busy;
+
+  /// Lets the [subtitle] be selected and copied, on a row that opens nothing.
+  final bool selectable;
+  final bool checked;
+  final EdgeInsetsGeometry padding;
+  final _Control _control;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final subtitle = this.subtitle;
     final subtitleStyle = failed ? context.textStyles.danger : context.textStyles.muted;
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: Space.l),
-      leading: icon == null ? null : Icon(icon, color: iconColor ?? (destructive ? palette.danger : palette.muted)),
+    final onTap = this.onTap;
+    final mark = switch (_control) {
+      _Control.none => chevron ? Icon(Icons.chevron_right, color: palette.muted) : null,
+      _Control.checkbox => ExcludeSemantics(
+        child: Checkbox(value: checked, onChanged: onTap == null ? null : (_) => onTap()),
+      ),
+      _Control.radio => Icon(
+        checked ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+        color: checked ? palette.accent : palette.muted,
+      ),
+    };
+    final value = this.value;
+    final row = ListTile(
+      contentPadding: padding,
+      leading:
+          leading ??
+          (icon == null ? null : Icon(icon, color: iconColor ?? (destructive ? palette.danger : palette.muted))),
       title: Text(title, style: destructive ? context.textStyles.danger : TextStyle(color: palette.text)),
-      subtitle: switch ((subtitle, progress)) {
-        (null, _) => null,
-        (final text?, null) => Text(text, style: subtitleStyle),
-        (final text?, final value?) => Column(
+      subtitle: switch (subtitle) {
+        null => null,
+        final text when progress == null && !busy =>
+          selectable ? SelectableText(text, style: subtitleStyle) : Text(text, style: subtitleStyle),
+        final text => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           spacing: Space.s,
           children: [
             Text(text, style: subtitleStyle),
-            ProgressLine(value: value),
+            ProgressLine(value: progress),
           ],
         ),
       },
-      trailing: trailing,
+      trailing: switch ((value, trailing, mark)) {
+        (null, null, final only) || (null, final only, null) => only,
+        _ => Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: Space.s,
+          children: [
+            if (value != null)
+              Text(value, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: palette.muted)),
+            ?trailing,
+            ?mark,
+          ],
+        ),
+      },
       onTap: onTap,
       onLongPress: onLongPress,
-      selected: selected,
+      enabled: _control == _Control.none || onTap != null,
     );
+    return switch (_control) {
+      _Control.none => row,
+      _Control.checkbox => Semantics(checked: checked, child: row),
+      _Control.radio => Semantics(checked: checked, inMutuallyExclusiveGroup: true, child: row),
+    };
   }
 }

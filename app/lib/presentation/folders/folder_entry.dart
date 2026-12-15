@@ -8,11 +8,11 @@ import '../../domain/models/drive_folders.dart';
 import '../../domain/models/outcome.dart';
 import '../../l10n/l10n.dart';
 import '../../routing/routes.dart';
-import '../../ui/components/progress_line.dart';
+import '../../ui/components/corner_badge.dart';
+import '../../ui/components/list_row.dart';
 import '../../ui/format.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../../ui/typography.dart';
 import 'folders_text.dart';
 
 class FolderEntry extends StatelessWidget {
@@ -56,18 +56,6 @@ class FolderEntry extends StatelessWidget {
       _Reading.waiting when folder.scan is ScanIncomplete => (Icons.pause, palette.muted),
       _Reading.waiting => (Icons.cloud_off, palette.muted),
     };
-    final line = switch (reading) {
-      _Reading.reading => Row(
-        spacing: Space.s,
-        children: [
-          Expanded(child: ProgressLine(value: folder.scan is ScanComplete ? read / total : null)),
-          Text(said, style: context.textStyles.muted),
-        ],
-      ),
-      _Reading.needsOwner => Text(said, style: context.textStyles.danger),
-      _ when contents.isEmpty => null,
-      _ => Text(contents, style: context.textStyles.muted),
-    };
     void open() => context.push(Routes.cloudFolder(folder.id));
     return Semantics(
       button: true,
@@ -78,70 +66,40 @@ class FolderEntry extends StatelessWidget {
         reading == _Reading.reading ? l10n.foldersReadingState(said) : said,
       ].join(', '),
       onTap: open,
-      child: InkWell(
-        onTap: open,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.s, Space.m),
-          child: Row(
-            spacing: Space.m,
+      child: ListRow(
+        leading: SizedBox.square(
+          dimension: 40,
+          child: Stack(
             children: [
-              SizedBox.square(
-                dimension: 40,
-                child: Stack(
-                  children: [
-                    Icon(folder.onPhone ? Icons.smartphone : Icons.folder, size: 40, color: palette.accent),
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: _Badge(icon: badge, color: color),
-                    ),
-                  ],
+              Icon(folder.onPhone ? Icons.smartphone : Icons.folder, size: 40, color: palette.accent),
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: CornerBadge(
+                  badge,
+                  size: IconSizes.small,
+                  iconSize: IconSizes.badge,
+                  color: color,
+                  onColor: palette.background,
                 ),
               ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  spacing: Space.xs,
-                  children: [
-                    Text(
-                      folderName(l10n, folder),
-                      style: Theme.of(context).textTheme.titleMedium,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    ?line,
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right, color: palette.muted),
             ],
           ),
         ),
+        title: folderName(l10n, folder),
+        subtitle: switch (reading) {
+          _Reading.reading || _Reading.needsOwner => said,
+          _ when contents.isEmpty => null,
+          _ => contents,
+        },
+        progress: reading == _Reading.reading && folder.scan is ScanComplete ? read / total : null,
+        busy: reading == _Reading.reading,
+        failed: reading == _Reading.needsOwner,
+        chevron: true,
+        onTap: open,
       ),
     );
   }
 }
 
 enum _Reading { upToDate, reading, waiting, needsOwner }
-
-class _Badge extends StatelessWidget {
-  const _Badge({required this.icon, required this.color});
-
-  final IconData icon;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final background = context.palette.background;
-    return Container(
-      width: IconSizes.small,
-      height: IconSizes.small,
-      decoration: BoxDecoration(
-        color: color,
-        shape: BoxShape.circle,
-        border: Border.all(color: background, width: 2),
-      ),
-      child: Icon(icon, size: IconSizes.badge, color: background),
-    );
-  }
-}

@@ -4,28 +4,47 @@ import 'package:flutter/services.dart';
 
 import '../palette.dart';
 import '../tokens.dart';
+import 'list_row.dart';
 
+/// [content] stands in for [message] where the dialog shows more than text. A [destructive] action
+/// is red, the one look for every action that removes something.
 Future<bool> confirm(
   BuildContext context, {
   required String title,
   String? message,
+  Widget? content,
   required String action,
   bool destructive = false,
-}) async => await askEither(context, title: title, message: message, action: action, destructive: destructive) ?? false;
+  bool dismissible = true,
+}) async =>
+    await askEither(
+      context,
+      title: title,
+      message: message,
+      content: content,
+      action: action,
+      destructive: destructive,
+      dismissible: dismissible,
+    ) ??
+    false;
 
-/// Null when dismissed, unlike [confirm]: for a question whose two answers both go on.
+/// Null when dismissed, unlike [confirm]: for a question whose two answers both go on. Without
+/// [dismissible], only the buttons close it.
 Future<bool?> askEither(
   BuildContext context, {
   required String title,
   String? message,
+  Widget? content,
   required String action,
   String? cancelLabel,
   bool destructive = false,
+  bool dismissible = true,
 }) => showDialog<bool>(
   context: context,
+  barrierDismissible: dismissible,
   builder: (context) => AlertDialog(
     title: Text(title),
-    content: message == null ? null : Text(message),
+    content: content ?? (message == null ? null : Text(message)),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context, false),
@@ -45,18 +64,31 @@ Future<bool?> askEither(
   ),
 );
 
-Future<void> tell(BuildContext context, {required String title, required String message}) => showDialog<void>(
+/// One answer, OK unless [action] names it. Without [dismissible], only the button closes it.
+Future<void> tell(
+  BuildContext context, {
+  required String title,
+  String? message,
+  Widget? content,
+  String? action,
+  bool dismissible = true,
+}) => showDialog<void>(
   context: context,
+  barrierDismissible: dismissible,
   builder: (context) => AlertDialog(
     title: Text(title),
-    content: Text(message),
+    content: content ?? (message == null ? null : Text(message)),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: Text(MaterialLocalizations.of(context).okButtonLabel)),
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: Text(action ?? MaterialLocalizations.of(context).okButtonLabel),
+      ),
     ],
   ),
 );
 
-/// Tapping the [current] option closes and gives it back; with [plain], [current] is ignored.
+/// Tapping the [current] option closes and gives it back; with [plain], [current] is ignored. [leading]
+/// stands in for [icon] where an option shows more than an icon, such as a face.
 Future<T?> chooseOne<T>(
   BuildContext context, {
   required String title,
@@ -65,13 +97,11 @@ Future<T?> chooseOne<T>(
   bool plain = false,
   required String Function(T option) label,
   String? Function(T option)? detail,
+  IconData? Function(T option)? icon,
+  Widget? Function(T option)? leading,
 }) => showDialog<T>(
   context: context,
   builder: (context) {
-    Widget? subtitle(T option) => switch (detail?.call(option)) {
-      final text? => Text(text),
-      null => null,
-    };
     return AlertDialog(
       title: Text(title),
       contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
@@ -80,30 +110,30 @@ Future<T?> chooseOne<T>(
               mainAxisSize: MainAxisSize.min,
               children: [
                 for (final option in options)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
-                    title: Text(label(option)),
-                    subtitle: subtitle(option),
+                  ListRow(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.xl),
+                    icon: icon?.call(option),
+                    leading: leading?.call(option),
+                    title: label(option),
+                    subtitle: detail?.call(option),
                     onTap: () => Navigator.pop(context, option),
                   ),
               ],
             )
-          : RadioGroup<T>(
-              groupValue: current,
-              // Toggleable, so tapping the current option gives null rather than nothing: it closes too.
-              onChanged: (option) => Navigator.pop(context, option ?? current),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  for (final option in options)
-                    RadioListTile<T>(
-                      value: option,
-                      toggleable: true,
-                      title: Text(label(option)),
-                      subtitle: subtitle(option),
-                    ),
-                ],
-              ),
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final option in options)
+                  ListRow.radio(
+                    padding: const EdgeInsets.symmetric(horizontal: Space.xl),
+                    icon: icon?.call(option),
+                    leading: leading?.call(option),
+                    title: label(option),
+                    subtitle: detail?.call(option),
+                    checked: option == current,
+                    onTap: () => Navigator.pop(context, option),
+                  ),
+              ],
             ),
     );
   },

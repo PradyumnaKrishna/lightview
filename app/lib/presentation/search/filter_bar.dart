@@ -10,9 +10,10 @@ import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../providers/search_providers.dart';
+import '../../ui/components/dialogs.dart';
+import '../../ui/components/faces.dart';
 import '../../ui/components/filter_pill.dart';
 import '../../ui/tokens.dart';
-import '../people/faces.dart';
 import 'people_picker.dart';
 import 'search_chip.dart';
 import 'search_filters.dart';
@@ -81,21 +82,13 @@ class FilterBar extends ConsumerWidget {
   /// The kinds to filter by, in a dialog: a short list, then that kind's picker.
   Future<void> _addFilter(BuildContext context, WidgetRef ref, List<SearchKind> kinds) async {
     final l10n = context.l10n;
-    final kind = await showDialog<SearchKind>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: Text(l10n.searchAddFilter),
-        children: [
-          for (final kind in kinds)
-            if (kind.look(l10n) case (:final icon, :final label))
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
-                leading: Icon(icon),
-                title: Text(label),
-                onTap: () => Navigator.pop(context, kind),
-              ),
-        ],
-      ),
+    final kind = await chooseOne(
+      context,
+      title: l10n.searchAddFilter,
+      options: kinds,
+      plain: true,
+      label: (kind) => kind.look(l10n).label,
+      icon: (kind) => kind.look(l10n).icon,
     );
     if (kind != null && context.mounted) await openFilter(context, ref, kind);
   }
@@ -142,29 +135,24 @@ class FilterBar extends ConsumerWidget {
   }
 
   /// One of [chip]'s readings of different kinds: a person or a month.
-  Future<Picked?> _whichMeaning(BuildContext context, WidgetRef ref, TypedChip chip) {
+  Future<Picked?> _whichMeaning(BuildContext context, WidgetRef ref, TypedChip chip) async {
     final l10n = context.l10n;
     final people = ref.read(peopleByIdProvider);
-    return showDialog<Picked>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: Text(l10n.searchUndecidedWhich(chip.key)),
-        children: [
-          for (final c in chip.candidates)
-            if (c.value.look(l10n, c.label) case (:final icon, name: final label))
-              ListTile(
-                contentPadding: const EdgeInsets.symmetric(horizontal: Space.xl),
-                leading: switch (c.value) {
-                  PersonFilter(:final id) when people[id] != null => PersonFace(face: people[id]!.cover, size: 40),
-                  _ => Icon(icon),
-                },
-                title: Text(label),
-                selected: !chip.undecided && chip.held.picks.any((p) => p.value == c.value),
-                onTap: () => Navigator.pop(context, Chosen([c])),
-              ),
-        ],
-      ),
+    final picked = await chooseOne(
+      context,
+      title: l10n.searchUndecidedWhich(chip.key),
+      options: chip.candidates,
+      current: chip.undecided
+          ? null
+          : chip.candidates.where((c) => chip.held.picks.any((p) => p.value == c.value)).firstOrNull,
+      label: (c) => c.value.look(l10n, c.label).name,
+      icon: (c) => c.value.look(l10n, c.label).icon,
+      leading: (c) => switch (c.value) {
+        PersonFilter(:final id) when people[id] != null => PersonFace(face: people[id]!.cover, size: FaceSizes.row),
+        _ => null,
+      },
     );
+    return picked == null ? null : Chosen([picked]);
   }
 }
 
