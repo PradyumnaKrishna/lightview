@@ -6,9 +6,11 @@ import `in`.onpy.lightview.engine.imageVector
 import `in`.onpy.lightview.engine.library.IssueKind
 import `in`.onpy.lightview.engine.library.ProblemGroup
 import `in`.onpy.lightview.engine.metadata.testJpeg
+import `in`.onpy.lightview.engine.pipeline.Conditions
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.RepairKind
 import `in`.onpy.lightview.engine.pipeline.RepairTarget
+import `in`.onpy.lightview.engine.pipeline.Rules
 import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.FaceKey
@@ -21,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
+import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.math.abs
 import kotlin.test.Test
@@ -750,6 +753,47 @@ class AnalysisTest {
 
             assertEquals(1, runtime.detected)
             assertEquals(setOf("scrfd-500m", "arcface-mbf"), runtime.closed.map { it.name }.toSet())
+        }
+
+    @Test
+    fun `memory still short after a rest rests longer`() =
+        runTest {
+            val h = PipelineHarness().apply { indexed(*photos) }
+            h.models.installFake(fakeCatalog().packFor(Component.People))
+            val analysis = h.analysis(phone = phone { Memory(low = true, Long.MAX_VALUE) })
+
+            analysis.slice { true }
+            h.clock.advance(Analysis.REST)
+            analysis.slice { true }
+
+            assertEquals(h.clock.instant().plus(Analysis.REST.multipliedBy(2)), analysis.later())
+        }
+
+    @Test
+    fun `the open app's run shows the memory analysis's job is waiting for`() =
+        runTest {
+            val h = PipelineHarness().apply { indexed(*photos) }
+            h.models.installFake(fakeCatalog().packFor(Component.People))
+            val analysis = h.analysis(phone = phone { Memory(low = true, Long.MAX_VALUE) })
+            val rules = Rules(paused = false, pausedUntil = null, onMobile = emptySet(), false, false)
+            val conditions =
+                Conditions(
+                    signedIn = true,
+                    online = true,
+                    metered = false,
+                    onCharger = true,
+                    storageLow = false,
+                    batteryLow = false,
+                    budgetLeft = 0,
+                    budgetResetsAt = h.clock.instant(),
+                )
+            val pipeline = Pipeline(listOf(analysis), { rules }, { conditions }, h.clock)
+
+            pipeline.run(Instant.MAX, systemJob = true)
+            pipeline.run(Instant.MAX, appRun = true)
+
+            val (shown) = pipeline.status.value.stages
+            assertEquals(Wait.Memory, shown.waiting)
         }
 
     @Test

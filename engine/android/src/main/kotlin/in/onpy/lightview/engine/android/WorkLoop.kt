@@ -99,13 +99,13 @@ internal class WorkLoop(
                 when (outcome) {
                     is RunOutcome.Paused -> Reliability.Outcome.Paused
                     is RunOutcome.More -> Reliability.Outcome.More
-                    RunOutcome.Retry -> Reliability.Outcome.Waiting
+                    is RunOutcome.Retry -> Reliability.Outcome.Waiting
                     else -> Reliability.Outcome.Done
                 },
                 (slices.distinct() + listOfNotNull(waits(outcome))).joinToString(" · ").ifEmpty { null },
             )
             withContext(Dispatchers.IO) {
-                if (outcome != RunOutcome.Retry) queueFollowUp(outcome, queueAnalysis = !systemJob)
+                queueFollowUp(outcome, queueAnalysis = !systemJob)
             }
             outcome
         }
@@ -116,7 +116,8 @@ internal class WorkLoop(
         val rules = rules()
         // Analysis's own job even with the app in front, as only that job runs it.
         if (queueAnalysis) schedule.analysisAfter(outcome, rules.analysisWhileCharging, clock.instant())
-        if (inFront) return
+        // A retry comes back through the worker's own backoff.
+        if (inFront || outcome is RunOutcome.Retry) return
         schedule.after(nextRequest(outcome, rules, clock.instant()), replaceWaiting = outcome != RunOutcome.Busy)
     }
 
@@ -174,7 +175,7 @@ internal class WorkLoop(
                             // Stages' own failures stay in the pipeline; this is the loop's (the
                             // phone's state unreadable): the loop waits and looks again.
                             EngineLog.error("app's run failed", e)
-                            RunOutcome.Retry
+                            RunOutcome.Retry()
                         } finally {
                             showing.cancel()
                         }

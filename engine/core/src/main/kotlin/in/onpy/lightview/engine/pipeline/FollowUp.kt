@@ -68,7 +68,7 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
         }
 
         // Keys needs any network, as sync's stages do.
-        RunOutcome.Retry -> {
+        is RunOutcome.Retry -> {
             Next.FollowUps(listOf(followUp(StageId.Keys, rules, RETRY_AFTER)))
         }
 
@@ -114,37 +114,43 @@ fun jobDelay(stage: StageId, outcome: RunOutcome, now: Instant): Duration? =
         }
 
         is RunOutcome.WaitFor -> {
-            when (outcome.waits[stage]) {
-                Wait.SystemJob, Wait.Charger, Wait.BatteryLow -> {
-                    Duration.ZERO
-                }
+            waitingDelay(outcome.waits[stage], outcome.later[stage], now)
+        }
 
-                // No job constraint waits for Battery Saver to turn off, so the job looks again later.
-                Wait.BatterySaver -> {
-                    SAVER_RECHECK
-                }
-
-                null, Wait.Memory, Wait.Hot -> {
-                    outcome.later[stage]?.let {
-                        Duration
-                            .between(
-                                now,
-                                it,
-                            ).coerceAtLeast(Duration.ZERO)
-                    }
-                }
-
-                else -> {
-                    null
-                }
-            }
+        is RunOutcome.Retry -> {
+            waitingDelay(outcome.waits[stage], outcome.later[stage], now)
         }
 
         RunOutcome.Busy -> {
             BUSY_AGAIN
         }
 
-        RunOutcome.Retry, RunOutcome.Idle, is RunOutcome.Paused -> {
+        RunOutcome.Idle, is RunOutcome.Paused -> {
+            null
+        }
+    }
+
+private fun waitingDelay(wait: Wait?, later: Instant?, now: Instant): Duration? =
+    when (wait) {
+        // A run outside the job sees only the gate: the stage's own rest, in [later], still holds.
+        Wait.SystemJob -> {
+            later?.let { Duration.between(now, it).coerceAtLeast(Duration.ZERO) } ?: Duration.ZERO
+        }
+
+        Wait.Charger, Wait.BatteryLow -> {
+            Duration.ZERO
+        }
+
+        // No job constraint waits for Battery Saver to turn off, so the job looks again later.
+        Wait.BatterySaver -> {
+            SAVER_RECHECK
+        }
+
+        null, Wait.Memory, Wait.Hot -> {
+            later?.let { Duration.between(now, it).coerceAtLeast(Duration.ZERO) }
+        }
+
+        else -> {
             null
         }
     }

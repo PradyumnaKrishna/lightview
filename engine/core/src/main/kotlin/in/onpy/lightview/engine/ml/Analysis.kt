@@ -44,8 +44,9 @@ import kotlin.coroutines.EmptyCoroutineContext
  * - Each photo's attempt is counted before its models run, so a photo that keeps killing the process is
  *   set aside. A photo a model refuses is recorded as failed, not retried.
  * - A model that won't load holds back only its pass, for this process.
- * - Low memory or heat ends a slice and the stage rests for [REST], so it doesn't spin; so does Photo
- *   search's text tower taking the memory from the image pass ([Towers]).
+ * - Low memory or heat ends a slice and the stage rests for [REST], doubled each time it is found again
+ *   before a batch is kept, up to [REST_MOST], so it doesn't spin; so does Photo search's text tower
+ *   taking the memory from the image pass ([Towers]).
  * - A mode change ends a slice before its next photo, and its batch is not kept.
  */
 class Analysis(
@@ -75,7 +76,7 @@ class Analysis(
     /** With the installs that failed: retried by the next process, or after any of them is downloaded again. */
     private val heldBack = ConcurrentHashMap<PassId, List<Long>>()
 
-    private class Rest(val why: Wait, val until: Instant)
+    private class Rest(val why: Wait, val until: Instant, val times: Int)
 
     @Volatile
     private var rest: Rest? = null
@@ -149,16 +150,18 @@ class Analysis(
                 .executeAsOneOrNull()
                 ?.next_at
                 ?.let(Instant::ofEpochMilli)
-        val until = resting()?.until ?: return backoff
+        val until = restNow()?.until ?: return backoff
         return if (backoff == null || backoff.isBefore(until)) until else backoff
     }
 
-    private fun resting() = rest?.takeIf { it.until.isAfter(clock.instant()) }
+    private fun restNow() = rest?.takeIf { it.until.isAfter(clock.instant()) }
+
+    override fun resting(): Wait? = restNow()?.why
 
     override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice = withContext(work) { sliceNow(keepGoing) }
 
     private fun sliceNow(keepGoing: () -> Boolean): Pipeline.Slice {
-        resting()?.let { return Pipeline.Slice.Waiting(it.why) }
+        restNow()?.let { return Pipeline.Slice.Waiting(it.why) }
         val started = mode()
         val targets = recordTargets().toMutableMap()
         switchSets()
@@ -205,6 +208,7 @@ class Analysis(
                                 }
 
                                 Batch.Kept -> {
+                                    rest = null
                                     lowestDue() == pass
                                 }
                             }
@@ -365,7 +369,9 @@ class Analysis(
 
                 else -> return null
             }
-        rest = Rest(why, clock.instant().plus(REST))
+        val times = (rest?.times ?: 0) + 1
+        val length = REST.multipliedBy(1L shl (times - 1).coerceAtMost(REST_DOUBLINGS))
+        rest = Rest(why, clock.instant().plus(minOf(length, REST_MOST)), times)
         return why
     }
 
@@ -502,6 +508,10 @@ class Analysis(
         }
 
         val REST: Duration = Duration.ofMinutes(1)
+
+        val REST_MOST: Duration = Duration.ofMinutes(15)
+
+        private const val REST_DOUBLINGS = 4
 
         const val BATCH = 32
 

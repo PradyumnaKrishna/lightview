@@ -60,7 +60,7 @@ class FollowUpTest {
 
     @Test
     fun `a run that may pass comes back after the backoff on any network`() {
-        val next = nextRequest(RunOutcome.Retry, rules, Instant.EPOCH)
+        val next = nextRequest(RunOutcome.Retry(), rules, Instant.EPOCH)
 
         assertEquals(listOf(FollowUp(FollowNetwork.Connected, false, RETRY_AFTER)), assertIs<Next.FollowUps>(next).runs)
     }
@@ -82,5 +82,17 @@ class FollowUpTest {
         assertEquals(Duration.ZERO, jobDelay(StageId.Analysis, waiting, now))
         assertEquals(BUSY_AGAIN, jobDelay(StageId.Analysis, RunOutcome.Busy, now))
         assertEquals(null, jobDelay(StageId.Analysis, RunOutcome.Idle, now))
+    }
+
+    @Test
+    fun `a look from outside analysis's job leaves the job behind the stage's rest`() {
+        val now = Instant.EPOCH
+        val resting =
+            RunOutcome.Retry(
+                mapOf(StageId.Analysis to Wait.SystemJob),
+                mapOf(StageId.Analysis to now.plus(Duration.ofMinutes(1))),
+            )
+
+        assertEquals(Duration.ofMinutes(1), jobDelay(StageId.Analysis, resting, now))
     }
 }

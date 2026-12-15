@@ -62,6 +62,12 @@ class Pipeline(
         /** When work waiting out a backoff may be tried again. Asked with [pending], so it must be cheap. */
         suspend fun later(): Instant? = null
 
+        /**
+         * Why the stage holds itself back until its [later], kept across runs: a run outside a
+         * [Needs.systemJob] stage's job shows it in place of [Wait.SystemJob]. Must be cheap.
+         */
+        fun resting(): Wait? = null
+
         fun movedOn() {}
     }
 
@@ -254,7 +260,11 @@ class Pipeline(
                         null
                     } ?: continue
                 if (holding) failing[stage.id]?.let { later[stage.id] = it.until }
-                val wait = Gate.waitFor(stage.id.needs, conditions, rules) ?: settled[stage.id]?.wait
+                val wait =
+                    when (val gate = Gate.waitFor(stage.id.needs, conditions, rules)) {
+                        null, Wait.SystemJob -> stage.resting() ?: gate
+                        else -> gate
+                    } ?: settled[stage.id]?.wait
                 states += StageState(stage.id, pending.left, wait)
                 if (wait == null && !holding) {
                     if (first == null) first = stage.id
@@ -267,7 +277,7 @@ class Pipeline(
             val ending =
                 when {
                     rules.paused && states.isNotEmpty() -> RunOutcome.Paused(rules.pausedUntil)
-                    settled.values.any { it.retry } -> RunOutcome.Retry
+                    settled.values.any { it.retry } -> RunOutcome.Retry(waits, later.toMap())
                     waits.isNotEmpty() || later.isNotEmpty() -> RunOutcome.WaitFor(waits, later.toMap())
                     else -> RunOutcome.Idle
                 }
@@ -355,7 +365,9 @@ sealed interface RunOutcome {
     /** [later]: stages held back until a time, so a run comes back then, not at the next periodic run. */
     data class WaitFor(val waits: Map<StageId, Wait>, val later: Map<StageId, Instant> = emptyMap()) : RunOutcome
 
-    data object Retry : RunOutcome
+    /** Other stages' [waits] and [later] still stand: a retry of one doesn't stand in for their jobs. */
+    data class Retry(val waits: Map<StageId, Wait> = emptyMap(), val later: Map<StageId, Instant> = emptyMap()) :
+        RunOutcome
 
     data class Paused(val until: Instant?) : RunOutcome
 

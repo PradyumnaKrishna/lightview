@@ -75,6 +75,24 @@ class PipelineTest {
     private val forever = Instant.MAX
 
     @Test
+    fun `a stage that will retry still leaves analysis its job`() =
+        runBlocking<Unit> {
+            val offline =
+                object : Pipeline.Stage {
+                    override val id = StageId.Walk
+
+                    override suspend fun pending() = Pipeline.Pending(null)
+
+                    override suspend fun slice(keepGoing: () -> Boolean) =
+                        Pipeline.Slice.Problem(passes = true, note = "walk: Offline")
+                }
+
+            val outcome = pipeline(offline, Items(StageId.Analysis, 3)).run(Instant.MAX)
+
+            assertEquals(Duration.ZERO, jobDelay(StageId.Analysis, outcome, Instant.EPOCH))
+        }
+
+    @Test
     fun `stages tell the open app's own run from a background run`() =
         runBlocking<Unit> {
             lateinit var pipeline: Pipeline

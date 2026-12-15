@@ -74,7 +74,9 @@ abstract class PipelineJobService(
                     execution.run.set(log)
                     outcome = engine.work.runInBackground(Instant.now().plus(pass), log, shown, turn, systemJob)
                     execution.run.set(null)
-                    reschedule = outcome == RunOutcome.Retry
+                    // A system job's next start follows its own stage (jobDelay): another stage's
+                    // retry, a walk while offline, would otherwise back it off for hours.
+                    reschedule = outcome is RunOutcome.Retry && !systemJob
                 } catch (e: CancellationException) {
                     throw e // onStopJob logged it and the system reschedules
                 } catch (e: Exception) {

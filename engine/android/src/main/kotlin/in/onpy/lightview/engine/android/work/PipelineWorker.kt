@@ -56,7 +56,7 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
                     // WorkManager may run a worker in-process, so analysis waits for its own job.
                     systemJob = false,
                 )
-            if (outcome == RunOutcome.Retry) Result.retry() else Result.success()
+            if (outcome is RunOutcome.Retry) Result.retry() else Result.success()
         } catch (e: CancellationException) {
             run?.let { stopped(it, Reliability.stopReason(stopReason)) }
             throw e
