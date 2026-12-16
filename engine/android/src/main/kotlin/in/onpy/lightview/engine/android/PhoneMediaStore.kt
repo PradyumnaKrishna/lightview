@@ -139,35 +139,31 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
     fun uri(id: Long): Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL, id)
 
     /**
-     * Android's own thumbnail, from its cache, as JPEG with [side] as its short side; null when the store has
+     * The tile of a phone item as JPEG with [side] as its short side: for a photo stored mirrored ([orientation]
+     * 2, 4, 5 or 7) or taken with the [frontCamera], one decoded from its file, otherwise Android's own thumbnail
+     * from its cache. Null when there is
      * none to give. Android shrinks only by whole steps, so what it gives can be twice the size asked for.
      */
-    fun thumbnail(id: Long, side: Int): ByteArray? =
-        try {
-            val given = resolver.loadThumbnail(uri(id), Size(side, side), null)
-            val scale = side.toFloat() / minOf(given.width, given.height)
-            val bitmap =
-                if (scale >= 1) {
-                    given
-                } else {
-                    Bitmap
-                        .createScaledBitmap(
-                            given,
-                            (given.width * scale).roundToInt(),
-                            (given.height * scale).roundToInt(),
-                            true,
-                        ).also { given.recycle() }
+    fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean = false): ByteArray? {
+        // Pixel Camera, saving selfies as previewed, mirrors the photo but not the thumbnail it embeds.
+        if (orientation in MIRRORED || frontCamera) {
+            // Not found among present files when in Android's trash; its thumbnail is better than no tile.
+            val shown =
+                try {
+                    shown(id)
+                } catch (_: SourceException) {
+                    null
                 }
-            ByteArrayOutputStream().use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, THUMBNAIL_QUALITY, out)
-                bitmap.recycle()
-                out.toByteArray()
-            }
+            shown?.let { uprightTile(File(it.path), it.width, it.height, side) }?.let { return it }
+        }
+        return try {
+            tile(resolver.loadThumbnail(uri(id), Size(side, side), null), side)
         } catch (_: IOException) {
             null
         } catch (_: SecurityException) {
             null
         }
+    }
 
     /**
      * The file's path, which apps allowed to read the phone's photos may open directly, and its size upright.
@@ -275,7 +271,8 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
     }
 
     private companion object {
-        const val THUMBNAIL_QUALITY = 85
+        // Android's thumbnail turns the photo's embedded thumbnail for 3, 6 and 8 only, leaving these mirrored.
+        val MIRRORED = setOf(2, 4, 5, 7)
 
         val ALL: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
 
@@ -295,3 +292,37 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
             )
     }
 }
+
+/**
+ * The photo in [file], whose upright size is [width] by [height], decoded upright with every EXIF orientation
+ * applied, as a JPEG tile with [side] as its short side; null when undecodable.
+ */
+internal fun uprightTile(file: File, width: Int, height: Int, side: Int): ByteArray? {
+    val short = minOf(width, height)
+    val longSide = if (short > 0) (side.toLong() * maxOf(width, height) / short).toInt() else side
+    return decodeUpright(file, longSide)?.let { tile(it, side) }
+}
+
+// Recycles [given].
+private fun tile(given: Bitmap, side: Int): ByteArray {
+    val scale = side.toFloat() / minOf(given.width, given.height)
+    val bitmap =
+        if (scale >= 1) {
+            given
+        } else {
+            Bitmap
+                .createScaledBitmap(
+                    given,
+                    (given.width * scale).roundToInt(),
+                    (given.height * scale).roundToInt(),
+                    true,
+                ).also { given.recycle() }
+        }
+    return ByteArrayOutputStream().use { out ->
+        bitmap.compress(Bitmap.CompressFormat.JPEG, THUMBNAIL_QUALITY, out)
+        bitmap.recycle()
+        out.toByteArray()
+    }
+}
+
+private const val THUMBNAIL_QUALITY = 85

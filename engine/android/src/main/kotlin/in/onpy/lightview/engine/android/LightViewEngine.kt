@@ -549,11 +549,18 @@ class LightViewEngine internal constructor(
 
     fun phoneAccess(): PhoneAccess = phoneMedia.access()
 
-    /** Android's own thumbnail of a phone item, in its trash too, as JPEG; null for anything else or when it has none. */
+    /** The tile of a phone item, in Android's trash too, as JPEG; null for anything else or when there is none. */
     suspend fun phoneThumbnail(assetId: String, side: Int): ByteArray? =
         withContext(Dispatchers.IO) {
-            val file = database.sourceObjectQueries.phoneFilesOf(listOf(assetId)).executeAsOneOrNull()
-            file?.let { phoneMedia.thumbnail(it.locator.toLong(), side) }
+            val file = database.sourceObjectQueries.phoneTileOf(assetId).executeAsOneOrNull()
+            file?.let {
+                phoneMedia.thumbnail(
+                    it.locator.toLong(),
+                    side,
+                    it.orientation?.toInt(),
+                    frontCamera = it.lens?.contains("front", ignoreCase = true) == true,
+                )
+            }
         }
 
     /**
