@@ -11,7 +11,6 @@ import '../../providers/people_providers.dart';
 import '../../providers/selection_provider.dart';
 import '../../ui/components/action_sheet.dart';
 import '../../ui/components/floating_pill.dart';
-import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../choices/choice_actions.dart';
 import '../people/people_actions.dart';
@@ -43,9 +42,14 @@ class TimelineSelectionBars extends StatelessWidget {
         left: 0,
         right: 0,
         bottom: 0,
-        child: _SlideIn(
-          from: const Offset(0, 1),
-          child: selecting ? _SelectionSheet(scope: scope) : null,
+        // It waits for the first summary, which decides its actions, so it rises with all of them in place.
+        child: Consumer(
+          builder: (context, ref, _) => _SlideIn(
+            from: const Offset(0, 1),
+            child: selecting && ref.watch(selectionSummaryProvider(scope)).hasValue
+                ? _SelectionSheet(scope: scope)
+                : null,
+          ),
         ),
       ),
     ],
@@ -83,16 +87,17 @@ class _SelectionSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
+    // While the next summary loads the sheet keeps the last, so nothing flickers between taps; what
+    // depends on where the items are reads the summary of the selection as it is when tapped.
     final summary = ref.watch(selectionSummaryProvider(scope)).value;
     final hidden = scope is HiddenScope;
-    final archived = scope is ArchivedScope;
     final allFavorites = summary != null && summary.count > 0 && summary.favorites == summary.count;
-    final count = summary?.count ?? 0;
-    final onPhone = summary?.onPhone ?? 0;
-    VoidCallback act(Future<void> Function(Set<String> ids) action) => () async {
+    // The phone already holds its own originals, and their repairs have nothing kept to re-derive from.
+    final fromDrive = summary != null && summary.onPhone < summary.count;
+    // Cleared only once an action went ahead: a cancelled one keeps the selection to try again.
+    VoidCallback act(Future<bool> Function(Set<String> ids) action) => () async {
       final selection = ref.read(selectionProvider(scope).notifier);
-      await action(ref.read(selectionProvider(scope)));
-      if (context.mounted) selection.clear();
+      if (await action(ref.read(selectionProvider(scope))) && context.mounted) selection.clear();
     };
     return ActionSheet(
       actions: [
@@ -100,7 +105,7 @@ class _SelectionSheet extends ConsumerWidget {
           (
             icon: Icons.person_remove_outlined,
             label: l10n.timelineSelectionNotPerson(called(l10n, ref.watch(personProvider(id)))),
-            onPressed: act((ids) => notThisPerson(context, ref, id, ids)),
+            onPressed: act((ids) => _done(notThisPerson(context, ref, id, ids))),
           ),
         // Hidden items are neither shared nor saved to Downloads, which other apps can read.
         if (!hidden) ...[
@@ -109,54 +114,69 @@ class _SelectionSheet extends ConsumerWidget {
             label: l10n.commonShare,
             onPressed: act((ids) => shareItems(context, ref, ids, originalBytes: summary?.bytes)),
           ),
-          (icon: Icons.download_rounded, label: l10n.commonSave, onPressed: act((ids) => saveItems(context, ref, ids))),
           // Sets, not toggles: all favorites already, it unfavorites them.
           (
             icon: allFavorites ? Icons.favorite : Icons.favorite_border,
             label: allFavorites ? l10n.timelineSelectionUnfavorite : l10n.commonFavorite,
-            onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.favorite, on: !allFavorites)),
+            onPressed: act((ids) => _done(markWithUndo(context, ref, ids, Mark.favorite, on: !allFavorites))),
           ),
         ],
         (
           icon: hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined,
           label: hidden ? l10n.commonUnhide : l10n.commonHide,
-          onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.hidden, on: !hidden)),
+          onPressed: act((ids) => _done(markWithUndo(context, ref, ids, Mark.hidden, on: !hidden))),
         ),
-        // The phone's own go to Android's trash, the rest to the Archive; a mixed selection says how many each.
-        if (!hidden && onPhone > 0)
+        if (!hidden && summary != null) _removal(context, ref, summary, act),
+        if (fromDrive && !hidden)
+          (icon: Icons.download_rounded, label: l10n.commonSave, onPressed: act((ids) => saveItems(context, ref, ids))),
+        if (fromDrive)
           (
-            icon: Icons.delete_outline_rounded,
-            label: onPhone == count ? l10n.commonMoveToTrash : l10n.timelineSelectionTrashSome(onPhone),
-            onPressed: act((ids) => moveToTrash(context, ref, ids)),
+            icon: Icons.sync_rounded,
+            label: l10n.commonRepairMenu,
+            onPressed: act(
+              (ids) => showRepairSheet(context, ref, target: ItemsTarget(ids), title: l10n.timelineSelectionRepairTitle),
+            ),
           ),
-        if (!hidden && onPhone < count)
-          (
-            icon: archived ? Icons.unarchive_outlined : Icons.archive_outlined,
-            label: archived
-                ? l10n.commonUnarchive
-                : onPhone == 0
-                ? l10n.commonArchive
-                : l10n.timelineSelectionArchiveSome(count - onPhone),
-            onPressed: act((ids) => markWithUndo(context, ref, ids, Mark.archived, on: !archived)),
-          ),
-        (
-          icon: Icons.sync_rounded,
-          label: l10n.commonRepairMenu,
-          onPressed: () async {
-            final selection = ref.read(selectionProvider(scope).notifier);
-            await showRepairSheet(
-              context,
-              ref,
-              target: ItemsTarget(ref.read(selectionProvider(scope))),
-              title: l10n.timelineSelectionRepairTitle,
-            );
-            if (context.mounted) selection.clear();
-          },
-        ),
       ],
-      summary: summary == null ? null : _summary(l10n, summary),
     );
   }
+
+  /// The phone's own go to Android's trash and Drive's to the Archive, so one action names where they go,
+  /// and a selection holding both asks first. Named from [shown]; it acts on the selection as it is now.
+  SheetAction _removal(
+    BuildContext context,
+    WidgetRef ref,
+    SelectionSummary shown,
+    VoidCallback Function(Future<bool> Function(Set<String> ids)) act,
+  ) {
+    final l10n = context.l10n;
+    if (scope is ArchivedScope) {
+      return (
+        icon: Icons.unarchive_outlined,
+        label: l10n.commonUnarchive,
+        onPressed: act((ids) => _done(markWithUndo(context, ref, ids, Mark.archived, on: false))),
+      );
+    }
+    Future<bool> remove(Set<String> ids) async {
+      final now = await ref.read(selectionSummaryProvider(scope).future);
+      if (now == null || !context.mounted) return false;
+      if (now.onPhone == now.count) return await moveToTrash(context, ref, ids) > 0;
+      if (now.onPhone == 0) return _done(markWithUndo(context, ref, ids, Mark.archived, on: true));
+      return trashAndArchive(context, ref, ids, onPhone: now.onPhone);
+    }
+
+    final (icon, label) = shown.onPhone == shown.count
+        ? (Icons.delete_outline_rounded, l10n.commonTrash)
+        : shown.onPhone == 0
+        ? (Icons.archive_outlined, l10n.commonArchive)
+        : (Icons.delete_outline_rounded, l10n.timelineSelectionRemove);
+    return (icon: icon, label: label, onPressed: act(remove));
+  }
+}
+
+Future<bool> _done(Future<void> work) async {
+  await work;
+  return true;
 }
 
 class _SlideIn extends StatelessWidget {
@@ -176,17 +196,4 @@ class _SlideIn extends StatelessWidget {
     ),
     child: child ?? const SizedBox.shrink(),
   );
-}
-
-String _summary(AppLocalizations l10n, SelectionSummary s) {
-  final kinds = [
-    if (s.photos > 0) l10n.timelineSelectionPhotos(s.photos),
-    if (s.videos > 0) l10n.timelineSelectionVideos(s.videos),
-  ];
-  return [
-    l10n.timelineSelectionItems(s.count),
-    kinds.join(', '),
-    formatBytes(l10n, s.bytes),
-    if (s.days case (:final first, :final last)) formatDays(l10n, first, last),
-  ].join(' · ');
 }

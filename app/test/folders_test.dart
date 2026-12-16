@@ -56,7 +56,7 @@ void main() {
     await tester.longPress(find.byType(MediaTile).first);
     await tester.pumpAndSettle();
     expect(find.text('Archive'), findsNothing);
-    await tap(tester, find.text('Move to Trash'));
+    await tap(tester, find.text('Trash'));
 
     expect(engine.inTrash, hasLength(1));
     await tap(tester, find.bySemanticsLabel('Library'));

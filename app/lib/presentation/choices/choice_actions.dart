@@ -9,10 +9,13 @@ import '../../domain/models/mark.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/choices_providers.dart';
 import '../../providers/engine_providers.dart';
+import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
+import '../../ui/palette.dart';
+import '../../ui/tokens.dart';
 
 /// Undo reverses only the items whose mark moved; items without details yet stay as they were.
 Future<void> markWithUndo(BuildContext context, WidgetRef ref, Set<String> ids, Mark mark, {required bool on}) async {
@@ -41,7 +44,6 @@ String markedText(AppLocalizations l10n, Mark mark, {required bool on, required 
 String _withNotReady(AppLocalizations l10n, String done, int notReady) =>
     notReady == 0 ? done : l10n.choicesDoneNotReady(done, notReady);
 
-/// The viewer gets no toast as originals download: its pill ([showsProgress]) shows it.
 /// Android asks first, every time; a no changes nothing. Only the phone's own among [ids] move.
 /// Returns how many moved.
 Future<int> moveToTrash(BuildContext context, WidgetRef ref, Set<String> ids, {bool trashed = true}) async {
@@ -53,7 +55,63 @@ Future<int> moveToTrash(BuildContext context, WidgetRef ref, Set<String> ids, {b
   return moved;
 }
 
-Future<void> shareItems(
+/// For a selection mixing the phone's own with Drive's: says what happens to each, then archives
+/// Drive's and asks Android to trash the phone's. Archiving goes first, while the catalog still
+/// tells the two apart. Undo is offered only when nothing went to the trash: it could bring back
+/// only what was archived. False when the user cancelled before anything changed.
+Future<bool> trashAndArchive(BuildContext context, WidgetRef ref, Set<String> ids, {required int onPhone}) async {
+  final l10n = context.l10n;
+  final fromDrive = ids.length - onPhone;
+  final text = Theme.of(context).textTheme.bodyMedium;
+  Widget line(IconData icon, String label) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: Space.xs),
+    child: Row(
+      children: [
+        Icon(icon, size: IconSizes.regular, color: context.palette.muted),
+        const SizedBox(width: Space.m),
+        Expanded(child: Text(label, style: text)),
+      ],
+    ),
+  );
+  final yes = await confirm(
+    context,
+    title: l10n.timelineRemoveTitle(ids.length),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        line(Icons.smartphone_outlined, l10n.timelineRemoveOnPhone(onPhone)),
+        line(Icons.archive_outlined, l10n.timelineRemoveFromDrive(fromDrive)),
+      ],
+    ),
+    action: l10n.timelineSelectionRemove,
+  );
+  if (!yes) return false;
+  final marks = ref.read(marksProvider.notifier);
+  final (:changed, :notReady) = await marks.set(ids, Mark.archived, on: true);
+  final trashed = await ref.read(libraryClientProvider).moveToTrash(ids, trashed: true);
+  if (!context.mounted) return true;
+  final archived = fromDrive - notReady.length;
+  if (trashed == 0 && archived == 0) {
+    showToast(context, l10n.choicesNotReady(notReady.length));
+    return false;
+  }
+  final done = trashed == 0
+      ? markedText(l10n, Mark.archived, on: true, count: archived)
+      : l10n.choicesTrashedAndArchived(trashed, archived);
+  showToast(
+    context,
+    _withNotReady(l10n, done, notReady.length),
+    kind: ToastKind.success,
+    action: changed.isEmpty || trashed > 0
+        ? null
+        : (l10n.commonUndo, () => marks.set(changed, Mark.archived, on: false)),
+  );
+  return true;
+}
+
+/// False when the user cancelled: dismissed the choice of previews or originals, or stopped it.
+/// The viewer gets no toast as originals download: its pill ([showsProgress]) shows it.
+Future<bool> shareItems(
   BuildContext context,
   WidgetRef ref,
   Set<String> ids, {
@@ -83,24 +141,28 @@ Future<void> shareItems(
       ],
     ),
   );
-  if (originals == null || !context.mounted) return;
+  if (originals == null || !context.mounted) return false;
   final exporting = ref.read(exportingProvider.notifier);
   final sharing = exporting.share(ids, originals: originals);
   // Stays while the originals download: the share sheet can take a while to come.
   if (originals && !showsProgress) _showExporting(context, exporting, Export.share, ids.length, sharing);
   final outcome = await sharing;
-  if (outcome.cancelled || outcome.notDone.isEmpty || !context.mounted) return;
+  if (outcome.cancelled) return false;
+  if (outcome.notDone.isEmpty || !context.mounted) return true;
   final l10n = context.l10n;
   final (count, reason) = _missed(l10n, outcome.notDone);
   showToast(context, l10n.choicesNotShared(count, reason), kind: outcome.done == 0 ? ToastKind.error : ToastKind.info);
+  return true;
 }
 
-Future<void> saveItems(BuildContext context, WidgetRef ref, Set<String> ids, {bool showsProgress = false}) async {
+/// False when the user stopped it.
+Future<bool> saveItems(BuildContext context, WidgetRef ref, Set<String> ids, {bool showsProgress = false}) async {
   final exporting = ref.read(exportingProvider.notifier);
   final saving = exporting.save(ids);
   if (!showsProgress) _showExporting(context, exporting, Export.save, ids.length, saving);
   final outcome = await saving;
-  if (outcome.cancelled || !context.mounted) return;
+  if (outcome.cancelled) return false;
+  if (!context.mounted) return true;
   showToast(
     context,
     _savedText(context.l10n, outcome),
@@ -110,6 +172,7 @@ Future<void> saveItems(BuildContext context, WidgetRef ref, Set<String> ids, {bo
       _ => ToastKind.info,
     },
   );
+  return true;
 }
 
 String _savedText(AppLocalizations l10n, ExportOutcome outcome) {

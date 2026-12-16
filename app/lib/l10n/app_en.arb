@@ -2330,30 +2330,6 @@
   "@timelineSelectionRepairTitle": {
     "description": "The repair sheet's title for selected items."
   },
-  "timelineSelectionItems": "{count, plural, =1{1 item} other{{count} items}}",
-  "@timelineSelectionItems": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "timelineSelectionPhotos": "{count, plural, =1{1 photo} other{{count} photos}}",
-  "@timelineSelectionPhotos": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "timelineSelectionVideos": "{count, plural, =1{1 video} other{{count} videos}}",
-  "@timelineSelectionVideos": {
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "shellPhotos": "Photos",
   "@shellPhotos": {
     "description": "The Photos tab on the navigation pill."
@@ -3051,7 +3027,10 @@
   "phoneNoAccess": "No access to photos",
   "phoneRemoveTitle": "Remove this phone's photos?",
   "phoneRemoveMessage": "They leave Light View; nothing on the phone changes. Favorites stay.",
-  "commonMoveToTrash": "Move to Trash",
+  "commonTrash": "Trash",
+  "@commonTrash": {
+    "description": "Action: move the phone's own photos to Android's trash."
+  },
   "trashTitle": "Trash",
   "trashEmptyTitle": "Nothing in the Trash",
   "trashEmptyMessage": "Photos from this phone you move to the Trash stay here for 30 days. Then Android deletes them.",
@@ -3074,9 +3053,12 @@
       }
     }
   },
-  "timelineSelectionTrashSome": "{count, plural, =1{Move 1 to Trash} other{Move {count} to Trash}}",
-  "@timelineSelectionTrashSome": {
-    "description": "A selection mixing the phone's photos with Drive's: the phone's go to the Trash.",
+  "timelineSelectionRemove": "Remove",
+  "@timelineSelectionRemove": {
+    "description": "Action for a selection mixing the phone's photos with Drive's: the phone's go to Android's trash, Drive's to the Archive."
+  },
+  "timelineRemoveTitle": "{count, plural, =1{Remove 1 item?} other{Remove {count} items?}}",
+  "@timelineRemoveTitle": {
     "placeholders": {
       "count": {
         "type": "int",
@@ -3084,11 +3066,32 @@
       }
     }
   },
-  "timelineSelectionArchiveSome": "{count, plural, =1{Archive 1} other{Archive {count}}}",
-  "@timelineSelectionArchiveSome": {
-    "description": "A selection mixing the phone's photos with Drive's: Drive's are archived.",
+  "timelineRemoveOnPhone": "{count, plural, =1{1 on this phone goes to Android's trash} other{{count} on this phone go to Android's trash}}",
+  "@timelineRemoveOnPhone": {
     "placeholders": {
       "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "timelineRemoveFromDrive": "{count, plural, =1{1 from Drive goes to the Archive} other{{count} from Drive go to the Archive}}",
+  "@timelineRemoveFromDrive": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "choicesTrashedAndArchived": "{trashed, plural, =1{Moved 1 to the Trash} other{Moved {trashed} to the Trash}}, {archived, plural, =1{archived 1} other{archived {archived}}}",
+  "@choicesTrashedAndArchived": {
+    "placeholders": {
+      "trashed": {
+        "type": "int",
+        "format": "decimalPattern"
+      },
+      "archived": {
         "type": "int",
         "format": "decimalPattern"
       }

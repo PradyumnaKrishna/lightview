@@ -13,8 +13,8 @@ import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 
-/// A kind this app version doesn't know shows with the engine's label.
-Future<void> showRepairSheet(
+/// A kind this app version doesn't know shows with the engine's label. False when nothing was chosen.
+Future<bool> showRepairSheet(
   BuildContext context,
   WidgetRef ref, {
   required RepairTarget target,
@@ -26,11 +26,12 @@ Future<void> showRepairSheet(
     title: title,
     builder: (_) => _RepairSheet(offers: repairs.offers(target)),
   );
-  if (ids == null || ids.isEmpty) return;
+  if (ids == null || ids.isEmpty) return false;
   final touched = await repairs.run(target, ids);
   if (context.mounted) {
     showToast(context, touched > 0 ? context.l10n.repairStarted : context.l10n.repairNothingNeeded);
   }
+  return true;
 }
 
 class _RepairSheet extends StatefulWidget {

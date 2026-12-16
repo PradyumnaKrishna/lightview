@@ -105,4 +105,4 @@ final selectionSummaryProvider = FutureProvider.autoDispose.family<SelectionSumm
   return libraryClient.summary(ids);
 });
 
-const summaryAfter = Duration(milliseconds: 300);
+const summaryAfter = Duration(milliseconds: 150);

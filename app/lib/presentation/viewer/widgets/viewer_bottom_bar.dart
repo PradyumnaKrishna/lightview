@@ -76,7 +76,7 @@ class ViewerBottomBar extends ConsumerWidget {
               if (!hidden && item != null && item.onPhone)
                 IconAction(
                   icon: Icons.delete_outline_rounded,
-                  label: context.l10n.commonMoveToTrash,
+                  label: context.l10n.commonTrash,
                   onPressed: () async {
                     if (await moveToTrash(context, ref, {item.id}) > 0 && context.mounted) Navigator.of(context).pop();
                   },
