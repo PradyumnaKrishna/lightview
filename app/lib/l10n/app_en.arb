@@ -2484,9 +2484,48 @@
       }
     }
   },
-  "searchPhotoSearchLink": "Search by what's in a photo",
-  "@searchPhotoSearchLink": {
-    "description": "A link on the Search screen while Photo search isn't ready; it opens Photo search's settings."
+  "searchPhotoSearchTitle": "Search by what's in a photo",
+  "@searchPhotoSearchTitle": {
+    "description": "A row under the Search screen's chips while Photo search is off or getting ready; it opens Photo search's page."
+  },
+  "searchPhotoSearchOff": "Turn on · {size} download",
+  "@searchPhotoSearchOff": {
+    "description": "Under searchPhotoSearchTitle while Photo search is off.",
+    "placeholders": {
+      "size": {
+        "type": "String",
+        "example": "634 MB"
+      }
+    }
+  },
+  "searchPhotoSearchFinishDownload": "Finish download · {size}",
+  "@searchPhotoSearchFinishDownload": {
+    "description": "Under searchPhotoSearchTitle while Photo search is on but some of its files are still to download.",
+    "placeholders": {
+      "size": {
+        "type": "String",
+        "example": "120 MB"
+      }
+    }
+  },
+  "searchPhotoSearchDownloading": "Downloading · {percent}",
+  "@searchPhotoSearchDownloading": {
+    "placeholders": {
+      "percent": {
+        "type": "String",
+        "example": "40%"
+      }
+    }
+  },
+  "searchPhotoSearchIndexing": "Getting photos ready · {percent}",
+  "@searchPhotoSearchIndexing": {
+    "description": "Under searchPhotoSearchTitle while Photo search looks at the photos for the first time.",
+    "placeholders": {
+      "percent": {
+        "type": "String",
+        "example": "40%"
+      }
+    }
   },
   "searchPhotoSearchCantLoad": "Photo search can't load",
   "searchOpenPhotoSearch": "Open Photo search",
@@ -2730,11 +2769,10 @@
     }
   },
   "smartFeaturesIntro": "Runs on this phone. Photos, faces and searches are never sent anywhere.",
-  "smartFeaturesWhenItRuns": "When it runs",
-  "smartFeaturesMoreIn": "Photos are analysed on this phone. More in ",
-  "@smartFeaturesMoreIn": {
-    "description": "Followed by a link to Data and battery."
+  "@smartFeaturesIntro": {
+    "description": "At the foot of Smart features, beside a lock."
   },
+  "smartFeaturesWhenItRuns": "When it runs",
   "smartFeaturesStatusOff": "Off · {size} download",
   "@smartFeaturesStatusOff": {
     "placeholders": {
@@ -2805,6 +2843,10 @@
     }
   },
   "smartFeaturesDownload": "Download",
+  "smartFeaturesAcceptAndDownload": "Accept and download",
+  "@smartFeaturesAcceptAndDownload": {
+    "description": "Accepts the licence shown above it and starts the download, in one tap."
+  },
   "smartFeaturesLicenceTitle": "InsightFace's licence",
   "smartFeaturesLicenceIntro": "People uses face models from InsightFace. Their licence allows non-commercial research use only:",
   "smartFeaturesLicenceAccept": "You accept it for this phone. The models come from InsightFace's own release.",

@@ -21,6 +21,7 @@ import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
+import 'download_dialog.dart';
 import 'licence_dialog.dart';
 import 'smart_features_text.dart';
 
@@ -41,6 +42,8 @@ class SmartFeaturePage extends ConsumerWidget {
         onRetry: () => ref.invalidate(smartFeaturesProvider),
         builder: (context) {
           final f = features.requireValue.firstWhere((f) => f.feature == feature);
+          // Nothing of it is on the phone yet: no analysis to show, nothing to remove.
+          final off = f.state is FeatureOff || f.state is FeatureDownloading && f.missingBytes == 0;
           return ListView(
             padding: Insets.list,
             children: [
@@ -52,11 +55,19 @@ class SmartFeaturePage extends ConsumerWidget {
                   l10n.searchExample(SearchExample.snow.name),
                 ),
               ),
-              _Analysis(f),
-              if (f.offered) ...[GroupTitle(l10n.smartFeaturesAccuracy), _Accuracy(f)],
-              GroupTitle(l10n.smartFeaturesOnThisPhone),
-              _Models(f),
-              ListRow(title: l10n.smartFeaturesRemove(title), destructive: true, onTap: () => _remove(context, ref, f)),
+              if (off)
+                _Models(f)
+              else ...[
+                _Analysis(f),
+                if (f.offered) ...[GroupTitle(l10n.smartFeaturesAccuracy), _Accuracy(f)],
+                GroupTitle(l10n.smartFeaturesOnThisPhone),
+                _Models(f),
+                ListRow(
+                  title: l10n.smartFeaturesRemove(title),
+                  destructive: true,
+                  onTap: () => _remove(context, ref, f),
+                ),
+              ],
               for (final licence in f.licences)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, 0),
@@ -272,6 +283,7 @@ class _Models extends ConsumerWidget {
         l10n.smartFeaturesNeedsFiles(f.missingFiles, formatBytes(l10n, f.missingBytes)),
         true,
       ),
+      FeatureOff() => (l10n.smartFeaturesStatusOff(formatBytes(l10n, f.downloadBytes)), false),
       _ => (
         switch (f.feature) {
           Feature.people => l10n.smartFeaturesPeopleLicence,
@@ -294,10 +306,15 @@ class _Models extends ConsumerWidget {
           label: MaterialLocalizations.of(context).cancelButtonLabel,
           onPressed: () => unawaited(features.cancelDownload(f.feature)),
         ),
+        FeatureOff() => AppButton(
+          emphasis: ButtonEmphasis.tonal,
+          label: l10n.commonTurnOn,
+          onPressed: () => unawaited(turnOn(context, f.feature)),
+        ),
         _ => null,
       },
       value: switch (f.state) {
-        FeatureDownloading() => null,
+        FeatureDownloading() || FeatureOff() => null,
         _ when lacking => null,
         _ => formatBytes(l10n, f.installedBytes),
       },

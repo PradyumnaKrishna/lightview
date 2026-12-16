@@ -26,6 +26,11 @@ void main() {
 
   Finder row(String title) => find.widgetWithText(ListTile, title);
 
+  Finder turnOnIn(String title) => find.descendant(of: row(title), matching: find.text('Turn on'));
+
+  Finder licence() =>
+      find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('non-commercial research purposes'));
+
   Future<void> openSmartFeatures(WidgetTester tester, {Duration stepTime = Duration.zero, bool offered = true}) async {
     features = FakeSmartFeatures(stepTime: stepTime, offered: offered);
     final engine = FakeEngine(itemCount: 200, smartFeatures: features);
@@ -42,9 +47,8 @@ void main() {
   SmartFeature people() => features.now.firstWhere((x) => x.feature == Feature.people);
 
   Future<void> openPeople(WidgetTester tester) async {
-    await tap(tester, row('People'));
-    await tap(tester, inDialog('Accept'));
-    await tap(tester, inDialog('Download'));
+    await tap(tester, turnOnIn('People'));
+    await tap(tester, inDialog('Accept and download'));
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
     await tap(tester, row('People'));
@@ -65,32 +69,60 @@ void main() {
     await tester.pumpAndSettle();
 
     await tap(tester, find.text('Turn on'));
-    await tap(tester, row('People'));
+    await tap(tester, turnOnIn('People'));
 
-    expect(inDialog('InsightFace\'s licence'), findsOneWidget);
+    expect(licence(), findsOneWidget);
   });
 
-  testWidgets('People asks for its licence before anything is downloaded', (tester) async {
+  testWidgets('an off feature\'s own page offers Turn on, not Remove', (tester) async {
+    features = FakeSmartFeatures(stepTime: Duration.zero);
+    await pumpApp(tester, FakeEngine(itemCount: 200, smartFeatures: features));
+    await tester.pumpAndSettle();
+    unawaited(GoRouter.of(tester.element(find.byType(Navigator).first)).push(Routes.smartFeature(Feature.photoSearch)));
+    await tester.pumpAndSettle();
+
+    expect(row('Remove Photo search'), findsNothing);
+    await tap(tester, find.text('Turn on'));
+    await tap(tester, inDialog('Download'));
+
+    expect(stateOf(Feature.photoSearch), isA<FeatureOn>());
+  });
+
+  testWidgets('People asks for its licence before anything is downloaded, in the one dialog', (tester) async {
     await openSmartFeatures(tester);
 
-    await tap(tester, row('People'));
-    expect(inDialog('InsightFace\'s licence'), findsOneWidget);
+    await tap(tester, turnOnIn('People'));
+    expect(licence(), findsOneWidget);
     await tap(tester, inDialog('Cancel'));
     expect(stateOf(Feature.people), isA<FeatureOff>());
 
-    await tap(tester, row('People'));
-    await tap(tester, inDialog('Accept'));
-    await tap(tester, inDialog('Download'));
+    await tap(tester, turnOnIn('People'));
+    await tap(tester, inDialog('Accept and download'));
 
     expect(stateOf(Feature.people), isA<FeatureOn>());
     expect(find.text('People is on'), findsOneWidget);
   });
 
+  testWidgets('the licence dialog scrolls at large text on a small phone, keeping its buttons', (tester) async {
+    await openSmartFeatures(tester);
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(360, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+
+    await tap(tester, turnOnIn('People'));
+
+    expect(tester.takeException(), isNull);
+    expect(inDialog('Accept and download').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('Remove asks first, then turns the feature off', (tester) async {
     await openSmartFeatures(tester);
-    await tap(tester, row('People'));
-    await tap(tester, inDialog('Accept'));
-    await tap(tester, inDialog('Download'));
+    await tap(tester, turnOnIn('People'));
+    await tap(tester, inDialog('Accept and download'));
 
     await tap(tester, row('People'));
     await tap(tester, row('Remove People'));
@@ -105,7 +137,7 @@ void main() {
   ) async {
     await openSmartFeatures(tester, stepTime: const Duration(seconds: 1));
 
-    await tap(tester, row('Photo search'));
+    await tap(tester, turnOnIn('Photo search'));
     await tester.tap(inDialog('Download'));
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Downloading Photo search'), findsOneWidget);
@@ -122,7 +154,7 @@ void main() {
 
   testWidgets('Photo search\'s page credits every model it downloads', (tester) async {
     await openSmartFeatures(tester);
-    await tap(tester, row('Photo search'));
+    await tap(tester, turnOnIn('Photo search'));
     await tap(tester, inDialog('Download'));
     await tap(tester, row('Photo search'));
 
@@ -134,9 +166,8 @@ void main() {
     await openSmartFeatures(tester);
     features.failNext = DownloadFailure.noSpace;
 
-    await tap(tester, row('People'));
-    await tap(tester, inDialog('Accept'));
-    await tap(tester, inDialog('Download'));
+    await tap(tester, turnOnIn('People'));
+    await tap(tester, inDialog('Accept and download'));
     expect(find.textContaining('Not enough space'), findsOneWidget);
 
     await tap(tester, inDialog('Try again'));
@@ -147,9 +178,8 @@ void main() {
     await openSmartFeatures(tester);
     features.failAddOnNext = DownloadFailure.unreachable;
 
-    await tap(tester, row('People'));
-    await tap(tester, inDialog('Accept'));
-    await tap(tester, inDialog('Download'));
+    await tap(tester, turnOnIn('People'));
+    await tap(tester, inDialog('Accept and download'));
     expect(stateOf(Feature.people), isA<FeatureOn>());
     expect(people().missingBytes, greaterThan(0));
 

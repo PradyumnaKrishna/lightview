@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/mark.dart';
@@ -150,9 +150,7 @@ void main() {
     expect(find.byType(MediaTile), findsWidgets);
   });
 
-  testWidgets('while Photo search isn\'t ready, a link to it shows before a search, never over results', (
-    tester,
-  ) async {
+  testWidgets('while Photo search isn\'t ready, its row shows before a search, never over results', (tester) async {
     final features = FakeSmartFeatures();
     await openSearch(tester, FakeEngine(itemCount: 2000, smartFeatures: features));
     expect(find.text('Search by what\'s in a photo'), findsOneWidget);
@@ -171,6 +169,34 @@ void main() {
     await tester.tap(find.text('Search by what\'s in a photo'));
     await tester.pumpAndSettle();
     expect(find.byType(SmartFeaturePage), findsOneWidget);
+  });
+
+  testWidgets('Photo search on but short of files asks to finish its download, not to turn it on', (tester) async {
+    final features = FakeSmartFeatures()..set(Feature.photoSearch, const FeatureOn(), lacking: true);
+    await openSearch(tester, FakeEngine(itemCount: 2000, smartFeatures: features));
+
+    expect(find.textContaining('Finish download'), findsOneWidget);
+    expect(find.textContaining('Turn on'), findsNothing);
+  });
+
+  testWidgets('the quick links show only while no examples to try take their place', (tester) async {
+    final features = FakeSmartFeatures();
+    await openSearch(tester, FakeEngine(itemCount: 2000, smartFeatures: features));
+    expect(find.text('Recently taken'), findsOneWidget);
+
+    features.set(Feature.photoSearch, const FeatureOn());
+    await tester.pumpAndSettle();
+    expect(shownExamples(), findsNWidgets(3));
+    expect(find.text('Recently taken'), findsNothing);
+  });
+
+  testWidgets('with Photo search ready but nothing to try, the quick links stay', (tester) async {
+    await pumpApp(tester, ready(), overrides: [searchProvider.overrideWith(_NoExamples.new)]);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Recently taken'), findsOneWidget);
   });
 
   testWidgets('the viewer opened from ranked results swipes through them in their order', (tester) async {
@@ -595,3 +621,11 @@ int shown(WidgetTester tester) =>
     ProviderScope.containerOf(tester.element(find.byType(SearchPage))).read(rankedListProvider)!.ids.length;
 
 String _idAt(WidgetTester tester, int index) => tester.widget<ItemTile>(find.byType(ItemTile).at(index)).item.id;
+
+class _NoExamples extends SearchController {
+  @override
+  SearchState build() {
+    super.build();
+    return SearchState(examples: const []);
+  }
+}

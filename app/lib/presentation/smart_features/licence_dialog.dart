@@ -14,19 +14,22 @@ Future<bool> showLicence(BuildContext context, SmartFeature feature) => confirm(
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.start,
     spacing: Space.m,
-    children: [
-      Text(context.l10n.smartFeaturesLicenceIntro),
-      Flexible(
-        child: DecoratedBox(
-          decoration: BoxDecoration(color: context.palette.surface, borderRadius: BorderRadius.circular(Radii.m)),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(Space.m),
-            child: Text(feature.licences.map((l) => l.text).join('\n\n'), style: Theme.of(context).textTheme.bodySmall),
-          ),
-        ),
-      ),
-      Text(context.l10n.smartFeaturesLicenceAccept),
-    ],
+    children: licenceParts(context, feature),
   ),
   action: context.l10n.smartFeaturesAccept,
 );
+
+/// The licence to accept, for a dialog's column: its scrolling text is [Flexible].
+List<Widget> licenceParts(BuildContext context, SmartFeature feature) => [
+  Text(context.l10n.smartFeaturesLicenceIntro),
+  Flexible(
+    child: DecoratedBox(
+      decoration: BoxDecoration(color: context.palette.surface, borderRadius: BorderRadius.circular(Radii.m)),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(Space.m),
+        child: Text(feature.licences.map((l) => l.text).join('\n\n'), style: Theme.of(context).textTheme.bodySmall),
+      ),
+    ),
+  ),
+  Text(context.l10n.smartFeaturesLicenceAccept),
+];

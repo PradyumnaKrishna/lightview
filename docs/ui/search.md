@@ -12,12 +12,12 @@ Search is a page over the tabs, opened by the round **Search** button beside the
   - Typed words naming two or more people alike ("priya" with Priya Sharma and Priya Nair) pick no one: one dashed chip holds them all, with their faces stacked, "Priya · 2 people", and the results show photos of any of them. Tapping it opens the people picker with the words in its field and the people they name under **Matching "priya"**, then everyone else; **Done** makes it a normal chip of the one checked, or of several ("Priya S. or Priya N.", any of them by default), and the words read that way again until Search closes. Checking others too, or switching to all of them, sets the people by hand and takes the words out of the field.
 - **Favorites** holds the photos to favorites; its chip is "Favorites".
 - **Before a search** the start view shows:
+  - until Photo search is ready, a row, **Search by what's in a photo**, saying where it stands: off, with its download size; downloading or getting the photos ready, with how far it has come; or unable to load. It opens Settings › Smart features › Photo search, where its switch, size and progress live. It never shows over results;
   - while People is on and the field is empty, **PEOPLE**: the named people, most photos first, in at most two rows of as many faces as fit the width. When more are named, the last cell, **+N All**, opens the people picker. A tap on a face searches for that person; a long press shows the full name and photo count;
   - while Photo search is ready and the field is empty, **TRY** and three example searches, drawn from nine when the page opens and kept until it closes. Tapping one fills the field with its words and runs it. They hide once there are words in the field, and come back when the words are cleared;
-  - the quick links: Recently taken, Videos, Favorites;
-  - while Photo search isn't ready (off, its text pack still to download, downloading, or unable to load), a centered link in the accent blue, **Search by what's in a photo**, with nothing under it. It opens Settings › Smart features › Photo search, where its switch, size and progress live. It never shows over results.
+  - otherwise, in their place, the quick links: Recently taken, Videos, Favorites.
 
-  The quick links and the link stay while words are typed, until the search runs. There are no recent searches.
+  The row and the quick links stay while words are typed, until the search runs. There are no recent searches.
 
 ## What the words match
 

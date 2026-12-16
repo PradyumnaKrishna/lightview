@@ -25,6 +25,12 @@ final photoSearchReadyProvider = Provider.autoDispose<PhotoSearchReadiness>(
   ),
 );
 
+final photoSearchFeatureProvider = Provider.autoDispose<SmartFeature?>(
+  (ref) => ref.watch(
+    smartFeaturesProvider.select((all) => all.value?.where((f) => f.feature == Feature.photoSearch).firstOrNull),
+  ),
+);
+
 /// What the owner is asking: the words as typed, the clauses set by hand, named as the picker that
 /// set them named them, the readings taken back and what was picked among the things some words
 /// name alike.

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -9,18 +11,16 @@ import '../../l10n/l10n.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/smart_features_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_note.dart';
 import '../../ui/components/page_scaffold.dart';
-import '../../ui/components/spinner.dart';
 import '../../ui/components/switch_row.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
-import '../../ui/typography.dart';
 import 'download_dialog.dart';
 import 'smart_features_text.dart';
 
@@ -55,7 +55,6 @@ class SmartFeaturesPage extends ConsumerWidget {
         builder: (context) => ListView(
           padding: Insets.list,
           children: [
-            PageNote(l10n.smartFeaturesIntro),
             for (final f in features.requireValue)
               ListRow(
                 icon: switch (f.feature) {
@@ -64,16 +63,20 @@ class SmartFeaturesPage extends ConsumerWidget {
                 },
                 title: l10n.smartFeaturesName(f.feature.name),
                 subtitle: _featureStatus(l10n, f),
-                progress: f.state is FeatureOn ? f.firstPassFraction : null,
-                trailing: switch (f.state) {
-                  FeatureOff() => Icon(Icons.download_outlined, color: context.palette.muted),
-                  FeatureDownloading(:final fraction) => Spinner(size: IconSizes.regular, value: fraction),
-                  FeatureOn() || FeatureCantLoad() => Icon(Icons.chevron_right, color: context.palette.muted),
+                progress: switch (f.state) {
+                  FeatureDownloading(:final fraction) => fraction,
+                  FeatureOn() when f.left > 0 => fractionDone(f.left, f.total),
+                  _ => null,
                 },
-                onTap: () => switch (f.state) {
-                  FeatureOff() || FeatureDownloading() => turnOn(context, ref, f),
-                  FeatureOn() || FeatureCantLoad() => context.push(Routes.smartFeature(f.feature)),
-                },
+                trailing: f.state is FeatureOff
+                    ? AppButton(
+                        emphasis: ButtonEmphasis.tonal,
+                        label: l10n.commonTurnOn,
+                        onPressed: () => unawaited(turnOn(context, f.feature)),
+                      )
+                    : null,
+                chevron: f.state is! FeatureOff,
+                onTap: () => context.push(Routes.smartFeature(f.feature)),
               ),
             GroupTitle(l10n.smartFeaturesWhenItRuns),
             SwitchRow(
@@ -81,26 +84,10 @@ class SmartFeaturesPage extends ConsumerWidget {
               value: settings.requireValue.analysisWhileChargingOnly,
               onChanged: (on) => ref.read(settingsProvider.notifier).change(SetAnalysisWhileChargingOnly(on)),
             ),
-            InkWell(
-              onTap: () => context.push(Routes.settingsData),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: minTouchTarget),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
-                  child: Text.rich(
-                    TextSpan(
-                      text: l10n.smartFeaturesMoreIn,
-                      style: context.textStyles.muted,
-                      children: [
-                        TextSpan(
-                          text: l10n.settingsDataAndBattery,
-                          style: TextStyle(color: context.palette.accent, decoration: TextDecoration.underline),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+            PageNote(
+              l10n.smartFeaturesIntro,
+              icon: Icons.lock_outline,
+              padding: const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.s),
             ),
           ],
         ),
