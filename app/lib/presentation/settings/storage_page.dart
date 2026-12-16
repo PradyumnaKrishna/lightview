@@ -6,13 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/outcome.dart';
-import '../../domain/models/repair.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/storage_use.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/device_providers.dart';
 import '../../providers/settings_providers.dart';
-import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
@@ -24,7 +22,6 @@ import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../ask_mobile_data.dart';
-import '../repair/repair_sheet.dart';
 import 'settings_text.dart';
 
 class StoragePage extends ConsumerWidget {
@@ -57,21 +54,6 @@ class StoragePage extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.m),
                 child: Center(child: _Ring(use: use)),
               ),
-              Center(
-                child: AppButton(
-                  emphasis: ButtonEmphasis.tonal,
-                  onPressed: () async {
-                    await showRepairSheet(
-                      context,
-                      ref,
-                      target: const LibraryTarget(),
-                      title: l10n.settingsStorageFreeSpace,
-                    );
-                  },
-                  label: l10n.settingsStorageFreeSpace,
-                ),
-              ),
-              const SizedBox(height: Space.s),
               for (final (i, part) in StoragePart.values.indexed)
                 if (!_smart.contains(part) || (use[StoragePart.models] ?? 0) > 0)
                   ListRow(
@@ -103,6 +85,7 @@ class StoragePage extends ConsumerWidget {
               ),
               ListRow(
                 title: l10n.settingsStorageClearCache,
+                enabled: (use[StoragePart.originalCache] ?? 0) > 0,
                 onTap: () async {
                   final freed = await storageNotifier.clearOriginalCache();
                   if (context.mounted) showToast(context, l10n.settingsStorageCleared(formatBytes(l10n, freed)));

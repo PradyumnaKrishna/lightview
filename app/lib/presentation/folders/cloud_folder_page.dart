@@ -9,6 +9,7 @@ import '../../domain/models/scope.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/folders_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
@@ -23,7 +24,7 @@ import 'own_photos_section.dart';
 import 'phone_folder_tile.dart';
 import 'subfolder_tile.dart';
 
-class CloudFolderPage extends ConsumerWidget {
+class CloudFolderPage extends ConsumerStatefulWidget {
   const CloudFolderPage({super.key, required this.id, this.path = ''});
 
   /// Null when the link named none, which shows as a folder no longer in the library.
@@ -33,8 +34,16 @@ class CloudFolderPage extends ConsumerWidget {
   final String path;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final id = this.id;
+  ConsumerState<CloudFolderPage> createState() => _CloudFolderPageState();
+}
+
+class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
+  /// Ticking which of the phone's folders show in the timeline.
+  bool _choosing = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final CloudFolderPage(:id, :path) = widget;
     final l10n = context.l10n;
     final folders = ref.watch(libraryFoldersProvider);
     final folder = folders.value?.where((f) => f.id == id).firstOrNull;
@@ -58,6 +67,18 @@ class CloudFolderPage extends ConsumerWidget {
     return PageScaffold(
       title: top ? (folder == null ? '' : folderName(l10n, folder)) : path.split('/').last,
       actions: [
+        if (_choosing)
+          AppButton(
+            emphasis: ButtonEmphasis.plain,
+            onPressed: () => setState(() => _choosing = false),
+            label: l10n.commonDone,
+          )
+        else if (top && phone)
+          IconButton(
+            icon: const Icon(Icons.checklist),
+            tooltip: l10n.foldersChoose,
+            onPressed: () => setState(() => _choosing = true),
+          ),
         if (!top && phone && self != null)
           IconButton(
             icon: Icon(self.shown ? Icons.visibility_off_outlined : Icons.visibility_outlined),
@@ -67,29 +88,29 @@ class CloudFolderPage extends ConsumerWidget {
                 .showSubfolder(at.folderId, path, shown: !self.shown)
                 .then((_) => ref.invalidate(subfoldersProvider(parent))),
           ),
-        if (top && folder != null && folder.onPhone)
+        if (top && folder != null && folder.onPhone && !_choosing)
           IconButton(
             icon: const Icon(Icons.delete_outline),
             tooltip: l10n.commonRemove,
-            onPressed: () => _removePhone(context, ref, folder),
+            onPressed: () => _removePhone(folder),
           ),
         if (top && folder != null && !folder.onPhone) ...[
           IconButton(
             icon: const Icon(Icons.edit_outlined),
             tooltip: l10n.foldersRename,
-            onPressed: () => _rename(context, ref, folder),
+            onPressed: () => _rename(folder),
           ),
           OverflowMenu(
             entries: [
               (
                 icon: Icons.phonelink_erase,
                 label: l10n.foldersRemoveHere,
-                onTap: () => _remove(context, ref, folder, fromLibrary: false),
+                onTap: () => _remove(folder, fromLibrary: false),
               ),
               (
                 icon: Icons.folder_delete_outlined,
                 label: l10n.foldersRemoveFromLibrary,
-                onTap: () => _remove(context, ref, folder, fromLibrary: true),
+                onTap: () => _remove(folder, fromLibrary: true),
               ),
             ],
           ),
@@ -118,7 +139,12 @@ class CloudFolderPage extends ConsumerWidget {
                         itemCount: subfolders.requireValue.length,
                         itemBuilder: (context, i) {
                           final s = subfolders.requireValue[i];
-                          return PhoneFolderTile(key: ValueKey(s.path), folderId: folder.id, folder: s);
+                          return PhoneFolderTile(
+                            key: ValueKey(s.path),
+                            folderId: folder.id,
+                            folder: s,
+                            choosing: _choosing,
+                          );
                         },
                       ),
                     ),
@@ -151,7 +177,7 @@ class CloudFolderPage extends ConsumerWidget {
     );
   }
 
-  Future<void> _removePhone(BuildContext context, WidgetRef ref, LibraryFolder folder) async {
+  Future<void> _removePhone(LibraryFolder folder) async {
     final folders = ref.read(libraryFoldersProvider.notifier);
     final l10n = context.l10n;
     final sure = await confirm(
@@ -163,10 +189,10 @@ class CloudFolderPage extends ConsumerWidget {
     );
     if (!sure) return;
     await folders.remove(folder.id, fromLibrary: true);
-    if (context.mounted) context.pop();
+    if (mounted) context.pop();
   }
 
-  Future<void> _rename(BuildContext context, WidgetRef ref, LibraryFolder folder) async {
+  Future<void> _rename(LibraryFolder folder) async {
     final folders = ref.read(libraryFoldersProvider.notifier);
     final l10n = context.l10n;
     final name = await askText(
@@ -180,7 +206,7 @@ class CloudFolderPage extends ConsumerWidget {
     );
     if (name == null || name == folder.name) return;
     final renamed = await folders.rename(folder.id, name);
-    if (!context.mounted) return;
+    if (!mounted) return;
     switch (renamed) {
       case RenameFolderResult.renamed:
         break;
@@ -191,7 +217,7 @@ class CloudFolderPage extends ConsumerWidget {
     }
   }
 
-  Future<void> _remove(BuildContext context, WidgetRef ref, LibraryFolder folder, {required bool fromLibrary}) async {
+  Future<void> _remove(LibraryFolder folder, {required bool fromLibrary}) async {
     final folders = ref.read(libraryFoldersProvider.notifier);
     final l10n = context.l10n;
     final sure = await confirm(
@@ -203,7 +229,7 @@ class CloudFolderPage extends ConsumerWidget {
     );
     if (!sure) return;
     await folders.remove(folder.id, fromLibrary: fromLibrary);
-    if (context.mounted) context.pop();
+    if (mounted) context.pop();
   }
 }
 

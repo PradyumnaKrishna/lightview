@@ -77,7 +77,7 @@ class _PeoplePickerState extends ConsumerState<_PeoplePicker> {
           AppButton(
             emphasis: ButtonEmphasis.plain,
             onPressed: () => Navigator.pop(context, Chosen(_chosen.values.toList(), mode: _mode)),
-            label: l10n.peopleDone,
+            label: l10n.commonDone,
           ),
         ],
         // Always shown, so how several hold together is never a surprise; it matters from two on.

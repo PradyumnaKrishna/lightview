@@ -80,7 +80,7 @@ class _FacesSheetState extends ConsumerState<FacesSheet> {
           child: Row(
             children: [
               Expanded(child: Text(context.l10n.viewerFaces, style: text.titleLarge)),
-              AppButton(emphasis: ButtonEmphasis.plain, onPressed: widget.onDone, label: context.l10n.peopleDone),
+              AppButton(emphasis: ButtonEmphasis.plain, onPressed: widget.onDone, label: context.l10n.commonDone),
             ],
           ),
         ),

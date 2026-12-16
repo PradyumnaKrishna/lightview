@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:light_view/domain/models/drive_folders.dart';
 import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/ui/components/media_tile.dart';
@@ -64,4 +65,32 @@ void main() {
     await tap(tester, find.text('Hidden'));
     expect(find.byType(MediaTile), findsWidgets);
   });
+
+  testWidgets('with only the phone\'s photos, Library offers the Trash and no Archive', (tester) async {
+    final engine = FakeEngine(itemCount: 30)..putOnPhone(30);
+    await engine.removeFolder(1, fromLibrary: true);
+    await engine.addPhone();
+    await pumpApp(tester, engine);
+    await tester.pumpAndSettle();
+    await tap(tester, find.bySemanticsLabel('Library'));
+
+    expect(find.text('Trash'), findsOneWidget);
+    expect(find.text('Archive'), findsNothing);
+  });
+
+  testWidgets('when the folders can\'t be read, Library offers both the Archive and the Trash', (tester) async {
+    await pumpApp(tester, _FoldersFail(itemCount: 30));
+    await tester.pumpAndSettle();
+    await tap(tester, find.bySemanticsLabel('Library'));
+
+    expect(find.text('Archive'), findsOneWidget);
+    expect(find.text('Trash'), findsOneWidget);
+  });
+}
+
+class _FoldersFail extends FakeEngine {
+  _FoldersFail({required super.itemCount});
+
+  @override
+  Future<List<LibraryFolder>> libraryFolders() async => throw StateError('host failed');
 }

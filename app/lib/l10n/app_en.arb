@@ -337,7 +337,7 @@
   "peopleChooseCover": "Choose cover",
   "peopleNoFacesForCover": "No faces to choose from",
   "commonMore": "More",
-  "peopleDone": "Done",
+  "commonDone": "Done",
   "peopleHideHint": "Tap the people you don't want to see",
   "peopleMergeWith": "Merge {name} with…",
   "@peopleMergeWith": {
@@ -836,7 +836,12 @@
   "commonRepairMenu": "Repair…",
   "viewerRepair": "Repair",
   "settingsTitle": "Settings",
-  "settingsShareDiagnostics": "Share diagnostics",
+  "settingsSendDiagnostics": "Send diagnostics",
+  "settingsSendDiagnosticsMessage": "A text report of Light View's logs goes to the app you pick next. It holds no photos and names no files or folders.",
+  "settingsSendDiagnosticsAction": "Send",
+  "@settingsSendDiagnosticsAction": {
+    "description": "Confirms sending diagnostics; Android's share sheet opens next."
+  },
   "settingsBackupAndSync": "Backup and sync",
   "settingsDataAndBattery": "Data and battery",
   "settingsStorage": "Storage",
@@ -909,7 +914,6 @@
   "settingsPauseUntilTomorrow": "Until tomorrow",
   "settingsPauseUntilTurnedOn": "Until I turn it back on",
   "settingsDataLimitTitle": "Background data per day",
-  "settingsStorageFreeSpace": "Free space",
   "settingsStoragePreviewsTitle": "Previews",
   "settingsStoragePreviewsSubtitle": "So photos open fast, without the original.",
   "settingsStorageKeepPreviews": "Keep previews for",
@@ -2105,14 +2109,14 @@
   "foldersReconnect": "Reconnect",
   "foldersReconnectHint": "If it moved in Drive. Its photos stay.",
   "foldersCloudTitle": "Folders",
-  "foldersGroupFolders": "Drive folders",
+  "foldersGoogleDrive": "Google Drive",
+  "@foldersGoogleDrive": {
+    "description": "The Folders section with the Drive folders, the Drive account and the rclone crypt config."
+  },
+  "foldersAddDrive": "Add a Drive folder",
   "foldersInLibrary": "In your library",
   "@foldersInLibrary": {
     "description": "The library's folders this phone doesn't show."
-  },
-  "foldersDrive": "Drive",
-  "@foldersDrive": {
-    "description": "The Drive account section."
   },
   "foldersReadOnly": "Read only",
   "foldersSignOutTitle": "Sign out of Drive?",
@@ -2197,6 +2201,10 @@
     }
   },
   "foldersHideTitle": "Hide this folder",
+  "foldersChoose": "Choose folders",
+  "@foldersChoose": {
+    "description": "Tooltip: on the phone's folders, ticks which of them show in the timeline."
+  },
   "foldersOnAllDevices": "On all devices",
   "foldersOnThisPhone": "On this phone",
   "foldersCouldntShow": "Couldn't show this folder",
@@ -2363,31 +2371,12 @@
   "libraryArchive": "Archive",
   "libraryHidden": "Hidden",
   "libraryCloudFolders": "Folders",
-  "libraryCloudFoldersDetail": "{folders, plural, =1{1 folder} other{{folders} folders}} · {files, plural, =1{1 file} other{{files} files}}",
-  "@libraryCloudFoldersDetail": {
-    "description": "Under Folders: how many library folders, and the files in them.",
-    "placeholders": {
-      "folders": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "files": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
-  "libraryNeedsYou": "{count, plural, =0{Nothing needs you} =1{1 needs you} other{{count} need you}}",
-  "@libraryNeedsYou": {
-    "description": "Under Library health: how many problems need the user.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "libraryStorageLow": "Background data waits: the phone has under 500 MB free",
   "libraryFindingFaces": "Finding faces",
+  "libraryPeopleViewAll": "View all",
+  "@libraryPeopleViewAll": {
+    "description": "Beside the People heading in Library: opens People."
+  },
   "libraryPausedUntil": "Background data is paused until {when}",
   "@libraryPausedUntil": {
     "description": "The when is a moment near now, such as \"today 09:12\".",

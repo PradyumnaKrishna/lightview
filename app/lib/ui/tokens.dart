@@ -47,6 +47,9 @@ abstract final class FaceSizes {
   static const double row = 40;
   static const double tile = 56;
 
+  /// In Library's People row.
+  static const double strip = 88;
+
   /// In the viewer's details, where a face is picked from the photo.
   static const double detail = 64;
 

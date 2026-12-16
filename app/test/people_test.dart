@@ -43,7 +43,7 @@ void main() {
     await pumpApp(tester, engine, overrides: overrides);
     await tester.pumpAndSettle();
     await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('People'));
+    await tap(tester, find.text('View all'));
   }
 
   Future<void> viewAll(WidgetTester tester) async {

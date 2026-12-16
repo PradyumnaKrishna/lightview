@@ -36,13 +36,6 @@ class CloudFoldersPage extends ConsumerWidget {
     final notShown = ref.watch(notShownFoldersProvider).value ?? const <LibraryOnlyFolder>[];
     return PageScaffold(
       title: l10n.foldersCloudTitle,
-      actions: [
-        IconButton(
-          icon: const Icon(Icons.add),
-          tooltip: l10n.foldersAddTitle,
-          onPressed: () => context.push(Routes.addFolder),
-        ),
-      ],
       body: AsyncBody(
         values: [status, folders, account],
         onRetry: () => ref
@@ -56,20 +49,29 @@ class CloudFoldersPage extends ConsumerWidget {
             GroupTitle(l10n.phoneOnThisPhone),
             switch (folders.requireValue.where((f) => f.onPhone).firstOrNull) {
               final phone? => FolderEntry(folder: phone),
-              null => ListRow(icon: Icons.add, title: l10n.phoneAdd, onTap: () => context.push(Routes.phonePhotos)),
+              null => ListRow(
+                icon: Icons.add,
+                title: l10n.phoneAdd,
+                accent: true,
+                onTap: () => context.push(Routes.phonePhotos),
+              ),
             },
-            GroupTitle(l10n.foldersGroupFolders),
-            if (!folders.requireValue.any((f) => !f.onPhone))
-              ListRow(icon: Icons.add, title: l10n.foldersAddTitle, onTap: () => context.push(Routes.addFolder)),
+            GroupTitle(l10n.foldersGoogleDrive),
             for (final f in folders.requireValue.where((f) => !f.onPhone)) FolderEntry(folder: f),
-            if (notShown.isNotEmpty) ...[
-              GroupTitle(l10n.foldersInLibrary),
-              for (final f in notShown) NotShownEntry(folder: f),
-            ],
-            GroupTitle(l10n.foldersDrive),
+            ListRow(
+              icon: Icons.add,
+              title: l10n.foldersAddDrive,
+              accent: true,
+              onTap: () => context.push(Routes.addFolder),
+            ),
             switch (account.requireValue) {
-              null => ListRow(title: l10n.commonSignIn, onTap: () => signIn(context, ref)),
+              null => ListRow(
+                icon: Icons.account_circle_outlined,
+                title: l10n.commonSignIn,
+                onTap: () => signIn(context, ref),
+              ),
               final email => ListRow(
+                icon: Icons.account_circle_outlined,
                 title: email,
                 subtitle: l10n.foldersReadOnly,
                 trailing: AppButton(
@@ -88,6 +90,7 @@ class CloudFoldersPage extends ConsumerWidget {
               ),
             },
             ListRow(
+              icon: Icons.key_outlined,
               title: l10n.foldersCryptConfig,
               subtitle: crypt ?? l10n.foldersNoneLoaded,
               trailing: AppButton(
@@ -101,6 +104,10 @@ class CloudFoldersPage extends ConsumerWidget {
                 label: crypt == null ? l10n.foldersImport : l10n.foldersUpdate,
               ),
             ),
+            if (notShown.isNotEmpty) ...[
+              GroupTitle(l10n.foldersInLibrary),
+              for (final f in notShown) NotShownEntry(folder: f),
+            ],
           ],
         ),
       ),

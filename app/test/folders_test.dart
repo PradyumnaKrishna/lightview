@@ -200,6 +200,23 @@ void main() {
     expect(engine.hiddenSubfolders[1], isEmpty);
   });
 
+  testWidgets('choosing the phone\'s folders, unticking one hides it and ticking shows it again', (tester) async {
+    final fake = FakeEngine(itemCount: 2000);
+    // The phone takes the library's place, so its folders are the fake's.
+    await fake.removeFolder(1, fromLibrary: true);
+    await fake.addPhone();
+    await start(tester, fake);
+    await tap(tester, find.bySemanticsLabel('Library'));
+    await tap(tester, find.text('Folders'));
+    await tap(tester, find.text('On this phone').last);
+    await tap(tester, find.byTooltip('Choose folders'));
+
+    await tap(tester, find.text('2026'));
+    expect(engine.hiddenSubfolders[1], {'2026'});
+    await tap(tester, find.text('2026'));
+    expect(engine.hiddenSubfolders[1], isEmpty);
+  });
+
   testWidgets('a folder gone from Drive since it was listed stays as it was', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await openFolder(tester);

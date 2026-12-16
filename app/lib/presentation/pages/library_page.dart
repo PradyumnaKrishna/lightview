@@ -20,11 +20,11 @@ import '../../ui/components/faces.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/progress_line.dart';
+import '../../ui/components/section_header.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/status_card.dart';
 import '../../ui/components/tile_grid.dart';
 import '../../ui/format.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../settings/backup_text.dart';
@@ -48,7 +48,12 @@ class LibraryPage extends ConsumerWidget {
             : const StateView.loading(),
       );
     }
-    final folders = ref.watch(libraryFoldersProvider).value;
+    // The last folders read, while they are read again; neither tile is lost when they can't be.
+    final (fromDrive, onPhone) = switch (ref.watch(libraryFoldersProvider)) {
+      AsyncValue(value: final folders?) => (folders.any((f) => !f.onPhone), folders.any((f) => f.onPhone)),
+      AsyncError() => (true, true),
+      _ => (false, false),
+    };
     final needsOwner =
         ref.watch(statusProvider.select((s) => s.requireValue.needsOwner)) +
         (ref.watch(syncProblemProvider) == null ? 0 : 1);
@@ -59,30 +64,27 @@ class LibraryPage extends ConsumerWidget {
         label: l10n.libraryFavorites,
         onTap: () => context.push(Routes.favorites),
       ),
-      GridTileItem(icon: Icons.archive_outlined, label: l10n.libraryArchive, onTap: () => context.push(Routes.archive)),
-      if (folders?.any((f) => f.onPhone) ?? false)
+      GridTileItem(icon: Icons.lock_outline, label: l10n.libraryHidden, onTap: () => context.push(Routes.hidden)),
+      if (fromDrive)
+        GridTileItem(
+          icon: Icons.archive_outlined,
+          label: l10n.libraryArchive,
+          onTap: () => context.push(Routes.archive),
+        ),
+      if (onPhone)
         GridTileItem(
           icon: Icons.delete_outline_rounded,
           label: l10n.trashTitle,
           onTap: () => context.push(Routes.trash),
         ),
-      GridTileItem(icon: Icons.lock_outline, label: l10n.libraryHidden, onTap: () => context.push(Routes.hidden)),
       GridTileItem(
-        icon: Icons.cloud_outlined,
+        icon: Icons.folder_outlined,
         label: l10n.libraryCloudFolders,
-        detail: switch (folders) {
-          null || [] => null,
-          final folders => l10n.libraryCloudFoldersDetail(
-            folders.length,
-            folders.fold(0, (sum, f) => sum + f.photos + f.videos),
-          ),
-        },
         onTap: () => context.push(Routes.cloudFolders),
       ),
       GridTileItem(
         icon: Icons.health_and_safety_outlined,
         label: l10n.healthTitle,
-        detail: l10n.libraryNeedsYou(needsOwner),
         badge: needsOwner,
         onTap: () => context.push(Routes.health),
       ),
@@ -97,7 +99,8 @@ class LibraryPage extends ConsumerWidget {
         padding: Insets.list,
         children: [
           const _Card(),
-          TileGrid(items: tiles, top: ref.watch(peopleOnProvider) == true ? const _PeopleTile() : null),
+          if (ref.watch(peopleOnProvider) == true) const _People(),
+          TileGrid(items: tiles),
           if (kDebugMode)
             ListRow(title: 'Components', icon: Icons.widgets_outlined, onTap: () => context.push(Routes.kit)),
         ],
@@ -147,48 +150,45 @@ class _Card extends ConsumerWidget {
   }
 }
 
-class _PeopleTile extends ConsumerWidget {
-  const _PeopleTile();
+class _People extends ConsumerWidget {
+  const _People();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final people = ref.watch(visiblePeopleProvider) ?? const <Person>[];
-    final top = people.take(4).toList();
-    final palette = context.palette;
     final finding = ref.watch(peopleFeatureProvider)?.firstPassFraction;
-    return InkWell(
-      onTap: () => context.push(Routes.people),
-      child: Stack(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.l),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: Space.m,
         children: [
-          Padding(
-            padding: const EdgeInsets.all(Space.l),
-            child: Column(
-              spacing: Space.m,
-              children: [
-                Row(
-                  spacing: Space.l,
-                  children: [
-                    Icon(Icons.people_outline, color: palette.muted),
-                    Expanded(child: Text(context.l10n.peopleTitle, style: Theme.of(context).textTheme.bodyLarge)),
-                    if (finding != null)
-                      Text(context.l10n.libraryFindingFaces, style: context.textStyles.muted)
-                    else if (people.isNotEmpty)
-                      Text(formatCount(context.l10n, people.length), style: context.textStyles.muted),
-                  ],
-                ),
-                if (top.isNotEmpty)
-                  FaceStrip(
-                    items: top,
-                    face: (p) => p.cover,
-                    size: FaceSizes.tile,
-                    caption: (p) => p.name,
-                    onTap: (p) => context.push(Routes.person(p.id)),
-                  ),
-              ],
-            ),
+          SectionHeader(
+            context.l10n.peopleTitle,
+            padding: const EdgeInsets.fromLTRB(Space.l, Space.l, Space.l, 0),
+            action: (label: context.l10n.libraryPeopleViewAll, onPressed: () => context.push(Routes.people)),
           ),
+          if (people.isNotEmpty)
+            FaceStrip(
+              items: [...people.where((p) => p.name != null), ...people.where((p) => p.name == null)],
+              face: (p) => p.cover,
+              size: FaceSizes.strip,
+              caption: (p) => p.name,
+              padding: const EdgeInsets.symmetric(horizontal: Space.l),
+              onTap: (p) => context.push(Routes.person(p.id)),
+            ),
           if (finding != null)
-            Positioned(left: 0, right: 0, bottom: 0, child: ProgressLine(thin: true, value: finding)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: Space.l),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: Space.s,
+                children: [
+                  Text(context.l10n.libraryFindingFaces, style: context.textStyles.muted),
+                  ProgressLine(thin: true, value: finding),
+                ],
+              ),
+            ),
         ],
       ),
     );

@@ -132,7 +132,7 @@ class MediaTile extends StatelessWidget {
               Positioned(
                 left: Space.xs,
                 top: Space.xs,
-                child: _Tick(selected: selected),
+                child: SelectionTick(selected: selected),
               ),
           ],
         ),
@@ -141,8 +141,8 @@ class MediaTile extends StatelessWidget {
   }
 }
 
-class _Tick extends StatelessWidget {
-  const _Tick({required this.selected});
+class SelectionTick extends StatelessWidget {
+  const SelectionTick({super.key, required this.selected});
 
   final bool selected;
 

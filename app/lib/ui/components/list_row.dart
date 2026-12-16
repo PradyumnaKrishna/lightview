@@ -9,7 +9,8 @@ import 'progress_line.dart';
 enum _Control { none, checkbox, radio }
 
 /// One line of a list. [value] is the row's current setting or count, in the one style for it, before any
-/// [trailing] widget; [chevron] marks a row that opens a page, after both. The [ListRow.checkbox] and
+/// [trailing] widget; [chevron] marks a row that opens a page, after both; [accent] marks a row
+/// that adds something, such as the Add row at the end of a section. The [ListRow.checkbox] and
 /// [ListRow.radio] forms put their mark at the end, and a tap anywhere on the row toggles or picks it.
 ///
 /// Under a [subtitle], [progress] draws a line at that fraction; [busy] draws a moving one while there
@@ -28,7 +29,9 @@ class ListRow extends StatelessWidget {
     this.chevron = false,
     this.onTap,
     this.onLongPress,
+    this.enabled = true,
     this.destructive = false,
+    this.accent = false,
     this.failed = false,
     this.busy = false,
     this.selectable = false,
@@ -48,6 +51,7 @@ class ListRow extends StatelessWidget {
     required this.onTap,
     this.padding = const EdgeInsets.symmetric(horizontal: Space.l),
   }) : _control = _Control.checkbox,
+       enabled = true,
        progress = null,
        iconColor = null,
        value = null,
@@ -55,6 +59,7 @@ class ListRow extends StatelessWidget {
        chevron = false,
        onLongPress = null,
        destructive = false,
+       accent = false,
        failed = false,
        busy = false,
        selectable = false;
@@ -74,10 +79,12 @@ class ListRow extends StatelessWidget {
     required this.onTap,
     this.padding = const EdgeInsets.symmetric(horizontal: Space.l),
   }) : _control = _Control.radio,
+       enabled = true,
        iconColor = null,
        chevron = false,
        onLongPress = null,
        destructive = false,
+       accent = false,
        busy = false,
        selectable = false;
 
@@ -96,7 +103,10 @@ class ListRow extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
+  /// The plain form only (the others disable with a null [onTap]): false greys the row out and ignores taps.
+  final bool enabled;
   final bool destructive;
+  final bool accent;
   final bool failed;
   final bool busy;
 
@@ -112,6 +122,7 @@ class ListRow extends StatelessWidget {
     final subtitle = this.subtitle;
     final subtitleStyle = failed ? context.textStyles.danger : context.textStyles.muted;
     final onTap = this.onTap;
+    final tone = accent ? palette.accent : null;
     final mark = switch (_control) {
       _Control.none => chevron ? Icon(Icons.chevron_right, color: palette.muted) : null,
       _Control.checkbox => ExcludeSemantics(
@@ -127,8 +138,10 @@ class ListRow extends StatelessWidget {
       contentPadding: padding,
       leading:
           leading ??
-          (icon == null ? null : Icon(icon, color: iconColor ?? (destructive ? palette.danger : palette.muted))),
-      title: Text(title, style: destructive ? context.textStyles.danger : TextStyle(color: palette.text)),
+          (icon == null
+              ? null
+              : Icon(icon, color: iconColor ?? (destructive ? palette.danger : tone ?? palette.muted))),
+      title: Text(title, style: destructive ? context.textStyles.danger : TextStyle(color: tone ?? palette.text)),
       subtitle: switch (subtitle) {
         null => null,
         final text when progress == null && !busy =>
@@ -157,9 +170,10 @@ class ListRow extends StatelessWidget {
       },
       onTap: onTap,
       onLongPress: onLongPress,
-      enabled: _control == _Control.none || onTap != null,
+      enabled: _control == _Control.none ? enabled : onTap != null,
     );
     return switch (_control) {
+      _Control.none when !enabled => Opacity(opacity: Opacities.disabled, child: row),
       _Control.none => row,
       _Control.checkbox => Semantics(checked: checked, child: row),
       _Control.radio => Semantics(checked: checked, inMutuallyExclusiveGroup: true, child: row),

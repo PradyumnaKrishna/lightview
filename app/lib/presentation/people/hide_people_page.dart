@@ -32,7 +32,7 @@ class _HidePeoplePageState extends ConsumerState<HidePeoplePage> {
     close: true,
     title: context.l10n.peopleHidePeople,
     actions: [
-      AppButton(emphasis: ButtonEmphasis.plain, onPressed: _saving ? null : _save, label: context.l10n.peopleDone),
+      AppButton(emphasis: ButtonEmphasis.plain, onPressed: _saving ? null : _save, label: context.l10n.commonDone),
     ],
     body: PeopleGate(
       builder: (context, everyone) {

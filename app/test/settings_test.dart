@@ -69,9 +69,12 @@ void main() {
     expect((await engine.settings().first).pause, isA<Running>());
   });
 
-  testWidgets('Share diagnostics shares the engine\'s diagnostics alone', (tester) async {
+  testWidgets('the bug button shares the engine\'s diagnostics alone, once the user says so', (tester) async {
     await openSettings(tester, []);
-    await tap(tester, find.byTooltip('Share diagnostics'));
+    await tap(tester, find.byTooltip('Send diagnostics'));
+    expect(engine.sharedDiagnostics, isEmpty);
+
+    await tap(tester, inDialog('Send'));
     expect(engine.sharedDiagnostics, ['']);
   });
 
@@ -117,16 +120,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(find.text('Use mobile data?'), findsNothing);
     expect(engine.syncNowOnMobileData.last, isFalse);
-  });
-
-  testWidgets('Free space runs what the user ticks', (tester) async {
-    await openSettings(tester, ['Storage']);
-    await engine.updateSettings(const SetPreviewScope(PreviewScope.lastYear));
-    await tap(tester, find.text('Free space'));
-    await tap(tester, find.text('Previews outside your setting'));
-
-    await tap(tester, find.text('Run'));
-    expect(engine.repaired, {'extra'});
   });
 
   testWidgets('a backup that fails leaves the user on Backup', (tester) async {

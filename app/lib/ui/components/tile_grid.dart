@@ -5,23 +5,20 @@ import '../palette.dart';
 import '../tokens.dart';
 
 class GridTileItem {
-  const GridTileItem({required this.icon, required this.label, required this.onTap, this.detail, this.badge});
+  const GridTileItem({required this.icon, required this.label, required this.onTap, this.badge});
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
 
-  final String? detail;
-
   final int? badge;
 }
 
 class TileGrid extends StatelessWidget {
-  const TileGrid({super.key, required this.items, this.columns = 2, this.top});
+  const TileGrid({super.key, required this.items, this.columns = 2});
 
   final List<GridTileItem> items;
   final int columns;
-  final Widget? top;
 
   @override
   Widget build(BuildContext context) {
@@ -31,18 +28,6 @@ class TileGrid extends StatelessWidget {
       child: Column(
         spacing: Space.xs,
         children: [
-          if (top case final top?)
-            Material(
-              color: context.palette.raised,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.vertical(
-                  top: const Radius.circular(Radii.l),
-                  bottom: Radius.circular(items.isEmpty ? Radii.l : Radii.s),
-                ),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: top,
-            ),
           for (var row = 0; row < rows; row++)
             IntrinsicHeight(
               child: Row(
@@ -65,7 +50,7 @@ class TileGrid extends StatelessWidget {
 
   BorderRadius _shape(int index) {
     final column = index % columns;
-    final top = index < columns && this.top == null;
+    final top = index < columns;
     final bottom = index + columns >= items.length;
     final left = column == 0;
     final right = column == columns - 1 || index == items.length - 1;
@@ -90,7 +75,6 @@ class _Tile extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
-    final detail = item.detail;
     final badge = item.badge;
     return Material(
       color: palette.raised,
@@ -106,21 +90,8 @@ class _Tile extends StatelessWidget {
             children: [
               Icon(item.icon, color: palette.muted),
               Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Two lines, so a long label beside a badge ("Library health") wraps, not cuts.
-                    Text(item.label, style: text.bodyLarge, maxLines: 2, overflow: TextOverflow.ellipsis),
-                    if (detail != null)
-                      Text(
-                        detail,
-                        style: text.bodySmall?.copyWith(color: palette.muted),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                  ],
-                ),
+                // Two lines, so a long label beside a badge ("Library health") wraps, not cuts.
+                child: Text(item.label, style: text.bodyLarge, maxLines: 2, overflow: TextOverflow.ellipsis),
               ),
               if (badge != null && badge > 0) Badge.count(count: badge, backgroundColor: palette.danger),
             ],
