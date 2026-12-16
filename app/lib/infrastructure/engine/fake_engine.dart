@@ -187,6 +187,14 @@ class FakeEngine
     _libraryChanged();
   }
 
+  /// [count] items taken the day after the newest, as a new photo or a change in Drive brings.
+  void addNewer(int count) {
+    final newest = _items.first.item.capturedAt;
+    final day = DateTime.utc(newest.year, newest.month, newest.day + 1);
+    _items.insertAll(0, [for (var i = 0; i < count; i++) _item(day, i, count)]);
+    _libraryChanged();
+  }
+
   /// Items in the fake phone's trash; the dialog says yes unless [trashRefused].
   final List<MediaItem> inTrash = [];
 

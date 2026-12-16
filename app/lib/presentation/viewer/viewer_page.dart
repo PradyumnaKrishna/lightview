@@ -49,6 +49,8 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   late int _heading = widget.at;
 
+  bool _following = false;
+
   bool _bars = true;
   bool _zoomed = false;
 
@@ -257,13 +259,17 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
       (index, current, count) = (null, 0, single.value == null ? 0 : 1);
     } else {
       final listing = ref.watch(viewerListingProvider(_visit));
-      // Moved to where a changed list has the item shown: the pages follow. Not jumpToPage:
-      // measured against the list still laid out, a place past its end springs back to its
-      // last page.
+      // Moved to where a changed list has the item shown: the pages follow. While still, a
+      // corrected offset alone isn't laid out (the pages are rebuilt in place), so the pages
+      // jump; their scroll end, measured against the list still laid out, is not a page turn.
+      // Mid-swipe, a jump would drop the finger's drag; its next move lays the offset out.
       ref.listen(viewerListingProvider(_visit).select((l) => l.at), (_, at) {
-        if (_pages.hasClients && _pages.page?.round() != at) {
-          _pages.position.correctPixels(at * _pages.position.viewportDimension);
-        }
+        if (!_pages.hasClients || _pages.page?.round() == at) return;
+        final position = _pages.position;
+        if (position.isScrollingNotifier.value) return position.correctPixels(at * position.viewportDimension);
+        _following = true;
+        _pages.jumpToPage(at);
+        _following = false;
       });
       if (listing.index == null) return const Scaffold(body: StateView.loading());
       (index, current, count) = (listing.index, listing.at, listing.index!.itemCount);
@@ -301,7 +307,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
           child: NotificationListener<ScrollEndNotification>(
             onNotification: (notification) {
               final page = _pages.page?.round();
-              if (notification.depth == 0 && page != null && page != current) {
+              if (!_following && notification.depth == 0 && page != null && page != current) {
                 setState(() => _zoomed = false);
                 ref.read(viewerListingProvider(_visit).notifier).paged(page);
                 ref.read(motionPlayingProvider.notifier).stop();

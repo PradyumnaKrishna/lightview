@@ -37,6 +37,20 @@ void main() {
     expect(find.byType(ViewerPage), findsNothing);
   });
 
+  testWidgets('the photo shown stays shown when newer items arrive', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    await pumpApp(tester, engine);
+    await tester.pumpAndSettle();
+    final id = _idAt(tester, 1);
+    await tester.tap(find.byType(MediaTile).at(1));
+    await tester.pumpAndSettle();
+
+    engine.addNewer(3);
+    await tester.pumpAndSettle();
+
+    expect(_shown(tester), id);
+  });
+
   testWidgets('the photos either side are readied without a download; only the one shown fetches', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
     await pumpApp(tester, engine);
