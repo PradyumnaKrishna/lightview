@@ -5,17 +5,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/models/mark.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
-import '../../../domain/models/repair.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/choices_providers.dart';
 import '../../../providers/viewer_providers.dart';
-import '../../../ui/components/overflow_menu.dart';
 import '../../../ui/components/progress_line.dart';
 import '../../../ui/format.dart';
 import '../../../ui/palette.dart';
 import '../../../ui/tokens.dart';
-import '../../choices/choice_actions.dart';
-import '../../repair/repair_sheet.dart';
 import '../viewer_state.dart';
 import 'download_bar.dart';
 
@@ -24,21 +20,13 @@ typedef MarkedOf = bool Function(MediaItem item, Mark mark);
 typedef SetMark = void Function(MediaItem item, Mark mark, {required bool on});
 
 class ViewerTopBar extends ConsumerWidget {
-  const ViewerTopBar({
-    super.key,
-    required this.item,
-    required this.hidden,
-    required this.marked,
-    required this.onMark,
-    required this.onInfo,
-  });
+  const ViewerTopBar({super.key, required this.item, required this.hidden, required this.marked, required this.onMark});
 
   final MediaItem? item;
 
   final bool hidden;
   final MarkedOf marked;
   final SetMark onMark;
-  final VoidCallback onInfo;
 
   static const height = ControlSizes.compact + 3 * Space.s + ProgressLine.thinHeight;
 
@@ -66,13 +54,13 @@ class ViewerTopBar extends ConsumerWidget {
                 child: NavigationToolbar(
                   leading: _Pill(
                     child: IconButton(
-                      icon: const Icon(Icons.arrow_back_ios_new_rounded, size: IconSizes.compact),
+                      icon: const Icon(Icons.arrow_back_rounded),
                       tooltip: context.l10n.viewerBack,
                       onPressed: () => Navigator.of(context).pop(),
                     ),
                   ),
                   middle: item == null ? null : _Title(item: item),
-                  trailing: item == null
+                  trailing: item == null || (hidden && !(item.isMotionPhoto || item.isLivePhoto))
                       ? null
                       : _Pill(
                           child: Row(
@@ -89,7 +77,6 @@ class ViewerTopBar extends ConsumerWidget {
                                   tooltip: context.l10n.commonFavorite,
                                   onPressed: () => onMark(item, Mark.favorite, on: !marked(item, Mark.favorite)),
                                 ),
-                              _More(item: item, hidden: hidden, onInfo: onInfo),
                             ],
                           ),
                         ),
@@ -172,36 +159,6 @@ class _MotionButton extends ConsumerWidget {
       icon: Icon(playing ? Icons.motion_photos_pause_outlined : Icons.motion_photos_on_outlined),
       tooltip: playing ? context.l10n.viewerStopMotion : context.l10n.viewerPlayMotion,
       onPressed: clip == null ? null : () => playing ? motion.stop() : motion.play(item.id),
-    );
-  }
-}
-
-class _More extends ConsumerWidget {
-  const _More({required this.item, required this.hidden, required this.onInfo});
-
-  final MediaItem item;
-  final bool hidden;
-  final VoidCallback onInfo;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n;
-    return OverflowMenu(
-      entries: [
-        (icon: Icons.info_outline_rounded, label: l10n.viewerInfo, onTap: onInfo),
-        // A phone item is already on the phone.
-        if (!hidden && !item.onPhone)
-          (
-            icon: Icons.save_alt_rounded,
-            label: l10n.commonSave,
-            onTap: () => saveItems(context, ref, {item.id}, showsProgress: true),
-          ),
-        (
-          icon: Icons.build_outlined,
-          label: l10n.commonRepairMenu,
-          onTap: () => showRepairSheet(context, ref, target: ItemsTarget({item.id}), title: l10n.viewerRepair),
-        ),
-      ],
     );
   }
 }

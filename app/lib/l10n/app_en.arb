@@ -817,6 +817,10 @@
     "description": "Shows the photo's original instead of its preview."
   },
   "viewerInfo": "Info",
+  "viewerDownload": "Download",
+  "@viewerDownload": {
+    "description": "Saves a copy of the item in the phone's Downloads."
+  },
   "viewerBack": "Back",
   "commonFavorite": "Favorite",
   "viewerDateTime": "{date} · {time}",

@@ -22,13 +22,18 @@ class IconAction extends StatelessWidget {
         onTap: onPressed,
         radius: Space.xxl,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: Space.m, vertical: Space.s),
+          padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.s),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon, size: IconSizes.regular, color: color),
               const SizedBox(height: Space.xs),
-              Text(label, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color)),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color),
+              ),
             ],
           ),
         ),

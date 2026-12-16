@@ -323,7 +323,6 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
                 hidden: scope == null ? item != null && marked(item, Mark.hidden) : scope is HiddenScope,
                 marked: marked,
                 onMark: _mark,
-                onInfo: _showDetails,
               ),
             ),
           ),
@@ -333,7 +332,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
             bottom: 0,
             child: _Fade(
               visible: _bars && !swipe.dragging && !_details,
-              child: ViewerBottomBar(item: item, marked: marked, onMark: _mark),
+              child: ViewerBottomBar(item: item, marked: marked, onMark: _mark, onInfo: _showDetails),
             ),
           ),
         ],

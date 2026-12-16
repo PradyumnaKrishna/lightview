@@ -7,17 +7,28 @@ import '../tokens.dart';
 
 typedef MenuEntry = ({IconData icon, String label, VoidCallback onTap});
 
-class OverflowMenu extends StatelessWidget {
-  const OverflowMenu({super.key, required this.entries});
+class OverflowMenu extends StatefulWidget {
+  const OverflowMenu({super.key, required this.entries, this.trigger});
 
   final List<MenuEntry> entries;
 
+  /// Built in place of the ⋮ button, given what opens the menu.
+  final Widget Function(VoidCallback open)? trigger;
+
+  @override
+  State<OverflowMenu> createState() => _OverflowMenuState();
+}
+
+class _OverflowMenuState extends State<OverflowMenu> {
+  final _button = GlobalKey<PopupMenuButtonState<void>>();
+
   @override
   Widget build(BuildContext context) => PopupMenuButton<void>(
-    icon: const Icon(Icons.more_vert),
+    key: _button,
+    icon: widget.trigger == null ? const Icon(Icons.more_vert) : null,
     tooltip: context.l10n.commonMore,
     itemBuilder: (context) => [
-      for (final e in entries)
+      for (final e in widget.entries)
         PopupMenuItem(
           onTap: e.onTap,
           child: Row(
@@ -30,5 +41,6 @@ class OverflowMenu extends StatelessWidget {
           ),
         ),
     ],
+    child: widget.trigger?.call(() => _button.currentState?.showButtonMenu()),
   );
 }

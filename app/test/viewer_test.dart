@@ -10,6 +10,7 @@ import 'package:light_view/presentation/viewer/details/details_panel.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 import 'package:light_view/presentation/viewer/widgets/download_pill.dart';
+import 'package:light_view/presentation/viewer/widgets/viewer_bottom_bar.dart';
 import 'package:light_view/presentation/viewer/widgets/zoomable_image.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/components/toast_box.dart';
@@ -83,13 +84,41 @@ void main() {
     await tester.tap(find.byType(MediaTile).first);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('More'));
+    await tester.tap(find.text('More'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Repair…'));
+    await tester.tap(find.text('Repair'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Run'));
     await tester.pumpAndSettle();
     expect(engine.repaired, {'rederive'});
+  });
+
+  testWidgets('the actions that don\'t fit the bar wait under More; a wide bar holds Original and Info', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    Finder inBar(String label) => find.descendant(of: find.byType(ViewerBottomBar), matching: find.text(label));
+    Future<void> open(double width) async {
+      tester.view.physicalSize = Size(width, 800);
+      await pumpApp(tester, FakeEngine(itemCount: 2000), key: UniqueKey());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(MediaTile).first);
+      await tester.pumpAndSettle();
+    }
+
+    await open(360);
+    expect(inBar('Info'), findsNothing);
+    await tester.tap(inBar('More'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Info'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DetailsPanel), findsOneWidget);
+
+    await open(800);
+    expect(inBar('Original'), findsOneWidget);
+    expect(inBar('Info'), findsOneWidget);
+    expect(inBar('Download'), findsNothing, reason: 'Download waits under More');
   });
 
   testWidgets('a favorite set in the viewer is kept when it closes, unless Undo took it back', (tester) async {
@@ -140,6 +169,22 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.descendant(of: find.byType(DetailsPanel), matching: find.text(details.name)), findsOneWidget);
+  });
+
+  testWidgets('the top bar stays at the top while the details show', (tester) async {
+    tester.view.padding = const FakeViewPadding(top: 72);
+    addTearDown(tester.view.reset);
+    await pumpApp(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+    final back = find.byTooltip('Back');
+    final top = tester.getTopLeft(back).dy;
+
+    await tester.drag(find.byType(PageView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+
+    expect(tester.getTopLeft(back).dy, top);
   });
 
   testWidgets('opening and closing the details keeps the photo swiped to', (tester) async {
