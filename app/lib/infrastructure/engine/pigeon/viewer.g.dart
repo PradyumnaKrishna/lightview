@@ -392,6 +392,7 @@ class ExportProgressMessage {
 class ItemDetailsMessage {
   ItemDetailsMessage({
     required this.name,
+    required this.folderId,
     required this.folderPath,
     required this.sizeBytes,
     this.mimeType,
@@ -412,6 +413,7 @@ class ItemDetailsMessage {
     this.city,
     this.region,
     this.country,
+    this.placeId,
     this.latitude,
     this.longitude,
     this.description,
@@ -427,6 +429,9 @@ class ItemDetailsMessage {
   });
 
   String name;
+
+  /// The library folder it is in, as the folders' pages know it.
+  int folderId;
 
   String folderPath;
 
@@ -468,6 +473,9 @@ class ItemDetailsMessage {
 
   String? country;
 
+  /// The catalog place it is named after, as a search names it.
+  String? placeId;
+
   double? latitude;
 
   double? longitude;
@@ -495,6 +503,7 @@ class ItemDetailsMessage {
   List<Object?> _toList() {
     return <Object?>[
       name,
+      folderId,
       folderPath,
       sizeBytes,
       mimeType,
@@ -515,6 +524,7 @@ class ItemDetailsMessage {
       city,
       region,
       country,
+      placeId,
       latitude,
       longitude,
       description,
@@ -538,38 +548,40 @@ class ItemDetailsMessage {
     result as List<Object?>;
     return ItemDetailsMessage(
       name: result[0]! as String,
-      folderPath: result[1]! as String,
-      sizeBytes: result[2]! as int,
-      mimeType: result[3] as String?,
-      isVideo: result[4]! as bool,
-      takenAt: result[5]! as int,
-      utcOffsetMinutes: result[6] as int?,
-      dateFromFile: result[7]! as bool,
-      width: result[8] as int?,
-      height: result[9] as int?,
-      rotated: result[10]! as bool,
-      durationMs: result[11] as int?,
-      camera: result[12] as String?,
-      lens: result[13] as String?,
-      fNumber: result[14] as double?,
-      exposureTime: result[15] as String?,
-      iso: result[16] as int?,
-      focalLength: result[17] as double?,
-      city: result[18] as String?,
-      region: result[19] as String?,
-      country: result[20] as String?,
-      latitude: result[21] as double?,
-      longitude: result[22] as double?,
-      description: result[23] as String?,
-      rating: result[24] as int?,
-      isMotionPhoto: result[25]! as bool,
-      isLivePhoto: result[26]! as bool,
-      burstId: result[27] as String?,
-      unreadable: result[28] as UnreadableCauseMessage?,
-      isFavorite: result[29]! as bool,
-      isArchived: result[30]! as bool,
-      isHidden: result[31]! as bool,
-      markable: result[32]! as bool,
+      folderId: result[1]! as int,
+      folderPath: result[2]! as String,
+      sizeBytes: result[3]! as int,
+      mimeType: result[4] as String?,
+      isVideo: result[5]! as bool,
+      takenAt: result[6]! as int,
+      utcOffsetMinutes: result[7] as int?,
+      dateFromFile: result[8]! as bool,
+      width: result[9] as int?,
+      height: result[10] as int?,
+      rotated: result[11]! as bool,
+      durationMs: result[12] as int?,
+      camera: result[13] as String?,
+      lens: result[14] as String?,
+      fNumber: result[15] as double?,
+      exposureTime: result[16] as String?,
+      iso: result[17] as int?,
+      focalLength: result[18] as double?,
+      city: result[19] as String?,
+      region: result[20] as String?,
+      country: result[21] as String?,
+      placeId: result[22] as String?,
+      latitude: result[23] as double?,
+      longitude: result[24] as double?,
+      description: result[25] as String?,
+      rating: result[26] as int?,
+      isMotionPhoto: result[27]! as bool,
+      isLivePhoto: result[28]! as bool,
+      burstId: result[29] as String?,
+      unreadable: result[30] as UnreadableCauseMessage?,
+      isFavorite: result[31]! as bool,
+      isArchived: result[32]! as bool,
+      isHidden: result[33]! as bool,
+      markable: result[34]! as bool,
     );
   }
 
@@ -583,6 +595,7 @@ class ItemDetailsMessage {
       return true;
     }
     return _deepEquals(name, other.name) &&
+        _deepEquals(folderId, other.folderId) &&
         _deepEquals(folderPath, other.folderPath) &&
         _deepEquals(sizeBytes, other.sizeBytes) &&
         _deepEquals(mimeType, other.mimeType) &&
@@ -603,6 +616,7 @@ class ItemDetailsMessage {
         _deepEquals(city, other.city) &&
         _deepEquals(region, other.region) &&
         _deepEquals(country, other.country) &&
+        _deepEquals(placeId, other.placeId) &&
         _deepEquals(latitude, other.latitude) &&
         _deepEquals(longitude, other.longitude) &&
         _deepEquals(description, other.description) &&
@@ -623,7 +637,7 @@ class ItemDetailsMessage {
 
   @override
   String toString() {
-    return 'ItemDetailsMessage(name: $name, folderPath: $folderPath, sizeBytes: $sizeBytes, mimeType: $mimeType, isVideo: $isVideo, takenAt: $takenAt, utcOffsetMinutes: $utcOffsetMinutes, dateFromFile: $dateFromFile, width: $width, height: $height, rotated: $rotated, durationMs: $durationMs, camera: $camera, lens: $lens, fNumber: $fNumber, exposureTime: $exposureTime, iso: $iso, focalLength: $focalLength, city: $city, region: $region, country: $country, latitude: $latitude, longitude: $longitude, description: $description, rating: $rating, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, burstId: $burstId, unreadable: $unreadable, isFavorite: $isFavorite, isArchived: $isArchived, isHidden: $isHidden, markable: $markable)';
+    return 'ItemDetailsMessage(name: $name, folderId: $folderId, folderPath: $folderPath, sizeBytes: $sizeBytes, mimeType: $mimeType, isVideo: $isVideo, takenAt: $takenAt, utcOffsetMinutes: $utcOffsetMinutes, dateFromFile: $dateFromFile, width: $width, height: $height, rotated: $rotated, durationMs: $durationMs, camera: $camera, lens: $lens, fNumber: $fNumber, exposureTime: $exposureTime, iso: $iso, focalLength: $focalLength, city: $city, region: $region, country: $country, placeId: $placeId, latitude: $latitude, longitude: $longitude, description: $description, rating: $rating, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, burstId: $burstId, unreadable: $unreadable, isFavorite: $isFavorite, isArchived: $isArchived, isHidden: $isHidden, markable: $markable)';
   }
 }
 

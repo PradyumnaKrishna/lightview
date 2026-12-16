@@ -26,7 +26,7 @@ class Selection extends Notifier<Set<String>> {
   Set<String> build() {
     if (scope case RankedScope(:final snapshot)) {
       // Its slices find what left the list as they are read again; its days carry no marks.
-      ref.listen(rankedListProvider.select((r) => r?.snapshot == snapshot ? r!.gone : const <String>{}), (_, gone) {
+      ref.listen(rankedListProvider.select((r) => r[snapshot]?.gone ?? const <String>{}), (_, gone) {
         if (state.any(gone.contains)) {
           state = state.difference(gone);
           _dragBase = _dragBase.difference(gone);
@@ -70,9 +70,9 @@ class Selection extends Notifier<Set<String>> {
         read = (month) => library.itemsBetween(scope, month.from, month.until);
       case SearchScope(:final snapshot):
         final search = ref.read(searchClientProvider);
-        final searched = ref.read(searchedClausesProvider);
-        if (searched == null || searched.snapshot != snapshot) return;
-        read = (month) async => library.itemsOf(await search.between(searched.chosen, month.from, month.until));
+        final chosen = ref.read(searchedClausesProvider)[snapshot];
+        if (chosen == null) return;
+        read = (month) async => library.itemsOf(await search.between(chosen, month.from, month.until));
       case RankedScope():
         return;
     }

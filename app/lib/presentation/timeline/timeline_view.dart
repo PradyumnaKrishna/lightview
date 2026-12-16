@@ -282,7 +282,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     final labels = {
       if (scope case RankedScope(:final snapshot))
         for (final MapEntry(key: day, value: kind) in rankedSections(
-          ref.watch(rankedListProvider.select((r) => r?.snapshot == snapshot ? r : null)),
+          ref.watch(rankedListProvider.select((r) => r[snapshot])),
         ).entries)
           day: switch (kind) {
             SectionKind.nearby => l10n.searchNearby,

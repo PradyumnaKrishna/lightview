@@ -511,6 +511,8 @@ data class ExportProgressMessage (
  */
 data class ItemDetailsMessage (
   val name: String,
+  /** The library folder it is in, as the folders' pages know it. */
+  val folderId: Long,
   val folderPath: String,
   val sizeBytes: Long,
   val mimeType: String? = null,
@@ -531,6 +533,8 @@ data class ItemDetailsMessage (
   val city: String? = null,
   val region: String? = null,
   val country: String? = null,
+  /** The catalog place it is named after, as a search names it. */
+  val placeId: String? = null,
   val latitude: Double? = null,
   val longitude: Double? = null,
   val description: String? = null,
@@ -548,44 +552,47 @@ data class ItemDetailsMessage (
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): ItemDetailsMessage {
       val name = pigeonVar_list[0] as String
-      val folderPath = pigeonVar_list[1] as String
-      val sizeBytes = pigeonVar_list[2] as Long
-      val mimeType = pigeonVar_list[3] as String?
-      val isVideo = pigeonVar_list[4] as Boolean
-      val takenAt = pigeonVar_list[5] as Long
-      val utcOffsetMinutes = pigeonVar_list[6] as Long?
-      val dateFromFile = pigeonVar_list[7] as Boolean
-      val width = pigeonVar_list[8] as Long?
-      val height = pigeonVar_list[9] as Long?
-      val rotated = pigeonVar_list[10] as Boolean
-      val durationMs = pigeonVar_list[11] as Long?
-      val camera = pigeonVar_list[12] as String?
-      val lens = pigeonVar_list[13] as String?
-      val fNumber = pigeonVar_list[14] as Double?
-      val exposureTime = pigeonVar_list[15] as String?
-      val iso = pigeonVar_list[16] as Long?
-      val focalLength = pigeonVar_list[17] as Double?
-      val city = pigeonVar_list[18] as String?
-      val region = pigeonVar_list[19] as String?
-      val country = pigeonVar_list[20] as String?
-      val latitude = pigeonVar_list[21] as Double?
-      val longitude = pigeonVar_list[22] as Double?
-      val description = pigeonVar_list[23] as String?
-      val rating = pigeonVar_list[24] as Long?
-      val isMotionPhoto = pigeonVar_list[25] as Boolean
-      val isLivePhoto = pigeonVar_list[26] as Boolean
-      val burstId = pigeonVar_list[27] as String?
-      val unreadable = pigeonVar_list[28] as UnreadableCauseMessage?
-      val isFavorite = pigeonVar_list[29] as Boolean
-      val isArchived = pigeonVar_list[30] as Boolean
-      val isHidden = pigeonVar_list[31] as Boolean
-      val markable = pigeonVar_list[32] as Boolean
-      return ItemDetailsMessage(name, folderPath, sizeBytes, mimeType, isVideo, takenAt, utcOffsetMinutes, dateFromFile, width, height, rotated, durationMs, camera, lens, fNumber, exposureTime, iso, focalLength, city, region, country, latitude, longitude, description, rating, isMotionPhoto, isLivePhoto, burstId, unreadable, isFavorite, isArchived, isHidden, markable)
+      val folderId = pigeonVar_list[1] as Long
+      val folderPath = pigeonVar_list[2] as String
+      val sizeBytes = pigeonVar_list[3] as Long
+      val mimeType = pigeonVar_list[4] as String?
+      val isVideo = pigeonVar_list[5] as Boolean
+      val takenAt = pigeonVar_list[6] as Long
+      val utcOffsetMinutes = pigeonVar_list[7] as Long?
+      val dateFromFile = pigeonVar_list[8] as Boolean
+      val width = pigeonVar_list[9] as Long?
+      val height = pigeonVar_list[10] as Long?
+      val rotated = pigeonVar_list[11] as Boolean
+      val durationMs = pigeonVar_list[12] as Long?
+      val camera = pigeonVar_list[13] as String?
+      val lens = pigeonVar_list[14] as String?
+      val fNumber = pigeonVar_list[15] as Double?
+      val exposureTime = pigeonVar_list[16] as String?
+      val iso = pigeonVar_list[17] as Long?
+      val focalLength = pigeonVar_list[18] as Double?
+      val city = pigeonVar_list[19] as String?
+      val region = pigeonVar_list[20] as String?
+      val country = pigeonVar_list[21] as String?
+      val placeId = pigeonVar_list[22] as String?
+      val latitude = pigeonVar_list[23] as Double?
+      val longitude = pigeonVar_list[24] as Double?
+      val description = pigeonVar_list[25] as String?
+      val rating = pigeonVar_list[26] as Long?
+      val isMotionPhoto = pigeonVar_list[27] as Boolean
+      val isLivePhoto = pigeonVar_list[28] as Boolean
+      val burstId = pigeonVar_list[29] as String?
+      val unreadable = pigeonVar_list[30] as UnreadableCauseMessage?
+      val isFavorite = pigeonVar_list[31] as Boolean
+      val isArchived = pigeonVar_list[32] as Boolean
+      val isHidden = pigeonVar_list[33] as Boolean
+      val markable = pigeonVar_list[34] as Boolean
+      return ItemDetailsMessage(name, folderId, folderPath, sizeBytes, mimeType, isVideo, takenAt, utcOffsetMinutes, dateFromFile, width, height, rotated, durationMs, camera, lens, fNumber, exposureTime, iso, focalLength, city, region, country, placeId, latitude, longitude, description, rating, isMotionPhoto, isLivePhoto, burstId, unreadable, isFavorite, isArchived, isHidden, markable)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       name,
+      folderId,
       folderPath,
       sizeBytes,
       mimeType,
@@ -606,6 +613,7 @@ data class ItemDetailsMessage (
       city,
       region,
       country,
+      placeId,
       latitude,
       longitude,
       description,
@@ -628,12 +636,13 @@ data class ItemDetailsMessage (
       return true
     }
     val other = other as ItemDetailsMessage
-    return ViewerPigeonUtils.deepEquals(this.name, other.name) && ViewerPigeonUtils.deepEquals(this.folderPath, other.folderPath) && ViewerPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes) && ViewerPigeonUtils.deepEquals(this.mimeType, other.mimeType) && ViewerPigeonUtils.deepEquals(this.isVideo, other.isVideo) && ViewerPigeonUtils.deepEquals(this.takenAt, other.takenAt) && ViewerPigeonUtils.deepEquals(this.utcOffsetMinutes, other.utcOffsetMinutes) && ViewerPigeonUtils.deepEquals(this.dateFromFile, other.dateFromFile) && ViewerPigeonUtils.deepEquals(this.width, other.width) && ViewerPigeonUtils.deepEquals(this.height, other.height) && ViewerPigeonUtils.deepEquals(this.rotated, other.rotated) && ViewerPigeonUtils.deepEquals(this.durationMs, other.durationMs) && ViewerPigeonUtils.deepEquals(this.camera, other.camera) && ViewerPigeonUtils.deepEquals(this.lens, other.lens) && ViewerPigeonUtils.deepEquals(this.fNumber, other.fNumber) && ViewerPigeonUtils.deepEquals(this.exposureTime, other.exposureTime) && ViewerPigeonUtils.deepEquals(this.iso, other.iso) && ViewerPigeonUtils.deepEquals(this.focalLength, other.focalLength) && ViewerPigeonUtils.deepEquals(this.city, other.city) && ViewerPigeonUtils.deepEquals(this.region, other.region) && ViewerPigeonUtils.deepEquals(this.country, other.country) && ViewerPigeonUtils.deepEquals(this.latitude, other.latitude) && ViewerPigeonUtils.deepEquals(this.longitude, other.longitude) && ViewerPigeonUtils.deepEquals(this.description, other.description) && ViewerPigeonUtils.deepEquals(this.rating, other.rating) && ViewerPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && ViewerPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && ViewerPigeonUtils.deepEquals(this.burstId, other.burstId) && ViewerPigeonUtils.deepEquals(this.unreadable, other.unreadable) && ViewerPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && ViewerPigeonUtils.deepEquals(this.isArchived, other.isArchived) && ViewerPigeonUtils.deepEquals(this.isHidden, other.isHidden) && ViewerPigeonUtils.deepEquals(this.markable, other.markable)
+    return ViewerPigeonUtils.deepEquals(this.name, other.name) && ViewerPigeonUtils.deepEquals(this.folderId, other.folderId) && ViewerPigeonUtils.deepEquals(this.folderPath, other.folderPath) && ViewerPigeonUtils.deepEquals(this.sizeBytes, other.sizeBytes) && ViewerPigeonUtils.deepEquals(this.mimeType, other.mimeType) && ViewerPigeonUtils.deepEquals(this.isVideo, other.isVideo) && ViewerPigeonUtils.deepEquals(this.takenAt, other.takenAt) && ViewerPigeonUtils.deepEquals(this.utcOffsetMinutes, other.utcOffsetMinutes) && ViewerPigeonUtils.deepEquals(this.dateFromFile, other.dateFromFile) && ViewerPigeonUtils.deepEquals(this.width, other.width) && ViewerPigeonUtils.deepEquals(this.height, other.height) && ViewerPigeonUtils.deepEquals(this.rotated, other.rotated) && ViewerPigeonUtils.deepEquals(this.durationMs, other.durationMs) && ViewerPigeonUtils.deepEquals(this.camera, other.camera) && ViewerPigeonUtils.deepEquals(this.lens, other.lens) && ViewerPigeonUtils.deepEquals(this.fNumber, other.fNumber) && ViewerPigeonUtils.deepEquals(this.exposureTime, other.exposureTime) && ViewerPigeonUtils.deepEquals(this.iso, other.iso) && ViewerPigeonUtils.deepEquals(this.focalLength, other.focalLength) && ViewerPigeonUtils.deepEquals(this.city, other.city) && ViewerPigeonUtils.deepEquals(this.region, other.region) && ViewerPigeonUtils.deepEquals(this.country, other.country) && ViewerPigeonUtils.deepEquals(this.placeId, other.placeId) && ViewerPigeonUtils.deepEquals(this.latitude, other.latitude) && ViewerPigeonUtils.deepEquals(this.longitude, other.longitude) && ViewerPigeonUtils.deepEquals(this.description, other.description) && ViewerPigeonUtils.deepEquals(this.rating, other.rating) && ViewerPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && ViewerPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && ViewerPigeonUtils.deepEquals(this.burstId, other.burstId) && ViewerPigeonUtils.deepEquals(this.unreadable, other.unreadable) && ViewerPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && ViewerPigeonUtils.deepEquals(this.isArchived, other.isArchived) && ViewerPigeonUtils.deepEquals(this.isHidden, other.isHidden) && ViewerPigeonUtils.deepEquals(this.markable, other.markable)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + ViewerPigeonUtils.deepHash(this.name)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.folderId)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.folderPath)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.sizeBytes)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.mimeType)
@@ -654,6 +663,7 @@ data class ItemDetailsMessage (
     result = 31 * result + ViewerPigeonUtils.deepHash(this.city)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.region)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.country)
+    result = 31 * result + ViewerPigeonUtils.deepHash(this.placeId)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.latitude)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.longitude)
     result = 31 * result + ViewerPigeonUtils.deepHash(this.description)
@@ -669,7 +679,7 @@ data class ItemDetailsMessage (
     return result
   }
   override fun toString(): String {
-    return "ItemDetailsMessage(name=$name, folderPath=$folderPath, sizeBytes=$sizeBytes, mimeType=$mimeType, isVideo=$isVideo, takenAt=$takenAt, utcOffsetMinutes=$utcOffsetMinutes, dateFromFile=$dateFromFile, width=$width, height=$height, rotated=$rotated, durationMs=$durationMs, camera=$camera, lens=$lens, fNumber=$fNumber, exposureTime=$exposureTime, iso=$iso, focalLength=$focalLength, city=$city, region=$region, country=$country, latitude=$latitude, longitude=$longitude, description=$description, rating=$rating, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, burstId=$burstId, unreadable=$unreadable, isFavorite=$isFavorite, isArchived=$isArchived, isHidden=$isHidden, markable=$markable)"
+    return "ItemDetailsMessage(name=$name, folderId=$folderId, folderPath=$folderPath, sizeBytes=$sizeBytes, mimeType=$mimeType, isVideo=$isVideo, takenAt=$takenAt, utcOffsetMinutes=$utcOffsetMinutes, dateFromFile=$dateFromFile, width=$width, height=$height, rotated=$rotated, durationMs=$durationMs, camera=$camera, lens=$lens, fNumber=$fNumber, exposureTime=$exposureTime, iso=$iso, focalLength=$focalLength, city=$city, region=$region, country=$country, placeId=$placeId, latitude=$latitude, longitude=$longitude, description=$description, rating=$rating, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, burstId=$burstId, unreadable=$unreadable, isFavorite=$isFavorite, isArchived=$isArchived, isHidden=$isHidden, markable=$markable)"
   }
 }
 

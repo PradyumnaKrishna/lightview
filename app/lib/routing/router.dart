@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../domain/models/health.dart';
 import '../domain/models/scope.dart';
+import '../domain/models/search_query.dart';
 import '../domain/models/smart_features.dart';
 import '../l10n/l10n.dart';
 import '../presentation/activity/activity_page.dart';
@@ -76,7 +77,10 @@ GoRouter appRouter() => GoRouter(
         emptyMessage: context.l10n.libraryArchiveEmptyMessage,
       ),
     ),
-    GoRoute(path: Routes.search, builder: (_, _) => const SearchPage()),
+    GoRoute(
+      path: Routes.search,
+      builder: (_, state) => SearchPage(start: state.extra as Pick?),
+    ),
     GoRoute(path: Routes.activity, builder: (_, _) => const ActivityPage()),
     GoRoute(path: Routes.firstRun, builder: (_, _) => const FirstRunPage()),
     GoRoute(path: Routes.phonePhotos, builder: (_, _) => const PhonePhotosPage()),

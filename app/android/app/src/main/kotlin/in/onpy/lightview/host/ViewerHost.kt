@@ -254,6 +254,7 @@ private fun OpenResult.toMessage(): OpenedMessage =
 private fun ItemDetails.toMessage() =
     ItemDetailsMessage(
         name = item.name,
+        folderId = sourceId,
         folderPath = folderPath,
         sizeBytes = sizeBytes,
         mimeType = mimeType,
@@ -277,6 +278,7 @@ private fun ItemDetails.toMessage() =
         city = city,
         region = region,
         country = country,
+        placeId = placeId,
         latitude = latitude,
         longitude = longitude,
         description = description,

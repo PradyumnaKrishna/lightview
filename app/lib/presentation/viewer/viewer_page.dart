@@ -154,6 +154,15 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
 
   double get _rest => _faces ? DetailsPanel.facesRest : DetailsPanel.rest;
 
+  void _dragDetails(double down) {
+    if (_panel.isAttached) _panel.jumpTo(math.max(0, _rest - down / MediaQuery.sizeOf(context).height));
+  }
+
+  void _endDetailsDrag({required bool close}) {
+    if (close) return _closeDetails();
+    if (_panel.isAttached) unawaited(_panel.animateTo(_rest, duration: Motion.fast, curve: Motion.standard));
+  }
+
   void _onPanelExtent(double extent) {
     if (!_faces && extent <= DetailsPanel.rest + 0.01) _photoStop = DetailsPanel.rest;
     _panelExtent.value = math.min(extent, _photoStop);
@@ -267,46 +276,65 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     }
     final swipe = ViewerSwipe(
       zoomed: _zoomed,
-      vertical: !_details,
+      details: _details,
       onTap: _onPhotoTap,
       onClose: () => Navigator.of(context).pop(),
       onDetails: _showDetails,
+      onDetailsDrag: _dragDetails,
+      onDetailsDragEnd: _endDetailsDrag,
       onPinch: _onPinch,
-      pages: (context, swipe) => NotificationListener<ScrollEndNotification>(
-        onNotification: (notification) {
-          final page = _pages.page?.round();
-          if (notification.depth == 0 && page != null && page != current) {
-            setState(() => _zoomed = false);
-            ref.read(viewerListingProvider(_visit).notifier).paged(page);
-            ref.read(motionPlayingProvider.notifier).stop();
-            ref.read(selectedFaceProvider.notifier).clear();
-          }
-          return false;
-        },
-        child: PageView.builder(
-          controller: _pages,
-          itemCount: count,
-          allowImplicitScrolling: true,
-          onPageChanged: (page) => setState(() => _heading = page),
-          physics: _zoomed || swipe.holdPages ? const NeverScrollableScrollPhysics() : null,
-          itemBuilder: (context, n) => Consumer(
-            builder: (context, ref, _) {
-              final item = _itemAt(ref, index, n);
-              if (item == null) return Semantics(label: context.l10n.commonLoading, child: const SizedBox.expand());
-              return AssetPage(
-                key: ValueKey(item.id),
-                item: item,
-                settled: n == current,
-                prepared: (n - current).abs() == 1 || (n - _heading).abs() == 1,
-                barsVisible: _bars && !swipe.dragging,
-                facesOpen: _faces,
-                onFace: _details ? _onFace : null,
-                onZoomChanged: (zoomed) {
-                  if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
-                },
-                onInfo: _showDetails,
-              );
+      // The photo fits between the top bar and the sheet as it comes up, as far as its resting
+      // place, so the bar's title never lies over it. The bars stay where they are, over it all.
+      pages: (context, swipe) => LayoutBuilder(
+        builder: (context, space) => ValueListenableBuilder(
+          valueListenable: _panelExtent,
+          builder: (context, extent, child) => Padding(
+            padding: EdgeInsets.only(
+              top: _bars
+                  ? (extent / DetailsPanel.rest).clamp(0.0, 1.0) *
+                        (MediaQuery.paddingOf(context).top + ViewerTopBar.height)
+                  : 0,
+              bottom: extent * space.maxHeight,
+            ),
+            child: child,
+          ),
+          child: NotificationListener<ScrollEndNotification>(
+            onNotification: (notification) {
+              final page = _pages.page?.round();
+              if (notification.depth == 0 && page != null && page != current) {
+                setState(() => _zoomed = false);
+                ref.read(viewerListingProvider(_visit).notifier).paged(page);
+                ref.read(motionPlayingProvider.notifier).stop();
+                ref.read(selectedFaceProvider.notifier).clear();
+              }
+              return false;
             },
+            child: PageView.builder(
+              controller: _pages,
+              itemCount: count,
+              allowImplicitScrolling: true,
+              onPageChanged: (page) => setState(() => _heading = page),
+              physics: _zoomed || swipe.holdPages ? const NeverScrollableScrollPhysics() : null,
+              itemBuilder: (context, n) => Consumer(
+                builder: (context, ref, _) {
+                  final item = _itemAt(ref, index, n);
+                  if (item == null) return Semantics(label: context.l10n.commonLoading, child: const SizedBox.expand());
+                  return AssetPage(
+                    key: ValueKey(item.id),
+                    item: item,
+                    settled: n == current,
+                    prepared: (n - current).abs() == 1 || (n - _heading).abs() == 1,
+                    barsVisible: _bars && !swipe.dragging,
+                    facesOpen: _faces,
+                    onFace: _details ? _onFace : null,
+                    onZoomChanged: (zoomed) {
+                      if (zoomed != _zoomed) setState(() => _zoomed = zoomed);
+                    },
+                    onInfo: _showDetails,
+                  );
+                },
+              ),
+            ),
           ),
         ),
       ),
@@ -347,38 +375,25 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
         },
         child: Scaffold(
           backgroundColor: Colors.transparent,
-          body: LayoutBuilder(
-            builder: (context, space) => Stack(
-              children: [
-                if (_details) Positioned.fill(child: ColoredBox(color: context.palette.mediaBackground)),
-                // The photo fits above the sheet as it comes up, as far as its resting place. Keyed:
-                // the background put in before it as the sheet opens would otherwise rebuild the
-                // pages, which start again at the page the viewer opened on.
+          body: Stack(
+            children: [
+              if (_details) Positioned.fill(child: ColoredBox(color: context.palette.mediaBackground)),
+              // Keyed: the background put in before it as the sheet opens would otherwise rebuild
+              // the pages, which start again at the page the viewer opened on.
+              Positioned.fill(key: const ValueKey('pages'), child: swipe),
+              if (_details && item != null)
                 Positioned.fill(
-                  key: const ValueKey('pages'),
-                  child: ValueListenableBuilder(
-                    valueListenable: _panelExtent,
-                    builder: (context, extent, child) => Padding(
-                      padding: EdgeInsets.only(bottom: extent * space.maxHeight),
-                      child: child,
-                    ),
-                    child: swipe,
+                  child: DetailsPanel(
+                    id: item.id,
+                    controller: _panel,
+                    onExtent: _onPanelExtent,
+                    faces: _faces,
+                    onFace: _onFace,
+                    onDone: _closeFaces,
+                    initialExtent: _panelUp ? _rest : 0,
                   ),
                 ),
-                if (_details && item != null)
-                  Positioned.fill(
-                    child: DetailsPanel(
-                      id: item.id,
-                      controller: _panel,
-                      onExtent: _onPanelExtent,
-                      faces: _faces,
-                      onFace: _onFace,
-                      onDone: _closeFaces,
-                      initialExtent: _panelUp ? _rest : 0,
-                    ),
-                  ),
-              ],
-            ),
+            ],
           ),
         ),
       ),

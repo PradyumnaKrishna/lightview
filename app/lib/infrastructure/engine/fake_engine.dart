@@ -1314,6 +1314,7 @@ class FakeEngine
     final item = f.item;
     return ItemDetails(
       name: f.name,
+      folderId: 1,
       folderPath: f.folder,
       sizeBytes: f.bytes,
       isVideo: item.kind == MediaKind.video,
@@ -1326,6 +1327,7 @@ class FakeEngine
       duration: item.duration,
       camera: f.camera,
       place: (city: f.place, region: null, country: 'India'),
+      placeId: f.place,
       isMotionPhoto: item.isMotionPhoto,
       isLivePhoto: item.isLivePhoto,
       isFavorite: item.isFavorite,

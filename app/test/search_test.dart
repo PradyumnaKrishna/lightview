@@ -8,10 +8,13 @@ import 'package:light_view/domain/models/search_query.dart';
 import 'package:light_view/domain/models/smart_features.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
+import 'package:light_view/presentation/search/filter_bar.dart';
 import 'package:light_view/presentation/search/search_page.dart';
 import 'package:light_view/presentation/smart_features/smart_feature_page.dart';
 import 'package:light_view/presentation/timeline/item_tile.dart';
 import 'package:light_view/presentation/timeline/timeline_view.dart';
+import 'package:light_view/presentation/viewer/details/details_panel.dart';
+import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 import 'package:light_view/providers/engine_providers.dart';
 import 'package:light_view/providers/search_providers.dart';
@@ -211,6 +214,35 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.widget<AssetPage>(find.byType(AssetPage).hitTestable().first).item.id, ids[1]);
+  });
+
+  testWidgets('a place searched from the details is a search of its own; the one below stays', (tester) async {
+    final engine = ready();
+    await openSearch(tester, engine);
+    await submit(tester, 'dog');
+    final first = _idAt(tester, 0);
+    final place = (await engine.open(first, fetch: false)).details!.place!;
+    await tester.tap(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(PageView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    final row = find.descendant(of: find.byType(DetailsPanel), matching: find.textContaining(place.city));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+
+    final opened = ProviderScope.containerOf(tester.element(find.byType(FilterBar).last)).read(searchProvider);
+    expect(opened.draft.text, isEmpty);
+    expect(opened.inForce(SearchKind.place).map((p) => p.value), [isA<PlaceFilter>()]);
+
+    while (find.byType(ViewerPage, skipOffstage: false).evaluate().isNotEmpty) {
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
+    expect(field(tester), 'dog');
+    expect(lit(tester, SearchKind.place), isEmpty);
+    expect(_idAt(tester, 0), first);
   });
 
   testWidgets('a search Photo search can\'t load for says so and leads to its page', (tester) async {
@@ -618,7 +650,12 @@ List<SearchFilter> lit(WidgetTester tester, SearchKind kind) => [
 ];
 
 int shown(WidgetTester tester) =>
-    ProviderScope.containerOf(tester.element(find.byType(SearchPage))).read(rankedListProvider)!.ids.length;
+    ProviderScope.containerOf(tester.element(find.byType(SearchPage)))
+        .read(rankedListProvider)
+        .values
+        .single
+        .ids
+        .length;
 
 String _idAt(WidgetTester tester, int index) => tester.widget<ItemTile>(find.byType(ItemTile).at(index)).item.id;
 

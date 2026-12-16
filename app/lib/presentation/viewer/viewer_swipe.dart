@@ -16,17 +16,22 @@ class ViewerSwipe extends StatefulWidget {
   const ViewerSwipe({
     super.key,
     required this.zoomed,
-    required this.vertical,
+    required this.details,
     required this.onTap,
     required this.onClose,
     required this.onDetails,
+    required this.onDetailsDrag,
+    required this.onDetailsDragEnd,
     required this.onPinch,
     required this.pages,
     required this.overlay,
   });
 
   final bool zoomed;
-  final bool vertical;
+
+  /// While the details show, a swipe down drags them rather than the photo, and a swipe up does
+  /// nothing: the sheet comes down first, and only a second swipe closes the viewer.
+  final bool details;
   final VoidCallback onTap;
 
   /// A swipe down went past [distance]: the page is left where the finger let go, so the
@@ -34,6 +39,12 @@ class ViewerSwipe extends StatefulWidget {
   final VoidCallback onClose;
 
   final VoidCallback onDetails;
+
+  /// How far down the finger has gone while the details show.
+  final ValueChanged<double> onDetailsDrag;
+
+  /// [close] when the finger went past [distance].
+  final void Function({required bool close}) onDetailsDragEnd;
 
   /// A second finger landed: the pages may have taken the first as a swipe sideways, and
   /// go back to the photo being zoomed.
@@ -49,7 +60,7 @@ class ViewerSwipe extends StatefulWidget {
   State<ViewerSwipe> createState() => _ViewerSwipeState();
 }
 
-enum _Swipe { undecided, close, details }
+enum _Swipe { undecided, close, details, detailsDown }
 
 class _ViewerSwipeState extends State<ViewerSwipe> {
   final _pointers = <int>{};
@@ -74,15 +85,25 @@ class _ViewerSwipeState extends State<ViewerSwipe> {
 
   void _onPointerMove(PointerMoveEvent event) {
     final start = _start;
-    if (start == null || widget.zoomed || !widget.vertical || _pointers.length != 1) return;
+    if (start == null || widget.zoomed || _pointers.length != 1) return;
     final moved = event.position - start;
     if (_swipe == _Swipe.undecided) {
       if (moved.distance < kTouchSlop) return;
-      if (moved.dy.abs() <= moved.dx.abs()) {
+      if (moved.dy.abs() <= moved.dx.abs() || (widget.details && moved.dy < 0)) {
         _start = null;
         return;
       }
-      _swipe = moved.dy > 0 ? _Swipe.close : _Swipe.details;
+      setState(
+        () => _swipe = switch (moved.dy > 0) {
+          true when widget.details => _Swipe.detailsDown,
+          true => _Swipe.close,
+          false => _Swipe.details,
+        },
+      );
+    }
+    if (_swipe == _Swipe.detailsDown) {
+      _drag = math.max(0, moved.dy);
+      return widget.onDetailsDrag(_drag);
     }
     setState(() => _drag = moved.dy);
   }
@@ -99,6 +120,7 @@ class _ViewerSwipeState extends State<ViewerSwipe> {
   void _cancel() {
     _start = null;
     if (_swipe == _Swipe.undecided && _drag == 0) return;
+    if (_swipe == _Swipe.detailsDown) widget.onDetailsDragEnd(close: false);
     setState(() {
       _swipe = _Swipe.undecided;
       _drag = 0;
@@ -107,6 +129,13 @@ class _ViewerSwipeState extends State<ViewerSwipe> {
 
   void _end() {
     final (swipe, drag) = (_swipe, _drag);
+    if (swipe == _Swipe.detailsDown) {
+      setState(() {
+        _swipe = _Swipe.undecided;
+        _drag = 0;
+      });
+      return widget.onDetailsDragEnd(close: drag > ViewerSwipe.distance);
+    }
     if (swipe == _Swipe.close && drag > ViewerSwipe.distance) {
       _swipe = _Swipe.undecided;
       widget.onClose();
@@ -121,7 +150,10 @@ class _ViewerSwipeState extends State<ViewerSwipe> {
 
   @override
   Widget build(BuildContext context) {
-    final state = (holdPages: _pinching || _swipe != _Swipe.undecided, dragging: _drag != 0);
+    final state = (
+      holdPages: _pinching || _swipe != _Swipe.undecided,
+      dragging: _drag != 0 && _swipe != _Swipe.detailsDown,
+    );
     final down = _swipe == _Swipe.close ? math.max(0.0, _drag) : 0.0;
     final shrink = (down / MediaQuery.sizeOf(context).height * 2).clamp(0.0, ViewerSwipe._maxShrink);
     // Released short, the page and the black behind it spring back; following the finger, they don't lag.

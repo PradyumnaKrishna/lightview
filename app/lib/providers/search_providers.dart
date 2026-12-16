@@ -183,7 +183,8 @@ bool holdsWords(String text, String read, WordsRange r) {
 
 final _wordChar = RegExp(r'[\p{L}\p{M}\p{N}]', unicode: true);
 
-/// The Search screen's: three examples drawn when it opens, kept until it closes.
+/// The Search screen's: three examples drawn when it opens, kept until it closes. A search opened
+/// on a starting filter has its own, in a scope of its own.
 final searchProvider = NotifierProvider.autoDispose<SearchController, SearchState>(SearchController.new);
 
 /// Every command changes the draft in one place, and those that change the search run it as a new
@@ -365,7 +366,9 @@ class SearchController extends Notifier<SearchState> {
       draft: draft,
       view: draft.chosen.isEmpty && !all
           ? const SearchStart()
-          : SearchByDate(ref.read(searchedClausesProvider.notifier).keep([for (final c in draft.chosen) c.clause])),
+          : SearchByDate(
+              ref.read(searchedClausesProvider.notifier).keep(ref, [for (final c in draft.chosen) c.clause]),
+            ),
       searching: false,
     );
     if (!words && !draft.chosen.any((c) => c.kind == SearchKind.place && c.mode != SearchMode.none)) {
@@ -392,7 +395,7 @@ class SearchController extends Notifier<SearchState> {
       ),
       view: answer.cantLoad
           ? SearchCantLoad(draft.text)
-          : SearchRanked(ref.read(rankedListProvider.notifier).keep(answer.ids, sections: answer.sections), (
+          : SearchRanked(ref.read(rankedListProvider.notifier).keep(ref, answer.ids, sections: answer.sections), (
               text: draft.text,
               answer: answer,
             )),

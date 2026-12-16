@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/item_details.dart';
 import 'package:light_view/domain/models/opened.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
+import 'package:light_view/presentation/search/search_page.dart';
 import 'package:light_view/presentation/viewer/details/details_panel.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
@@ -168,7 +169,28 @@ void main() {
     await tester.drag(find.byType(PageView), const Offset(0, -300));
     await tester.pumpAndSettle();
 
-    expect(find.descendant(of: find.byType(DetailsPanel), matching: find.text(details.name)), findsOneWidget);
+    final library = (await engine.libraryFolders()).first.name;
+    final path = '$library/${details.folderPath}/${details.name}';
+    expect(find.descendant(of: find.byType(DetailsPanel), matching: find.text(path)), findsOneWidget);
+  });
+
+  testWidgets('the place in the details searches for photos taken there', (tester) async {
+    final engine = FakeEngine(itemCount: 2000);
+    await pumpApp(tester, engine);
+    await tester.pumpAndSettle();
+    final place = (await engine.open(_firstId(tester), fetch: false)).details!.place!;
+    await tester.tap(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(PageView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+
+    final row = find.descendant(of: find.byType(DetailsPanel), matching: find.textContaining(place.city));
+    await tester.ensureVisible(row);
+    await tester.pumpAndSettle();
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+
+    expect(find.descendant(of: find.byType(SearchPage), matching: find.text(place.city)), findsOneWidget);
   });
 
   testWidgets('the top bar stays at the top while the details show', (tester) async {
@@ -222,6 +244,48 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(PageView), findsNothing);
+  });
+
+  testWidgets('a swipe down on the photo closes the details first, and then the viewer', (tester) async {
+    await pumpApp(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(PageView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+
+    final photo = tester.getRect(find.byType(PageView));
+    await tester.dragFrom(photo.center, const Offset(0, 200));
+    await tester.pumpAndSettle();
+    expect(find.byType(DetailsPanel), findsNothing);
+    expect(find.byType(PageView), findsOneWidget);
+
+    await tester.drag(find.byType(PageView), const Offset(0, 300));
+    await tester.pumpAndSettle();
+    expect(find.byType(PageView), findsNothing);
+  });
+
+  testWidgets('dragging the details down holds the photos still, even on a slant', (tester) async {
+    await pumpApp(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MediaTile).at(1));
+    await tester.pumpAndSettle();
+    final id = _shown(tester);
+    await tester.drag(find.byType(PageView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+
+    final gesture = await tester.startGesture(tester.getRect(find.byType(PageView)).topCenter + const Offset(0, 120));
+    await gesture.moveBy(const Offset(-12, 15));
+    await tester.pump();
+    // Small steps, as a finger moves: the pages' drag claims the gesture before the photo's pan.
+    for (var i = 0; i < 60; i++) {
+      await gesture.moveBy(const Offset(-5, 1));
+      await tester.pump();
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    expect(_shown(tester), id);
   });
 
   testWidgets('an item whose details couldn\'t be read says so in its details', (tester) async {

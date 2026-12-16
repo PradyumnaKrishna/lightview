@@ -102,6 +102,7 @@ enum UnreadableCauseMessage { headersTooLarge, unknownFormat, damaged }
 class ItemDetailsMessage {
   ItemDetailsMessage({
     required this.name,
+    required this.folderId,
     required this.folderPath,
     required this.sizeBytes,
     required this.isVideo,
@@ -117,6 +118,9 @@ class ItemDetailsMessage {
   });
 
   String name;
+
+  /// The library folder it is in, as the folders' pages know it.
+  int folderId;
   String folderPath;
   int sizeBytes;
   String? mimeType;
@@ -137,6 +141,9 @@ class ItemDetailsMessage {
   String? city;
   String? region;
   String? country;
+
+  /// The catalog place it is named after, as a search names it.
+  String? placeId;
   double? latitude;
   double? longitude;
   String? description;

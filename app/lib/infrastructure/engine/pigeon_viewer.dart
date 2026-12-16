@@ -52,6 +52,7 @@ class PigeonViewer implements ViewerClient {
 
   static ItemDetails _details(pigeon.ItemDetailsMessage m) => ItemDetails(
     name: m.name,
+    folderId: m.folderId,
     folderPath: m.folderPath,
     sizeBytes: m.sizeBytes,
     mimeType: m.mimeType,
@@ -70,6 +71,7 @@ class PigeonViewer implements ViewerClient {
     iso: m.iso,
     focalLength: m.focalLength,
     place: m.city == null ? null : (city: m.city!, region: m.region, country: m.country),
+    placeId: m.placeId,
     latitude: m.latitude,
     longitude: m.longitude,
     description: m.description,

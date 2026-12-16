@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/photo_search.dart';
 import '../../domain/models/scope.dart';
+import '../../domain/models/search_query.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/search_providers.dart';
@@ -21,16 +22,46 @@ import 'filter_bar.dart';
 import 'search_filters.dart';
 import 'search_start.dart';
 
-/// Holds only the field's controller and focus; everything else is [searchProvider]'s.
-class SearchPage extends ConsumerStatefulWidget {
-  const SearchPage({super.key});
+/// Holds only the field's controller and focus; everything else is [searchProvider]'s. Opens
+/// searching for [start] when given one, as a search of its own: the search it was opened over
+/// stays as it was.
+class SearchPage extends StatelessWidget {
+  const SearchPage({super.key, this.start});
+
+  final Pick? start;
 
   @override
-  ConsumerState<SearchPage> createState() => _SearchPageState();
+  Widget build(BuildContext context) => switch (start) {
+    null => const _Search(),
+    final start => ProviderScope(
+      overrides: [searchProvider.overrideWith(SearchController.new)],
+      child: _Search(start: start),
+    ),
+  };
 }
 
-class _SearchPageState extends ConsumerState<SearchPage> {
+class _Search extends ConsumerStatefulWidget {
+  const _Search({this.start});
+
+  final Pick? start;
+
+  @override
+  ConsumerState<_Search> createState() => _SearchState();
+}
+
+class _SearchState extends ConsumerState<_Search> {
   final _words = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    // After the first frame: a provider can't change while the widgets that watch it build.
+    if (widget.start case final start?) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(ref.read(searchProvider.notifier).add(start));
+      });
+    }
+  }
 
   @override
   void dispose() {

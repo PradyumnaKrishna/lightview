@@ -388,6 +388,8 @@ class Library(
                     city = row.city,
                     region = row.region,
                     country = row.country,
+                    placeId = row.place_id,
+                    sourceId = row.source_id,
                     folderPath = row.parent_path,
                     sizeBytes = row.size,
                     fileModifiedAt = Instant.ofEpochMilli(row.modified_at),
@@ -506,6 +508,7 @@ data class FaceInItem(
 
 data class ItemDetails(
     val item: TimelineItem,
+    val sourceId: Long,
     val folderPath: String,
     val sizeBytes: Long,
     val fileModifiedAt: Instant,
@@ -532,6 +535,8 @@ data class ItemDetails(
     val city: String?,
     val region: String?,
     val country: String?,
+    /** The catalog place it is named after, as a search names it. */
+    val placeId: String?,
 ) {
     val camera: String? get() = listOfNotNull(make, model).joinToString(" ").trim().ifEmpty { null }
 

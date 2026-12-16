@@ -834,6 +834,21 @@
       }
     }
   },
+  "viewerTakenAt": "{date} · {time} · {zone}",
+  "@viewerTakenAt": {
+    "description": "When it was taken, with its time zone: \"Sat, 31 Oct · 22:00 · UTC+05:30\".",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "zone": {
+        "type": "String"
+      }
+    }
+  },
   "viewerPlayMotion": "Play motion",
   "viewerStopMotion": "Stop motion",
   "commonSave": "Save",

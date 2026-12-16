@@ -5,6 +5,7 @@ import 'media_item.dart';
 final class ItemDetails {
   const ItemDetails({
     required this.name,
+    required this.folderId,
     required this.folderPath,
     required this.sizeBytes,
     required this.isVideo,
@@ -29,6 +30,7 @@ final class ItemDetails {
     this.iso,
     this.focalLength,
     this.place,
+    this.placeId,
     this.latitude,
     this.longitude,
     this.description,
@@ -38,6 +40,9 @@ final class ItemDetails {
   });
 
   final String name;
+
+  /// The library folder it is in.
+  final int folderId;
 
   /// Its folder inside the library folder, "" at the top.
   final String folderPath;
@@ -70,6 +75,9 @@ final class ItemDetails {
   /// In millimetres.
   final double? focalLength;
   final Place? place;
+
+  /// The catalog place it is named after, as a search names it.
+  final String? placeId;
   final double? latitude;
   final double? longitude;
   final String? description;

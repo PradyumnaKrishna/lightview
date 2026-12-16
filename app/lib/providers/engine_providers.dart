@@ -62,27 +62,33 @@ List<Override> fakeEngineOverrides(FakeEngine engine) => [
   peopleClientProvider.overrideWithValue(engine.people),
 ];
 
-/// The clauses of the latest search by date, kept until the next: its grid and the viewer read them.
-final searchedClausesProvider = NotifierProvider<SearchedClauses, ({int snapshot, List<Clause> chosen})?>(
-  SearchedClauses.new,
-);
+/// The clauses of each search's latest search by date, by snapshot, kept until its next: its grid
+/// and the viewer read them. A search opened over another keeps its own, leaving the other's.
+final searchedClausesProvider = NotifierProvider<SearchedClauses, Map<int, List<Clause>>>(SearchedClauses.new);
 
-class SearchedClauses extends Notifier<({int snapshot, List<Clause> chosen})?> {
+class SearchedClauses extends Notifier<Map<int, List<Clause>>> {
+  var _last = 0;
+  final _owners = <Ref, int>{};
+
   @override
-  ({int snapshot, List<Clause> chosen})? build() => null;
+  Map<int, List<Clause>> build() => const {};
 
-  /// Replaces the last, unless it holds the same clauses: its scope, loaded already, stays.
-  Scope keep(List<Clause> chosen) {
-    if (state case (:final snapshot, chosen: final last) when listEquals(last, chosen)) return SearchScope(snapshot);
-    final snapshot = (state?.snapshot ?? 0) + 1;
-    state = (snapshot: snapshot, chosen: chosen);
+  /// Replaces [owner]'s last, unless it holds the same clauses: its scope, loaded already, stays.
+  /// Those of searches closed since go too.
+  Scope keep(Ref owner, List<Clause> chosen) {
+    if (_owners[owner] case final last? when listEquals(state[last], chosen)) return SearchScope(last);
+    final snapshot = ++_last;
+    _owners
+      ..removeWhere((o, _) => !o.mounted)
+      ..[owner] = snapshot;
+    state = {for (final s in _owners.values) s: state[s] ?? chosen};
     return SearchScope(snapshot);
   }
 }
 
-/// The clauses [scope] names, while it is the latest search by date.
+/// The clauses [scope] names, while its search keeps them.
 List<Clause>? _searched(Ref ref, SearchScope scope) =>
-    ref.watch(searchedClausesProvider.select((s) => s?.snapshot == scope.snapshot ? s!.chosen : null));
+    ref.watch(searchedClausesProvider.select((s) => s[scope.snapshot]));
 
 /// [gone] were found hidden or deleted since the search, and leave the list for good.
 /// [starts] are where its slices begin, a section always at one, and [sections] the slices that begin
@@ -95,18 +101,22 @@ typedef RankedSnapshot = ({
   Map<int, SectionKind> sections,
 });
 
-/// The latest search's results, item IDs in their order, kept until the next search: the grid
-/// and the viewer index into them.
-final rankedListProvider = NotifierProvider<RankedList, RankedSnapshot?>(RankedList.new);
+/// Each search's latest results, by snapshot, item IDs in their order, kept until its next: the
+/// grid and the viewer index into them. A search opened over another keeps its own, leaving the
+/// other's.
+final rankedListProvider = NotifierProvider<RankedList, Map<int, RankedSnapshot>>(RankedList.new);
 
-class RankedList extends Notifier<RankedSnapshot?> {
+class RankedList extends Notifier<Map<int, RankedSnapshot>> {
+  var _last = 0;
+  final _owners = <Ref, int>{};
+
   @override
-  RankedSnapshot? build() => null;
+  Map<int, RankedSnapshot> build() => const {};
 
-  /// Replaces the last; a new scope each time, so a new search starts at its top. [sections] are where
-  /// tiers after the first begin.
-  Scope keep(List<String> ids, {List<Section> sections = const []}) {
-    final snapshot = (state?.snapshot ?? 0) + 1;
+  /// Replaces [owner]'s last, and those of searches closed since; a new scope each time, so a new
+  /// search starts at its top. [sections] are where tiers after the first begin.
+  Scope keep(Ref owner, List<String> ids, {List<Section> sections = const []}) {
+    final snapshot = ++_last;
     final cuts = {for (final s in sections) s.start: s.kind};
     final starts = <int>[];
     final sectionOf = <int, SectionKind>{};
@@ -116,20 +126,35 @@ class RankedList extends Notifier<RankedSnapshot?> {
       final nextCut = cuts.keys.where((c) => c > i).fold(ids.length, min);
       i = min(i + rankedSlice, nextCut);
     }
-    state = (snapshot: snapshot, ids: ids, gone: const {}, starts: starts, sections: sectionOf);
+    _owners
+      ..removeWhere((o, _) => !o.mounted)
+      ..[owner] = snapshot;
+    state = {
+      for (final s in _owners.values)
+        s: state[s] ?? (snapshot: snapshot, ids: ids, gone: const {}, starts: starts, sections: sectionOf),
+    };
     return RankedScope(snapshot);
   }
 
   void _left(int snapshot, Set<String> ids) {
-    final now = state;
-    if (now == null || now.snapshot != snapshot || now.gone.containsAll(ids)) return;
-    state = (snapshot: snapshot, ids: now.ids, gone: {...now.gone, ...ids}, starts: now.starts, sections: now.sections);
+    final now = state[snapshot];
+    if (now == null || now.gone.containsAll(ids)) return;
+    state = {
+      ...state,
+      snapshot: (
+        snapshot: snapshot,
+        ids: now.ids,
+        gone: {...now.gone, ...ids},
+        starts: now.starts,
+        sections: now.sections,
+      ),
+    };
   }
 }
 
-/// The ranked list [scope] names, while it is the latest.
+/// The ranked list [scope] names, while its search keeps it.
 RankedSnapshot? rankedSnapshot(Ref ref, RankedScope scope) =>
-    ref.watch(rankedListProvider.select((r) => r?.snapshot == scope.snapshot ? r : null));
+    ref.watch(rankedListProvider.select((r) => r[scope.snapshot]));
 
 /// A ranked list is read in slices of at most this many items, each shown as an undated month of
 /// its own, so the grid loads it as one chunk, without dates; a slice starting a section has its
@@ -181,7 +206,12 @@ Future<Map<DateTime, List<MediaItem>>> _rankedChunk(Ref ref, RankedScope scope, 
   final snapshot = scope.snapshot;
   // Not the whole snapshot: an item found gone would read every slice again.
   final ranked = ref.watch(
-    rankedListProvider.select((r) => r?.snapshot == snapshot ? (ids: r!.ids, starts: r.starts) : null),
+    rankedListProvider.select(
+      (r) => switch (r[snapshot]) {
+        final r? => (ids: r.ids, starts: r.starts),
+        null => null,
+      },
+    ),
   );
   final slice = _sliceOf(chunk.from);
   if (ranked == null || slice >= ranked.starts.length) return {chunk.from: const []};
@@ -193,7 +223,7 @@ Future<Map<DateTime, List<MediaItem>>> _rankedChunk(Ref ref, RankedScope scope, 
     for (final id in wanted)
       if (!found.contains(id)) id,
   });
-  final gone = ref.read(rankedListProvider)?.gone ?? const {};
+  final gone = ref.read(rankedListProvider)[snapshot]?.gone ?? const {};
   return {
     chunk.from: [
       for (final i in items)
