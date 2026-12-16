@@ -185,14 +185,13 @@ class PipelineHarness(
             previews(tuning)::retryMasters,
         ) {}
 
-    fun maintenance(tuning: Tuning = Tuning(), window: Long? = null) =
+    fun maintenance(tuning: Tuning = Tuning()) =
         Maintenance(
             catalog.db,
             kept,
             files,
             tuning.derivations,
             previews(tuning)::again,
-            { window },
             clock,
             hidesFolders = { UserData(user, catalog.db, clock).hidesFolders() },
             forgetAnalysis = store::forget,

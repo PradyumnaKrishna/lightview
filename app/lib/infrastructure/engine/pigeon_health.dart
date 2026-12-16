@@ -159,32 +159,24 @@ class PigeonHealth implements HealthClient {
   }
 
   @override
-  Future<List<RepairOffer>> repairs(RepairTarget target) async => [
-    for (final o in await _api.repairs(_items(target)))
+  Future<List<RepairOffer>> repairs(Set<String> itemIds) async => [
+    for (final o in await _api.repairs(itemIds.toList()))
       RepairOffer(
         id: o.id,
         kind: switch (o.kind) {
           pigeon.RepairKindMessage.rederive => RepairKind.rederive,
           pigeon.RepairKindMessage.previewAgain => RepairKind.previewAgain,
-          pigeon.RepairKindMessage.extraPreviews => RepairKind.extraPreviews,
           null => RepairKind.other,
         },
         label: o.label,
         files: o.files,
         recommended: o.recommended,
         downloadBytes: o.downloadBytes,
-        freedBytes: o.freedBytes,
-        comesBackBytes: o.comesBackBytes,
       ),
   ];
 
   @override
-  Future<int> repair(RepairTarget target, Set<String> ids) => _api.repair(_items(target), ids.toList());
-
-  static List<String>? _items(RepairTarget target) => switch (target) {
-    ItemsTarget(:final ids) => ids.toList(),
-    LibraryTarget() => null,
-  };
+  Future<int> repair(Set<String> itemIds, Set<String> ids) => _api.repair(itemIds.toList(), ids.toList());
 
   static DateTime? _time(int? ms) => ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
 

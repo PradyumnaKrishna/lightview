@@ -127,18 +127,6 @@ SELECT content_key FROM master WHERE failure IS NOT NULL AND decoder_version < :
 forgetFailures:
 DELETE FROM master WHERE content_key IN ? AND failure IS NOT NULL;
 
-keptBytes:
-SELECT
-    CAST((SELECT coalesce(sum(length(tags)), 0) FROM tag_dump WHERE content_key IN :keys) +
-         (SELECT coalesce(sum(length(data)), 0) FROM embedded_preview WHERE content_key IN :keys) +
-         (SELECT coalesce(sum(bytes), 0) FROM master WHERE content_key IN :keys AND failure IS NULL) AS INTEGER) AS bytes,
-    CAST((SELECT coalesce(sum(bytes_read), 0) FROM tag_dump WHERE content_key IN :keys) +
-         (SELECT coalesce(sum(source_bytes_read), 0) FROM master WHERE content_key IN :keys AND failure IS NULL) AS INTEGER) AS cost;
-
-masterBytesOf:
-SELECT CAST(coalesce(sum(bytes), 0) AS INTEGER) AS bytes, CAST(coalesce(sum(source_bytes_read), 0) AS INTEGER) AS cost
-FROM master WHERE content_key IN :keys AND failure IS NULL;
-
 forgetContent {
     DELETE FROM embedded_preview WHERE content_key IN :keys;
     DELETE FROM tag_dump WHERE content_key IN :keys;
@@ -155,9 +143,6 @@ UNION SELECT content_key FROM embedded_preview WHERE content_key IN :keys;
 
 forgetArchived:
 DELETE FROM master WHERE content_key IN :keys AND failure IS NULL;
-
-forgetMadeMasters:
-DELETE FROM master WHERE content_key IN ? AND failure IS NULL;
 
 anyBlocks:
 SELECT EXISTS (SELECT 1 FROM block);

@@ -342,8 +342,7 @@ enum class ProblemFailureMessage(val raw: Int) {
 
 enum class RepairKindMessage(val raw: Int) {
   REDERIVE(0),
-  PREVIEW_AGAIN(1),
-  EXTRA_PREVIEWS(2);
+  PREVIEW_AGAIN(1);
 
   companion object {
     fun ofRaw(raw: Int): RepairKindMessage? {
@@ -1103,9 +1102,7 @@ data class RepairOfferMessage (
   val label: String,
   val files: Long,
   val recommended: Boolean,
-  val downloadBytes: Long,
-  val freedBytes: Long,
-  val comesBackBytes: Long
+  val downloadBytes: Long
 )
  {
   companion object {
@@ -1116,9 +1113,7 @@ data class RepairOfferMessage (
       val files = pigeonVar_list[3] as Long
       val recommended = pigeonVar_list[4] as Boolean
       val downloadBytes = pigeonVar_list[5] as Long
-      val freedBytes = pigeonVar_list[6] as Long
-      val comesBackBytes = pigeonVar_list[7] as Long
-      return RepairOfferMessage(id, kind, label, files, recommended, downloadBytes, freedBytes, comesBackBytes)
+      return RepairOfferMessage(id, kind, label, files, recommended, downloadBytes)
     }
   }
   fun toList(): List<Any?> {
@@ -1129,8 +1124,6 @@ data class RepairOfferMessage (
       files,
       recommended,
       downloadBytes,
-      freedBytes,
-      comesBackBytes,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1141,7 +1134,7 @@ data class RepairOfferMessage (
       return true
     }
     val other = other as RepairOfferMessage
-    return HealthPigeonUtils.deepEquals(this.id, other.id) && HealthPigeonUtils.deepEquals(this.kind, other.kind) && HealthPigeonUtils.deepEquals(this.label, other.label) && HealthPigeonUtils.deepEquals(this.files, other.files) && HealthPigeonUtils.deepEquals(this.recommended, other.recommended) && HealthPigeonUtils.deepEquals(this.downloadBytes, other.downloadBytes) && HealthPigeonUtils.deepEquals(this.freedBytes, other.freedBytes) && HealthPigeonUtils.deepEquals(this.comesBackBytes, other.comesBackBytes)
+    return HealthPigeonUtils.deepEquals(this.id, other.id) && HealthPigeonUtils.deepEquals(this.kind, other.kind) && HealthPigeonUtils.deepEquals(this.label, other.label) && HealthPigeonUtils.deepEquals(this.files, other.files) && HealthPigeonUtils.deepEquals(this.recommended, other.recommended) && HealthPigeonUtils.deepEquals(this.downloadBytes, other.downloadBytes)
   }
 
   override fun hashCode(): Int {
@@ -1152,12 +1145,10 @@ data class RepairOfferMessage (
     result = 31 * result + HealthPigeonUtils.deepHash(this.files)
     result = 31 * result + HealthPigeonUtils.deepHash(this.recommended)
     result = 31 * result + HealthPigeonUtils.deepHash(this.downloadBytes)
-    result = 31 * result + HealthPigeonUtils.deepHash(this.freedBytes)
-    result = 31 * result + HealthPigeonUtils.deepHash(this.comesBackBytes)
     return result
   }
   override fun toString(): String {
-    return "RepairOfferMessage(id=$id, kind=$kind, label=$label, files=$files, recommended=$recommended, downloadBytes=$downloadBytes, freedBytes=$freedBytes, comesBackBytes=$comesBackBytes)"
+    return "RepairOfferMessage(id=$id, kind=$kind, label=$label, files=$files, recommended=$recommended, downloadBytes=$downloadBytes)"
   }
 }
 private open class HealthPigeonCodec : StandardMessageCodec() {
@@ -1432,10 +1423,9 @@ interface HealthApi {
   /** [onMobileData]: the user allowed mobile data for this run only (`SettingsApi.mobileConsentNeeded`). */
   suspend fun fixCheck(kind: CheckKindMessage, onMobileData: Boolean): CauseMessage?
   suspend fun ignoreCheck(kind: CheckKindMessage, ignored: Boolean)
-  /** The whole library when [itemIds] is null. */
-  suspend fun repairs(itemIds: List<String>?): List<RepairOfferMessage>
-  /** The whole library when [itemIds] is null. Returns the files touched. */
-  suspend fun repair(itemIds: List<String>?, ids: List<String>): Long
+  suspend fun repairs(itemIds: List<String>): List<RepairOfferMessage>
+  /** Returns the files touched. */
+  suspend fun repair(itemIds: List<String>, ids: List<String>): Long
 
   companion object {
     /** The codec used by HealthApi. */
@@ -1608,7 +1598,7 @@ interface HealthApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val itemIdsArg = args[0] as List<String>?
+            val itemIdsArg = args[0] as List<String>
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.repairs(itemIdsArg))
@@ -1627,7 +1617,7 @@ interface HealthApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val itemIdsArg = args[0] as List<String>?
+            val itemIdsArg = args[0] as List<String>
             val idsArg = args[1] as List<String>
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {

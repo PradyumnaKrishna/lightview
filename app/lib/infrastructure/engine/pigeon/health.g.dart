@@ -118,7 +118,7 @@ enum ProblemStageMessage { details, preview, analysis }
 
 enum ProblemFailureMessage { notFound, changed, readFailed, interrupted, other }
 
-enum RepairKindMessage { rederive, previewAgain, extraPreviews }
+enum RepairKindMessage { rederive, previewAgain }
 
 class CheckMessage {
   CheckMessage({required this.kind, required this.severity, required this.ignored, this.facts, this.action});
@@ -922,8 +922,6 @@ class RepairOfferMessage {
     required this.files,
     required this.recommended,
     required this.downloadBytes,
-    required this.freedBytes,
-    required this.comesBackBytes,
   });
 
   String id;
@@ -938,12 +936,8 @@ class RepairOfferMessage {
 
   int downloadBytes;
 
-  int freedBytes;
-
-  int comesBackBytes;
-
   List<Object?> _toList() {
-    return <Object?>[id, kind, label, files, recommended, downloadBytes, freedBytes, comesBackBytes];
+    return <Object?>[id, kind, label, files, recommended, downloadBytes];
   }
 
   Object encode() {
@@ -959,8 +953,6 @@ class RepairOfferMessage {
       files: result[3]! as int,
       recommended: result[4]! as bool,
       downloadBytes: result[5]! as int,
-      freedBytes: result[6]! as int,
-      comesBackBytes: result[7]! as int,
     );
   }
 
@@ -978,9 +970,7 @@ class RepairOfferMessage {
         _deepEquals(label, other.label) &&
         _deepEquals(files, other.files) &&
         _deepEquals(recommended, other.recommended) &&
-        _deepEquals(downloadBytes, other.downloadBytes) &&
-        _deepEquals(freedBytes, other.freedBytes) &&
-        _deepEquals(comesBackBytes, other.comesBackBytes);
+        _deepEquals(downloadBytes, other.downloadBytes);
   }
 
   @override
@@ -989,7 +979,7 @@ class RepairOfferMessage {
 
   @override
   String toString() {
-    return 'RepairOfferMessage(id: $id, kind: $kind, label: $label, files: $files, recommended: $recommended, downloadBytes: $downloadBytes, freedBytes: $freedBytes, comesBackBytes: $comesBackBytes)';
+    return 'RepairOfferMessage(id: $id, kind: $kind, label: $label, files: $files, recommended: $recommended, downloadBytes: $downloadBytes)';
   }
 }
 
@@ -1312,8 +1302,7 @@ class HealthApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// The whole library when [itemIds] is null.
-  Future<List<RepairOfferMessage>> repairs(List<String>? itemIds) async {
+  Future<List<RepairOfferMessage>> repairs(List<String> itemIds) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.HealthApi.repairs$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1331,8 +1320,8 @@ class HealthApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<RepairOfferMessage>();
   }
 
-  /// The whole library when [itemIds] is null. Returns the files touched.
-  Future<int> repair(List<String>? itemIds, List<String> ids) async {
+  /// Returns the files touched.
+  Future<int> repair(List<String> itemIds, List<String> ids) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.HealthApi.repair$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,

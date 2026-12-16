@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/models/mark.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
-import '../../../domain/models/repair.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/engine_providers.dart';
 import '../../../providers/viewer_providers.dart';
@@ -151,7 +150,7 @@ class ViewerBottomBar extends ConsumerWidget {
         (
           icon: Icons.build_outlined,
           label: l10n.viewerRepair,
-          onTap: () => showRepairSheet(context, ref, target: ItemsTarget({item.id}), title: l10n.viewerRepair),
+          onTap: () => showRepairSheet(context, ref, itemIds: {item.id}, title: l10n.viewerRepair),
         ),
     ];
     return (quick: quick, more: more);

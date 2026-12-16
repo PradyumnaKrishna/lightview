@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/mark.dart';
-import '../../domain/models/repair.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/selection_summary.dart';
 import '../../l10n/l10n.dart';
@@ -134,7 +133,7 @@ class _SelectionSheet extends ConsumerWidget {
             icon: Icons.sync_rounded,
             label: l10n.commonRepairMenu,
             onPressed: act(
-              (ids) => showRepairSheet(context, ref, target: ItemsTarget(ids), title: l10n.timelineSelectionRepairTitle),
+              (ids) => showRepairSheet(context, ref, itemIds: ids, title: l10n.timelineSelectionRepairTitle),
             ),
           ),
       ],

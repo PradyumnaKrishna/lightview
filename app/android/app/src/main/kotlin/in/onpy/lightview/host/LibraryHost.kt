@@ -43,15 +43,7 @@ internal class LibraryHost(private val engine: EngineCalls, private val requests
     override suspend fun summary(ids: List<String>): SummaryMessage =
         engine {
             val s = library.summary(ids)
-            SummaryMessage(
-                s.items,
-                s.videos,
-                s.bytes,
-                s.favorites,
-                s.onPhone,
-                s.first?.toEpochDay(),
-                s.last?.toEpochDay(),
-            )
+            SummaryMessage(s.items, s.bytes, s.favorites, s.onPhone)
         }
 
     override suspend fun itemsOf(ids: List<String>): List<ItemMessage> =

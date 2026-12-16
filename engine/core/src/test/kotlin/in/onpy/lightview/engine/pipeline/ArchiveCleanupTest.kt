@@ -120,7 +120,7 @@ class ArchiveCleanupTest {
             pipeline.maintenance().settleArchive()
 
             pipeline.maintenance().run(
-                RepairTarget.Items(setOf(pipeline.catalog.assetAt("a.jpg")!!.id)),
+                setOf(pipeline.catalog.assetAt("a.jpg")!!.id),
                 setOf(RepairKind.Rederive),
             )
             pipeline.deriveThumbnails()

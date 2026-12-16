@@ -192,9 +192,9 @@ abstract interface class HealthClient {
 
   Future<void> ignoreCheck(CheckKind kind, {required bool ignored});
 
-  Future<List<RepairOffer>> repairs(RepairTarget target);
+  Future<List<RepairOffer>> repairs(Set<String> itemIds);
 
-  Future<int> repair(RepairTarget target, Set<String> ids);
+  Future<int> repair(Set<String> itemIds, Set<String> ids);
 }
 
 abstract interface class DeviceClient {

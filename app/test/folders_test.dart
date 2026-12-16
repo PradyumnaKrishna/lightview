@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart';
 import 'package:light_view/domain/models/drive_folders.dart';
 import 'package:light_view/domain/models/outcome.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
-import 'package:light_view/l10n/l10n.dart';
 import 'package:light_view/presentation/folders/add_folder_page.dart';
 import 'package:light_view/ui/components/media_tile.dart';
-import 'package:light_view/ui/format.dart';
 
 import 'pump_app.dart';
 
@@ -297,7 +296,7 @@ void main() {
     await openCloudFolders(tester, FakeEngine(itemCount: 2000));
     final f = (await engine.libraryFolders()).single;
 
-    expect(find.textContaining(formatCount(lookupAppLocalizations(const Locale('en')), f.photos)), findsOneWidget);
+    expect(find.textContaining(NumberFormat('#,##0', 'en').format(f.photos)), findsOneWidget);
   });
 
   testWidgets('a folder row shows how far reading its details has come', (tester) async {

@@ -189,7 +189,7 @@ class ProblemMessage {
   int? nextTry;
 }
 
-enum RepairKindMessage { rederive, previewAgain, extraPreviews }
+enum RepairKindMessage { rederive, previewAgain }
 
 /// [id] stays the same across versions; [kind] is null for one this version doesn't name, shown by [label].
 class RepairOfferMessage {
@@ -199,8 +199,6 @@ class RepairOfferMessage {
     required this.files,
     required this.recommended,
     required this.downloadBytes,
-    required this.freedBytes,
-    required this.comesBackBytes,
   });
   String id;
   RepairKindMessage? kind;
@@ -208,8 +206,6 @@ class RepairOfferMessage {
   int files;
   bool recommended;
   int downloadBytes;
-  int freedBytes;
-  int comesBackBytes;
 }
 
 @HostApi()
@@ -243,11 +239,10 @@ abstract class HealthApi {
   @async
   void ignoreCheck(CheckKindMessage kind, bool ignored);
 
-  /// The whole library when [itemIds] is null.
   @async
-  List<RepairOfferMessage> repairs(List<String>? itemIds);
+  List<RepairOfferMessage> repairs(List<String> itemIds);
 
-  /// The whole library when [itemIds] is null. Returns the files touched.
+  /// Returns the files touched.
   @async
-  int repair(List<String>? itemIds, List<String> ids);
+  int repair(List<String> itemIds, List<String> ids);
 }

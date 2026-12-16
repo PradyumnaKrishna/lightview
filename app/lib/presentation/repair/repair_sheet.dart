@@ -17,17 +17,17 @@ import '../../ui/tokens.dart';
 Future<bool> showRepairSheet(
   BuildContext context,
   WidgetRef ref, {
-  required RepairTarget target,
+  required Set<String> itemIds,
   required String title,
 }) async {
   final repairs = ref.read(repairsProvider.notifier);
   final ids = await showSheet<Set<String>>(
     context,
     title: title,
-    builder: (_) => _RepairSheet(offers: repairs.offers(target)),
+    builder: (_) => _RepairSheet(offers: repairs.offers(itemIds)),
   );
   if (ids == null || ids.isEmpty) return false;
-  final touched = await repairs.run(target, ids);
+  final touched = await repairs.run(itemIds, ids);
   if (context.mounted) {
     showToast(context, touched > 0 ? context.l10n.repairStarted : context.l10n.repairNothingNeeded);
   }
@@ -84,13 +84,6 @@ class _RepairSheetState extends State<_RepairSheet> {
 }
 
 String _repairCost(AppLocalizations l10n, RepairOffer o) {
-  final files = l10n.repairFiles(o.files);
-  if (o.freedBytes > 0) {
-    final freed = formatBytes(l10n, o.freedBytes);
-    return o.comesBackBytes > 0
-        ? l10n.repairFreesComesBack(freed, files, formatBytes(l10n, o.comesBackBytes))
-        : l10n.repairFrees(freed, files);
-  }
   if (o.downloadBytes > 0) return l10n.repairDownload(formatBytes(l10n, o.downloadBytes));
-  return l10n.repairFree(files);
+  return l10n.repairFree(l10n.repairFiles(o.files));
 }

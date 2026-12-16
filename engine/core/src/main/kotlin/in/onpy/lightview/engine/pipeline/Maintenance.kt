@@ -24,8 +24,6 @@ enum class RepairKind(
 
     /** The preview downloaded again; the kept one stays until the new one is written. */
     PreviewAgain("preview-again"),
-
-    ExtraPreviews("extra-previews"),
     ;
 
     companion object {
@@ -33,28 +31,13 @@ enum class RepairKind(
     }
 }
 
-sealed interface RepairTarget {
-    data class Items(val assetIds: Set<String>) : RepairTarget
-
-    data object Library : RepairTarget
-}
-
-/** [comesBackBytes]: what would download again should the freed data be needed. */
-data class RepairOffer(
-    val kind: RepairKind,
-    val files: Int,
-    val recommended: Boolean,
-    val downloadBytes: Long = 0,
-    val freedBytes: Long = 0,
-    val comesBackBytes: Long = 0,
-)
+data class RepairOffer(val kind: RepairKind, val files: Int, val recommended: Boolean, val downloadBytes: Long)
 
 /**
  * The stages that own the data do a repair's work, so it stays within the budget and never drops
  * kept data it has not replaced. Deleting gone files never drops the user's choices: they are kept
  * by content, so they attach again if the content comes back.
  *
- * @param previewWindow null when no previews are outside the preview setting.
  * @param hidesFolders a hidden folder's files aren't in the catalog, so no kept data is freed meanwhile.
  * @param archivedBefore the fingerprints archived before a time, in epoch millis.
  * @param unignore makes every problem of the content keys count again.
@@ -65,39 +48,18 @@ class Maintenance(
     private val files: PreviewFiles,
     private val derivations: Derivations,
     private val again: (contentKeys: List<String>) -> Unit,
-    private val previewWindow: suspend () -> Long?,
     private val clock: Clock,
     private val hidesFolders: () -> Boolean,
     private val forgetAnalysis: (contentKeys: List<String>) -> Unit,
     private val archivedBefore: (Long) -> List<Fingerprint>,
     private val unignore: (contentKeys: List<String>) -> Unit,
 ) {
-    suspend fun offers(target: RepairTarget): List<RepairOffer> =
-        when (target) {
-            is RepairTarget.Items -> {
-                withContext(Dispatchers.IO) { itemOffers(targets(target.assetIds)) }
-            }
-
-            RepairTarget.Library -> {
-                previewWindow().let { window ->
-                    withContext(Dispatchers.IO) { libraryOffers(window) }
-                }
-            }
-        }
+    suspend fun offers(assetIds: Set<String>): List<RepairOffer> =
+        withContext(Dispatchers.IO) { itemOffers(targets(assetIds)) }
 
     /** The caller then starts work, which does the rest. */
-    suspend fun run(target: RepairTarget, kinds: Set<RepairKind>): Int =
-        when (target) {
-            is RepairTarget.Items -> {
-                withContext(Dispatchers.IO) { repairItems(target.assetIds, kinds) }
-            }
-
-            RepairTarget.Library -> {
-                previewWindow().let { window ->
-                    withContext(Dispatchers.IO) { freeSpace(kinds, window) }
-                }
-            }
-        }
+    suspend fun run(assetIds: Set<String>, kinds: Set<RepairKind>): Int =
+        withContext(Dispatchers.IO) { repairItems(assetIds, kinds) }
 
     private fun itemOffers(items: List<RepairTargets>): List<RepairOffer> {
         if (items.isEmpty()) return emptyList()
@@ -129,21 +91,6 @@ class Maintenance(
         )
     }
 
-    private fun libraryOffers(window: Long?): List<RepairOffer> {
-        val extra = extraPreviews(window)
-        if (extra.isEmpty()) return emptyList()
-        val usage = kept.masterUsage(extra)
-        return listOf(
-            RepairOffer(
-                RepairKind.ExtraPreviews,
-                extra.size,
-                false,
-                freedBytes = usage.bytes,
-                comesBackBytes = usage.cost,
-            ),
-        )
-    }
-
     private fun repairItems(assetIds: Set<String>, kinds: Set<RepairKind>): Int {
         val keys = targets(assetIds).map { it.content_key }
         if (RepairKind.Rederive in kinds) {
@@ -158,16 +105,6 @@ class Maintenance(
             forgetAnalysis(keys)
         }
         return keys.size
-    }
-
-    private fun freeSpace(kinds: Set<RepairKind>, window: Long?): Int {
-        // Worked out again now: the setting may have changed since the offer.
-        val extra = if (RepairKind.ExtraPreviews in kinds) extraPreviews(window) else emptyList()
-        // The catalog first: a crash after it leaves kept data a later offer finds again,
-        // never a catalog naming kept data that is gone.
-        db.transaction { extra.chunked(IN_CHUNK).forEach { db.previewQueries.forgetKeptMastersOf(it) } }
-        kept.forgetMadeMasters(extra, files::master)
-        return extra.size
     }
 
     /** Kept data a present file holds, or may hold (one of the same size not read yet), stays. */
@@ -264,9 +201,6 @@ class Maintenance(
             .chunked(IN_CHUNK)
             .flatMap { db.previewQueries.archivedContent(it).executeAsList() }
             .distinct()
-
-    private fun extraPreviews(window: Long?): List<String> =
-        window?.let { db.previewQueries.mastersBefore(it).executeAsList() } ?: emptyList()
 
     private fun targets(assetIds: Set<String>) =
         assetIds

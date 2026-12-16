@@ -1150,36 +1150,22 @@ class FakeEngine
   }
 
   @override
-  Future<List<RepairOffer>> repairs(RepairTarget target) async => switch (target) {
-    ItemsTarget(:final ids) => [
-      RepairOffer(id: 'rederive', kind: RepairKind.rederive, label: 'Rederive', files: ids.length, recommended: true),
-      RepairOffer(
-        id: 'preview',
-        kind: RepairKind.previewAgain,
-        label: 'Preview again',
-        files: ids.length,
-        recommended: false,
-        downloadBytes: _items.where((f) => ids.contains(f.item.id)).fold(0, (sum, f) => sum + f.bytes ~/ 5),
-      ),
-    ],
-    LibraryTarget() => [
-      if (_settings.previewScope != PreviewScope.all)
-        const RepairOffer(
-          id: 'extra',
-          kind: RepairKind.extraPreviews,
-          label: 'Extra previews',
-          files: 5200,
-          recommended: false,
-          freedBytes: 1500000000,
-          comesBackBytes: 7000000000,
-        ),
-    ],
-  };
+  Future<List<RepairOffer>> repairs(Set<String> itemIds) async => [
+    RepairOffer(id: 'rederive', kind: RepairKind.rederive, label: 'Rederive', files: itemIds.length, recommended: true),
+    RepairOffer(
+      id: 'preview',
+      kind: RepairKind.previewAgain,
+      label: 'Preview again',
+      files: itemIds.length,
+      recommended: false,
+      downloadBytes: _items.where((f) => itemIds.contains(f.item.id)).fold(0, (sum, f) => sum + f.bytes ~/ 5),
+    ),
+  ];
 
   @override
-  Future<int> repair(RepairTarget target, Set<String> ids) async {
+  Future<int> repair(Set<String> itemIds, Set<String> ids) async {
     repaired = ids;
-    return (await repairs(target)).where((o) => ids.contains(o.id)).fold<int>(0, (n, o) => n + o.files);
+    return (await repairs(itemIds)).where((o) => ids.contains(o.id)).fold<int>(0, (n, o) => n + o.files);
   }
 
   @override
@@ -1418,16 +1404,11 @@ class FakeEngine
     ];
     // As the engine: the items may have gone since they were selected.
     if (items.isEmpty) return null;
-    final videos = items.where((f) => f.item.kind == MediaKind.video).length;
-    final days = items.map((f) => _dayOf(f.item)).toList()..sort();
     return SelectionSummary(
       count: items.length,
-      photos: items.length - videos,
-      videos: videos,
       bytes: items.fold(0, (sum, f) => sum + f.bytes),
       favorites: items.where((f) => f.item.isFavorite).length,
       onPhone: items.where((f) => f.item.onPhone).length,
-      days: (first: days.first, last: days.last),
     );
   }
 

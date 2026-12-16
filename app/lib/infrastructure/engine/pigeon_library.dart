@@ -145,18 +145,7 @@ class PigeonLibrary implements LibraryClient {
     if (ids.isEmpty) return null;
     final s = await _library.summary(ids.toList());
     if (s.count == 0) return null;
-    return SelectionSummary(
-      count: s.count,
-      photos: s.count - s.videos,
-      videos: s.videos,
-      bytes: s.bytes,
-      favorites: s.favorites,
-      onPhone: s.onPhone,
-      days: switch ((s.firstDay, s.lastDay)) {
-        (final first?, final last?) => (first: _day(first), last: _day(last)),
-        _ => null,
-      },
-    );
+    return SelectionSummary(count: s.count, bytes: s.bytes, favorites: s.favorites, onPhone: s.onPhone);
   }
 
   static pigeon.ItemQueryMessage _query(LibraryScope scope) => switch (scope) {

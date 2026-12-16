@@ -17,7 +17,6 @@ import `in`.onpy.lightview.engine.library.StandbyBucket
 import `in`.onpy.lightview.engine.pipeline.GoneDeletion
 import `in`.onpy.lightview.engine.pipeline.RepairKind
 import `in`.onpy.lightview.engine.pipeline.RepairOffer
-import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.work.WorkAttempts
@@ -133,13 +132,11 @@ internal class HealthHost(
     override suspend fun ignoreCheck(kind: CheckKindMessage, ignored: Boolean) =
         engine { ignoreCheck(kind.toEngine(), ignored) }
 
-    override suspend fun repairs(itemIds: List<String>?): List<RepairOfferMessage> =
-        engine { maintenance.offers(target(itemIds)) }.map { it.toMessage() }
+    override suspend fun repairs(itemIds: List<String>): List<RepairOfferMessage> =
+        engine { maintenance.offers(itemIds.toSet()) }.map { it.toMessage() }
 
-    override suspend fun repair(itemIds: List<String>?, ids: List<String>): Long =
-        engine { repair(target(itemIds), RepairKind.named(ids.toSet())) }.toLong()
-
-    private fun target(itemIds: List<String>?) = itemIds?.let { RepairTarget.Items(it.toSet()) } ?: RepairTarget.Library
+    override suspend fun repair(itemIds: List<String>, ids: List<String>): Long =
+        engine { repair(itemIds.toSet(), RepairKind.named(ids.toSet())) }.toLong()
 
     private fun Check.toMessage() =
         CheckMessage(
@@ -239,14 +236,11 @@ internal class HealthHost(
                 when (kind) {
                     RepairKind.Rederive -> RepairKindMessage.REDERIVE
                     RepairKind.PreviewAgain -> RepairKindMessage.PREVIEW_AGAIN
-                    RepairKind.ExtraPreviews -> RepairKindMessage.EXTRA_PREVIEWS
                 },
             label = kind.id,
             files = files.toLong(),
             recommended = recommended,
             downloadBytes = downloadBytes,
-            freedBytes = freedBytes,
-            comesBackBytes = comesBackBytes,
         )
 
     private fun ProblemGroup.toMessage() =

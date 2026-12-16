@@ -80,21 +80,17 @@ class ItemMessage {
 class SummaryMessage {
   SummaryMessage({
     required this.count,
-    required this.videos,
     required this.bytes,
     required this.favorites,
     required this.onPhone,
   });
 
   int count;
-  int videos;
   int bytes;
   int favorites;
 
   /// The phone's own: they go to the Trash, where the others are archived.
   int onPhone;
-  int? firstDay;
-  int? lastDay;
 }
 
 @HostApi()

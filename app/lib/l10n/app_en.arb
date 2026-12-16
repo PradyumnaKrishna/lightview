@@ -2258,32 +2258,6 @@
       }
     }
   },
-  "repairFrees": "Frees {size} · {files}",
-  "@repairFrees": {
-    "description": "Sizes already formatted; files is a count of files.",
-    "placeholders": {
-      "size": {
-        "type": "String"
-      },
-      "files": {
-        "type": "String"
-      }
-    }
-  },
-  "repairFreesComesBack": "Frees {size} · {files} · {back} downloads if needed again",
-  "@repairFreesComesBack": {
-    "placeholders": {
-      "size": {
-        "type": "String"
-      },
-      "files": {
-        "type": "String"
-      },
-      "back": {
-        "type": "String"
-      }
-    }
-  },
   "repairDownload": "About {size} to download, within today's data limit",
   "@repairDownload": {
     "placeholders": {
@@ -2358,8 +2332,6 @@
     "description": "The Library tab on the navigation pill."
   },
   "shellSearch": "Search",
-  "photosNoFolderTitle": "No photos yet",
-  "photosNoFolderMessage": "Choose the Drive folder that holds your photos.",
   "photosSignedOutBanner": "Signed out of Drive: new photos and originals wait",
   "libraryEngineUnavailable": "Engine unavailable",
   "libraryFavorites": "Favorites",

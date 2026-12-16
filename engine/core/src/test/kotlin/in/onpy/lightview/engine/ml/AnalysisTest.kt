@@ -9,7 +9,6 @@ import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.pipeline.Conditions
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.RepairKind
-import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.pipeline.Rules
 import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.user.DisplayName
@@ -290,7 +289,7 @@ class AnalysisTest {
             h.analysis().slice { true }
             val asset = h.catalog.assetAt("a.jpg")!!.id
 
-            h.maintenance().run(RepairTarget.Items(setOf(asset)), setOf(RepairKind.PreviewAgain))
+            h.maintenance().run(setOf(asset), setOf(RepairKind.PreviewAgain))
             assertNull(h.analysis().pending())
             h.fetchPreviews()
 
@@ -345,7 +344,7 @@ class AnalysisTest {
                         if (it.rgb.contentEquals(last)) {
                             runBlocking {
                                 h.maintenance().run(
-                                    RepairTarget.Items(setOf(asset)),
+                                    setOf(asset),
                                     setOf(RepairKind.PreviewAgain),
                                 )
                             }

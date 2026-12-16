@@ -65,7 +65,6 @@ import `in`.onpy.lightview.engine.pipeline.NowAction
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.PipelineRequests
 import `in`.onpy.lightview.engine.pipeline.RepairKind
-import `in`.onpy.lightview.engine.pipeline.RepairTarget
 import `in`.onpy.lightview.engine.pipeline.Rules
 import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.Wait
@@ -394,9 +393,6 @@ class LightViewEngine internal constructor(
         }
     }
 
-    private fun previewWindow(settings: EngineSettings): Long? =
-        previewsSince(settings).takeIf { it != Long.MIN_VALUE && it != Long.MAX_VALUE }
-
     private fun previewsSince(settings: EngineSettings) =
         settings.previewScope.since(LocalDateTime.now(clock.withZone(ZoneId.systemDefault())))
 
@@ -472,7 +468,6 @@ class LightViewEngine internal constructor(
             files,
             Derivations(),
             previews::again,
-            { previewWindow(settingsStore.current()) },
             clock,
             userData::hidesFolders,
             derivedStore::forget,
@@ -480,8 +475,8 @@ class LightViewEngine internal constructor(
             userData::unignore,
         )
 
-    suspend fun repair(target: RepairTarget, kinds: Set<RepairKind>): Int {
-        val touched = maintenance.run(target, kinds)
+    suspend fun repair(assetIds: Set<String>, kinds: Set<RepairKind>): Int {
+        val touched = maintenance.run(assetIds, kinds)
         if (touched > 0) withContext(Dispatchers.IO) { workAgain() }
         return touched
     }

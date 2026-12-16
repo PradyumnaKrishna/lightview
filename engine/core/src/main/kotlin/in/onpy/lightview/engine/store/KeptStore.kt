@@ -69,27 +69,9 @@ class KeptStore(private val driver: SqlDriver) {
 
     fun masterBytes(): Query<Long> = q.masterBytes()
 
-    fun usage(keys: Collection<String>): KeptUsage =
-        keys.chunked(IN_CHUNK).fold(KeptUsage(0, 0)) { total, chunk ->
-            val row = q.keptBytes(chunk).executeAsOne()
-            KeptUsage(total.bytes + row.bytes, total.cost + row.cost)
-        }
-
-    fun masterUsage(keys: Collection<String>): KeptUsage =
-        keys.chunked(IN_CHUNK).fold(KeptUsage(0, 0)) { total, chunk ->
-            val row = q.masterBytesOf(chunk).executeAsOne()
-            KeptUsage(total.bytes + row.bytes, total.cost + row.cost)
-        }
-
     /** Once no present file holds the content. Rows go first, so a crash leaves only files no row names. */
     fun forget(keys: Collection<String>, masterFile: (String) -> File) {
         keys.chunked(IN_CHUNK).forEach { q.forgetContent(it) }
-        keys.forEach { masterFile(it).delete() }
-    }
-
-    /** On the user's word only. */
-    fun forgetMadeMasters(keys: Collection<String>, masterFile: (String) -> File) {
-        keys.chunked(IN_CHUNK).forEach { q.forgetMadeMasters(it) }
         keys.forEach { masterFile(it).delete() }
     }
 
@@ -215,5 +197,3 @@ class KeptStore(private val driver: SqlDriver) {
 }
 
 data class BackupBytes(val details: Long, val previews: Long)
-
-data class KeptUsage(val bytes: Long, val cost: Long)

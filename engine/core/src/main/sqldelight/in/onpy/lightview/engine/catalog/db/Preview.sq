@@ -144,17 +144,6 @@ goneUnsettled:
 SELECT EXISTS (SELECT 1 FROM scan_run WHERE status = 'running') AS walking,
        EXISTS (SELECT 1 FROM scan_run WHERE held_missing IS NOT NULL) AS held;
 
--- Never favorites, nor ones asked for again.
-mastersBefore:
-SELECT ac.content_key FROM asset_content ac
-JOIN preview_state p ON p.content_key = ac.content_key
-LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
-WHERE p.master = 'kept'
-  AND ac.content_key NOT IN (SELECT content_key FROM master_again)
-  AND NOT EXISTS (SELECT 1 FROM user_mark m WHERE m.fingerprint = ps.fingerprint AND m.kind = 'favorite')
-GROUP BY ac.content_key
-HAVING max(ac.local_date_time) < :since;
-
 thumbnailsOf:
 SELECT content_key, thumb_tier, thumb_version FROM preview_state
 WHERE content_key IN ? AND thumb_tier IS NOT NULL AND thumb_version IS NOT NULL;
@@ -208,6 +197,3 @@ restoreCleaned {
     UPDATE preview_state SET master = NULL WHERE content_key IN :keys AND master = 'cleaned';
     INSERT OR IGNORE INTO master_again(content_key) SELECT content_key FROM preview_state WHERE content_key IN :keys;
 }
-
-forgetKeptMastersOf:
-UPDATE preview_state SET master = NULL WHERE content_key IN ? AND master = 'kept';

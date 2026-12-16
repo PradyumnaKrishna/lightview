@@ -13,7 +13,7 @@ class MaintenanceTest {
     private val pipeline = PipelineHarness()
 
     private suspend fun repair(kind: RepairKind) =
-        pipeline.maintenance().run(RepairTarget.Items(setOf(pipeline.catalog.assetAt("a.jpg")!!.id)), setOf(kind))
+        pipeline.maintenance().run(setOf(pipeline.catalog.assetAt("a.jpg")!!.id), setOf(kind))
 
     @Test
     fun `refreshing details and the thumbnail reads nothing from the cloud`() =

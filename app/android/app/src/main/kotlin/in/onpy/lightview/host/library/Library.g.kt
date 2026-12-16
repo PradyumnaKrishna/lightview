@@ -552,36 +552,27 @@ data class ItemMessage (
 /** Generated class from Pigeon that represents data sent in messages. */
 data class SummaryMessage (
   val count: Long,
-  val videos: Long,
   val bytes: Long,
   val favorites: Long,
   /** The phone's own: they go to the Trash, where the others are archived. */
-  val onPhone: Long,
-  val firstDay: Long? = null,
-  val lastDay: Long? = null
+  val onPhone: Long
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): SummaryMessage {
       val count = pigeonVar_list[0] as Long
-      val videos = pigeonVar_list[1] as Long
-      val bytes = pigeonVar_list[2] as Long
-      val favorites = pigeonVar_list[3] as Long
-      val onPhone = pigeonVar_list[4] as Long
-      val firstDay = pigeonVar_list[5] as Long?
-      val lastDay = pigeonVar_list[6] as Long?
-      return SummaryMessage(count, videos, bytes, favorites, onPhone, firstDay, lastDay)
+      val bytes = pigeonVar_list[1] as Long
+      val favorites = pigeonVar_list[2] as Long
+      val onPhone = pigeonVar_list[3] as Long
+      return SummaryMessage(count, bytes, favorites, onPhone)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       count,
-      videos,
       bytes,
       favorites,
       onPhone,
-      firstDay,
-      lastDay,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -592,22 +583,19 @@ data class SummaryMessage (
       return true
     }
     val other = other as SummaryMessage
-    return LibraryPigeonUtils.deepEquals(this.count, other.count) && LibraryPigeonUtils.deepEquals(this.videos, other.videos) && LibraryPigeonUtils.deepEquals(this.bytes, other.bytes) && LibraryPigeonUtils.deepEquals(this.favorites, other.favorites) && LibraryPigeonUtils.deepEquals(this.onPhone, other.onPhone) && LibraryPigeonUtils.deepEquals(this.firstDay, other.firstDay) && LibraryPigeonUtils.deepEquals(this.lastDay, other.lastDay)
+    return LibraryPigeonUtils.deepEquals(this.count, other.count) && LibraryPigeonUtils.deepEquals(this.bytes, other.bytes) && LibraryPigeonUtils.deepEquals(this.favorites, other.favorites) && LibraryPigeonUtils.deepEquals(this.onPhone, other.onPhone)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + LibraryPigeonUtils.deepHash(this.count)
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.videos)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.bytes)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.favorites)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.onPhone)
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.firstDay)
-    result = 31 * result + LibraryPigeonUtils.deepHash(this.lastDay)
     return result
   }
   override fun toString(): String {
-    return "SummaryMessage(count=$count, videos=$videos, bytes=$bytes, favorites=$favorites, onPhone=$onPhone, firstDay=$firstDay, lastDay=$lastDay)"
+    return "SummaryMessage(count=$count, bytes=$bytes, favorites=$favorites, onPhone=$onPhone)"
   }
 }
 private open class LibraryPigeonCodec : StandardMessageCodec() {

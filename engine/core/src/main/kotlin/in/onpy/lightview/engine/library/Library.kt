@@ -169,11 +169,8 @@ class Library(
             ids.chunked(IN_CHUNK).map { db.browseQueries.summaryOf(it).executeAsOne() }.let { parts ->
                 SelectionSummary(
                     items = parts.sumOf { it.items },
-                    videos = parts.sumOf { it.videos ?: 0L },
                     bytes = parts.sumOf { it.bytes ?: 0L },
                     favorites = parts.sumOf { it.favorites ?: 0L },
-                    first = parts.mapNotNull { it.first }.minOrNull()?.let { wallClock(it).toLocalDate() },
-                    last = parts.mapNotNull { it.last }.maxOrNull()?.let { wallClock(it).toLocalDate() },
                     onPhone = parts.sumOf { it.on_phone ?: 0L },
                 )
             }
@@ -448,11 +445,8 @@ data class DayBucket(val day: LocalDate, val count: Long, val signature: Long)
 
 data class SelectionSummary(
     val items: Long,
-    val videos: Long,
     val bytes: Long,
     val favorites: Long,
-    val first: LocalDate?,
-    val last: LocalDate?,
     /** The phone's own: they go to the Trash, where the others are archived. */
     val onPhone: Long = 0,
 )

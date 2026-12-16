@@ -478,19 +478,9 @@ class ItemMessage {
 }
 
 class SummaryMessage {
-  SummaryMessage({
-    required this.count,
-    required this.videos,
-    required this.bytes,
-    required this.favorites,
-    required this.onPhone,
-    this.firstDay,
-    this.lastDay,
-  });
+  SummaryMessage({required this.count, required this.bytes, required this.favorites, required this.onPhone});
 
   int count;
-
-  int videos;
 
   int bytes;
 
@@ -499,12 +489,8 @@ class SummaryMessage {
   /// The phone's own: they go to the Trash, where the others are archived.
   int onPhone;
 
-  int? firstDay;
-
-  int? lastDay;
-
   List<Object?> _toList() {
-    return <Object?>[count, videos, bytes, favorites, onPhone, firstDay, lastDay];
+    return <Object?>[count, bytes, favorites, onPhone];
   }
 
   Object encode() {
@@ -515,12 +501,9 @@ class SummaryMessage {
     result as List<Object?>;
     return SummaryMessage(
       count: result[0]! as int,
-      videos: result[1]! as int,
-      bytes: result[2]! as int,
-      favorites: result[3]! as int,
-      onPhone: result[4]! as int,
-      firstDay: result[5] as int?,
-      lastDay: result[6] as int?,
+      bytes: result[1]! as int,
+      favorites: result[2]! as int,
+      onPhone: result[3]! as int,
     );
   }
 
@@ -534,12 +517,9 @@ class SummaryMessage {
       return true;
     }
     return _deepEquals(count, other.count) &&
-        _deepEquals(videos, other.videos) &&
         _deepEquals(bytes, other.bytes) &&
         _deepEquals(favorites, other.favorites) &&
-        _deepEquals(onPhone, other.onPhone) &&
-        _deepEquals(firstDay, other.firstDay) &&
-        _deepEquals(lastDay, other.lastDay);
+        _deepEquals(onPhone, other.onPhone);
   }
 
   @override
@@ -548,7 +528,7 @@ class SummaryMessage {
 
   @override
   String toString() {
-    return 'SummaryMessage(count: $count, videos: $videos, bytes: $bytes, favorites: $favorites, onPhone: $onPhone, firstDay: $firstDay, lastDay: $lastDay)';
+    return 'SummaryMessage(count: $count, bytes: $bytes, favorites: $favorites, onPhone: $onPhone)';
   }
 }
 

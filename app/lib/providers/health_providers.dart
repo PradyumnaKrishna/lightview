@@ -85,9 +85,9 @@ class Repairs extends Notifier<void> {
   @override
   void build() {}
 
-  Future<List<RepairOffer>> offers(RepairTarget target) =>
-      ref.command((read) => read(healthClientProvider).repairs(target));
+  Future<List<RepairOffer>> offers(Set<String> itemIds) =>
+      ref.command((read) => read(healthClientProvider).repairs(itemIds));
 
-  Future<int> run(RepairTarget target, Set<String> ids) =>
-      ref.command((read) => read(healthClientProvider).repair(target, ids), refresh: [storageProvider]);
+  Future<int> run(Set<String> itemIds, Set<String> ids) =>
+      ref.command((read) => read(healthClientProvider).repair(itemIds, ids), refresh: [storageProvider]);
 }

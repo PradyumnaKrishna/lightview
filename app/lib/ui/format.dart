@@ -15,8 +15,6 @@ String formatBytes(AppLocalizations l10n, int bytes) {
   return l10n.formatSize(unit == 0 || value >= 100 ? value.toStringAsFixed(0) : value.toStringAsFixed(1), units[unit]);
 }
 
-String formatCount(AppLocalizations l10n, int n) => _format('#,##0', l10n).format(n);
-
 String formatDay(AppLocalizations l10n, DateTime d, {bool year = true}) =>
     _date(year ? 'd MMM y' : 'd MMM', l10n).format(d);
 
@@ -54,10 +52,6 @@ String formatWhen(AppLocalizations l10n, DateTime at) {
 
 // Timeline headers format a date per row while scrolling; parsing a pattern each time shows.
 final _dates = <(String, String), DateFormat>{};
-final _numbers = <(String, String), NumberFormat>{};
 
 DateFormat _date(String pattern, AppLocalizations l10n) =>
     _dates.putIfAbsent((pattern, l10n.localeName), () => DateFormat(pattern, l10n.localeName));
-
-NumberFormat _format(String pattern, AppLocalizations l10n) =>
-    _numbers.putIfAbsent((pattern, l10n.localeName), () => NumberFormat(pattern, l10n.localeName));
