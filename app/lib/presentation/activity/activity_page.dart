@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -99,7 +100,7 @@ class _Body extends ConsumerWidget {
                     ),
                 ],
               ),
-              if (slowedUntil != null) Text(l10n.activitySlowedDown(slowedUntil.difference(DateTime.now()).inSeconds)),
+              if (slowedUntil != null) _SlowedDown(until: slowedUntil),
               Text(dataUsedText(l10n, status.usedTodayBytes, settings.dailyLimit), style: text.bodySmall),
               if (settings.dailyLimit.bytes case final limit?)
                 ProgressLine(value: (status.usedTodayBytes / limit).clamp(0.0, 1.0)),
@@ -150,6 +151,40 @@ class _Body extends ConsumerWidget {
         ],
       ],
     );
+  }
+}
+
+/// Counts down on a clock of its own: the engine pushes again only when work moves, which it
+/// doesn't while waiting.
+class _SlowedDown extends StatefulWidget {
+  const _SlowedDown({required this.until});
+
+  final DateTime until;
+
+  @override
+  State<_SlowedDown> createState() => _SlowedDownState();
+}
+
+class _SlowedDownState extends State<_SlowedDown> {
+  late final Timer _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _clock.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final left = widget.until.difference(clock.now());
+    if (left <= Duration.zero) return const SizedBox.shrink();
+    return Text(context.l10n.activitySlowedDown((left.inMilliseconds / 1000).ceil()));
   }
 }
 

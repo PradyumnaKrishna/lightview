@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 import '../l10n/l10n.dart';
@@ -52,12 +51,6 @@ String formatWhen(AppLocalizations l10n, DateTime at) {
     _ => l10n.formatWhenOther(formatDay(l10n, at, year: at.year != now.year), time),
   };
 }
-
-String formatReason(Object error) => switch (error) {
-  PlatformException(:final message?) => message,
-  PlatformException(:final code) => code,
-  _ => '$error',
-};
 
 // Timeline headers format a date per row while scrolling; parsing a pattern each time shows.
 final _dates = <(String, String), DateFormat>{};

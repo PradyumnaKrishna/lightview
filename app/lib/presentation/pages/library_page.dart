@@ -42,7 +42,6 @@ class LibraryPage extends ConsumerWidget {
         body: status.hasError
             ? StateView.error(
                 title: context.l10n.libraryEngineUnavailable,
-                message: formatReason(status.error!),
                 action: AppButton(onPressed: () => ref.invalidate(statusProvider), label: context.l10n.commonTryAgain),
               )
             : const StateView.loading(),

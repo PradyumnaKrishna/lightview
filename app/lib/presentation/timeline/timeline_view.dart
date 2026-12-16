@@ -20,7 +20,6 @@ import '../../ui/components/app_button.dart';
 import '../../ui/components/floating_pill.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/first_frame.dart';
-import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import 'timeline_drag_select.dart';
 import 'timeline_layout.dart';
@@ -264,9 +263,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       message: widget.emptyMessage,
     ),
     AsyncValue(value: final index?) => _grid(index),
-    AsyncError(:final error) => StateView.error(
+    AsyncError() => StateView.error(
       title: scope == timelineScope ? context.l10n.timelineLoadFailed : context.l10n.timelinePageLoadFailed,
-      message: formatReason(error),
       action: AppButton(onPressed: () => ref.invalidate(daysProvider(scope)), label: context.l10n.commonTryAgain),
     ),
     _ => _loading(),

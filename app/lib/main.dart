@@ -51,12 +51,20 @@ void main() {
   );
   runApp(
     ProviderScope(
+      observers: [_FailureLog()],
       overrides: const String.fromEnvironment('ENGINE') == 'fake'
           ? fakeEngineOverrides(FakeEngine(photoSearchTime: const Duration(milliseconds: 900)))
           : const [],
       child: const LightViewApp(),
     ),
   );
+}
+
+/// Pages show a plain "couldn't load" without the cause, so the cause goes to the log.
+final class _FailureLog extends ProviderObserver {
+  @override
+  void providerDidFail(ProviderObserverContext context, Object error, StackTrace stackTrace) =>
+      debugPrint(kReleaseMode ? '${error.runtimeType}\n$stackTrace' : '${context.provider}: $error\n$stackTrace');
 }
 
 class LightViewApp extends ConsumerStatefulWidget {

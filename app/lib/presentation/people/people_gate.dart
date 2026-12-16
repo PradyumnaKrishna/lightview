@@ -9,7 +9,6 @@ import '../../providers/people_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
-import '../../ui/format.dart';
 
 /// Once shown, a failed refresh keeps the people.
 class PeopleGate extends ConsumerWidget {
@@ -35,9 +34,8 @@ class PeopleGate extends ConsumerWidget {
       case true:
         return switch (ref.watch(peopleProvider)) {
           AsyncValue(value: final shown?) => builder(context, shown.people),
-          AsyncError(:final error) => StateView.error(
+          AsyncError() => StateView.error(
             title: context.l10n.commonLoadFailed,
-            message: formatReason(error),
             action: AppButton(onPressed: () => ref.invalidate(peopleProvider), label: context.l10n.commonTryAgain),
           ),
           _ => const StateView.loading(),

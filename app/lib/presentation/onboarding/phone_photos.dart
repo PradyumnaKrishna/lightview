@@ -7,12 +7,12 @@ import '../../domain/models/drive_folders.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/folders_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/app_banner.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../folders/sign_in.dart';
@@ -130,7 +130,9 @@ class _PhonePhotosPageState extends ConsumerState<PhonePhotosPage> {
 
 /// Partial access is said once and can be put away; no access at all stays, as the phone's photos are out of view.
 class PhoneAccessBanner extends ConsumerStatefulWidget {
-  const PhoneAccessBanner({super.key});
+  const PhoneAccessBanner({super.key, required this.child});
+
+  final Widget child;
 
   @override
   ConsumerState<PhoneAccessBanner> createState() => _PhoneAccessBannerState();
@@ -144,33 +146,28 @@ class _PhoneAccessBannerState extends ConsumerState<PhoneAccessBanner> {
     final l10n = context.l10n;
     final phone = ref.watch(libraryFoldersProvider).value?.where((f) => f.onPhone).firstOrNull;
     final access = ref.watch(phoneAccessProvider).value;
-    if (phone == null) return const SizedBox.shrink();
-    final text = switch (access) {
-      PhoneAccess.partial when !_dismissed => l10n.phonePartialBanner(phone.photos + phone.videos),
-      PhoneAccess.ask || PhoneAccess.settings => l10n.phoneNoAccessBanner,
-      _ => null,
-    };
-    if (text == null) return const SizedBox.shrink();
     final partial = access == PhoneAccess.partial;
-    return SafeArea(
-      bottom: false,
-      child: MaterialBanner(
-        content: Text(text),
-        backgroundColor: context.palette.raised,
-        actions: [
-          if (partial)
-            AppButton(
-              emphasis: ButtonEmphasis.plain,
-              onPressed: () => setState(() => _dismissed = true),
-              label: l10n.onboardingNotNow,
-            ),
+    return AppBanner(
+      message: switch (access) {
+        _ when phone == null => null,
+        PhoneAccess.partial when !_dismissed => l10n.phonePartialBanner(phone.photos + phone.videos),
+        PhoneAccess.ask || PhoneAccess.settings => l10n.phoneNoAccessBanner,
+        _ => null,
+      },
+      actions: [
+        if (partial)
           AppButton(
             emphasis: ButtonEmphasis.plain,
-            onPressed: () => ref.read(phoneAccessProvider.notifier).ask(),
-            label: partial ? l10n.phonePickMore : l10n.phoneAllow,
+            onPressed: () => setState(() => _dismissed = true),
+            label: l10n.onboardingNotNow,
           ),
-        ],
-      ),
+        AppButton(
+          emphasis: ButtonEmphasis.plain,
+          onPressed: () => ref.read(phoneAccessProvider.notifier).ask(),
+          label: partial ? l10n.phonePickMore : l10n.phoneAllow,
+        ),
+      ],
+      child: widget.child,
     );
   }
 }

@@ -7,10 +7,10 @@ import '../../domain/models/scope.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../providers/folders_providers.dart';
+import '../../ui/components/app_banner.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/first_frame.dart';
-import '../../ui/palette.dart';
 import '../folders/sign_in.dart';
 import '../onboarding/phone_photos.dart';
 import '../timeline/timeline_view.dart';
@@ -70,34 +70,16 @@ class _NoItems extends ConsumerWidget {
 }
 
 /// One shape signed in or out, so the timeline keeps its place and decodes when the account answers.
-Widget _timeline(BuildContext context, WidgetRef ref, {required bool signedOut}) => Column(
-  children: [
-    const PhoneAccessBanner(),
-    if (signedOut)
-      SafeArea(
-        bottom: false,
-        child: MaterialBanner(
-          content: Text(context.l10n.photosSignedOutBanner),
-          backgroundColor: context.palette.raised,
-          actions: [
-            AppButton(
-              emphasis: ButtonEmphasis.plain,
-              onPressed: () => signIn(context, ref),
-              label: context.l10n.commonSignIn,
-            ),
-          ],
-        ),
+Widget _timeline(BuildContext context, WidgetRef ref, {required bool signedOut}) => PhoneAccessBanner(
+  child: AppBanner(
+    message: signedOut ? context.l10n.photosSignedOutBanner : null,
+    actions: [
+      AppButton(
+        emphasis: ButtonEmphasis.plain,
+        onPressed: () => signIn(context, ref),
+        label: context.l10n.commonSignIn,
       ),
-    Expanded(
-      key: const ValueKey('timeline'),
-      child: MediaQuery.removePadding(
-        context: context,
-        removeTop: signedOut,
-        child: TimelineView(
-          emptyTitle: context.l10n.timelineEmptyTitle,
-          emptyMessage: context.l10n.timelineEmptyMessage,
-        ),
-      ),
-    ),
-  ],
+    ],
+    child: TimelineView(emptyTitle: context.l10n.timelineEmptyTitle, emptyMessage: context.l10n.timelineEmptyMessage),
+  ),
 );

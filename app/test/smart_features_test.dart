@@ -186,7 +186,7 @@ void main() {
     await tap(tester, inDialog('Cancel'));
     await tap(tester, row('People'));
     // Until the toast that People is on goes, it covers the row.
-    await tester.pump(const Duration(seconds: 4));
+    await tester.pump(const Duration(seconds: 7));
     await tap(tester, row('Models'));
 
     expect(people().missingBytes, 0);

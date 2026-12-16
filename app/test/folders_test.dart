@@ -126,6 +126,18 @@ void main() {
     expect(find.byType(MediaTile), findsWidgets);
   });
 
+  testWidgets('two banners take the status bar\'s inset once', (tester) async {
+    tester.view.padding = const FakeViewPadding(top: 120);
+    addTearDown(tester.view.reset);
+    final fake = FakeEngine(itemCount: 2000, signedIn: false);
+    await fake.addPhone();
+    await start(tester, fake);
+
+    final banners = find.byType(MaterialBanner);
+    expect(banners, findsNWidgets(2));
+    expect(tester.getTopLeft(banners.last).dy, tester.getBottomLeft(banners.first).dy);
+  });
+
   Future<void> openFolder(WidgetTester tester) async {
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.text('Folders'));

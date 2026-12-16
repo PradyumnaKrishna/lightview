@@ -771,7 +771,7 @@
       }
     }
   },
-  "viewerNotOpened": "{reason, select, waitingForWifi{Photos you open are set to Wi-Fi only. Connect to Wi-Fi, or change it in Settings › Data and battery.} undecodable{This phone can't display this file.} noAccess{Light View can't read Drive. Sign in again in Library › Cloud.} phoneNoAccess{Light View can't read this phone's photos. Allow them in Library › Folders.} unavailable{Can't reach Drive right now.} gone{This file is no longer in the library.} tooLarge{This phone can't play videos this large.} other{Download stopped.}}",
+  "viewerNotOpened": "{reason, select, waitingForWifi{Photos you open are set to Wi-Fi only. Connect to Wi-Fi, or change it in Settings › Data and battery.} undecodable{This phone can't display this file.} noAccess{Light View can't read Drive. Sign in again in Library › Folders.} phoneNoAccess{Light View can't read this phone's photos. Allow them in Library › Folders.} unavailable{Can't reach Drive right now.} gone{This file is no longer in the library.} tooLarge{This phone can't play videos this large.} other{Download stopped.}}",
   "@viewerNotOpened": {
     "description": "Why a photo's original didn't open.",
     "placeholders": {
