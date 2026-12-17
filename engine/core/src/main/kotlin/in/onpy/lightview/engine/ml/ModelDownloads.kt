@@ -2,9 +2,7 @@
 package `in`.onpy.lightview.engine.ml
 
 import `in`.onpy.lightview.engine.diagnostics.Logger
-import `in`.onpy.lightview.engine.work.OwnerTasks
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -96,11 +94,21 @@ fun interface CommitGate {
     }
 }
 
+/** Starts a platform job that calls [ModelDownloads.run] and outlives the app's screens. */
+fun interface ModelJobs {
+    /**
+     * May replace a job already started, even one about to run: that costs only a restart from the
+     * kept bytes. Never called while a run is under way.
+     */
+    fun start()
+}
+
 /**
  * Owns the invariant **a download the user asked for runs until it ends or they cancel it**, across
  * process deaths: each is kept in [wants] until it ends, and its bytes in the pack's staging folder.
- * It runs held in the foreground ([tasks]) on the engine's scope, and waits there when the network
- * breaks it off; one a dead process left resumes when the app next comes to the front ([resume]).
+ * It runs in a platform job ([jobs]); one a stopped job or a dead process left resumes when the
+ * platform runs the job again or the app next comes to the front ([resume]). A stop by the user
+ * ([stoppedByUser]) cancels instead.
  *
  * A cancel and a commit are decided under one lock: a pack installs, or a mode is committed, only while
  * its download is wanted, and a cancel that comes too late leaves the caller the true outcome.
@@ -110,9 +118,8 @@ fun interface CommitGate {
 class ModelDownloads(
     private val features: SmartFeatures,
     private val wants: ModelWants,
-    private val tasks: OwnerTasks,
+    private val jobs: ModelJobs,
     private val online: () -> Flow<Boolean>,
-    private val scope: CoroutineScope,
     private val log: Logger = Logger.None,
 ) {
     sealed interface Outcome<out T> {
@@ -162,17 +169,23 @@ class ModelDownloads(
     /** What [component]'s downloads fetched goes; a mode it was changing to stays as it was. */
     suspend fun cancel(component: Component) = withdraw(wants.all().filter { it.component == component })
 
-    /** Call when the engine opens: a user who stopped the app (Task Manager) stopped its downloads too. */
-    suspend fun opened(stoppedByUser: Boolean) {
-        if (stoppedByUser) withdraw(wants.all())
-    }
+    /** Withdraws every wanted download: the user stopped the app or its job (Task Manager). */
+    suspend fun stoppedByUser() = withdraw(wants.all())
 
-    /** Call from the visible app, which may start the foreground service; idempotent. */
+    /** Call from the visible app, which may start a job; idempotent. */
     fun resume() {
-        if (wants.all().isNotEmpty()) runHere()
+        val idle = synchronized(guard) { runners == 0 }
+        if (idle && wants.all().isNotEmpty()) jobs.start()
     }
 
-    private fun title(): String =
+    /** Call from the job [jobs] started: runs every wanted download, and returns once none is left. */
+    suspend fun run() {
+        synchronized(guard) { runners++ }
+        drain()
+    }
+
+    /** The job's notification title. */
+    fun title(): String =
         when (val want = wants.all().firstOrNull()) {
             is ModelWant.Mode -> "Downloading Most accurate"
             is ModelWant.Turn -> "Downloading ${title(want.component)}"
@@ -191,8 +204,6 @@ class ModelDownloads(
                 if (each.isEmpty()) null else ModelFetcher.Progress(each.sumOf { it.done }, each.sumOf { it.total })
             }.distinctUntilChanged()
 
-    private fun percent(progress: ModelFetcher.Progress): String = "${progress.percent}%"
-
     private suspend fun <R> request(want: ModelWant<R>, busy: R): Outcome<R> {
         var end: CompletableDeferred<Outcome<*>>? = null
         val pickedUp =
@@ -204,17 +215,9 @@ class ModelDownloads(
                 runners > 0
             }
         val waiting = end ?: return Outcome.Ended(busy)
-        if (!pickedUp) runHere()
+        if (!pickedUp) jobs.start()
         @Suppress("UNCHECKED_CAST")
         return waiting.await() as Outcome<R>
-    }
-
-    private fun runHere() {
-        synchronized(guard) {
-            if (runners > 0) return
-            runners++
-        }
-        scope.launch { tasks.during(title(), progress, ::percent) { drain() } }
     }
 
     /** Call counted in [runners]; leaves it. */
@@ -261,7 +264,7 @@ class ModelDownloads(
                 // After the want goes, so what a failed mode change installed goes with it.
                 features.tidy()
             } catch (e: CancellationException) {
-                // Withdrawn, the caller learns it here; stopped with the process, the next run resumes it.
+                // Withdrawn, the caller learns it here; stopped with its job or the process, the next run resumes it.
                 if (want !in wants.all()) ends.remove(want)?.complete(Outcome.Cancelled)
                 throw e
             } catch (e: Exception) {
@@ -301,19 +304,20 @@ class ModelDownloads(
     private suspend fun withdraw(withdrawn: Collection<ModelWant<*>>) {
         if (withdrawn.isEmpty()) return
         for (want in withdrawn) {
-            var late = false
-            val run =
+            val late =
                 decisions.withLock {
-                    late = want in committed
-                    if (late) return@withLock null
-                    wants.remove(want)
-                    running[want]?.also { it.cancel() }
+                    (want in committed).also {
+                        if (!it) {
+                            wants.remove(want)
+                            running[want]?.cancel()
+                        }
+                    }
                 }
             if (late) continue
-            // A run under way ends the caller's wait itself, with Done if its commit came first.
-            if (run == null) ends.remove(want)?.complete(Outcome.Cancelled)
-            // Once its run has ended, so nothing writes what is discarded.
+            // Once its run has ended, so nothing writes what is discarded. A run that committed first
+            // told the caller Done; one a job stop ended just before this told them nothing.
             lockOf(want).withLock { features.discardPartial(want) }
+            ends.remove(want)?.complete(Outcome.Cancelled)
         }
         features.tidy()
     }

@@ -18,6 +18,7 @@ class LibraryStatus {
     this.needsOwner = 0,
     this.libraryGeneration = 0,
     this.running,
+    this.active = const {},
     this.stages = const [],
     this.network = NetworkClass.unmetered,
   });
@@ -44,6 +45,11 @@ class LibraryStatus {
 
   final Stage? running;
 
+  /// Every lane's running stage; [running] is the one a single line shows.
+  final Set<Stage> active;
+
+  int? leftOf(Stage stage) => stages.where((s) => s.stage == stage).firstOrNull?.left;
+
   /// As counted when its slice began; null when nothing runs or its work isn't counted.
   int? get runningLeft => stages.where((s) => s.stage == running).firstOrNull?.left;
 
@@ -65,12 +71,13 @@ enum Stage {
   fetchDetails,
   fetchPreviews,
   details,
-  local,
+  derive,
   previews,
   upload,
   copy,
 
-  analysis;
+  analysis,
+  tidy;
 
   bool get isSync =>
       this == keys ||

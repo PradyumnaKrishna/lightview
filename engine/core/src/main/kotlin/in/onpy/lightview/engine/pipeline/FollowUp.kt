@@ -10,39 +10,56 @@ sealed interface Next {
     data class FollowUps(val runs: List<FollowUp>) : Next
 }
 
-data class FollowUp(val network: FollowNetwork, val charging: Boolean, val delay: Duration) {
+data class FollowUp(
+    val network: FollowNetwork,
+    val charging: Boolean,
+    val delay: Duration,
+    val batteryNotLow: Boolean = false,
+) {
     fun noStricterThan(other: FollowUp): Boolean =
-        network <= other.network && (other.charging || !charging) && delay <= other.delay
+        network <= other.network &&
+            (other.charging || !charging) &&
+            (other.batteryNotLow || !batteryNotLow) &&
+            delay <= other.delay
 }
 
 /** Loosest first: [FollowUp.noStricterThan] compares by order. */
 enum class FollowNetwork { None, Connected, Unmetered }
 
 /**
- * Constraints are never merged into one follow-up: with one stage waiting for the charger and
- * another for the next day, a merged run would start at once and find both still waiting.
- * [RunOutcome.Busy] queues one in case the holding run's process is frozen or killed.
+ * The follow-ups every lane's [outcomes] need, as one set: runs named by their constraints replace
+ * each other, so lanes asking alike must be one run, the soonest. Constraints are never merged into
+ * one follow-up: with one stage waiting for the charger and another for the next day, a merged run
+ * would start at once and find both still waiting. [RunOutcome.Busy] queues one in case the holding
+ * run's process is frozen or killed.
  */
-fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
+fun nextRequest(outcomes: Collection<RunOutcome>, rules: Rules, now: Instant): Next {
+    val each = outcomes.flatMap { runsFor(it, rules, now) }.distinct()
+    // A run that another is looser than adds nothing: the looser one starts first.
+    val runs = each.filter { run -> each.none { it != run && it.noStricterThan(run) } }
+    return if (runs.isEmpty()) Next.Nothing else Next.FollowUps(runs)
+}
+
+private fun runsFor(outcome: RunOutcome, rules: Rules, now: Instant): List<FollowUp> =
     when (outcome) {
         // The platform queues a systemJob stage's job itself ([jobDelay]).
         is RunOutcome.More -> {
-            if (outcome.next.needs.systemJob) {
-                Next.Nothing
-            } else {
-                Next.FollowUps(listOf(followUp(outcome.next, rules, Duration.ZERO)))
-            }
+            outcome.ready.filterNot { it.systemJob }.map { followUp(it, rules, Duration.ZERO) }
         }
 
         is RunOutcome.WaitFor -> {
             val waiting =
                 outcome.waits
-                    .filterKeys { !it.needs.systemJob }
+                    .filterKeys { !it.systemJob }
                     .mapNotNull { (stage, wait) ->
                         when (wait) {
-                            // Follow-ups also wait for the battery not to be low (Scheduler).
-                            Wait.Wifi, Wait.Charger, Wait.Offline, Wait.BatteryLow, Wait.BatterySaver -> {
+                            Wait.Wifi, Wait.Charger, Wait.Offline, Wait.BatteryLow -> {
                                 followUp(stage, rules, Duration.ZERO)
+                            }
+
+                            // No job constraint waits for Battery Saver to turn off.
+                            Wait.BatterySaver -> {
+                                followUp(stage, rules, SAVER_RECHECK)
                             }
 
                             is Wait.DailyLimit -> {
@@ -59,25 +76,22 @@ fun nextRequest(outcome: RunOutcome, rules: Rules, now: Instant): Next =
                     }
             val held =
                 outcome.later
-                    .filterKeys { !it.needs.systemJob }
+                    .filterKeys { !it.systemJob }
                     .map { (stage, at) -> followUp(stage, rules, Duration.between(now, at)) }
-            val each = (waiting + held).distinct()
-            // A run that another is looser than adds nothing: the looser one starts first.
-            val runs = each.filter { run -> each.none { it != run && it.noStricterThan(run) } }
-            if (runs.isEmpty()) Next.Nothing else Next.FollowUps(runs)
+            waiting + held
         }
 
         // Keys needs any network, as sync's stages do.
         is RunOutcome.Retry -> {
-            Next.FollowUps(listOf(followUp(StageId.Keys, rules, RETRY_AFTER)))
+            listOf(followUp(StageId.Keys, rules, RETRY_AFTER))
         }
 
         RunOutcome.Busy -> {
-            Next.FollowUps(listOf(followUp(StageId.Keys, rules, BUSY_AGAIN)))
+            listOf(followUp(StageId.Keys, rules, BUSY_AGAIN))
         }
 
         is RunOutcome.Paused, RunOutcome.Idle -> {
-            Next.Nothing
+            emptyList()
         }
     }
 
@@ -89,28 +103,25 @@ val BUSY_AGAIN: Duration = Duration.ofMinutes(5)
 val SAVER_RECHECK: Duration = Duration.ofMinutes(15)
 
 private fun followUp(stage: StageId, rules: Rules, delay: Duration): FollowUp {
-    val needs = stage.needs
-    val network =
-        when {
-            !needs.network -> FollowNetwork.None
-            needs.mayUseMobile(rules) -> FollowNetwork.Connected
-            else -> FollowNetwork.Unmetered
-        }
-    val charging =
-        when (needs.charger) {
-            Charger.None -> false
-            Charger.Previews -> rules.previewsWhileCharging
-            Charger.Backups -> rules.backupsWhileCharging
-            Charger.Analysis -> rules.analysisWhileCharging
-        }
-    return FollowUp(network, charging, delay.coerceAtLeast(Duration.ZERO))
+    val power = rules.power(stage)
+    return FollowUp(
+        network =
+            when {
+                !stage.network -> FollowNetwork.None
+                rules.allowsMobile(stage) -> FollowNetwork.Connected
+                else -> FollowNetwork.Unmetered
+            },
+        charging = power == Power.Charging,
+        delay = delay.coerceAtLeast(Duration.ZERO),
+        batteryNotLow = power != Power.Low,
+    )
 }
 
 /** Null when the stage has no work or only the user can release it. */
 fun jobDelay(stage: StageId, outcome: RunOutcome, now: Instant): Duration? =
     when (outcome) {
         is RunOutcome.More -> {
-            Duration.ZERO.takeIf { outcome.next == stage }
+            Duration.ZERO.takeIf { stage in outcome.ready }
         }
 
         is RunOutcome.WaitFor -> {

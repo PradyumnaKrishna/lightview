@@ -65,8 +65,8 @@ internal class StatusFeed(
                 folders = status.folders.map { it.with(bySource[it.id]) },
                 keptMasterBytes = masterBytes,
                 // A walk slice with no folder to walk only reads change feeds.
-                indexing = pipeline.running in INDEXING && !(pipeline.running in WALKS && pipeline.runningLeft == 0),
-                downloadingPreviews = pipeline.running == StageId.Previews,
+                indexing = pipeline.active.any { it in INDEXING && !(it == StageId.Walk && pipeline.left(it) == 0) },
+                downloadingPreviews = StageId.Previews in pipeline.active,
                 pipeline = pipeline,
                 problemFiles = problems,
                 unlistedFolders = unlisted,
@@ -165,7 +165,6 @@ internal class StatusFeed(
     }
 
     private companion object {
-        val WALKS = setOf(StageId.Walk)
-        val INDEXING = WALKS + setOf(StageId.Details, StageId.Local)
+        val INDEXING = setOf(StageId.Walk, StageId.Details, StageId.Derive)
     }
 }

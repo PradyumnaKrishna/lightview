@@ -9,6 +9,7 @@ import `in`.onpy.lightview.engine.android.Reliability
 import `in`.onpy.lightview.engine.android.RunTrigger
 import `in`.onpy.lightview.engine.android.processScope
 import `in`.onpy.lightview.engine.android.startedEngine
+import `in`.onpy.lightview.engine.pipeline.LaneOutcomes
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.RunOutcome
 import kotlinx.coroutines.CancellationException
@@ -52,7 +53,7 @@ abstract class PipelineJobService(
     protected open fun executing(job: Int, running: Boolean) {}
 
     // The system still holds the start here, and the service may be unbound right after.
-    protected open suspend fun ranTo(outcome: RunOutcome, job: Int) {}
+    protected open suspend fun ranTo(outcomes: LaneOutcomes, job: Int) {}
 
     override fun onStartJob(params: JobParameters): Boolean {
         val execution = Execution(params.jobId, WorkNotification(this))
@@ -66,17 +67,17 @@ abstract class PipelineJobService(
             scope.launch(start = CoroutineStart.LAZY) {
                 // Every exit the system did not stop calls jobFinished: a job left unfinished
                 // holds its notification and blocks the next request until the system times it out.
-                var outcome: RunOutcome? = null
+                var outcomes: LaneOutcomes? = null
                 var reschedule = false
                 try {
                     val engine = applicationContext.startedEngine()
                     val log = engine.reliability.begin(Reliability.Work.Pipeline, trigger, foreground)
                     execution.run.set(log)
-                    outcome = engine.work.runInBackground(Instant.now().plus(pass), log, shown, turn, systemJob)
+                    outcomes = engine.work.runInBackground(Instant.now().plus(pass), log, shown, turn, systemJob)
                     execution.run.set(null)
                     // A system job's next start follows its own stage (jobDelay): another stage's
                     // retry, a walk while offline, would otherwise back it off for hours.
-                    reschedule = outcome is RunOutcome.Retry && !systemJob
+                    reschedule = !systemJob && outcomes.values.any { it is RunOutcome.Retry }
                 } catch (e: CancellationException) {
                     throw e // onStopJob logged it and the system reschedules
                 } catch (e: Exception) {
@@ -87,11 +88,11 @@ abstract class PipelineJobService(
                     execution.run.set(null)
                     if (current.remove(execution.id, execution)) {
                         executing(execution.id, running = false)
-                        if (!reschedule && outcome != null) {
+                        if (!reschedule && outcomes != null) {
                             withContext(NonCancellable) {
                                 // Nothing may escape this scope: it has no handler, and the process would end.
                                 try {
-                                    ranTo(outcome, execution.id)
+                                    ranTo(outcomes, execution.id)
                                 } catch (e: Exception) {
                                     EngineLog.error("job's next start not queued", e)
                                 }

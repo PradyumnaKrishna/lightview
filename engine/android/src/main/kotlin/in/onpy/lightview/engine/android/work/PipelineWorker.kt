@@ -2,10 +2,7 @@
 package `in`.onpy.lightview.engine.android.work
 
 import android.content.Context
-import android.content.pm.ServiceInfo
-import android.os.PowerManager
 import androidx.work.CoroutineWorker
-import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.EngineLog
 import `in`.onpy.lightview.engine.android.LightViewEngine
@@ -23,7 +20,7 @@ import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * While another run holds the pipeline and the app is closed, it waits for that run, as the app's
+ * While another run holds a lane and the app is closed, it waits for that run, as the app's
  * cancelled run is still finishing its file. Still waiting after [Pipeline.AWAIT_LIMIT], it ends
  * as [RunOutcome.Busy] and comes back later, in case that run never queues its follow-up.
  */
@@ -34,7 +31,7 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
         var run: Reliability.Run? = null
         return try {
             val engine = startedEngine(engine)
-            if (engine.work.inFront && engine.pipeline.busy) {
+            if (engine.work.inFront && engine.lanes.busy) {
                 withContext(Dispatchers.IO) {
                     engine.reliability
                         .begin(Reliability.Work.Pipeline, triggerOf(tags), foreground = false)
@@ -42,12 +39,11 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
                 }
                 return Result.success()
             }
-            val foreground = promoteIfAllowed(notification)
             run =
-                withContext(
-                    Dispatchers.IO,
-                ) { engine.reliability.begin(Reliability.Work.Pipeline, triggerOf(tags), foreground) }
-            val outcome =
+                withContext(Dispatchers.IO) {
+                    engine.reliability.begin(Reliability.Work.Pipeline, triggerOf(tags), foreground = false)
+                }
+            val outcomes =
                 engine.work.runInBackground(
                     Instant.now().plus(JOB_PASS),
                     run,
@@ -56,7 +52,7 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
                     // WorkManager may run a worker in-process, so analysis waits for its own job.
                     systemJob = false,
                 )
-            if (outcome is RunOutcome.Retry) Result.retry() else Result.success()
+            if (outcomes.values.any { it is RunOutcome.Retry }) Result.retry() else Result.success()
         } catch (e: CancellationException) {
             run?.let { stopped(it, Reliability.stopReason(stopReason)) }
             throw e
@@ -101,20 +97,3 @@ private const val TRIGGER = "trigger:"
 internal val JOB_PASS: Duration = Duration.ofMinutes(8)
 
 internal val TRANSFER_JOB_PASS: Duration = Duration.ofMinutes(30)
-
-// Only an app exempt from battery optimisation may start a foreground service from the background
-// (Android 12+). A refusal, such as Android 15's daily dataSync limit, leaves it a normal job.
-internal suspend fun CoroutineWorker.promoteIfAllowed(notification: WorkNotification): Boolean {
-    val power = applicationContext.getSystemService(PowerManager::class.java)
-    if (!power.isIgnoringBatteryOptimizations(applicationContext.packageName)) return false
-    return try {
-        setForeground(
-            ForegroundInfo(notification.id, notification.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC),
-        )
-        notification.required = true
-        true
-    } catch (_: IllegalStateException) {
-        // ForegroundServiceStartNotAllowedException, or the type's daily time used up.
-        false
-    }
-}

@@ -13,17 +13,17 @@ class FollowUpTest {
         Rules(
             paused = false,
             pausedUntil = null,
-            onMobile = DataKind.ON_MOBILE_BY_DEFAULT,
-            previewsWhileCharging = false,
-            backupsWhileCharging = true,
+            onMobile = MobileData.ON_BY_DEFAULT,
+            power = mapOf(StageId.Upload to Power.Charging),
         )
 
     @Test
     fun `a follow-up waits for the charger only when only stages needing it wait`() {
-        val onlyUpload = nextRequest(RunOutcome.WaitFor(mapOf(StageId.Upload to Wait.Charger)), rules, Instant.EPOCH)
+        val onlyUpload =
+            nextRequest(listOf(RunOutcome.WaitFor(mapOf(StageId.Upload to Wait.Charger))), rules, Instant.EPOCH)
         val alsoPreviews =
             nextRequest(
-                RunOutcome.WaitFor(mapOf(StageId.Previews to Wait.Wifi, StageId.Upload to Wait.Charger)),
+                listOf(RunOutcome.WaitFor(mapOf(StageId.Previews to Wait.Wifi, StageId.Upload to Wait.Charger))),
                 rules,
                 Instant.EPOCH,
             )
@@ -37,13 +37,15 @@ class FollowUpTest {
         val now = Instant.EPOCH
         val next =
             nextRequest(
-                RunOutcome.WaitFor(
-                    mapOf(
-                        StageId.Details to Wait.DailyLimit(now.plus(Duration.ofHours(5))),
-                        StageId.Previews to Wait.Charger,
+                listOf(
+                    RunOutcome.WaitFor(
+                        mapOf(
+                            StageId.Details to Wait.DailyLimit(now.plus(Duration.ofHours(5))),
+                            StageId.Previews to Wait.Charger,
+                        ),
                     ),
                 ),
-                rules.copy(previewsWhileCharging = true),
+                rules.copy(power = rules.power + (StageId.Previews to Power.Charging)),
                 now,
             )
 
@@ -52,15 +54,26 @@ class FollowUpTest {
     }
 
     @Test
+    fun `lanes asking for runs alike get one, the soonest`() {
+        val now = Instant.EPOCH
+        val sync = RunOutcome.More(StageId.Choices)
+        val indexing = RunOutcome.WaitFor(emptyMap(), mapOf(StageId.Walk to now.plus(Duration.ofHours(6))))
+
+        val runs = assertIs<Next.FollowUps>(nextRequest(listOf(sync, indexing), rules, now)).runs
+
+        assertEquals(listOf(Duration.ZERO), runs.map { it.delay })
+    }
+
+    @Test
     fun `a run that found the pipeline busy comes back after a while`() {
-        val next = nextRequest(RunOutcome.Busy, rules, Instant.EPOCH)
+        val next = nextRequest(listOf(RunOutcome.Busy), rules, Instant.EPOCH)
 
         assertTrue(assertIs<Next.FollowUps>(next).runs.single().delay > Duration.ZERO)
     }
 
     @Test
     fun `a run that may pass comes back after the backoff on any network`() {
-        val next = nextRequest(RunOutcome.Retry(), rules, Instant.EPOCH)
+        val next = nextRequest(listOf(RunOutcome.Retry()), rules, Instant.EPOCH)
 
         assertEquals(listOf(FollowUp(FollowNetwork.Connected, false, RETRY_AFTER)), assertIs<Next.FollowUps>(next).runs)
     }
@@ -69,8 +82,8 @@ class FollowUpTest {
     fun `analysis is never a worker's follow-up, as it has a job of its own`() {
         val waiting = RunOutcome.WaitFor(mapOf(StageId.Analysis to Wait.SystemJob))
 
-        assertEquals(Next.Nothing, nextRequest(waiting, rules, Instant.EPOCH))
-        assertEquals(Next.Nothing, nextRequest(RunOutcome.More(StageId.Analysis), rules, Instant.EPOCH))
+        assertEquals(Next.Nothing, nextRequest(listOf(waiting), rules, Instant.EPOCH))
+        assertEquals(Next.Nothing, nextRequest(listOf(RunOutcome.More(StageId.Analysis)), rules, Instant.EPOCH))
     }
 
     @Test

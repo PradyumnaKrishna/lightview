@@ -85,7 +85,20 @@ enum SyncStateMessage {
 enum WaitReasonMessage { charger, wifi, dailyLimit }
 
 /// In the order they run.
-enum StageMessage { keys, choices, walk, fetchDetails, fetchPreviews, details, local, previews, upload, copy, analysis }
+enum StageMessage {
+  keys,
+  choices,
+  walk,
+  fetchDetails,
+  fetchPreviews,
+  details,
+  derive,
+  previews,
+  upload,
+  copy,
+  analysis,
+  tidy,
+}
 
 /// [metered]: mobile data, a hotspot or metered Wi-Fi.
 enum NetworkMessage { unmetered, metered, offline }
@@ -169,6 +182,7 @@ class StatusMessage {
     required this.needsOwner,
     required this.libraryGeneration,
     this.running,
+    required this.active,
     required this.stages,
     required this.network,
   });
@@ -199,6 +213,9 @@ class StatusMessage {
 
   StageMessage? running;
 
+  /// Every lane's running stage; [running] is the one a single line shows.
+  List<StageMessage> active;
+
   List<StageStatusMessage> stages;
 
   NetworkMessage network;
@@ -217,6 +234,7 @@ class StatusMessage {
       needsOwner,
       libraryGeneration,
       running,
+      active,
       stages,
       network,
     ];
@@ -241,8 +259,9 @@ class StatusMessage {
       needsOwner: result[9]! as int,
       libraryGeneration: result[10]! as int,
       running: result[11] as StageMessage?,
-      stages: (result[12]! as List<Object?>).cast<StageStatusMessage>(),
-      network: result[13]! as NetworkMessage,
+      active: (result[12]! as List<Object?>).cast<StageMessage>(),
+      stages: (result[13]! as List<Object?>).cast<StageStatusMessage>(),
+      network: result[14]! as NetworkMessage,
     );
   }
 
@@ -267,6 +286,7 @@ class StatusMessage {
         _deepEquals(needsOwner, other.needsOwner) &&
         _deepEquals(libraryGeneration, other.libraryGeneration) &&
         _deepEquals(running, other.running) &&
+        _deepEquals(active, other.active) &&
         _deepEquals(stages, other.stages) &&
         _deepEquals(network, other.network);
   }
@@ -277,7 +297,7 @@ class StatusMessage {
 
   @override
   String toString() {
-    return 'StatusMessage(state: $state, waitingFor: $waitingFor, detailsLeft: $detailsLeft, previewsLeft: $previewsLeft, thumbnailsLeft: $thumbnailsLeft, tilesWaiting: $tilesWaiting, lastCheck: $lastCheck, nextCheck: $nextCheck, usedTodayBytes: $usedTodayBytes, needsOwner: $needsOwner, libraryGeneration: $libraryGeneration, running: $running, stages: $stages, network: $network)';
+    return 'StatusMessage(state: $state, waitingFor: $waitingFor, detailsLeft: $detailsLeft, previewsLeft: $previewsLeft, thumbnailsLeft: $thumbnailsLeft, tilesWaiting: $tilesWaiting, lastCheck: $lastCheck, nextCheck: $nextCheck, usedTodayBytes: $usedTodayBytes, needsOwner: $needsOwner, libraryGeneration: $libraryGeneration, running: $running, active: $active, stages: $stages, network: $network)';
   }
 }
 

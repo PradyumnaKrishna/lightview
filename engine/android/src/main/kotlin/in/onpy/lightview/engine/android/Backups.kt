@@ -16,7 +16,6 @@ import `in`.onpy.lightview.engine.backup.PassphraseRead
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.sync.NewPassphrase
 import `in`.onpy.lightview.engine.user.UserData
-import `in`.onpy.lightview.engine.work.OwnerTasks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,7 +33,6 @@ class Backups internal constructor(
     private val resolver: ContentResolver,
     private val clock: Clock,
     private val appVersion: String,
-    private val tasks: OwnerTasks,
     private val finished: Milestones,
     private val passphraseChanged: (NewPassphrase) -> Unit = {},
     private val passphraseShown: () -> Unit = {},
@@ -73,7 +71,7 @@ class Backups internal constructor(
             }
             try {
                 writingProgress.value = BackupProgress(0, 0)
-                tasks.during("Exporting a backup", progress, ::percent) { write(level, key) }
+                write(level, key)
             } finally {
                 writingProgress.value = null
                 writing.unlock()
@@ -126,7 +124,7 @@ class Backups internal constructor(
             val total = sizeOf(file)
             restoring.value = BackupProgress(0, total)
             try {
-                tasks.during("Restoring from a file", restoreProgress, ::percent) { merge(file, passphrase, total) }
+                merge(file, passphrase, total)
             } finally {
                 restoring.value = null
             }
@@ -162,9 +160,6 @@ class Backups internal constructor(
             BackupKeys.Plain.Why.WrongPassphrase -> Refusal.WrongPassphrase
             BackupKeys.Plain.Why.Damaged -> Refusal.Invalid(BackupRefusal.Damaged)
         }
-
-    private fun percent(progress: BackupProgress): String =
-        if (progress.total > 0) "${progress.done * 100 / progress.total}%" else ""
 
     private fun sizeOf(file: Uri): Long =
         try {

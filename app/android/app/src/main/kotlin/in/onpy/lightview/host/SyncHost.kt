@@ -136,7 +136,7 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
     }
 
     override suspend fun syncNow(onMobileData: Boolean): SyncStatusMessage =
-        engine { syncNow(onMobileData).toMessage(pipeline.status.value.intents) }
+        engine { syncNow(onMobileData).toMessage(lanes.status.value.intents) }
 
     override suspend fun cancelIntent(id: Long) {
         engine { sync.cancelIntent(id) }
@@ -177,12 +177,12 @@ internal class SyncStatusHost(scope: CoroutineScope, private val engine: EngineC
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<SyncStatusMessage>) =
         // Paced: a run reports each file it reads, faster than a page needs to redraw. The
-        // user's asks come from the pipeline's status, which updates at each of its steps.
+        // user's asks come from the lanes' status, which updates at each of their steps.
         streaming.start({
             engine {
                 combine(
                     sync.status,
-                    pipeline.status
+                    lanes.status
                         .map { it.intents }
                         .distinctUntilChanged(),
                 ) { status, intents -> status.toMessage(intents) }.paced()

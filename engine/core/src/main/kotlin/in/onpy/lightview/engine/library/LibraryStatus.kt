@@ -55,6 +55,8 @@ data class LibraryStatus(
     val needsOwner: Int,
     val libraryGeneration: Long,
     val running: StageId? = null,
+    /** Every lane's running stage; [running] is the one a single line shows. */
+    val active: Set<StageId> = setOfNotNull(running),
     val stages: List<StageState> = emptyList(),
     val network: NetworkClass = NetworkClass.Unmetered,
 ) {
@@ -90,6 +92,7 @@ data class LibraryStatus(
                 needsOwner = f.needsOwner,
                 libraryGeneration = f.libraryGeneration,
                 running = f.pipeline.running,
+                active = f.pipeline.active,
                 stages = f.pipeline.stages,
                 network = f.network,
             )

@@ -2784,7 +2784,6 @@
       }
     }
   },
-  "smartFeaturesYouCanLeave": "You can leave: it goes on in the background.",
   "smartFeaturesDownloadFailedTitle": "Couldn't download {feature}",
   "@smartFeaturesDownloadFailedTitle": {
     "placeholders": {

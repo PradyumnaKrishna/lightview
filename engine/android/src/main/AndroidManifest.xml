@@ -8,10 +8,17 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- dataSync from the background only works when the app is exempt from battery optimisation. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <!--
+      WorkManager asks for these for workers that promote themselves, and LiteRT for Play's AI packs
+      (asset delivery's extraction service); the engine uses neither.
+    -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
+        tools:node="remove" />
     <!-- Analysis's own job is persisted, so a first pass goes on after a reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- The phone's own photos, read only. The location grant keeps places and fingerprints. -->
@@ -38,18 +45,19 @@
             android:exported="false" />
 
         <service
-            android:name="androidx.work.impl.foreground.SystemForegroundService"
-            android:foregroundServiceType="dataSync"
-            tools:node="merge" />
-
-        <service
-            android:name="in.onpy.lightview.engine.android.OwnerTaskService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:name="com.google.android.play.core.assetpacks.ExtractionForegroundService"
+            tools:ignore="MissingClass"
+            tools:node="remove" />
 
         <!-- Only ever scheduled on Android 14+; declaring it earlier is harmless. -->
         <service
             android:name="in.onpy.lightview.engine.android.work.TransferJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:targetApi="34" />
+
+        <service
+            android:name="in.onpy.lightview.engine.android.work.ModelDownloadJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE"
             tools:targetApi="34" />

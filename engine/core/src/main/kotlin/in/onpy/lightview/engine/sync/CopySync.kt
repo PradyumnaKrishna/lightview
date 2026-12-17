@@ -53,7 +53,7 @@ class CopySync(
         data object Stopped : Outcome
     }
 
-    /** Runs after [ChoiceSync.run] and [ContentSync.upload], so the copy lists what this device just sent. */
+    /** Runs after [ChoiceSync.run]; it lists what [ContentSync.upload] sent so far, the rest the next copy. */
     fun commit(level: BackupLevel): Outcome {
         val stream = store.stream()
         check(stream.isNotEmpty()) { "Choices sync first, which starts this device's stream" }

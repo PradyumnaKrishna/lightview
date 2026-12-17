@@ -57,10 +57,7 @@ class _DownloadDialog extends ConsumerWidget {
         title: l10n.smartFeaturesDownloadingTitle(title),
         fraction: fraction,
         percent: percentText(l10n, fraction),
-        lines: [
-          l10n.smartFeaturesDoneOf(formatBytes(l10n, done), formatBytes(l10n, total)),
-          l10n.smartFeaturesYouCanLeave,
-        ],
+        lines: [l10n.smartFeaturesDoneOf(formatBytes(l10n, done), formatBytes(l10n, total))],
         actions: [
           AppButton(
             emphasis: ButtonEmphasis.plain,

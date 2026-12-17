@@ -58,6 +58,7 @@ private fun LibraryStatus.toMessage() =
         needsOwner = needsOwner.toLong(),
         libraryGeneration = libraryGeneration,
         running = running?.toMessage(),
+        active = active.map { it.toMessage() },
         stages = stages.map { StageStatusMessage(it.id.toMessage(), it.left?.toLong(), it.waiting?.toMessage()) },
         network =
             when (network) {
@@ -76,11 +77,12 @@ private fun StageId.toMessage() =
         StageId.FetchDetails -> StageMessage.FETCH_DETAILS
         StageId.FetchPreviews -> StageMessage.FETCH_PREVIEWS
         StageId.Details -> StageMessage.DETAILS
-        StageId.Local -> StageMessage.LOCAL
+        StageId.Derive -> StageMessage.DERIVE
         StageId.Previews -> StageMessage.PREVIEWS
         StageId.Upload -> StageMessage.UPLOAD
         StageId.Copy -> StageMessage.COPY
         StageId.Analysis -> StageMessage.ANALYSIS
+        StageId.Tidy -> StageMessage.TIDY
     }
 
 private fun Wait.toMessage() =

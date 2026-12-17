@@ -10,7 +10,7 @@ import kotlin.test.assertNull
 class MobileGrantTest {
     private val tapped = Instant.parse("2026-11-23T10:00:00Z")
     private val midnight = Instant.parse("2026-11-24T00:00:00Z")
-    private val grant = MobileGrant(setOf(DataKind.Check), tapped, midnight)
+    private val grant = MobileGrant(setOf(MobileData.Indexing), tapped, midnight)
     private val later = tapped.plus(Duration.ofMinutes(1))
 
     @Test
@@ -27,7 +27,7 @@ class MobileGrantTest {
     @Test
     fun `a grant ends when its work waits for the daily limit or the charger`() {
         assertNull(grant.after(listOf(StageState(StageId.Details, 5, Wait.DailyLimit(midnight))), later))
-        val previews = MobileGrant(setOf(DataKind.Previews), tapped, midnight)
+        val previews = MobileGrant(setOf(MobileData.Previews), tapped, midnight)
         assertNull(previews.after(listOf(StageState(StageId.Previews, 5, Wait.Charger)), later))
     }
 
@@ -35,5 +35,14 @@ class MobileGrantTest {
     fun `a grant ends at the end of its day`() {
         assertEquals(emptySet(), grant.liveAt(midnight))
         assertNull(grant.after(listOf(StageState(StageId.Details, 5, null)), midnight))
+    }
+
+    @Test
+    fun `a lane's look judges only the kinds its own stages move`() {
+        val both = MobileGrant(setOf(MobileData.Indexing, MobileData.Previews), tapped, midnight)
+
+        val left = both.after(emptyList(), later, Lane.Media)
+
+        assertEquals(setOf(MobileData.Indexing), left?.kinds)
     }
 }

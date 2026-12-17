@@ -41,26 +41,23 @@ Kept data is always written before catalog data, so a crash between the two cost
 
 ## Background work
 
-All background work is one `Pipeline` of stages, run one at a time in `StageId` order. A run takes the first stage with work that the `Gate` allows, runs it for a slice of up to a minute, then looks again from the first stage, so work the user asked for overtakes a long backfill within one file.
+Background work runs in five `Lane`s, grouped by what they consume, each run by its own `Pipeline`, so a slice in one never holds another. Within a lane, a run takes the first stage with work that the `Gate` allows, runs it for a slice of up to a minute, then looks again from the first stage, so work the user asked for overtakes a long backfill within one file. Lanes that would fight for memory, heat or the kept store take turns (`Turns`): one at a time, in priority order, and a higher lane waiting makes the holder stop within one file; one kept waiting a day goes first. `Lanes` composes them and gives the rest of the engine one status.
 
-| Stage | Does | Owner |
-|---|---|---|
-| `Keys`, `Choices` | sync's key epochs and choice log | `LibrarySync` |
-| `Walk` | walks and change feeds | `LibraryStages`, `Scanner` |
-| `FetchDetails`, `FetchPreviews` | takes what another device uploaded | `LibrarySync` |
-| `Details` | header reads and metadata | `MetadataProcessor` |
-| `Local` | places, thumbnails, removing long-gone files; no network | `LibraryStages` |
-| `Previews` | masters | `PreviewProcessor` |
-| `Upload`, `Copy` | sync's packs and dated copies | `LibrarySync` |
-| `Analysis` | smart features; last, so its hours never delay the rest | `Analysis` |
+| Lane | Stages, in order | Takes turns | Owner |
+|---|---|---|---|
+| Sync | `Keys`, `Choices`, `Copy`: key epochs, the choice log, the dated copy | no | `LibrarySync` |
+| Indexing | `Derive` (places, thumbnails, search words), `Walk`, `FetchDetails`, `Details` | no | `LibraryStages`, `Scanner`, `MetadataProcessor` |
+| Media | `FetchPreviews`, `Previews`, then `Analysis` after each of their slices, newest first | yes, first | `PreviewProcessor`, `Analysis` |
+| Backup | `Upload`: sync's packs | yes | `LibrarySync` |
+| Tidy | `Tidy`: long-gone files, archive expiry, compaction, unused restored data | yes, last | `LibraryStages`, `Maintenance` |
 
 Work lives in the stores, not in a queue: each stage computes what is due from the databases, so a paused or killed run leaves its work for the next. `StageRunner` owns what every downloading stage must get right. Each read reserves its bytes in `DownloadBudget` first, so parallel reads never overshoot the daily limit. Each attempt ends in exactly one of finish, fail or refund (`WorkAttempts`), so an outage costs no file anything, while content that crashes the process still uses up its attempts.
 
-**The gate.** Before each slice and each file, `Gate.waitFor` checks the user's pause, low storage, low battery, sign-in, network, metered networks (each `DataKind` has its own mobile-data switch), the charger rules and the daily limit (`DailyLimit`). The user's own reads are counted but never refused, and background work yields to them, since every read shares one Drive rate limit (`DrivePacer`).
+**The gate.** Each stage (`StageId`) says what it needs: the network or not, the mobile-data switch that allows it (`MobileData`), the least power it waits for (`Power`: a battery that isn't low, the charger, or nothing), whether it counts against the daily limit (`DailyLimit`), and whether only a scheduler job runs it. The user's switches (`Rules.of`) raise or lower a few of those: which kinds of data may use mobile data, and what waits for the charger. Before each slice and each file, `Gate.waitFor` checks the user's pause, low storage, then each of those for the stage. The user's own reads are counted but never refused, and background work yields to them, since every read shares one Drive rate limit (`DrivePacer`).
 
-**The phone's own photos** are not in the pipeline. `PhoneIndex` keeps them in step with Android's media store, following its generations and walking only when they can't tell what changed; details are read from the files where they are. It downloads nothing, so it runs whenever the store changes, whatever the network, battery or pause, and never waits for the pipeline or holds it. `PhoneWatch` runs it from a media store observer while the process lives and from a content-trigger job (`PhoneJobService`) when it doesn't, then asks for `Local`.
+**The phone's own photos** are not in the pipeline. `PhoneIndex` keeps them in step with Android's media store, following its generations and walking only when they can't tell what changed; details are read from the files where they are. It downloads nothing, so it runs whenever the store changes, whatever the network, battery or pause, and never waits for the pipeline or holds it. `PhoneWatch` runs it from a media store observer while the process lives and from a content-trigger job (`PhoneJobService`) when it doesn't, then asks for `Derive`, and for `Analysis` when it has work, whose own job analyses the new photos in the background as soon as its conditions hold.
 
-**Scheduling.** Only `engine/android/.../work/` names WorkManager or JobScheduler. `Schedule` keeps two periodic runs (every six hours, and one on the charger) and queues one-time runs named by their constraints, so a run never waits behind a stricter one. `AnalysisJobs` runs analysis only in a job the system starts, with the app open or closed, because some OEM process freezers stop long work inside an already running process and so it keeps one pace. While the app is open, `WorkLoop` runs the other stages in-process.
+**Scheduling.** Only `engine/android/.../work/` names WorkManager or JobScheduler. `Schedule` keeps two periodic runs (every six hours, and one on the charger) and queues one-time runs named by their constraints, so a run never waits behind a stricter one. `AnalysisJobs` runs analysis only in a job the system starts, with the app open or closed, because some OEM process freezers stop long work inside an already running process and so it keeps one pace. While the app is open, `WorkLoop` runs one loop per lane in-process, each waiting for the shared turn when it has work; a background job runs every lane at once until its deadline. The lanes' outcomes are merged into one set of follow-up runs (`nextRequest`), as runs named by their constraints replace each other. Model downloads run in a job of their own (`Schedule.modelDownloads`). Nothing runs in a foreground service.
 
 ## The Pigeon boundary
 

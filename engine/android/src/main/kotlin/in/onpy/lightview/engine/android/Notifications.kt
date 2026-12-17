@@ -17,7 +17,7 @@ internal object Notifications {
     // 3, 6 and 7 were used by older builds.
     const val SYNC_PROBLEM = 4
 
-    const val OWNER_TASK = 5
+    const val MODEL_DOWNLOAD = 5
 
     const val FIRST_MILESTONE = 10
 
@@ -25,14 +25,12 @@ internal object Notifications {
 
     const val WORK_CHANNEL = "lightview.work"
     const val PROBLEMS_CHANNEL = "lightview.problems"
-    const val SYNC_CHANNEL = "lightview.sync"
     const val TRANSFERS_CHANNEL = "lightview.downloads"
     const val DONE_CHANNEL = "lightview.done"
 
     @Volatile private var created = false
 
-    // Before the first notification: Android refuses a foreground service's notification on a
-    // channel that doesn't exist.
+    // Before the first notification: Android refuses a job's notification on a channel that doesn't exist.
     fun createChannels(context: Context) {
         if (created) return
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -44,13 +42,12 @@ internal object Notifications {
                     enableVibration(false)
                 },
                 NotificationChannel(PROBLEMS_CHANNEL, "Needs your attention", NotificationManager.IMPORTANCE_DEFAULT),
-                NotificationChannel(SYNC_CHANNEL, "Backup and restore", NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(TRANSFERS_CHANNEL, "Transfers you start", NotificationManager.IMPORTANCE_LOW),
                 NotificationChannel(DONE_CHANNEL, "Finished", NotificationManager.IMPORTANCE_LOW),
             ),
         )
-        // Older builds' channel for backups to a file.
-        manager.deleteNotificationChannel(OLD_BACKUPS)
+        // Older builds' channels for backups to a file.
+        OLD_CHANNELS.forEach(manager::deleteNotificationChannel)
         created = true
     }
 
@@ -83,5 +80,5 @@ internal object Notifications {
             )
         }
 
-    private const val OLD_BACKUPS = "lightview.backups"
+    private val OLD_CHANNELS = listOf("lightview.backups", "lightview.sync")
 }

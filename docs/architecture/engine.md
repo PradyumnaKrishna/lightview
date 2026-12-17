@@ -43,7 +43,7 @@ All packages live under `in.onpy.lightview.engine`.
 
 ### Running work
 
-**`pipeline`** is all background work as one loop ([overview](README.md#background-work)). A stage that throws becomes `Slice.Problem` and is held back with a doubling backoff, so one bug neither crashes the app nor eats every run. `LibraryStages` provides Phone, Walk, Details, Local and Previews; `Maintenance` does repairs through the stages that own the data; `nextRequest` in `FollowUp.kt` decides the follow-up run.
+**`pipeline`** is the background work, in lanes ([overview](README.md#background-work)): `Lanes` runs one `Pipeline` loop per `Lane`, and `Turns` lets the heavy ones take turns. Each stage's needs are on `StageId`; the user's switches are `Rules`, and `Gate` holds a stage until they allow it. A stage that throws becomes `Slice.Problem` and is held back with a doubling backoff, so one bug neither crashes the app nor eats every run. `LibraryStages` provides Derive, Walk, Details, Previews and Tidy; `Maintenance` does repairs through the stages that own the data; `nextRequest` in `FollowUp.kt` merges every lane's follow-up runs. The phone's own photos are indexed apart, by `scan/PhoneIndex`.
 
 **`work`**: `WorkAttempts` counts an attempt before any read, so content that kills the process still uses up its attempts. `Derivations` records which version made each derived row.
 
@@ -69,9 +69,9 @@ All packages live under `in.onpy.lightview.engine`.
 
 **`LightViewEngine`** is the composition root, owned by the app's `Application` through `EngineHost`. `create` opens the databases off the main thread and wires every core object; `start` loads saved settings before any work runs; `recover` closes anything a dead process left open.
 
-**`WorkLoop`** runs the pipeline while the app is open, where there is no job quota, and for workers in the background. **`NowActions`** handles "index now" and the like: it asks for mobile-data consent where needed and starts a user-initiated job, which Android allows only from the visible app.
+**`WorkLoop`** runs the lanes while the app is open, one loop each and no job quota, and all at once for workers in the background. **`NowActions`** handles "index now" and the like: it asks for mobile-data consent where needed and starts a user-initiated job, which Android allows only from the visible app.
 
-**`work/`** owns WorkManager and JobScheduler. `PipelineWorker` runs the pipeline under WorkManager; `PipelineJobService`, `TransferJobs` and `AnalysisJobs` run it as scheduler jobs.
+**`work/`** owns WorkManager and JobScheduler. `PipelineWorker` runs the lanes under WorkManager; `PipelineJobService`, `TransferJobs` and `AnalysisJobs` run them as scheduler jobs, and `PhoneJobService` indexes the phone's photos when its media store changes. `ModelDownloadJobService` and `ModelDownloadWorker` run model downloads. The engine starts no foreground service.
 
 | Port (core) | Android implementation |
 |---|---|
@@ -80,7 +80,7 @@ All packages live under `in.onpy.lightview.engine`.
 | `AppData` | `DriveAppData` (core), with the app-data token |
 | `PreviewCodec` | `AndroidPreviewCodec` |
 | `SecretStore`, `UnlockedSecretStore` | `KeystoreSecretStore`, `KeystoreUnlockedSecretStore` |
-| `OwnerTasks` | `ForegroundOwnerTasks` |
+| `ModelJobs` | `Schedule.modelDownloads` |
 | `ModelRuntime`, `PixelDecoder` | `OnnxRuntime` + `LiteRtRuntime` (`engine/ml`), `AndroidPixels` |
 | `PhoneLoad` | `AndroidPhoneLoad` |
 | `Logger` | `EngineLog` |

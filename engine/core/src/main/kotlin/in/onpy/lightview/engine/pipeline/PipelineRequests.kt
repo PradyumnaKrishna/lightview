@@ -65,7 +65,7 @@ class PipelineRequests(file: File) {
                 .optJSONArray("mobileOnce")
                 ?.let { list -> List(list.length(), list::getString) }
                 .orEmpty()
-                .mapNotNullTo(mutableSetOf()) { name -> DataKind.entries.firstOrNull { it.name == name } }
+                .mapNotNullTo(mutableSetOf(), MobileData::stored)
         val at = json.optLong("mobileOnceAt", -1).takeIf { it >= 0 } ?: return null
         val until = json.optLong("mobileOnceUntil", -1).takeIf { it >= 0 } ?: return null
         if (kinds.isEmpty()) return null
@@ -78,7 +78,7 @@ class PipelineRequests(file: File) {
                 .putOpt("walkSince", asks.walkSince?.toEpochMilli())
                 .putOpt("choicesAt", asks.choicesAt?.toEpochMilli())
                 .put("previewsNow", asks.previewsNow)
-                .putOpt("mobileOnce", asks.mobileOnce?.let { g -> JSONArray(g.kinds.map { it.name }) })
+                .putOpt("mobileOnce", asks.mobileOnce?.let { g -> JSONArray(g.kinds.map { it.key }) })
                 .putOpt("mobileOnceAt", asks.mobileOnce?.at?.toEpochMilli())
                 .putOpt("mobileOnceUntil", asks.mobileOnce?.until?.toEpochMilli())
         file.write(json.toString().toByteArray())

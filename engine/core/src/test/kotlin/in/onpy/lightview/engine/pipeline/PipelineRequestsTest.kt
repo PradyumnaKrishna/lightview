@@ -17,7 +17,7 @@ class PipelineRequestsTest {
             Asks(
                 walkSince = at,
                 choicesAt = at,
-                mobileOnce = MobileGrant(setOf(DataKind.Previews), at, at.plusSeconds(60)),
+                mobileOnce = MobileGrant(setOf(MobileData.Previews), at, at.plusSeconds(60)),
             )
         PipelineRequests(file).update { asks }
         File(file.path + ".new").writeText("{\"walkSince\":")

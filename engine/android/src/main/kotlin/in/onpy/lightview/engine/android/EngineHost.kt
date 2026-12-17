@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
+import `in`.onpy.lightview.engine.android.work.ModelDownloadWorker
 import `in`.onpy.lightview.engine.android.work.PipelineWorker
 import `in`.onpy.lightview.engine.android.work.ResumeWorker
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -42,6 +43,7 @@ class EngineWorkerFactory(private val engine: () -> LightViewEngine) : WorkerFac
         when (workerClassName) {
             PipelineWorker::class.java.name -> PipelineWorker(appContext, workerParameters, engine)
             ResumeWorker::class.java.name -> ResumeWorker(appContext, workerParameters, engine)
+            ModelDownloadWorker::class.java.name -> ModelDownloadWorker(appContext, workerParameters, engine)
             else -> null
         }
 }

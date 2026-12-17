@@ -26,18 +26,16 @@ class PipelineTest {
         Rules(
             paused = false,
             pausedUntil = null,
-            onMobile = DataKind.entries.toSet(),
-            previewsWhileCharging = false,
-            backupsWhileCharging = false,
+            onMobile = MobileData.entries.toSet(),
+            power = mapOf(StageId.Analysis to Power.Charging),
         )
     private val conditions =
         Conditions(
             signedIn = true,
             online = true,
             metered = false,
-            onCharger = true,
+            power = Power.Charging,
             storageLow = false,
-            batteryLow = false,
             budgetLeft = Long.MAX_VALUE,
             budgetResetsAt = Instant.EPOCH,
         )
@@ -68,6 +66,25 @@ class PipelineTest {
             events += "$id moved on"
         }
     }
+
+    /** One item a slice, so the order of slices shows. */
+    private inner class OnePerSlice(override val id: StageId, var items: Int) : Pipeline.Stage {
+        override suspend fun pending() = Pipeline.Pending(items).takeIf { items > 0 }
+
+        override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+            items--
+            events += "$id"
+            return if (items > 0) Pipeline.Slice.More else Pipeline.Slice.Done
+        }
+    }
+
+    @Test
+    fun `analysis takes a slice after each of the previews', so a preview's analysis follows it`() =
+        runBlocking<Unit> {
+            pipeline(OnePerSlice(StageId.Previews, 2), OnePerSlice(StageId.Analysis, 2)).run(forever, systemJob = true)
+
+            assertEquals(listOf("Previews", "Analysis", "Previews", "Analysis"), events)
+        }
 
     private fun pipeline(vararg stages: Pipeline.Stage) =
         Pipeline(stages.toList(), { rules }, { conditions }, Clock.systemUTC())
@@ -306,7 +323,7 @@ class PipelineTest {
                     override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice = Pipeline.Slice.Done
                 }
             val tapped = Instant.now().minusSeconds(60)
-            var grant: MobileGrant? = MobileGrant(setOf(DataKind.Check), tapped, Instant.MAX)
+            var grant: MobileGrant? = MobileGrant(setOf(MobileData.Indexing), tapped, Instant.MAX)
             val pipeline =
                 Pipeline(
                     listOf(uncountable),
@@ -335,7 +352,7 @@ class PipelineTest {
                 }
             val now = Instant.now()
 
-            val next = nextRequest(pipeline(broken).run(forever), rules, now)
+            val next = nextRequest(listOf(pipeline(broken).run(forever)), rules, now)
 
             val run = assertIs<Next.FollowUps>(next).runs.single()
             assertEquals(Pipeline.FAILED_BACKOFF.toMinutes(), run.delay.plusSeconds(30).toMinutes())
@@ -455,7 +472,7 @@ class PipelineTest {
             val run = launch { pipeline.run(forever) }
             inFlight.await()
 
-            val next = nextRequest(pipeline.left(), rules, Instant.now())
+            val next = nextRequest(listOf(pipeline.left()), rules, Instant.now())
 
             finish.complete(Unit)
             run.join()
@@ -480,6 +497,6 @@ class PipelineTest {
             pipeline.run(forever)
             dueAt = Instant.now().plusSeconds(5)
 
-            assertIs<Next.FollowUps>(nextRequest(pipeline.left(), rules, Instant.now()))
+            assertIs<Next.FollowUps>(nextRequest(listOf(pipeline.left()), rules, Instant.now()))
         }
 }

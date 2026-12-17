@@ -9,9 +9,9 @@ class NowActionTest {
     @Test
     fun `check now on mobile data asks for finding new photos before any file is listed`() =
         runBlocking {
-            val kinds = NowAction.Check.consentNeeded(metered = true, onMobile = setOf(DataKind.Opened)) { false }
+            val kinds = NowAction.Check.consentNeeded(metered = true, onMobile = setOf(MobileData.Originals)) { false }
 
-            assertEquals(setOf(DataKind.Check), kinds)
+            assertEquals(setOf(MobileData.Indexing), kinds)
         }
 
     @Test

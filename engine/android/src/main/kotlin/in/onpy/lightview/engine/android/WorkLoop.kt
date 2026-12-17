@@ -9,19 +9,26 @@ import androidx.lifecycle.repeatOnLifecycle
 import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.android.work.WorkNotification
 import `in`.onpy.lightview.engine.library.NetworkClass
+import `in`.onpy.lightview.engine.pipeline.Lane
+import `in`.onpy.lightview.engine.pipeline.LaneOutcomes
+import `in`.onpy.lightview.engine.pipeline.Lanes
 import `in`.onpy.lightview.engine.pipeline.Pipeline
+import `in`.onpy.lightview.engine.pipeline.Power
 import `in`.onpy.lightview.engine.pipeline.Rules
 import `in`.onpy.lightview.engine.pipeline.RunOutcome
 import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.nextRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -30,9 +37,10 @@ import java.time.Duration
 import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
+/** Runs the [lanes]: in the open app one loop each, in a background job all at once until its deadline. */
 internal class WorkLoop(
     private val context: Context,
-    private val pipeline: Pipeline,
+    private val lanes: Lanes,
     private val schedule: Schedule,
     private val rules: () -> Rules,
     private val network: () -> Flow<NetworkClass>,
@@ -41,7 +49,8 @@ internal class WorkLoop(
     private val opened: () -> Unit,
     private val scope: CoroutineScope,
 ) {
-    private val wake = Channel<Unit>(Channel.CONFLATED)
+    // A count, not a channel: every lane's loop sees each wake.
+    private val wakes = MutableStateFlow(0L)
 
     // As Android reports it the moment the app comes and goes, not when its loop ends, a file later.
     val inFront: Boolean
@@ -52,11 +61,19 @@ internal class WorkLoop(
                 .isAtLeast(Lifecycle.State.STARTED)
 
     fun wakeUp() {
-        wake.trySend(Unit)
+        wakes.update { it + 1 }
     }
 
+    /**
+     * A stage only a scheduler job runs (analysis) gets that job, app open or not, and nothing else: a
+     * request would only stop its lane's file for a look that can't run it. The rest the next run.
+     */
     fun ask(stage: StageId) {
-        pipeline.request(stage)
+        if (stage.systemJob) {
+            scope.launch { queueAnalysisAfter(RunOutcome.More(stage)) }
+            return
+        }
+        lanes.request(stage)
         wakeUp()
         if (!inFront) scope.launch { schedule.runNow() }
     }
@@ -77,17 +94,17 @@ internal class WorkLoop(
         notification: WorkNotification,
         turn: Pipeline.Turn,
         systemJob: Boolean,
-    ): RunOutcome =
+    ): LaneOutcomes =
         coroutineScope {
-            val shown = launch { pipeline.status.collect(notification::show) }
+            val shown = launch { lanes.status.collect(notification::show) }
             val slices = mutableListOf<String>()
-            val outcome: RunOutcome
+            val outcomes: LaneOutcomes
             try {
-                outcome =
+                outcomes =
                     withContext(Dispatchers.IO) {
-                        pipeline.run(deadline, turn, systemJob) { stage, slice ->
+                        lanes.run(deadline, turn, systemJob) { stage, slice ->
                             val note = note(stage, slice)
-                            slices += note
+                            synchronized(slices) { slices += note }
                             EngineLog.debug("background: $note")
                         }
                     }
@@ -95,35 +112,45 @@ internal class WorkLoop(
                 shown.cancel()
                 wakeUp()
             }
+            val all = outcomes.values
             log.finish(
-                when (outcome) {
-                    is RunOutcome.Paused -> Reliability.Outcome.Paused
-                    is RunOutcome.More -> Reliability.Outcome.More
-                    is RunOutcome.Retry -> Reliability.Outcome.Waiting
+                when {
+                    all.any { it is RunOutcome.Paused } -> Reliability.Outcome.Paused
+                    all.any { it is RunOutcome.More } -> Reliability.Outcome.More
+                    all.any { it is RunOutcome.Retry } -> Reliability.Outcome.Waiting
                     else -> Reliability.Outcome.Done
                 },
-                (slices.distinct() + listOfNotNull(waits(outcome))).joinToString(" · ").ifEmpty { null },
+                (slices.distinct() + all.mapNotNull(::waits)).joinToString(" · ").ifEmpty { null },
             )
             withContext(Dispatchers.IO) {
-                queueFollowUp(outcome, queueAnalysis = !systemJob)
+                queueFollowUps(outcomes, queueAnalysis = !systemJob)
             }
-            outcome
+            outcomes
         }
 
     // None while the app is in front, so a worker's run neither chains another nor comes back while
-    // the app is open; the app's loop queues the follow-up as it leaves.
-    private fun queueFollowUp(outcome: RunOutcome, queueAnalysis: Boolean = true) {
+    // the app is open; the app's loops queue the follow-ups as it leaves.
+    private fun queueFollowUps(outcomes: LaneOutcomes, queueAnalysis: Boolean = true) {
         val rules = rules()
         // Analysis's own job even with the app in front, as only that job runs it.
-        if (queueAnalysis) schedule.analysisAfter(outcome, rules.analysisWhileCharging, clock.instant())
+        outcomes[StageId.Analysis.lane]?.takeIf { queueAnalysis }?.let {
+            schedule.analysisAfter(it, rules.power(StageId.Analysis) == Power.Charging, clock.instant())
+        }
+        if (inFront) return
         // A retry comes back through the worker's own backoff.
-        if (inFront || outcome is RunOutcome.Retry) return
-        schedule.after(nextRequest(outcome, rules, clock.instant()), replaceWaiting = outcome != RunOutcome.Busy)
+        val next = outcomes.values.filter { it !is RunOutcome.Retry }
+        if (next.isEmpty()) return
+        schedule.after(nextRequest(next, rules, clock.instant()), replaceWaiting = next.any { it != RunOutcome.Busy })
     }
 
     suspend fun queueAnalysisAfter(outcome: RunOutcome, finishing: Int? = null) =
         withContext(Dispatchers.IO) {
-            schedule.analysisAfter(outcome, rules().analysisWhileCharging, clock.instant(), finishing)
+            schedule.analysisAfter(
+                outcome,
+                rules().power(StageId.Analysis) == Power.Charging,
+                clock.instant(),
+                finishing,
+            )
         }
 
     // Never a file's name.
@@ -154,33 +181,33 @@ internal class WorkLoop(
         }
 
     // The open app has no job quota, so it is the surest window Android gives.
-    private suspend fun workWhileOpen() {
-        // Kept across back-to-back runs so the notification doesn't flicker.
-        var notification: WorkNotification? = null
-        try {
-            while (true) {
-                val shown = notification ?: WorkNotification(context).also { notification = it }
-                var sliced = false
-                val outcome =
-                    coroutineScope {
-                        val showing = launch { pipeline.status.collect(shown::show) }
-                        try {
-                            pipeline.run(Instant.MAX, appRun = true) { stage, slice ->
-                                sliced = true
-                                EngineLog.debug("app: ${note(stage, slice)}")
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            // Stages' own failures stay in the pipeline; this is the loop's (the
-                            // phone's state unreadable): the loop waits and looks again.
-                            EngineLog.error("app's run failed", e)
-                            RunOutcome.Retry()
-                        } finally {
-                            showing.cancel()
-                        }
+    private suspend fun workWhileOpen() =
+        coroutineScope {
+            launch { showWhileOpen() }
+            for ((lane, pipeline) in lanes.pipelines) launch { laneWhileOpen(lane, pipeline) }
+        }
+
+    private suspend fun laneWhileOpen(lane: Lane, pipeline: Pipeline) {
+        while (true) {
+            // Taken before the run, so a wake during it starts the next at once.
+            val seen = wakes.value
+            var sliced = false
+            val outcome =
+                try {
+                    pipeline.run(Instant.MAX, Pipeline.Turn.Queue, appRun = true) { stage, slice ->
+                        sliced = true
+                        EngineLog.debug("app: ${note(stage, slice)}")
                     }
-                if (sliced) EngineLog.debug("app run ended: $outcome")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Stages' own failures stay in the pipeline; this is the loop's (the phone's
+                    // state unreadable): the loop waits and looks again.
+                    EngineLog.error("app's run of $lane failed", e)
+                    RunOutcome.Retry()
+                }
+            if (sliced) EngineLog.debug("app run of $lane ended: $outcome")
+            if (lane == StageId.Analysis.lane) {
                 try {
                     queueAnalysisAfter(outcome)
                 } catch (e: CancellationException) {
@@ -188,22 +215,36 @@ internal class WorkLoop(
                 } catch (e: Exception) {
                     EngineLog.error("analysis job not queued", e)
                 }
-                if (outcome !is RunOutcome.More) {
-                    shown.dismiss()
-                    notification = null
-                    // A worker holding the pipeline wakes the loop as it ends; looking soon covers one that doesn't.
-                    val rest = if (outcome == RunOutcome.Busy) BUSY_RETRY else OPEN_IDLE
-                    withTimeoutOrNull(rest.toMillis()) { wake.receive() }
+            }
+            if (outcome !is RunOutcome.More) {
+                // A job holding the lane wakes the loops as it ends; looking soon covers one that doesn't.
+                val rest = if (outcome == RunOutcome.Busy) BUSY_RETRY else OPEN_IDLE
+                withTimeoutOrNull(rest.toMillis()) { wakes.first { it != seen } }
+            }
+        }
+    }
+
+    // One notification for every lane, kept a moment between runs so back-to-back runs don't flicker.
+    private suspend fun showWhileOpen() {
+        var shown: WorkNotification? = null
+        try {
+            lanes.status.collectLatest { status ->
+                if (status.running != null) {
+                    (shown ?: WorkNotification(context).also { shown = it }).show(status)
+                } else {
+                    delay(DISMISS_AFTER.toMillis())
+                    shown?.dismiss()
+                    shown = null
                 }
             }
         } finally {
-            notification?.dismiss()
+            shown?.dismiss()
         }
     }
 
     /**
-     * As the app leaves, a background run is queued then, not when the loop ends: a cancelled run
-     * finishes its file first and the process may be frozen before then, still holding the pipeline.
+     * As the app leaves, background runs are queued then, not when the loops end: a cancelled run
+     * finishes its file first and the process may be frozen before then, still holding its lane.
      * The queued job unfreezes the process, so the file ends.
      */
     fun followTheApp() {
@@ -212,7 +253,7 @@ internal class WorkLoop(
             val lifecycle = ProcessLifecycleOwner.get().lifecycle
             lifecycle.addObserver(
                 LifecycleEventObserver { _, event ->
-                    if (event == Lifecycle.Event.ON_STOP) scope.launch { queueFollowUp(pipeline.left()) }
+                    if (event == Lifecycle.Event.ON_STOP) scope.launch { queueFollowUps(lanes.left()) }
                 },
             )
             delay(START_GRACE)
@@ -237,5 +278,7 @@ internal class WorkLoop(
         val OPEN_IDLE: Duration = Duration.ofMinutes(1)
 
         val BUSY_RETRY: Duration = Duration.ofSeconds(5)
+
+        val DISMISS_AFTER: Duration = Duration.ofSeconds(1)
     }
 }

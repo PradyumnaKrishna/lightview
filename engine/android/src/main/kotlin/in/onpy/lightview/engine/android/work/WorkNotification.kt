@@ -25,7 +25,7 @@ import java.text.NumberFormat
 internal class WorkNotification(private val context: Context) {
     val id = ID
 
-    // It backs a foreground service or a user-initiated job, so Android requires it.
+    // It backs a user-initiated job, so Android requires it.
     @Volatile
     var required = false
 
@@ -97,7 +97,7 @@ internal class WorkNotification(private val context: Context) {
                 "Reading details"
             }
 
-            StageId.Local -> {
+            StageId.Derive -> {
                 "Making thumbnails"
             }
 
@@ -111,6 +111,10 @@ internal class WorkNotification(private val context: Context) {
 
             StageId.Analysis -> {
                 null
+            }
+
+            StageId.Tidy -> {
+                "Tidying up"
             }
         }
 
@@ -151,7 +155,7 @@ internal class WorkNotification(private val context: Context) {
         }
 
         // A fresh builder each time: build() hands out the builder's own notification, so a shared
-        // builder let a run change it while the foreground service parcelled it ("Duplicate key in ArrayMap").
+        // builder let a run change it while the system parcelled it ("Duplicate key in ArrayMap").
         private fun builder(context: Context): Notification.Builder {
             val (open, pause) =
                 intents ?: synchronized(this) { intents ?: setUp(context.applicationContext).also { intents = it } }
@@ -165,7 +169,7 @@ internal class WorkNotification(private val context: Context) {
         }
 
         private fun setUp(context: Context): Pair<PendingIntent?, PendingIntent> {
-            // A job or worker shows this as its foreground notification before anything is posted.
+            // A user-initiated job shows this as its notification before anything is posted.
             Notifications.createChannels(context)
             val pause =
                 PendingIntent.getBroadcast(

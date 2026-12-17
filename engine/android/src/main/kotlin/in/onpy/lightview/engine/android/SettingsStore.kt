@@ -17,7 +17,7 @@ import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.budget.DailyLimit
 import `in`.onpy.lightview.engine.library.CheckKind
 import `in`.onpy.lightview.engine.ml.PeopleMode
-import `in`.onpy.lightview.engine.pipeline.DataKind
+import `in`.onpy.lightview.engine.pipeline.MobileData
 import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.settings.PreviewScope
 import kotlinx.coroutines.flow.Flow
@@ -47,7 +47,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
         store.edit { prefs ->
             updated = transform(fromPreferences(prefs))
             prefs[DAILY_LIMIT] = updated.dailyLimit.name
-            prefs[ON_MOBILE] = updated.onMobile.map { it.name }.toSet()
+            prefs[ON_MOBILE] = updated.onMobile.map { it.key }.toSet()
             prefs[MASTERS_WHILE_CHARGING_ONLY] = updated.mastersWhileChargingOnly
             prefs[BACKUPS_WHILE_CHARGING_ONLY] = updated.backupsWhileChargingOnly
             prefs[PREVIEW_SCOPE] = updated.previewScope.name
@@ -73,10 +73,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) {
                 prefs[DAILY_LIMIT]?.let { name -> DailyLimit.entries.firstOrNull { it.name == name } }
                     ?: defaults.dailyLimit,
             onMobile =
-                prefs[ON_MOBILE]?.mapNotNullTo(
-                    mutableSetOf(),
-                ) { name -> DataKind.entries.firstOrNull { it.name == name } }
-                    ?: defaults.onMobile,
+                prefs[ON_MOBILE]?.mapNotNullTo(mutableSetOf(), MobileData::stored) ?: defaults.onMobile,
             mastersWhileChargingOnly = prefs[MASTERS_WHILE_CHARGING_ONLY] ?: defaults.mastersWhileChargingOnly,
             backupsWhileChargingOnly = prefs[BACKUPS_WHILE_CHARGING_ONLY] ?: defaults.backupsWhileChargingOnly,
             previewScope =

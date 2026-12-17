@@ -3,15 +3,14 @@ package `in`.onpy.lightview.engine.ml
 
 import com.sun.net.httpserver.HttpServer
 import `in`.onpy.lightview.engine.PipelineHarness
-import `in`.onpy.lightview.engine.work.OwnerTasks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -84,6 +83,7 @@ class ModelDownloadsTest {
         }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val jobs: MutableList<Job> = Collections.synchronizedList(mutableListOf())
     private val catalog = fakeCatalog("http://127.0.0.1:${server.address.port}/")
     private val comparer = catalog.comparerAddOn
     private val comparerFile = comparer.models.single().file
@@ -127,7 +127,9 @@ class ModelDownloadsTest {
                 { true },
                 wants::all,
             )
-        return features to ModelDownloads(features, wants, InPlace, { online }, scope)
+        lateinit var downloads: ModelDownloads
+        downloads = ModelDownloads(features, wants, { jobs += scope.launch { downloads.run() } }, { online })
+        return features to downloads
     }
 
     private fun SmartFeatures.people() = features.value.first { it.component == Component.People }
@@ -191,9 +193,29 @@ class ModelDownloadsTest {
             File(h.models.staging(comparer), comparerFile).writeBytes(fakeModelBytes(comparerFile).copyOf(PART))
             ModelWants(wantsFile).add(ModelWant.Mode(PeopleMode.MostAccurate))
 
-            downloads().second.opened(stoppedByUser = true)
+            downloads().second.stoppedByUser()
 
             assertEquals(emptySet(), ModelWants(wantsFile).all())
+        }
+
+    @Test
+    fun `a job the system stops leaves its download to the job's next run, which resumes it`() =
+        runBlocking<Unit> {
+            val (_, downloads) = downloads()
+            val partial = File(h.models.staged(comparer), comparerFile)
+            hold = CountDownLatch(1)
+
+            val change = async { downloads.setMode(PeopleMode.MostAccurate) }
+            withTimeout(WAIT) { while (partial.length() < PART) delay(10) }
+            withTimeout(WAIT) { jobs.single().cancelAndJoin() }
+            assertTrue(change.isActive)
+
+            hold?.countDown()
+            hold = null
+            downloads.run()
+
+            assertEquals(ModelDownloads.Outcome.Ended(SmartFeatures.ModeChange.Done), change.await())
+            assertTrue(comparerFile to "bytes=$PART-" in ranges)
         }
 
     @Test
@@ -274,15 +296,6 @@ class ModelDownloadsTest {
                 downloads().second.setMode(PeopleMode.MostAccurate),
             )
         }
-
-    private object InPlace : OwnerTasks {
-        override suspend fun <P : Any, T> during(
-            title: String,
-            progress: Flow<P?>,
-            line: (P) -> String,
-            block: suspend () -> T,
-        ): T = block()
-    }
 
     private companion object {
         const val PART = 10

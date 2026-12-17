@@ -240,6 +240,7 @@ class FakeEngine
     needsOwner: (_ignoredChecks.contains(CheckKind.batteryExempt) ? 0 : 1) + heldSweeps.length + unlisted.length,
     libraryGeneration: s.libraryGeneration,
     running: s.running,
+    active: s.active,
     stages: s.stages,
     network: s.network,
   );
@@ -1028,6 +1029,7 @@ class FakeEngine
         lastCheck: _status.lastCheck,
         usedTodayBytes: _status.usedTodayBytes,
         running: Stage.upload,
+        active: const {Stage.upload},
         stages: [
           (stage: Stage.upload, left: itemCount, waiting: null),
           (stage: Stage.copy, left: null, waiting: StageWait.charger),
@@ -1376,6 +1378,7 @@ class FakeEngine
         needsOwner: _status.needsOwner,
         libraryGeneration: _status.libraryGeneration + 1,
         running: _status.running,
+        active: _status.active,
         stages: _status.stages,
         network: _status.network,
       ),

@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.android.work
 
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
+import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import android.net.NetworkCapabilities
@@ -23,21 +24,39 @@ object TransferJobs {
 
     internal const val JOB_ID = JOB_ID_BASE
 
+    private const val MODELS_JOB_ID = JOB_ID + 4
+
     // False below Android 14 or when the system refuses; the caller falls back.
-    fun schedule(context: Context, unmetered: Boolean, estimatedBytes: Long): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
+    fun schedule(context: Context, unmetered: Boolean, estimatedBytes: Long): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            schedule(context, JOB_ID, TransferJobService::class.java, unmetered, estimatedBytes)
+
+    fun scheduleModels(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            schedule(context, MODELS_JOB_ID, ModelDownloadJobService::class.java, unmetered = false, null)
+
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    private fun schedule(
+        context: Context,
+        id: Int,
+        service: Class<out JobService>,
+        unmetered: Boolean,
+        estimatedBytes: Long?,
+    ): Boolean {
         val network =
             NetworkRequest
                 .Builder()
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                // The builder refuses a VPN by default: behind one, such as Tailscale, the job would never start.
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
                 .apply { if (unmetered) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
                 .build()
         val info =
             JobInfo
-                .Builder(JOB_ID, ComponentName(context, TransferJobService::class.java))
+                .Builder(id, ComponentName(context, service))
                 .setUserInitiated(true)
                 .setRequiredNetwork(network)
-                .setEstimatedNetworkBytes(estimatedBytes.coerceAtLeast(1), 0)
+                .apply { estimatedBytes?.let { setEstimatedNetworkBytes(it.coerceAtLeast(1), 0) } }
                 .build()
         return context.getSystemService(JobScheduler::class.java).schedule(info) == JobScheduler.RESULT_SUCCESS
     }

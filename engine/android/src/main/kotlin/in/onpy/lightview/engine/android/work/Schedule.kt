@@ -16,8 +16,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkQuery
 import `in`.onpy.lightview.engine.android.EngineLog
 import `in`.onpy.lightview.engine.android.RunTrigger
-import `in`.onpy.lightview.engine.pipeline.DataKind
 import `in`.onpy.lightview.engine.pipeline.FollowNetwork
+import `in`.onpy.lightview.engine.pipeline.MobileData
 import `in`.onpy.lightview.engine.pipeline.Next
 import `in`.onpy.lightview.engine.pipeline.RETRY_AFTER
 import `in`.onpy.lightview.engine.pipeline.RunOutcome
@@ -39,11 +39,11 @@ class Schedule(
 ) {
     // The charger's run uses mobile data only when the switches allow it, never for a one-off grant,
     // which ends long before a periodic run.
-    fun followSettings(onMobile: Set<DataKind>) {
+    fun followSettings(onMobile: Set<MobileData>) {
         val periodic =
             PeriodicWorkRequestBuilder<PipelineWorker>(EVERY.toHours(), TimeUnit.HOURS, FLEX.toHours(), TimeUnit.HOURS)
                 .addTag(trigger(RunTrigger.Periodic))
-                .setConstraints(constraints(FollowNetwork.Connected, charging = false, batteryNotLow = true))
+                .setConstraints(constraints(FollowNetwork.Connected, charging = false, batteryNotLow = false))
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, RETRY_BACKOFF_MINUTES, TimeUnit.MINUTES)
                 .build()
         workManager.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.UPDATE, periodic)
@@ -52,7 +52,7 @@ class Schedule(
                 .addTag(trigger(RunTrigger.Charger))
                 .setConstraints(
                     constraints(
-                        if (onMobile.any { it == DataKind.Previews || it == DataKind.Backup }) {
+                        if (onMobile.any { it == MobileData.Previews || it == MobileData.Backups }) {
                             FollowNetwork.Connected
                         } else {
                             FollowNetwork.Unmetered
@@ -89,6 +89,16 @@ class Schedule(
         }
     }
 
+    fun modelDownloads() {
+        if (TransferJobs.scheduleModels(context)) return
+        val request =
+            OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .setConstraints(constraints(FollowNetwork.Connected, charging = false, batteryNotLow = false))
+                .build()
+        workManager.enqueueUniqueWork(MODELS, ExistingWorkPolicy.REPLACE, request)
+    }
+
     // A busy run's safety net must not push back the run queued as the app left.
     fun after(next: Next, replaceWaiting: Boolean = true) {
         if (next !is Next.FollowUps) {
@@ -97,7 +107,7 @@ class Schedule(
         }
         for (run in next.runs) {
             EngineLog.debug("follow-up in ${run.delay.seconds} s, network ${run.network}, charger ${run.charging}")
-            once(RunTrigger.FollowUp, run.network, run.charging, batteryNotLow = true, replaceWaiting) {
+            once(RunTrigger.FollowUp, run.network, run.charging, run.batteryNotLow, replaceWaiting) {
                 if (!run.delay.isZero) setInitialDelay(run.delay.toMillis(), TimeUnit.MILLISECONDS)
             }
         }
@@ -170,6 +180,7 @@ class Schedule(
         const val PERIODIC = "lightview.pipeline.periodic"
         const val CHARGING = "lightview.pipeline.charging"
         const val RESUME = "lightview.resume"
+        const val MODELS = "lightview.models"
 
         val RETRY_BACKOFF_MINUTES = RETRY_AFTER.toMinutes()
         val EVERY: Duration = Duration.ofHours(6)

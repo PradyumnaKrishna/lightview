@@ -6,7 +6,9 @@ import `in`.onpy.lightview.engine.budget.DownloadBudget
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.library.Folders
 import `in`.onpy.lightview.engine.pipeline.Asks
-import `in`.onpy.lightview.engine.pipeline.DataKind
+import `in`.onpy.lightview.engine.pipeline.Lane
+import `in`.onpy.lightview.engine.pipeline.Lanes
+import `in`.onpy.lightview.engine.pipeline.MobileData
 import `in`.onpy.lightview.engine.pipeline.MobileGrant
 import `in`.onpy.lightview.engine.pipeline.NowAction
 import `in`.onpy.lightview.engine.pipeline.Pipeline
@@ -27,7 +29,7 @@ import kotlin.coroutines.cancellation.CancellationException
 /** @param resume ends a pause, as asking for work does, returning the settings then. */
 internal class NowActions(
     private val database: CatalogDatabase,
-    private val pipeline: Pipeline,
+    private val lanes: Lanes,
     private val stages: List<Pipeline.Stage>,
     private val requests: PipelineRequests,
     private val sync: LibrarySync,
@@ -64,7 +66,7 @@ internal class NowActions(
     }
 
     /** A network that is metered but offline asks nothing. */
-    suspend fun mobileConsentNeeded(action: NowAction): Set<DataKind> =
+    suspend fun mobileConsentNeeded(action: NowAction): Set<MobileData> =
         withContext(Dispatchers.IO) {
             val phone = phone()
             action.consentNeeded(phone.online && phone.metered, rules(settings()).onMobile) { id ->
@@ -92,11 +94,11 @@ internal class NowActions(
     }
 
     // A grant ended wakes the app's loop, so the status shows what waits for Wi-Fi now.
-    fun endGrant(stages: List<StageState>, at: Instant) {
+    fun endGrant(lane: Lane, stages: List<StageState>, at: Instant) {
         val grant = requests.get().mobileOnce ?: return
-        val left = grant.after(stages, at)
+        val left = grant.after(stages, at, lane)
         if (left == grant) return
-        requests.update { it.copy(mobileOnce = it.mobileOnce?.after(stages, at)) }
+        requests.update { it.copy(mobileOnce = it.mobileOnce?.after(stages, at, lane)) }
         work.wakeUp()
     }
 
@@ -117,7 +119,7 @@ internal class NowActions(
         withContext(Dispatchers.IO) {
             // Asked for before the grant is written: a step between them would see the grant
             // without the work, and end it.
-            action.stages.forEach(pipeline::request)
+            action.stages.forEach(lanes::request)
             requests.update { allowing(asks(it)) }
             work.wakeUp()
             val onMobile = rules(settings).onMobile

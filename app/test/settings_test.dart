@@ -405,7 +405,9 @@ void main() {
 
   testWidgets('while a sync runs, Cancel stops it', (tester) async {
     await openSettings(tester, backupPages, sync: const SyncStatus(on: true));
-    engine.setStatus(const LibraryStatus(state: SyncState.upToDate, running: Stage.fetchDetails));
+    engine.setStatus(
+      const LibraryStatus(state: SyncState.upToDate, running: Stage.fetchDetails, active: {Stage.fetchDetails}),
+    );
     // Pumped, not settled: the running sync's bar has no end.
     await tester.pump();
     await tester.pump();

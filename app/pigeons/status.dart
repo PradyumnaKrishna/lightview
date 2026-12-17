@@ -26,7 +26,7 @@ enum SyncStateMessage {
 enum WaitReasonMessage { charger, wifi, dailyLimit }
 
 /// In the order they run.
-enum StageMessage { keys, choices, walk, fetchDetails, fetchPreviews, details, local, previews, upload, copy, analysis }
+enum StageMessage { keys, choices, walk, fetchDetails, fetchPreviews, details, derive, previews, upload, copy, analysis, tidy }
 
 /// [metered]: mobile data, a hotspot or metered Wi-Fi.
 enum NetworkMessage { unmetered, metered, offline }
@@ -66,6 +66,7 @@ class StatusMessage {
     required this.needsOwner,
     required this.libraryGeneration,
     this.running,
+    required this.active,
     required this.stages,
     required this.network,
   });
@@ -86,6 +87,9 @@ class StatusMessage {
   /// Bumped whenever what the library shows may have changed; pages refetch on it.
   int libraryGeneration;
   StageMessage? running;
+
+  /// Every lane's running stage; [running] is the one a single line shows.
+  List<StageMessage> active;
   List<StageStatusMessage> stages;
 
   NetworkMessage network;

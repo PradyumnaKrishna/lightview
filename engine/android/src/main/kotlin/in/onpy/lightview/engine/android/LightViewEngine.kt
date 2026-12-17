@@ -50,19 +50,21 @@ import `in`.onpy.lightview.engine.library.TimelineItem
 import `in`.onpy.lightview.engine.ml.DerivedStore
 import `in`.onpy.lightview.engine.ml.Device
 import `in`.onpy.lightview.engine.ml.ModelCatalog
+import `in`.onpy.lightview.engine.ml.ModelJobs
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.PhoneLoad
 import `in`.onpy.lightview.engine.ml.PixelDecoder
 import `in`.onpy.lightview.engine.ml.litert.LiteRtRuntime
 import `in`.onpy.lightview.engine.ml.onnx.OnnxRuntime
 import `in`.onpy.lightview.engine.pipeline.Conditions
-import `in`.onpy.lightview.engine.pipeline.DataKind
 import `in`.onpy.lightview.engine.pipeline.GoneDeletion
+import `in`.onpy.lightview.engine.pipeline.Lanes
 import `in`.onpy.lightview.engine.pipeline.LibraryStages
 import `in`.onpy.lightview.engine.pipeline.Maintenance
+import `in`.onpy.lightview.engine.pipeline.MobileData
 import `in`.onpy.lightview.engine.pipeline.NowAction
-import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.PipelineRequests
+import `in`.onpy.lightview.engine.pipeline.Power
 import `in`.onpy.lightview.engine.pipeline.RepairKind
 import `in`.onpy.lightview.engine.pipeline.Rules
 import `in`.onpy.lightview.engine.pipeline.StageId
@@ -124,7 +126,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * One instance per process, owned by the app's `Application` ([EngineHost]), as the catalog has a
- * single writer. All background work is one [pipeline] of stages, one at a time, whoever runs it.
+ * single writer. Background work runs in [lanes], each one at a time whoever runs it; the phone's own
+ * photos are indexed apart ([PhoneWatch]).
  *
  * @example
  *   val engine = LightViewEngine.create(context) // off the main thread: opens databases
@@ -164,6 +167,7 @@ class LightViewEngine internal constructor(
     modelRuntime: ModelRuntime = OnnxRuntime(device) + LiteRtRuntime(device),
     pixels: PixelDecoder = AndroidPixels,
     phone: PhoneLoad = device,
+    modelJobs: ModelJobs = ModelJobs(schedule::modelDownloads),
 ) {
     private val derivedStore = DerivedStore(derived, database, clock, EngineLog)
 
@@ -230,7 +234,7 @@ class LightViewEngine internal constructor(
                     .executeAsOneOrNull()
                     ?.on_phone == 1L
             },
-            openedOnMobile = { DataKind.Opened in live.value.onMobile },
+            openedOnMobile = { MobileData.Originals in live.value.onMobile },
             isMetered = { signals.now.value.metered },
         )
 
@@ -276,7 +280,7 @@ class LightViewEngine internal constructor(
             intents = Intents(user, intentSecrets(context), clock),
             ask = { work.ask(it) },
             askLater = { stage, after -> work.askLater(stage, after) },
-            pipeline = { pipeline.status },
+            pipeline = { lanes.status },
             dailyLimit = ::dailyLimit,
             notices = SyncNotifications(context, milestones),
             walkedInFull = { database.scanRunQueries.walkedInFull().executeAsOne() },
@@ -287,7 +291,7 @@ class LightViewEngine internal constructor(
     suspend fun setMark(assetIds: List<String>, mark: Mark, on: Boolean): ItemsChange =
         withContext(Dispatchers.IO) { userData.setMark(assetIds, mark, on) }.also {
             sync.requestSoon()
-            if (it.unarchived) work.ask(StageId.Local)
+            if (it.unarchived) work.ask(StageId.Derive)
         }
 
     val smartFeatures: SmartFeaturesOnPhone =
@@ -315,6 +319,7 @@ class LightViewEngine internal constructor(
             peopleChanged = sync::requestSoon,
             inFront = { work.inFront },
             online = { signals.now.map { it.online } },
+            modelJobs,
             scope = onDemand,
         )
 
@@ -325,7 +330,6 @@ class LightViewEngine internal constructor(
             resolver,
             clock,
             appVersion(context),
-            ForegroundOwnerTasks(context),
             milestones,
             sync::keyChanged,
             sync::keyShown,
@@ -481,7 +485,7 @@ class LightViewEngine internal constructor(
 
     private fun workAgain() {
         work.ask(StageId.Details)
-        work.ask(StageId.Local)
+        work.ask(StageId.Derive)
         work.ask(StageId.Previews)
         work.ask(StageId.Analysis)
     }
@@ -593,7 +597,7 @@ class LightViewEngine internal constructor(
             storage,
             clock,
             requests,
-            appRun = { pipeline.appRun },
+            appRun = { lanes.appRun(StageId.Walk.lane) },
             places = places,
             previewsSince = { previewsSince(live.value) },
             dailyLimit = ::dailyLimit,
@@ -611,22 +615,24 @@ class LightViewEngine internal constructor(
             sync.fetchDetails,
             sync.fetchPreviews,
             stages.details,
-            stages.local,
+            stages.derive,
             stages.previews,
             sync.upload,
             sync.copy,
             smartFeatures.stage,
+            stages.tidy,
         )
 
-    val pipeline: Pipeline =
-        Pipeline(
+    val lanes: Lanes =
+        Lanes(
             pipelineStages,
             rules = { rules(live.value) },
             conditions = ::conditions,
             clock = clock,
+            scope = onDemand,
             failed = { stage, e -> EngineLog.error("stage $stage failed", e) },
             intents = sync::intentStates,
-            looked = { stages, at -> nowActions.endGrant(stages, at) },
+            looked = { lane, stages, at -> nowActions.endGrant(lane, stages, at) },
         )
 
     private val phoneIndex =
@@ -636,10 +642,13 @@ class LightViewEngine internal constructor(
             stages::phoneDetails,
             clock,
             activity,
-            // Places and search words can wait for the loop's next look: asking would stop analysis's file.
+            // Places and search words in the open app's run; analysis in its own job, app open or not.
             changed = {
-                stages.localChanged()
+                stages.catalogChanged()
+                lanes.request(StageId.Derive)
                 work.wakeUp()
+                // Its job runs every lane, so only when there is something to analyse.
+                onDemand.launch { if (smartFeatures.stage.pending() != null) work.ask(StageId.Analysis) }
             },
             storageFull = { storagePause.value = it },
         )
@@ -661,7 +670,7 @@ class LightViewEngine internal constructor(
             kept,
             settingsStore,
             schedule::nextPeriodicRun,
-            pipeline.status,
+            lanes.status,
             phoneIndex.indexing,
             ::previewsSince,
             storagePause.map { it != null },
@@ -677,17 +686,7 @@ class LightViewEngine internal constructor(
         })
 
     // Call on IO.
-    private fun rules(settings: EngineSettings): Rules {
-        val asks = requests.get()
-        return Rules(
-            paused = settings.downloadsPaused,
-            pausedUntil = settings.pausedUntil,
-            onMobile = settings.onMobile + asks.mobileOnce?.liveAt(clock.instant()).orEmpty(),
-            previewsWhileCharging = settings.mastersWhileChargingOnly && !asks.previewsNow,
-            backupsWhileCharging = settings.backupsWhileChargingOnly,
-            analysisWhileCharging = settings.analysisWhileChargingOnly,
-        )
-    }
+    private fun rules(settings: EngineSettings): Rules = Rules.of(settings, requests.get(), clock.instant())
 
     private val signals by lazy { PhoneSignals(context) }
 
@@ -699,10 +698,14 @@ class LightViewEngine internal constructor(
             signedIn = drive.account.value != null || !folders.hasDriveFolders(),
             online = phone.online,
             metered = phone.metered,
-            onCharger = phone.onCharger,
+            power =
+                when {
+                    phone.onCharger -> Power.Charging
+                    phone.batteryLow || phone.batterySaver -> Power.Low
+                    else -> Power.Battery
+                },
             storageLow = low != null,
-            batteryLow = phone.batteryLow,
-            batterySaver = phone.batterySaver,
+            saver = phone.batterySaver && !phone.onCharger,
             budgetLeft = budget.roomToday(),
             budgetResetsAt = dailyLimit().resetsAt,
         )
@@ -711,7 +714,7 @@ class LightViewEngine internal constructor(
     internal val work =
         WorkLoop(
             context,
-            pipeline,
+            lanes,
             schedule,
             rules = { rules(live.value) },
             network = { signals.now.map { it.network } },
@@ -729,7 +732,7 @@ class LightViewEngine internal constructor(
     private val nowActions =
         NowActions(
             database,
-            pipeline,
+            lanes,
             pipelineStages,
             requests,
             sync,
@@ -804,7 +807,7 @@ class LightViewEngine internal constructor(
 
     suspend fun syncNow(onMobileData: Boolean = false): SyncStatus = nowActions.syncNow(onMobileData)
 
-    suspend fun mobileConsentNeeded(action: NowAction): Set<DataKind> = nowActions.mobileConsentNeeded(action)
+    suspend fun mobileConsentNeeded(action: NowAction): Set<MobileData> = nowActions.mobileConsentNeeded(action)
 
     // Asking for work is asking for downloads, so it also ends a pause.
     private suspend fun resumed() = updateSettings { it.copy(downloadsPaused = false, pausedUntil = null) }

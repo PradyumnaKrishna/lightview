@@ -5,7 +5,7 @@ import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.budget.DailyLimit
 import `in`.onpy.lightview.engine.library.CheckKind
 import `in`.onpy.lightview.engine.ml.PeopleMode
-import `in`.onpy.lightview.engine.pipeline.DataKind
+import `in`.onpy.lightview.engine.pipeline.MobileData
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -23,7 +23,7 @@ import java.time.ZoneOffset
  */
 data class EngineSettings(
     val dailyLimit: DailyLimit = DailyLimit.OneGb,
-    val onMobile: Set<DataKind> = DataKind.ON_MOBILE_BY_DEFAULT,
+    val onMobile: Set<MobileData> = MobileData.ON_BY_DEFAULT,
     val mastersWhileChargingOnly: Boolean = false,
     val backupsWhileChargingOnly: Boolean = false,
     val previewScope: PreviewScope = PreviewScope.All,

@@ -10,6 +10,7 @@ import android.os.PersistableBundle
 import `in`.onpy.lightview.engine.android.EngineLog
 import `in`.onpy.lightview.engine.android.RunTrigger
 import `in`.onpy.lightview.engine.android.startedEngine
+import `in`.onpy.lightview.engine.pipeline.LaneOutcomes
 import `in`.onpy.lightview.engine.pipeline.Pipeline
 import `in`.onpy.lightview.engine.pipeline.RunOutcome
 import `in`.onpy.lightview.engine.pipeline.StageId
@@ -105,6 +106,8 @@ class AnalysisJobService :
         if (running) AnalysisJobs.running.add(job) else AnalysisJobs.running.remove(job)
     }
 
-    override suspend fun ranTo(outcome: RunOutcome, job: Int) =
-        applicationContext.startedEngine().work.queueAnalysisAfter(outcome, finishing = job)
+    override suspend fun ranTo(outcomes: LaneOutcomes, job: Int) {
+        val media = outcomes[StageId.Analysis.lane] ?: return
+        applicationContext.startedEngine().work.queueAnalysisAfter(media, finishing = job)
+    }
 }

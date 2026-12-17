@@ -35,6 +35,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -74,6 +75,9 @@ class LibrarySync(
 
     /** One sync slice, turn-on or delete at a time. */
     private val running = Mutex()
+
+    /** Keys, Choices and Copy waiting for [running]: a transfer holding it stops within one file. */
+    private val lockWanted = AtomicInteger()
 
     private val runs = AtomicLong()
 
@@ -249,9 +253,9 @@ class LibrarySync(
             override suspend fun later() = intents.nextTry()
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
-                running.withLock {
+                soon {
                     // Paused or out of time: one run of the Keys stage is never cut part-way.
-                    if (!keepGoing()) return@withLock Pipeline.Slice.More
+                    if (!keepGoing()) return@soon Pipeline.Slice.More
                     val asked = turningOn.state.value
                     // Asked before the process ended: tried again with what the intent holds.
                     if (asked == null && intents.pending().any { it is KeyIntent.TurnOn }) turningOn.request()
@@ -265,10 +269,10 @@ class LibrarySync(
                             val pending = intents.pending()
                             pending.forEach { intents.failed(it.id, problem) }
                             turnOnUnreached(pending, problem)
-                            return@withLock sliceOf(problem)
+                            return@soon sliceOf(problem)
                         } catch (_: DriveFull) {
                             intents.pending().forEach { intents.failed(it.id, SyncProblem.DriveFull) }
-                            return@withLock sliceOf(SyncProblem.DriveFull)
+                            return@soon sliceOf(SyncProblem.DriveFull)
                         } finally {
                             // Once the run ended, whatever came of it: one under way hasn't run yet.
                             keysRanAt = clock.instant()
@@ -456,8 +460,8 @@ class LibrarySync(
             override suspend fun later() = joining()?.let { choicesLater() }
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
-                running.withLock {
-                    val joining = joining() ?: return@withLock Pipeline.Slice.Done
+                soon {
+                    val joining = joining() ?: return@soon Pipeline.Slice.Done
                     val run = runs.incrementAndGet()
                     val asked = requests.get().choicesAt
                     val started = System.nanoTime()
@@ -575,6 +579,8 @@ class LibrarySync(
                     val wanted = contents.wanted(previewsSince()).size
                     contents.fetch(previewsSince(), kinds = kinds, keepGoing = keepCopying).also {
                         fetchEnded(library, contents, fetched = wanted > 0)
+                        // Details kept make previews fetchable: first, before Previews downloads their originals.
+                        if (stage == StageId.FetchDetails && it.received > 0) ask(StageId.FetchPreviews)
                     }
                 }
         }
@@ -597,13 +603,14 @@ class LibrarySync(
 
     /**
      * Before Upload packs or Details reads originals, another device may have packed the same
-     * content. An ask Drive couldn't answer counts.
+     * content: the choices are read here first, not asked of the Sync lane, which a background run
+     * may have finished already. A read Drive couldn't answer counts, as its ask stays.
      */
-    fun freshen(): Boolean {
-        if (joining() == null || known.stream().isEmpty() || stopped()) return false
-        if (PackView.fresh(state.value.lastSynced, requests.get().choicesAt, clock.instant())) return false
-        askChoices(Duration.ZERO)
-        return true
+    suspend fun freshen() {
+        if (joining() == null || known.stream().isEmpty() || stopped()) return
+        if (PackView.fresh(state.value.lastSynced, requests.get().choicesAt, clock.instant())) return
+        requests.update { it.copy(choicesAt = clock.instant()) }
+        choices.slice { true }
     }
 
     val upload =
@@ -619,7 +626,7 @@ class LibrarySync(
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 // Packing by an old view may send what another device just sent.
-                if (freshen()) return Pipeline.Slice.More
+                freshen()
                 return copies(keepGoing) { library, contents, keepCopying ->
                     val level = settings().syncBackup
                     if (level == BackupLevel.Data) {
@@ -664,7 +671,10 @@ class LibrarySync(
             head = joining.head,
         )
 
-    /** Last of the stages, as the copy is the commit point of what they did. */
+    /**
+     * The commit point of what sync did. In its own lane, apart from Upload: packs sent after a copy
+     * are listed by the next one, a day later at most.
+     */
     val copy =
         object : Pipeline.Stage {
             override val id = StageId.Copy
@@ -677,20 +687,20 @@ class LibrarySync(
             }
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
-                running.withLock {
-                    val joining = joining() ?: return@withLock Pipeline.Slice.Done
+                soon {
+                    val joining = joining() ?: return@soon Pipeline.Slice.Done
                     val problem =
                         try {
                             val copies = copySync(joining)
                             copies.finishDeletes()
-                            if (!copies.due()) return@withLock Pipeline.Slice.Done
+                            if (!copies.due()) return@soon Pipeline.Slice.Done
                             when (copies.commit(settings().syncBackup)) {
                                 is CopySync.Outcome.Committed -> {
                                     null
                                 }
 
                                 CopySync.Outcome.BudgetSpent -> {
-                                    return@withLock Pipeline.Slice.Waiting(dailyLimit())
+                                    return@soon Pipeline.Slice.Waiting(dailyLimit())
                                 }
 
                                 CopySync.Outcome.Damaged -> {
@@ -712,6 +722,21 @@ class LibrarySync(
                 }
         }
 
+    /** [running] for the few-KB stages, ahead of any transfer of another lane holding it. */
+    private suspend fun <T> soon(block: suspend () -> T): T {
+        lockWanted.incrementAndGet()
+        try {
+            running.lock()
+        } finally {
+            lockWanted.decrementAndGet()
+        }
+        try {
+            return block()
+        } finally {
+            running.unlock()
+        }
+    }
+
     private suspend fun copies(
         keepGoing: () -> Boolean,
         copy: (library: String, ContentSync, keepGoing: () -> Boolean) -> ContentSync.Report,
@@ -722,8 +747,9 @@ class LibrarySync(
             var report: ContentSync.Report? = null
             val problem =
                 try {
-                    copy(joining.key.libraryId, contentSync(joining)) { cancelledUpTo < run && keepGoing() }
-                        .also { report = it }
+                    copy(joining.key.libraryId, contentSync(joining)) {
+                        cancelledUpTo < run && keepGoing() && lockWanted.get() == 0
+                    }.also { report = it }
                         .let { problemOf(0, it.damaged) }
                 } catch (e: SourceException) {
                     SyncProblem.Unreachable(e.error)

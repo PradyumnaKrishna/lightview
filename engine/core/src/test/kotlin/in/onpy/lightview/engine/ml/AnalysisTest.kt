@@ -8,8 +8,10 @@ import `in`.onpy.lightview.engine.library.ProblemGroup
 import `in`.onpy.lightview.engine.metadata.testJpeg
 import `in`.onpy.lightview.engine.pipeline.Conditions
 import `in`.onpy.lightview.engine.pipeline.Pipeline
+import `in`.onpy.lightview.engine.pipeline.Power
 import `in`.onpy.lightview.engine.pipeline.RepairKind
 import `in`.onpy.lightview.engine.pipeline.Rules
+import `in`.onpy.lightview.engine.pipeline.StageId
 import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.user.DisplayName
 import `in`.onpy.lightview.engine.user.FaceKey
@@ -774,15 +776,20 @@ class AnalysisTest {
             val h = PipelineHarness().apply { indexed(*photos) }
             h.models.installFake(fakeCatalog().packFor(Component.People))
             val analysis = h.analysis(phone = phone { Memory(low = true, Long.MAX_VALUE) })
-            val rules = Rules(paused = false, pausedUntil = null, onMobile = emptySet(), false, false)
+            val rules =
+                Rules(
+                    paused = false,
+                    pausedUntil = null,
+                    onMobile = emptySet(),
+                    power = mapOf(StageId.Analysis to Power.Charging),
+                )
             val conditions =
                 Conditions(
                     signedIn = true,
                     online = true,
                     metered = false,
-                    onCharger = true,
+                    power = Power.Charging,
                     storageLow = false,
-                    batteryLow = false,
                     budgetLeft = 0,
                     budgetResetsAt = h.clock.instant(),
                 )

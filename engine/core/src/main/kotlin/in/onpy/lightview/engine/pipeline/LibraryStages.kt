@@ -51,21 +51,32 @@ class LibraryStages(
     private val previewsSince: () -> Long,
     private val dailyLimit: () -> Wait.DailyLimit,
     private val covered: () -> Set<String>,
-    private val freshen: () -> Boolean,
+    private val freshen: suspend () -> Unit,
     private val storagePaused: (StorageFull) -> Unit,
     private val alert: suspend () -> Unit,
 ) {
-    @Volatile private var localDue = false
+    @Volatile private var deriveDue = false
 
-    @Volatile private var lookedAt: Instant? = null
+    /** Derive work no write marks due, such as places left by a slice the process died in. */
+    private val deriveLook = DailyLook(clock) { PlaceProcessor(database, places).anyPending() }
+
+    @Volatile private var tidyDue = false
+
+    private val tidyLook =
+        DailyLook(clock) {
+            maintenance.anyLongGone() ||
+                maintenance.anyArchiveDue() ||
+                kept.restoredSince() != null ||
+                kept.wantsCompacting()
+        }
 
     private fun sources() = database.librarySourceQueries.all().executeAsList()
 
     private fun remote() = sources().filter { it.on_phone == 0L }
 
-    /** The catalog changed outside the pipeline (the phone's own photos): what derives from it is due. */
-    fun localChanged() {
-        localDue = true
+    /** The catalog changed outside the lanes (the phone's own photos): what derives from it is due. */
+    fun catalogChanged() {
+        deriveDue = true
     }
 
     private val catalogChanges =
@@ -161,8 +172,9 @@ class LibraryStages(
                         failed = report.cause
                     }
                 }
+                if (changed) deriveDue = true
                 // Restored data waits for walks to settle whether any file takes it (dropUnmatched).
-                if (changed || kept.restoredSince() != null) localDue = true
+                if (kept.restoredSince() != null) tidyDue = true
                 // Every folder asked for was walked, or failed in a way its folder shows.
                 if (asked != null) requests.update { if (it.walkSince == asked) it.copy(walkSince = null) else it }
                 alert()
@@ -200,7 +212,7 @@ class LibraryStages(
             override suspend fun later(): Instant? = counts().details_retry_at?.let(Instant::ofEpochMilli)
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
-                if (freshen()) return Pipeline.Slice.More
+                freshen()
                 val processor = metadata(keeps = true)
                 val leave = covered()
                 var failed: SourceError? = null
@@ -211,8 +223,8 @@ class LibraryStages(
                                 ownerIdle()
                                 keepGoing()
                             }
-                        // Only ever set here: the phone's index sets it from another thread.
-                        if (report.processed > 0) localDue = true
+                        // Only raised, never cleared here: the phone's index raises it from another thread.
+                        if (report.processed > 0) deriveDue = true
                         when (val stop = report.stop) {
                             StopReason.Done -> {}
 
@@ -241,58 +253,58 @@ class LibraryStages(
             }
         }
 
-    val local =
+    val derive =
         object : Pipeline.Stage {
-            override val id = StageId.Local
-
-            private fun thumbnailsLeft() = counts().thumbnails.toInt()
+            override val id = StageId.Derive
 
             override suspend fun pending(): Pipeline.Pending? {
-                val left = thumbnailsLeft()
-                return if (left > 0 || localDue || maintenance.anyUnarchived() || lookForLocal()) {
-                    Pipeline.Pending(left)
-                } else {
-                    null
-                }
-            }
-
-            /** Local work no walk or read marks due, such as places left by a slice the process died in. */
-            private fun lookForLocal(): Boolean {
-                val now = clock.instant()
-                if (lookedAt?.let { now < it + LOOK_AGAIN } == true) return false
-                lookedAt = now
-                val found =
-                    PlaceProcessor(database, places).anyPending() ||
-                        maintenance.anyLongGone() ||
-                        maintenance.anyArchiveDue() ||
-                        kept.restoredSince() != null ||
-                        kept.wantsCompacting()
-                if (found) localDue = true
-                return found
+                val left = counts().thumbnails.toInt()
+                if (deriveLook.found()) deriveDue = true
+                val due = left > 0 || deriveDue || maintenance.anyUnarchived()
+                return Pipeline.Pending(left).takeIf { due }
             }
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
-                localDue = false
-                maintenance.deleteLongGone()
-                maintenance.settleArchive()
-                if (!kept.compact(keepGoing)) {
-                    localDue = true
-                    return Pipeline.Slice.More
-                }
+                deriveDue = false
+                // At once, as the user waits for it; expiry is Tidy's.
+                maintenance.restoreUnarchived()
                 PlaceProcessor(database, places).process(keepGoing)
                 // After details and places, so the first search after indexing has its words ready.
                 SearchDocs(database).refresh()
                 if (!keepGoing()) {
                     // Places may be left; thumbnails left are counted.
-                    localDue = true
+                    deriveDue = true
                     return Pipeline.Slice.More
                 }
-                backup.dropUnmatched()
                 for (source in sources()) {
                     val report = previewProcessor.deriveThumbnails(source.id, keepGoing)
                     report.storageFull?.let { return storageFull(it) }
                     if (!report.finished) return Pipeline.Slice.More
                 }
+                return Pipeline.Slice.Done
+            }
+        }
+
+    /** Housekeeping nothing hurries, apart from the work that shows the library. */
+    val tidy =
+        object : Pipeline.Stage {
+            override val id = StageId.Tidy
+
+            override suspend fun pending(): Pipeline.Pending? {
+                if (tidyLook.found()) tidyDue = true
+                return Pipeline.Pending(null).takeIf { tidyDue }
+            }
+
+            // A VACUUM in compaction makes kept-store writers of other lanes wait for it; on the charger only.
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+                tidyDue = false
+                maintenance.deleteLongGone()
+                maintenance.settleArchive()
+                if (!kept.compact(keepGoing)) {
+                    tidyDue = true
+                    return Pipeline.Slice.More
+                }
+                backup.dropUnmatched()
                 return Pipeline.Slice.Done
             }
         }
@@ -347,8 +359,20 @@ class LibraryStages(
             }
         }
 
-    private companion object {
-        val LOOK_AGAIN: Duration = Duration.ofDays(1)
+    /** What no write marks due, looked for at most once a day as it reads much of a database. */
+    private class DailyLook(private val clock: Clock, private val look: () -> Boolean) {
+        @Volatile private var lookedAt: Instant? = null
+
+        fun found(): Boolean {
+            val now = clock.instant()
+            if (lookedAt?.let { now < it + EVERY } == true) return false
+            lookedAt = now
+            return look()
+        }
+
+        private companion object {
+            val EVERY: Duration = Duration.ofDays(1)
+        }
     }
 
     private fun storageFull(cause: StorageFull): Pipeline.Slice {

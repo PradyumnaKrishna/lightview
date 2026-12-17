@@ -14,6 +14,7 @@ import `in`.onpy.lightview.engine.ml.DerivedStore
 import `in`.onpy.lightview.engine.ml.ModelCatalog
 import `in`.onpy.lightview.engine.ml.ModelDownloads
 import `in`.onpy.lightview.engine.ml.ModelFetcher
+import `in`.onpy.lightview.engine.ml.ModelJobs
 import `in`.onpy.lightview.engine.ml.ModelRuntime
 import `in`.onpy.lightview.engine.ml.ModelWants
 import `in`.onpy.lightview.engine.ml.Models
@@ -77,6 +78,7 @@ class SmartFeaturesOnPhone internal constructor(
     peopleChanged: () -> Unit,
     private val inFront: () -> Boolean,
     online: () -> Flow<Boolean>,
+    modelJobs: ModelJobs,
     private val scope: CoroutineScope,
 ) {
     private val models = Models(File(context.noBackupFilesDir, MODELS), catalog)
@@ -102,7 +104,7 @@ class SmartFeaturesOnPhone internal constructor(
             wanted = wants::all,
         )
 
-    val downloads = ModelDownloads(features, wants, ForegroundOwnerTasks(context), online, scope, EngineLog)
+    val downloads = ModelDownloads(features, wants, modelJobs, online, EngineLog)
 
     private val modelsRecovered = AtomicBoolean()
 
@@ -214,7 +216,7 @@ class SmartFeaturesOnPhone internal constructor(
             models.cleanUp()
             features.tidy()
             scope.launch { features.leaveUnofferedMode() }
-            downloads.opened(stoppedByUser)
+            if (stoppedByUser) downloads.stoppedByUser()
         }
         // A catalog rebuild leaves its copy of what analysis did empty.
         derivedStore.mirror()

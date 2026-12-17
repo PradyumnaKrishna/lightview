@@ -1,100 +1,122 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.pipeline
 
+import `in`.onpy.lightview.engine.settings.EngineSettings
 import java.time.Instant
 
 /**
- * In run order. Choices come first as they tell later stages what Drive already carries; fetching
- * precedes Details and Previews so bytes another device uploaded aren't read again from originals.
+ * The stages, in run order within each [Lane]: a stage asked for makes a later one of its lane stop
+ * within one file, never another lane's.
+ *
+ * @property network needs a connection and a sign-in; false for work on the phone alone.
+ * @property mobile the switch that allows it on mobile data; null when it moves a few KB at most.
+ * @property power the least it waits for unless a switch says otherwise: downloads, uploads and
+ *   analysis wait for a battery that isn't low; listing and deriving don't.
+ * @property dailyLimited counts against the daily data limit and waits once it is spent.
+ * @property systemJob runs only in a scheduler job, whether the app is open or not, so it keeps one
+ *   pace: Samsung's process freezer stops long work in an in-process WorkManager worker but leaves
+ *   scheduler jobs alone.
+ * @property alternates after another stage of its lane ends a slice with more left, it takes the
+ *   next slice, so its work follows theirs item by item rather than after all of it.
  */
-enum class StageId(val needs: Needs) {
-    Keys(Needs()),
+enum class StageId(
+    val lane: Lane,
+    val network: Boolean = true,
+    val mobile: MobileData? = null,
+    val power: Power = Power.Battery,
+    val dailyLimited: Boolean = false,
+    val systemJob: Boolean = false,
+    val alternates: Boolean = false,
+) {
+    /** Sync's keys: turning sync on or off and who may read the library. */
+    Keys(Lane.Sync, power = Power.Low),
 
-    Choices(Needs()),
+    /** What other devices chose; it tells the other lanes what Drive already carries. */
+    Choices(Lane.Sync, power = Power.Low),
 
-    Walk(Needs(setOf(DataKind.Check))),
+    /**
+     * The library's daily copy in the hidden app folder, the commit point of what sync did; megabytes
+     * on a large library, so it follows the backups' switch, though not their charger.
+     */
+    Copy(Lane.Sync, mobile = MobileData.Backups, dailyLimited = true),
 
-    /** Split from previews so each follows its own mobile-data switch. */
-    FetchDetails(Needs(setOf(DataKind.Check), budgeted = true)),
+    /** Thumbnails, places and search words from what the phone keeps; first, so asking waits one file. */
+    Derive(Lane.Indexing, network = false, power = Power.Low),
 
-    /** After [FetchDetails]: a preview merges only into kept content. */
-    FetchPreviews(Needs(setOf(DataKind.Previews), budgeted = true)),
+    /** Drive folders listed. */
+    Walk(Lane.Indexing, mobile = MobileData.Indexing, power = Power.Low),
 
-    Details(Needs(setOf(DataKind.Check), budgeted = true)),
+    /** Details another device uploaded; before [Details], so originals aren't read again. */
+    FetchDetails(Lane.Indexing, mobile = MobileData.Indexing, dailyLimited = true),
 
-    Local(Needs(network = false)),
+    /** Details read from the originals' headers. */
+    Details(Lane.Indexing, mobile = MobileData.Indexing, dailyLimited = true),
 
-    Previews(Needs(setOf(DataKind.Previews), Charger.Previews, budgeted = true)),
+    /** Previews another device uploaded; before [Previews], so originals aren't downloaded again. */
+    FetchPreviews(Lane.Media, mobile = MobileData.Previews, dailyLimited = true),
 
-    Upload(Needs(setOf(DataKind.Backup), Charger.Backups, budgeted = true)),
+    /** Previews made from downloaded originals. */
+    Previews(Lane.Media, mobile = MobileData.Previews, dailyLimited = true),
 
-    Copy(Needs(setOf(DataKind.Backup), Charger.Backups, budgeted = true)),
+    /** Faces and photo search, newest first, a slice after each of the previews'. */
+    Analysis(Lane.Media, network = false, systemJob = true, alternates = true),
 
-    /** Last, so its hours of work on a first pass never delay the rest. */
-    Analysis(Needs(charger = Charger.Analysis, network = false, systemJob = true, restsOnSaver = true)),
+    /** Details and previews backed up to Drive's hidden app folder. */
+    Upload(Lane.Backup, mobile = MobileData.Backups, dailyLimited = true),
+
+    /** Long-gone files, archive expiry, kept-store compaction, restored data no file took. */
+    Tidy(Lane.Tidy, network = false, power = Power.Charging),
 }
 
 /**
- * [mobile] empty means a few KB, fine on any network. A [systemJob] stage runs only in a scheduler
- * job, whether the app is open or not, so it keeps one pace: Samsung's process freezer stops long
- * work in an in-process WorkManager worker but leaves scheduler jobs alone. A [restsOnSaver] stage is
- * heavy enough that Battery Saver holds it at any battery level.
+ * The user's switches as the gate reads them; what no switch changes is on [StageId].
+ *
+ * @property power the least power a stage waits for where a switch raises or lowers it.
  */
-data class Needs(
-    val mobile: Set<DataKind> = emptySet(),
-    val charger: Charger = Charger.None,
-    val budgeted: Boolean = false,
-    val network: Boolean = true,
-    val systemJob: Boolean = false,
-    val restsOnSaver: Boolean = false,
-) {
-    init {
-        require(network || mobile.isEmpty()) { "Work on the phone uses no mobile data" }
-    }
-}
-
-/** A metered network (a hotspot, metered Wi-Fi) counts as mobile data. */
-enum class DataKind {
-    Opened,
-
-    /** Listing folders and reading the headers of the files found. */
-    Check,
-
-    Previews,
-
-    Backup,
-    ;
-
-    companion object {
-        val ON_MOBILE_BY_DEFAULT: Set<DataKind> = setOf(Opened, Check)
-    }
-}
-
-enum class Charger {
-    None,
-    Previews,
-    Backups,
-    Analysis,
-}
-
 data class Rules(
     val paused: Boolean,
     val pausedUntil: Instant?,
-    val onMobile: Set<DataKind>,
-    val previewsWhileCharging: Boolean,
-    val backupsWhileCharging: Boolean,
-    val analysisWhileCharging: Boolean = true,
-)
+    val onMobile: Set<MobileData>,
+    val power: Map<StageId, Power> = emptyMap(),
+) {
+    fun allowsMobile(stage: StageId): Boolean = stage.mobile?.let { it in onMobile } ?: true
 
-/** @property signedIn also true when no folder needs a sign-in. */
+    fun power(stage: StageId): Power = power[stage] ?: stage.power
+
+    companion object {
+        /** The settings screen's switches, a one-off yes to mobile data and "download previews now". */
+        fun of(settings: EngineSettings, asks: Asks, now: Instant): Rules =
+            Rules(
+                paused = settings.downloadsPaused,
+                pausedUntil = settings.pausedUntil,
+                onMobile = settings.onMobile + asks.mobileOnce?.liveAt(now).orEmpty(),
+                power =
+                    buildMap {
+                        if (settings.mastersWhileChargingOnly && !asks.previewsNow) {
+                            put(StageId.FetchPreviews, Power.Charging)
+                            put(StageId.Previews, Power.Charging)
+                        }
+                        if (settings.backupsWhileChargingOnly) put(StageId.Upload, Power.Charging)
+                        if (settings.analysisWhileChargingOnly) put(StageId.Analysis, Power.Charging)
+                    },
+            )
+    }
+}
+
+/** What the phone's power allows, least first; Battery Saver on and not charging counts as [Low]. */
+enum class Power { Low, Battery, Charging }
+
+/**
+ * @property signedIn also true when no folder needs a sign-in.
+ * @property saver Battery Saver is on (and the phone not charging), which makes [power] [Power.Low].
+ */
 data class Conditions(
     val signedIn: Boolean,
     val online: Boolean,
     val metered: Boolean,
-    val onCharger: Boolean,
+    val power: Power,
     val storageLow: Boolean,
-    val batteryLow: Boolean,
-    val batterySaver: Boolean = false,
+    val saver: Boolean = false,
     val budgetLeft: Long,
     val budgetResetsAt: Instant,
     val systemJob: Boolean = false,
@@ -110,8 +132,8 @@ sealed interface Wait {
     data object BatteryLow : Wait
 
     /**
-     * Battery Saver is on. It holds [Needs.restsOnSaver] stages at any level, and every stage once the
-     * battery is low, as it raises Android's low-battery level to its own trigger, often well above 15%.
+     * Battery Saver is on, which also raises Android's low-battery level to its own trigger, often well
+     * above 15%.
      */
     data object BatterySaver : Wait
 
@@ -129,35 +151,26 @@ sealed interface Wait {
 
     data object NeedsPassphrase : Wait
 
-    /** Android may hold a [Needs.systemJob] job a while (30 minutes or more on some tablets). */
+    /** Android may hold a [StageId.systemJob] job a while (30 minutes or more on some tablets). */
     data object SystemJob : Wait
 }
 
-fun Needs.mayUseMobile(rules: Rules): Boolean = rules.onMobile.containsAll(mobile)
-
 /** Asked before each file too, so a pause, mobile data or unplugging stops work within one file. */
 object Gate {
-    /** Null when [needs] may run. Reasons are checked in the order the user acts on them. */
-    fun waitFor(needs: Needs, conditions: Conditions, rules: Rules): Wait? {
-        val onMobile = needs.mayUseMobile(rules)
-        val charger =
-            when (needs.charger) {
-                Charger.None -> false
-                Charger.Previews -> rules.previewsWhileCharging
-                Charger.Backups -> rules.backupsWhileCharging
-                Charger.Analysis -> rules.analysisWhileCharging
-            }
+    /** Null when [stage] may run. Reasons are checked in the order the user acts on them. */
+    fun waitFor(stage: StageId, conditions: Conditions, rules: Rules): Wait? {
+        val needs = rules.power(stage)
         return when {
             rules.paused -> Wait.Paused(rules.pausedUntil)
             conditions.storageLow -> Wait.StorageLow
-            conditions.batterySaver && (conditions.batteryLow || needs.restsOnSaver) -> Wait.BatterySaver
-            conditions.batteryLow -> Wait.BatteryLow
-            needs.network && !conditions.signedIn -> Wait.SignedOut
-            needs.network && !conditions.online -> Wait.Offline
-            needs.network && conditions.metered && !onMobile -> Wait.Wifi
-            charger && !conditions.onCharger -> Wait.Charger
-            needs.systemJob && !conditions.systemJob -> Wait.SystemJob
-            needs.budgeted && conditions.budgetLeft <= 0 -> Wait.DailyLimit(conditions.budgetResetsAt)
+            conditions.power == Power.Low && needs > Power.Low && conditions.saver -> Wait.BatterySaver
+            conditions.power == Power.Low && needs > Power.Low -> Wait.BatteryLow
+            stage.network && !conditions.signedIn -> Wait.SignedOut
+            stage.network && !conditions.online -> Wait.Offline
+            stage.network && conditions.metered && !rules.allowsMobile(stage) -> Wait.Wifi
+            conditions.power < needs -> Wait.Charger
+            stage.systemJob && !conditions.systemJob -> Wait.SystemJob
+            conditions.budgetLeft <= 0 && stage.dailyLimited -> Wait.DailyLimit(conditions.budgetResetsAt)
             else -> null
         }
     }

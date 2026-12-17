@@ -3,7 +3,7 @@ package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.backup.BackupLevel
 import `in`.onpy.lightview.engine.budget.DailyLimit
-import `in`.onpy.lightview.engine.pipeline.DataKind
+import `in`.onpy.lightview.engine.pipeline.MobileData
 import `in`.onpy.lightview.engine.pipeline.NowAction
 import `in`.onpy.lightview.engine.settings.EngineSettings
 import `in`.onpy.lightview.engine.settings.PreviewScope
@@ -169,18 +169,18 @@ internal fun EngineSettings.toMessage() =
 
 private fun DataKindMessage.toEngine() =
     when (this) {
-        DataKindMessage.OPENED -> DataKind.Opened
-        DataKindMessage.CHECK -> DataKind.Check
-        DataKindMessage.PREVIEWS -> DataKind.Previews
-        DataKindMessage.BACKUP -> DataKind.Backup
+        DataKindMessage.OPENED -> MobileData.Originals
+        DataKindMessage.CHECK -> MobileData.Indexing
+        DataKindMessage.PREVIEWS -> MobileData.Previews
+        DataKindMessage.BACKUP -> MobileData.Backups
     }
 
-private fun DataKind.toMessage() =
+private fun MobileData.toMessage() =
     when (this) {
-        DataKind.Opened -> DataKindMessage.OPENED
-        DataKind.Check -> DataKindMessage.CHECK
-        DataKind.Previews -> DataKindMessage.PREVIEWS
-        DataKind.Backup -> DataKindMessage.BACKUP
+        MobileData.Originals -> DataKindMessage.OPENED
+        MobileData.Indexing -> DataKindMessage.CHECK
+        MobileData.Previews -> DataKindMessage.PREVIEWS
+        MobileData.Backups -> DataKindMessage.BACKUP
     }
 
 private fun PreviewScopeMessage.toEngine() =

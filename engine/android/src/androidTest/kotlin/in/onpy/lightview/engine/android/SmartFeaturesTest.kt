@@ -32,6 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -78,7 +79,7 @@ class SmartFeaturesTest {
         }
     }
 
-    private val engine =
+    private val engine: LightViewEngine =
         run {
             WorkManagerTestInitHelper.initializeTestWorkManager(context)
             val noBackup = Files.createTempDirectory(context.cacheDir.toPath(), "engine").toFile()
@@ -102,6 +103,14 @@ class SmartFeaturesTest {
                 modelSchemes = setOf("http"),
                 modelRuntime = runtime,
                 phone = PhoneLoad.Idle,
+                // In this process: the test's application hosts no engine for a job to reach.
+                modelJobs = {
+                    processScope.launch {
+                        this@SmartFeaturesTest
+                            .engine.smartFeatures.downloads
+                            .run()
+                    }
+                },
             )
         }
 

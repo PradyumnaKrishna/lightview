@@ -52,7 +52,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     final level = settings?.syncBackup;
     final library = ref.watch(statusProvider).value;
     final paused = settings != null && settings.pause is! Running;
-    final syncing = library?.running?.isSync ?? false;
+    final syncing = library?.active.any((s) => s.isSync) ?? false;
     // Turned on and still joining (or waiting for the recovery key) shows as on.
     ref.listen(syncStatusProvider.select((s) => _switchedOn(s.value)), (_, on) {
       if (on == _switched) setState(() => _switched = null);
@@ -246,8 +246,8 @@ bool? _switchedOn(SyncStatus? s) => s == null ? null : s.on || s.unlocking || s.
 
 (String, String?) _syncState(AppLocalizations l10n, SyncStatus s, LibraryStatus? library, {required bool paused}) {
   if (paused) return (l10n.syncStatePaused, null);
-  if (library?.running case final stage? when stage.isSync) {
-    return (l10n.backupSyncing, syncWorkText(l10n, stage, library!.runningLeft));
+  if (library?.active.where((st) => st.isSync).firstOrNull case final stage?) {
+    return (l10n.backupSyncing, syncWorkText(l10n, stage, library!.leftOf(stage)));
   }
   if (s.problem case final problem? when problem.needsOwner) {
     return (syncProblemText(l10n, problem, s.problemDevice), null);

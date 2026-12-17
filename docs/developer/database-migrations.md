@@ -19,7 +19,7 @@ Every database sets `verifyMigrations`, so every change needs a migration and a 
 
 4. Run `./gradlew :engine:core:check`. It verifies that migrating every snapshot gives the current schema.
 
-`kept.db` is never replaced and the user's choices in `user.db` can't be rebuilt, so their migrations keep every row: they add tables and columns, and drop only what nothing uses any more. Freeing much of `kept.db` never happens in a migration, which runs at open: Android's SQLite overwrites freed pages with zeros, so dropping a gigabyte would hold up start. The migration leaves the old table, and the local stage empties it in short batches and vacuums (`KeptStore.compact`).
+`kept.db` is never replaced and the user's choices in `user.db` can't be rebuilt, so their migrations keep every row: they add tables and columns, and drop only what nothing uses any more. Freeing much of `kept.db` never happens in a migration, which runs at open: Android's SQLite overwrites freed pages with zeros, so dropping a gigabyte would hold up start. The migration leaves the old table, and the Tidy stage empties it in short batches and vacuums (`KeptStore.compact`), on the charger.
 
 ## Squash the catalog's migrations
 

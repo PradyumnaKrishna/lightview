@@ -191,6 +191,16 @@ class Maintenance(
             back.size + cleaned.size
         }
 
+    /** Only content unarchived since its master was cleaned up: its preview is downloaded again. */
+    suspend fun restoreUnarchived(): Int =
+        withContext(Dispatchers.IO) {
+            db.transactionWithResult {
+                val back = db.previewQueries.unarchivedCleaned().executeAsList()
+                back.chunked(IN_CHUNK).forEach { db.previewQueries.restoreCleaned(it) }
+                back.size
+            }
+        }
+
     fun anyUnarchived(): Boolean = db.previewQueries.anyUnarchived().executeAsOne()
 
     fun anyArchiveDue(): Boolean = archiveDue().isNotEmpty()
