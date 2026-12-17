@@ -23,6 +23,7 @@ enum class NetworkClass {
 
 data class StatusFacts(
     val signedIn: Boolean,
+    val driveFolders: Boolean,
     val paused: Boolean,
     val storagePaused: Boolean,
     val indexing: Boolean,
@@ -66,7 +67,7 @@ data class LibraryStatus(
             val waitingFor = detailsWait ?: previewsWait
             val state =
                 when {
-                    !f.signedIn -> SyncState.SignedOut
+                    !f.signedIn && f.driveFolders -> SyncState.SignedOut
                     f.paused -> SyncState.Paused
                     f.storagePaused -> SyncState.StorageLow
                     f.indexing && f.detailsLeft == 0L -> SyncState.Checking

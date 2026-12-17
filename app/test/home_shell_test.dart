@@ -49,6 +49,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(MediaTile), findsWidgets);
   });
+
+  testWidgets('signed out of Drive, a library of only the phone\'s photos asks for no sign-in', (tester) async {
+    await pumpApp(tester, _PhoneOnly());
+    await tester.pumpAndSettle();
+    expect(find.byType(MediaTile), findsWidgets);
+    expect(find.textContaining('Signed out of Drive'), findsNothing);
+  });
 }
 
 class _AllDaysNeverAnswer extends FakeEngine {
@@ -60,4 +67,13 @@ class _AllDaysNeverAnswer extends FakeEngine {
 class _FoldersNeverAnswer extends FakeEngine {
   @override
   Future<List<LibraryFolder>> libraryFolders() => Completer<List<LibraryFolder>>().future;
+}
+
+class _PhoneOnly extends FakeEngine {
+  _PhoneOnly() : super(signedIn: false) {
+    unawaited(addPhone());
+  }
+
+  @override
+  Future<List<LibraryFolder>> libraryFolders() async => (await super.libraryFolders()).where((f) => f.onPhone).toList();
 }

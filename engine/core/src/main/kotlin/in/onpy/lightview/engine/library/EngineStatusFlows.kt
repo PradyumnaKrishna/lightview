@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library
 
+import `in`.onpy.lightview.engine.user.KIND_PHONE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -54,6 +55,7 @@ class EngineStatusFlows(
                 LibraryStatus.of(
                     StatusFacts(
                         signedIn = account != null,
+                        driveFolders = s.folders.any { it.kind != KIND_PHONE },
                         paused = s.settings.downloadsPaused,
                         storagePaused = s.storagePaused,
                         indexing = s.indexing,

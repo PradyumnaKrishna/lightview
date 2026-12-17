@@ -12,6 +12,7 @@ class LibraryStatusTest {
     private val idle =
         StatusFacts(
             signedIn = true,
+            driveFolders = true,
             paused = false,
             storagePaused = false,
             indexing = false,
@@ -40,6 +41,11 @@ class LibraryStatusTest {
             SyncState.Paused to null,
             state(idle.copy(paused = true, downloadingPreviews = true, previewsLeft = 5)),
         )
+    }
+
+    @Test
+    fun `a library of only the phone's photos needs no sign-in`() {
+        assertEquals(SyncState.UpToDate to null, state(idle.copy(signedIn = false, driveFolders = false)))
     }
 
     @Test

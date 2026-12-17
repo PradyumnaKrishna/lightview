@@ -28,11 +28,7 @@ class PhotosPage extends ConsumerWidget {
     if (loading) {
       body = const StateView.loading();
     } else if (index.hasError || hasItems) {
-      body = _timeline(
-        context,
-        ref,
-        signedOut: ref.watch(accountProvider.select((a) => a.hasValue && a.value == null)),
-      );
+      body = _timeline(context, ref, signedOut: _signedOutOfDrive(ref));
     } else {
       body = const _NoItems();
     }
@@ -64,10 +60,14 @@ class _NoItems extends ConsumerWidget {
     if (!account.hasValue || !folders.hasValue) return const StateView.loading();
     final library = folders.requireValue;
     if (library.isEmpty) return const PhotosWhere();
-    // Signing out of Drive leaves the phone's own photos as they were.
-    return _timeline(context, ref, signedOut: account.requireValue == null && library.any((f) => !f.onPhone));
+    return _timeline(context, ref, signedOut: _signedOutOfDrive(ref));
   }
 }
+
+// Signing out of Drive leaves the phone's own photos as they were.
+bool _signedOutOfDrive(WidgetRef ref) =>
+    ref.watch(accountProvider.select((a) => a.hasValue && a.value == null)) &&
+    ref.watch(libraryFoldersProvider.select((f) => f.value?.any((folder) => !folder.onPhone) ?? false));
 
 /// One shape signed in or out, so the timeline keeps its place and decodes when the account answers.
 Widget _timeline(BuildContext context, WidgetRef ref, {required bool signedOut}) => PhoneAccessBanner(
