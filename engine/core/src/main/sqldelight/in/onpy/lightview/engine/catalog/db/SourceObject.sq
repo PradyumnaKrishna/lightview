@@ -134,6 +134,11 @@ SELECT id, locator FROM source_object
 WHERE source_id = ? AND last_seen_scan < ? AND missing_since IS NULL AND id NOT IN (SELECT id FROM skipped_object)
 ORDER BY id;
 
+-- Files in hidden folders are never swept, as in sweepCandidates.
+presentObjects:
+SELECT id, locator FROM source_object
+WHERE source_id = ? AND missing_since IS NULL AND id NOT IN (SELECT id FROM skipped_object);
+
 presentCount:
 SELECT count(*) FROM source_object
 WHERE source_id = ? AND missing_since IS NULL AND id NOT IN (SELECT id FROM skipped_object);

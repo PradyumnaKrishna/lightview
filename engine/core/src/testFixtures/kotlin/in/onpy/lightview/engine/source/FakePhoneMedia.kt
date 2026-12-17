@@ -23,7 +23,7 @@ class FakePhoneMedia : PhoneMedia {
 
     fun add(folder: String, name: String, bytes: ByteArray = ByteArray(100)): Long {
         val id = nextId++
-        put(PhoneFile(id, name, folder, bytes.size.toLong(), at(), "image/jpeg", VOLUME, generation + 1), bytes)
+        put(PhoneFile(id, name, folder, bytes.size.toLong(), at(), "image/jpeg", VOLUME), bytes)
         return id
     }
 
@@ -56,6 +56,8 @@ class FakePhoneMedia : PhoneMedia {
 
     override fun changedSince(volume: String, generation: Long) =
         visible().filter { it.modifiedIn > generation }.map { it.file }
+
+    override fun ids() = visible().mapTo(HashSet()) { it.file.id }
 
     override fun count() = visible().size.toLong()
 

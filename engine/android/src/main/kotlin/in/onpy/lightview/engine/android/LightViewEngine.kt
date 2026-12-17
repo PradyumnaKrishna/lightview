@@ -6,11 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.ApplicationInfo
-import android.database.ContentObserver
 import android.os.Build
 import android.os.StatFs
 import android.os.storage.StorageManager
-import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import `in`.onpy.lightview.engine.android.preview.AndroidPreviewCodec
@@ -46,6 +44,7 @@ import `in`.onpy.lightview.engine.library.Health
 import `in`.onpy.lightview.engine.library.Issues
 import `in`.onpy.lightview.engine.library.Library
 import `in`.onpy.lightview.engine.library.LibraryStatus
+import `in`.onpy.lightview.engine.library.RemoveFolderResult
 import `in`.onpy.lightview.engine.library.ShowFolderResult
 import `in`.onpy.lightview.engine.library.TimelineItem
 import `in`.onpy.lightview.engine.ml.DerivedStore
@@ -71,6 +70,7 @@ import `in`.onpy.lightview.engine.pipeline.Wait
 import `in`.onpy.lightview.engine.places.PlaceTable
 import `in`.onpy.lightview.engine.preview.PreviewFiles
 import `in`.onpy.lightview.engine.preview.PreviewProcessor
+import `in`.onpy.lightview.engine.scan.PhoneIndex
 import `in`.onpy.lightview.engine.scan.Scanner
 import `in`.onpy.lightview.engine.search.PhotoStatus
 import `in`.onpy.lightview.engine.search.Search
@@ -105,9 +105,7 @@ import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -519,28 +517,14 @@ class LightViewEngine internal constructor(
             driveApi,
         )
 
-    /** A copy of many files notifies for each, so the phone's stage is asked once they settle. */
-    private val phoneWatch =
-        object : ContentObserver(null) {
-            private var settling: Job? = null
-
-            @Synchronized
-            override fun onChange(selfChange: Boolean) {
-                settling?.cancel()
-                settling =
-                    onDemand.launch {
-                        delay(PHONE_SETTLE)
-                        phoneChanged()
-                    }
-            }
-        }
-
-    /** After the phone's media or the app's access to it changed. Blocks on the catalog briefly. */
+    /** After the phone's media or the app's access to it changed. */
     fun phoneChanged() {
-        if (!folders.hasPhone()) return
-        stages.phoneChanged()
-        work.ask(StageId.Phone)
+        phoneWatch.changed()
     }
+
+    /** Removing the phone's own photos also ends their watch. */
+    suspend fun removeFolder(sourceId: Long, fromLibrary: Boolean): RemoveFolderResult =
+        withContext(Dispatchers.IO) { folders.remove(sourceId, fromLibrary) }.also { phoneChanged() }
 
     fun phoneAccess(): PhoneAccess = phoneMedia.access()
 
@@ -623,7 +607,6 @@ class LightViewEngine internal constructor(
         listOf(
             sync.keysStage,
             sync.choices,
-            stages.phone,
             stages.walk,
             sync.fetchDetails,
             sync.fetchPreviews,
@@ -646,6 +629,32 @@ class LightViewEngine internal constructor(
             looked = { stages, at -> nowActions.endGrant(stages, at) },
         )
 
+    private val phoneIndex =
+        PhoneIndex(
+            database,
+            { PhoneSource(phoneMedia) },
+            stages::phoneDetails,
+            clock,
+            activity,
+            // Places and search words can wait for the loop's next look: asking would stop analysis's file.
+            changed = {
+                stages.localChanged()
+                work.wakeUp()
+            },
+            storageFull = { storagePause.value = it },
+        )
+
+    internal val phoneWatch =
+        PhoneWatch(
+            context,
+            phoneIndex,
+            started = ::start,
+            hasPhone = folders::hasPhone,
+            ownerIdle = reads::awaitIdle,
+            updated = { alerts.check() },
+            scope = onDemand,
+        )
+
     private val statusFeed =
         StatusFeed(
             database,
@@ -653,6 +662,7 @@ class LightViewEngine internal constructor(
             settingsStore,
             schedule::nextPeriodicRun,
             pipeline.status,
+            phoneIndex.indexing,
             ::previewsSince,
             storagePause.map { it != null },
         )
@@ -928,8 +938,6 @@ class LightViewEngine internal constructor(
         /** A 543 MB fixture video read under 1 MB for its frame. */
         private const val TYPICAL_VIDEO_FRAME_BYTES = 2_000_000L
 
-        private val PHONE_SETTLE = 1.seconds
-
         /** Call once per process, off the main thread: it opens and may migrate the databases. */
         fun create(context: Context): LightViewEngine {
             val app = context.applicationContext
@@ -948,11 +956,7 @@ class LightViewEngine internal constructor(
                 driveApi = fake ?: DRIVE_API,
             ).apply {
                 work.followTheApp()
-                resolver.registerContentObserver(
-                    MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL),
-                    true,
-                    phoneWatch,
-                )
+                phoneWatch.start()
             }
         }
 

@@ -201,7 +201,7 @@ internal class SourcesHost(
     override suspend fun addPhone(): AddFolderMessage = engine { addPhone() }.toMessage()
 
     override suspend fun removeFolder(id: Long, fromLibrary: Boolean): Boolean =
-        engine { folders.remove(id, fromLibrary) } == RemoveFolderResult.Removed
+        engine { removeFolder(id, fromLibrary) } == RemoveFolderResult.Removed
 
     override suspend fun notShownFolders(): List<LibraryOnlyFolderMessage> =
         engine { folders.notShown() }.map {

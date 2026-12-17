@@ -5,7 +5,8 @@ import java.time.Instant
 
 /**
  * An item reports how it is now, so reading the same changes twice is harmless. A removal only
- * makes a file a suspect: only a complete walk may say a file is gone.
+ * makes a file a suspect: only a complete listing (a walk, or the phone's every ID) may say a file
+ * is gone, and only once a probe agrees.
  */
 interface ChangeFeed {
     fun cursor(): FeedCursor
@@ -40,7 +41,8 @@ sealed interface Change {
 }
 
 sealed interface Changes {
-    data class Read(val changes: List<Change>, val cursor: String) : Changes
+    /** @property removed some file left since the cursor, which the feed can't name. */
+    data class Read(val changes: List<Change>, val cursor: String, val removed: Boolean = false) : Changes
 
     data object Expired : Changes
 

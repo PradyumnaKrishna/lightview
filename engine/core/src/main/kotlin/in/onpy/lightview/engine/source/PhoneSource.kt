@@ -23,6 +23,9 @@ interface PhoneMedia {
     /** Files added or changed on [volume] after [generation]. */
     fun changedSince(volume: String, generation: Long): List<PhoneFile>
 
+    /** Every file's ID, in one query. */
+    fun ids(): Set<Long>
+
     fun count(): Long
 
     fun find(id: Long): PhoneFile?
@@ -32,7 +35,6 @@ interface PhoneMedia {
 
 data class Volume(val version: String, val generation: Long)
 
-/** @property addedAt the generation the store added it in. */
 data class PhoneFile(
     val id: Long,
     val name: String,
@@ -41,14 +43,13 @@ data class PhoneFile(
     val modifiedAt: Instant,
     val mimeType: String?,
     val volume: String,
-    val addedAt: Long,
 )
 
 /**
  * Folders are their paths, so a folder renamed on the phone is a new folder. Locators are the store's
  * IDs, which survive renames and moves. The feed follows the store's generations; it can't tell what
- * was removed, so when fewer files are there than it expects it answers [Changes.Expired] and the walk
- * that follows probes each file it no longer finds.
+ * was removed, so when fewer files are there than it expects it says so ([Changes.Read.removed]), and
+ * [present] lists every ID for the files no longer there to be probed.
  */
 class PhoneSource(private val media: PhoneMedia) :
     MediaSource,
@@ -94,9 +95,7 @@ class PhoneSource(private val media: PhoneMedia) :
                 return@answer Changes.Expired
             }
             val changed = then.volumes.flatMap { (name, volume) -> media.changedSince(name, volume.generation) }
-            val added = changed.count { it.addedAt > then.volumes.getValue(it.volume).generation }
             val count = media.count()
-            if (count < then.count + added) return@answer Changes.Expired
             val folders =
                 changed
                     .filter { it.folder.isNotEmpty() }
@@ -116,7 +115,19 @@ class PhoneSource(private val media: PhoneMedia) :
                         Change.File(it.id.toString(), it.name, it.size, it.modifiedAt, it.mimeType, listOf(it.folder))
                     },
                 Cursor(volumes, count).text,
+                // Any changed file may be newly visible (out of the trash, no longer pending) without
+                // being added since, so only fewer than all of them can't hide a removal. A false
+                // alarm costs one look at every ID, which hides nothing still there.
+                removed = count < then.count + changed.size,
             )
+        }
+
+    /** Every file's locator, a complete listing; null when the store refused. */
+    fun present(): Set<String>? =
+        try {
+            media.ids().mapTo(HashSet()) { it.toString() }
+        } catch (_: SourceException) {
+            null
         }
 
     private fun PhoneFile.entry() = SourceEntry(id.toString(), id.toString(), name, folder, size, modifiedAt, mimeType)

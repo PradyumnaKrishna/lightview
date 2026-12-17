@@ -61,7 +61,6 @@ enum NetworkClass { unmetered, metered, offline }
 enum Stage {
   keys,
   choices,
-  phone,
   walk,
   fetchDetails,
   fetchPreviews,

@@ -38,7 +38,8 @@ import kotlin.coroutines.cancellation.CancellationException
  * for the user, since an empty or truncated listing reported as success looks exactly like
  * that; a smaller one hides only files the source confirms gone ([MediaSource.probe]).
  *
- * A [ChangeFeed] shows changes between walks but never hides a file; only a walk does.
+ * A [ChangeFeed] shows changes between walks but never hides a file; only a complete listing does
+ * (a walk, or [sweepAbsent] over every ID a source holds).
  *
  * @param maxWalkAge a walk stitched together over longer than this says little about any one
  *   moment, so it is abandoned and started afresh.
@@ -337,8 +338,8 @@ class Scanner(
         db.scanRunQueries.feedDue(sourceId, clock.millis() - feedEvery.toMillis()).executeAsOne()
 
     /**
-     * Records what changed since the stored cursor as a walk would, but hides nothing: removals
-     * are left to the next complete walk, which probes before hiding. The cursor is stored in the
+     * Records what changed since the stored cursor as a walk would, but hides nothing: removals are
+     * left to a complete listing (the next walk, or [sweepAbsent]), which probes before hiding. The cursor is stored in the
      * same transaction as the changes, so a read cut short is read again harmlessly.
      *
      * Call only when no walk is due or under way ([needsWalk]).
@@ -437,7 +438,57 @@ class Scanner(
             createAssets(sourceId)
             db.scanRunQueries.feedRead(read.cursor, clock.millis(), sourceId)
         }
-        return FeedReport.Read(added = tally.added, changed = tally.changed, moved = tally.moved)
+        return FeedReport.Read(
+            added = tally.added,
+            changed = tally.changed,
+            moved = tally.moved,
+            removed = read.removed,
+        )
+    }
+
+    /**
+     * Hides the files the catalog shows that aren't among [present], every locator the source holds
+     * now from one complete listing, each once a probe says it is gone, as a walk's sweep does. The
+     * feed is expired first and its cursor put back only once every file was asked, so a sweep that
+     * doesn't finish (stopped, failed, the process killed) leaves a walk due and no removal is lost.
+     *
+     * @return true when it hid any file.
+     */
+    suspend fun sweepAbsent(sourceId: Long, source: MediaSource, present: Set<String>): Boolean {
+        val cursor =
+            db.scanRunQueries
+                .storedCursor(sourceId)
+                .executeAsOneOrNull()
+                ?.cursor
+        expireFeed(sourceId)
+        val candidates =
+            db.sourceObjectQueries
+                .presentObjects(sourceId)
+                .executeAsList()
+                .filter { it.locator !in present }
+        var hidden = false
+        for (candidate in candidates) {
+            currentCoroutineContext().ensureActive()
+            when (withContext(Dispatchers.IO) { source.probe(candidate.locator) }) {
+                Presence.Gone -> {
+                    db.sourceObjectQueries.markMissingById(clock.millis(), candidate.id)
+                    hidden = true
+                }
+
+                Presence.Present -> {}
+
+                is Presence.Unknown -> {
+                    return hidden
+                }
+            }
+        }
+        cursor?.let { db.scanRunQueries.feedRead(it, clock.millis(), sourceId) }
+        return hidden
+    }
+
+    /** The next look walks: what the feed said can't be followed further. */
+    fun expireFeed(sourceId: Long) {
+        db.scanRunQueries.feedRead(cursor = null, now = clock.millis(), sourceId = sourceId)
     }
 
     private fun knownAt(sourceId: Long, locator: String): KnownForSource? =
@@ -721,7 +772,8 @@ class Scanner(
 private const val MAX_FEED_FOLDERS = 100
 
 sealed interface FeedReport {
-    data class Read(val added: Long, val changed: Long, val moved: Long) : FeedReport {
+    /** @property removed some file left, which only [Scanner.sweepAbsent] or a walk can name. */
+    data class Read(val added: Long, val changed: Long, val moved: Long, val removed: Boolean = false) : FeedReport {
         val changedFiles: Boolean get() = added + changed + moved > 0
     }
 

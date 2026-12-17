@@ -72,7 +72,6 @@ private fun StageId.toMessage() =
     when (this) {
         StageId.Keys -> StageMessage.KEYS
         StageId.Choices -> StageMessage.CHOICES
-        StageId.Phone -> StageMessage.PHONE
         StageId.Walk -> StageMessage.WALK
         StageId.FetchDetails -> StageMessage.FETCH_DETAILS
         StageId.FetchPreviews -> StageMessage.FETCH_PREVIEWS

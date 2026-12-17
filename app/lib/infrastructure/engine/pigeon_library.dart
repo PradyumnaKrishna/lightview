@@ -70,7 +70,6 @@ class PigeonLibrary implements LibraryClient {
   static Stage _stage(pigeon.StageMessage s) => switch (s) {
     pigeon.StageMessage.keys => Stage.keys,
     pigeon.StageMessage.choices => Stage.choices,
-    pigeon.StageMessage.phone => Stage.phone,
     pigeon.StageMessage.walk => Stage.walk,
     pigeon.StageMessage.fetchDetails => Stage.fetchDetails,
     pigeon.StageMessage.fetchPreviews => Stage.fetchPreviews,

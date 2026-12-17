@@ -30,6 +30,7 @@ internal class StatusFeed(
     private val settingsStore: SettingsStore,
     private val nextPeriodicRun: () -> Flow<Instant?>,
     private val pipeline: StateFlow<PipelineStatus>,
+    private val phoneIndexing: StateFlow<Boolean>,
     private val previewsSince: (EngineSettings) -> Long,
     private val storagePaused: Flow<Boolean>,
 ) {
@@ -71,6 +72,7 @@ internal class StatusFeed(
                 unlistedFolders = unlisted,
             )
         }.combine(storagePaused) { status, paused -> status.copy(storagePaused = paused) }
+            .combine(phoneIndexing) { status, phone -> status.copy(indexing = status.indexing || phone) }
 
     // Read directly, so current right after a change, unlike flow's once a second.
     suspend fun folders(): List<FolderStatus> {
@@ -163,7 +165,7 @@ internal class StatusFeed(
     }
 
     private companion object {
-        val WALKS = setOf(StageId.Phone, StageId.Walk)
+        val WALKS = setOf(StageId.Walk)
         val INDEXING = WALKS + setOf(StageId.Details, StageId.Local)
     }
 }

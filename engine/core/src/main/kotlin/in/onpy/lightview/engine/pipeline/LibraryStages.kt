@@ -16,7 +16,6 @@ import `in`.onpy.lightview.engine.preview.PreviewProcessor
 import `in`.onpy.lightview.engine.scan.FeedReport
 import `in`.onpy.lightview.engine.scan.ScanStatus
 import `in`.onpy.lightview.engine.scan.Scanner
-import `in`.onpy.lightview.engine.scan.SweepGuard
 import `in`.onpy.lightview.engine.search.SearchDocs
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
@@ -60,17 +59,13 @@ class LibraryStages(
 
     @Volatile private var lookedAt: Instant? = null
 
-    @Volatile private var phoneDue = false
-
     private fun sources() = database.librarySourceQueries.all().executeAsList()
 
     private fun remote() = sources().filter { it.on_phone == 0L }
 
-    private fun onPhone() = sources().filter { it.on_phone != 0L }
-
-    /** The phone's media changed, or access to it may have: its feed is read at once. */
-    fun phoneChanged() {
-        phoneDue = true
+    /** The catalog changed outside the pipeline (the phone's own photos): what derives from it is due. */
+    fun localChanged() {
+        localDue = true
     }
 
     private val catalogChanges =
@@ -176,84 +171,8 @@ class LibraryStages(
             }
         }
 
-    /**
-     * Listing the phone costs no data and little time, so a walk runs whenever one is due, in any run, and
-     * every file it no longer finds is asked about rather than the sweep held for the user. Details are read
-     * from the files where they are, with nothing kept and no budget.
-     */
-    val phone =
-        object : Pipeline.Stage {
-            override val id = StageId.Phone
-
-            override suspend fun pending(): Pipeline.Pending? {
-                val ids = onPhone().map { it.id }
-                val scanner = Scanner(database, clock)
-                val walks = ids.count { scanner.needsWalk(it) }
-                val details = counts().phone_details.toInt()
-                return if (walks > 0 || details > 0 || (ids.isNotEmpty() && (phoneDue || ids.any(scanner::feedDue)))) {
-                    Pipeline.Pending(walks + details)
-                } else {
-                    null
-                }
-            }
-
-            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
-                phoneDue = false
-                val scanner = Scanner(database, clock, activity = activity, sweepGuard = SweepGuard.PROBES_ONLY)
-                var failed: SourceError? = null
-                var changed = false
-                for (sourceId in onPhone().map { it.id }) {
-                    val source = sourceOf(sourceId)
-                    if (!scanner.needsWalk(sourceId)) {
-                        when (val report = scanner.follow(sourceId, source)) {
-                            is FeedReport.Read -> {
-                                changed = changed || report.changedFiles
-                            }
-
-                            is FeedReport.Failed -> {
-                                failed = report.error
-                            }
-
-                            FeedReport.Expired, FeedReport.NoFeed -> {}
-                        }
-                    }
-                    if (scanner.needsWalk(sourceId)) {
-                        val report = scanner.scan(sourceId, source) { keepGoing() }
-                        changed = changed || report.changedFiles
-                        if (report.status == ScanStatus.Running) {
-                            if (report.cause == null) return Pipeline.Slice.More
-                            failed = report.cause
-                            continue
-                        }
-                    }
-                    val read =
-                        metadata(keeps = false).process(sourceId, source, budget = null) {
-                            ownerIdle()
-                            keepGoing()
-                        }
-                    changed = changed || read.processed > 0
-                    when (val stop = read.stop) {
-                        StopReason.Done, StopReason.BudgetSpent -> {}
-
-                        StopReason.TimeUp -> {
-                            return Pipeline.Slice.More.also { localDue = localDue || changed }
-                        }
-
-                        is StopReason.LocalResource -> {
-                            return storageFull(stop.cause)
-                        }
-
-                        is StopReason.SourceUnavailable -> {
-                            failed = stop.error
-                        }
-                    }
-                }
-                if (changed) localDue = true
-                alert()
-                return failed?.let { Pipeline.Slice.Problem(it.mayPassOnItsOwn, "phone: ${it.name}") }
-                    ?: Pipeline.Slice.Done
-            }
-        }
+    /** For the phone's own files, read where they are: nothing of them is kept. */
+    fun phoneDetails() = metadata(keeps = false)
 
     private fun metadata(keeps: Boolean) =
         MetadataProcessor(
@@ -292,7 +211,8 @@ class LibraryStages(
                                 ownerIdle()
                                 keepGoing()
                             }
-                        localDue = localDue || report.processed > 0
+                        // Only ever set here: the phone's index sets it from another thread.
+                        if (report.processed > 0) localDue = true
                         when (val stop = report.stop) {
                             StopReason.Done -> {}
 

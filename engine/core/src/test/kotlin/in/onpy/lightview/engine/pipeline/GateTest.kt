@@ -33,13 +33,6 @@ class GateTest {
     }
 
     @Test
-    fun `the phone's own photos are listed signed out, offline and past the daily limit`() {
-        val cut = ready.copy(signedIn = false, online = false, metered = true, budgetLeft = 0)
-
-        assertNull(Gate.waitFor(StageId.Phone.needs, cut, rules))
-    }
-
-    @Test
     fun `a pause holds every stage, local work too`() {
         val paused = rules.copy(paused = true)
 

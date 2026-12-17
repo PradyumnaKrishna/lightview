@@ -81,10 +81,6 @@ internal class WorkNotification(private val context: Context) {
                 "Syncing collections"
             }
 
-            StageId.Phone -> {
-                "Checking this phone's photos"
-            }
-
             StageId.Walk -> {
                 "Checking your folders"
             }

@@ -207,16 +207,15 @@ enum class WaitReasonMessage(val raw: Int) {
 enum class StageMessage(val raw: Int) {
   KEYS(0),
   CHOICES(1),
-  PHONE(2),
-  WALK(3),
-  FETCH_DETAILS(4),
-  FETCH_PREVIEWS(5),
-  DETAILS(6),
-  LOCAL(7),
-  PREVIEWS(8),
-  UPLOAD(9),
-  COPY(10),
-  ANALYSIS(11);
+  WALK(2),
+  FETCH_DETAILS(3),
+  FETCH_PREVIEWS(4),
+  DETAILS(5),
+  LOCAL(6),
+  PREVIEWS(7),
+  UPLOAD(8),
+  COPY(9),
+  ANALYSIS(10);
 
   companion object {
     fun ofRaw(raw: Int): StageMessage? {

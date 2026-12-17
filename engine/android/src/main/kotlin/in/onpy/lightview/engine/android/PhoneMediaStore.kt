@@ -90,6 +90,11 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
             arrayOf(generation.toString()),
         )
 
+    override fun ids(): Set<Long> =
+        query(ALL, arrayOf(FileColumns._ID), MEDIA) { cursor ->
+            HashSet<Long>(cursor.count).apply { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+        }
+
     override fun count(): Long = query(ALL, arrayOf(FileColumns._ID), MEDIA) { it.count.toLong() }
 
     override fun find(id: Long): PhoneFile? =
@@ -224,7 +229,6 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
                             modifiedAt = Instant.ofEpochSecond(cursor.getLong(4)),
                             mimeType = cursor.getString(5),
                             volume = cursor.getString(6) ?: MediaStore.VOLUME_EXTERNAL_PRIMARY,
-                            addedAt = cursor.getLong(7),
                         ),
                     )
                 }
@@ -288,7 +292,6 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
                 FileColumns.DATE_MODIFIED,
                 FileColumns.MIME_TYPE,
                 FileColumns.VOLUME_NAME,
-                FileColumns.GENERATION_ADDED,
             )
     }
 }

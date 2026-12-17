@@ -7,9 +7,11 @@ import `in`.onpy.lightview.engine.source.PhoneSource
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PhoneScanTest {
     private val catalog = TestCatalog()
@@ -27,7 +29,7 @@ class PhoneScanTest {
             .executeAsOneOrNull()
 
     @Test
-    fun `a generation step adds and changes files, and a removal brings a walk that hides only it`() =
+    fun `a generation step adds and changes files, and a removal is swept by ID, hiding only it, with no walk`() =
         runTest {
             val kept = media.add("DCIM/Camera", "a.jpg")
             val changed = media.add("DCIM/Camera", "b.jpg")
@@ -42,12 +44,12 @@ class PhoneScanTest {
             assertEquals(200, file(changed)?.size)
 
             media.remove(removed)
-            assertEquals(FeedReport.Expired, follow())
-            assertEquals(true, scanner.needsWalk(catalog.sourceId))
-            walk()
+            val source = PhoneSource(media)
+            assertTrue(assertIs<FeedReport.Read>(follow()).removed)
+            assertTrue(scanner.sweepAbsent(catalog.sourceId, source, source.present()!!))
             assertNotNull(file(removed)?.missing_since)
             assertNull(file(kept)?.missing_since)
-            assertIs<FeedReport.Read>(follow())
+            assertFalse(scanner.needsWalk(catalog.sourceId))
         }
 
     @Test
@@ -82,6 +84,20 @@ class PhoneScanTest {
 
             scanner.trashed(listOf(id), trashed = false)
             assertEquals(1, catalog.visibleAssets())
+        }
+
+    @Test
+    fun `with only picked photos readable, a sweep by ID hides nothing and leaves it to a walk`() =
+        runTest {
+            val picked = media.add("DCIM/Camera", "a.jpg")
+            val other = media.add("DCIM/Camera", "b.jpg")
+            walk()
+            media.picked = setOf(picked)
+            val source = PhoneSource(media)
+
+            assertFalse(scanner.sweepAbsent(catalog.sourceId, source, source.present()!!))
+            assertNull(file(other)?.missing_since)
+            assertTrue(scanner.needsWalk(catalog.sourceId))
         }
 
     @Test

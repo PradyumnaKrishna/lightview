@@ -46,7 +46,6 @@ All background work is one `Pipeline` of stages, run one at a time in `StageId` 
 | Stage | Does | Owner |
 |---|---|---|
 | `Keys`, `Choices` | sync's key epochs and choice log | `LibrarySync` |
-| `Phone` | the phone's photos: walks and its feed, with no network or budget | `LibraryStages`, `Scanner` |
 | `Walk` | walks and change feeds | `LibraryStages`, `Scanner` |
 | `FetchDetails`, `FetchPreviews` | takes what another device uploaded | `LibrarySync` |
 | `Details` | header reads and metadata | `MetadataProcessor` |
@@ -58,6 +57,8 @@ All background work is one `Pipeline` of stages, run one at a time in `StageId` 
 Work lives in the stores, not in a queue: each stage computes what is due from the databases, so a paused or killed run leaves its work for the next. `StageRunner` owns what every downloading stage must get right. Each read reserves its bytes in `DownloadBudget` first, so parallel reads never overshoot the daily limit. Each attempt ends in exactly one of finish, fail or refund (`WorkAttempts`), so an outage costs no file anything, while content that crashes the process still uses up its attempts.
 
 **The gate.** Before each slice and each file, `Gate.waitFor` checks the user's pause, low storage, low battery, sign-in, network, metered networks (each `DataKind` has its own mobile-data switch), the charger rules and the daily limit (`DailyLimit`). The user's own reads are counted but never refused, and background work yields to them, since every read shares one Drive rate limit (`DrivePacer`).
+
+**The phone's own photos** are not in the pipeline. `PhoneIndex` keeps them in step with Android's media store, following its generations and walking only when they can't tell what changed; details are read from the files where they are. It downloads nothing, so it runs whenever the store changes, whatever the network, battery or pause, and never waits for the pipeline or holds it. `PhoneWatch` runs it from a media store observer while the process lives and from a content-trigger job (`PhoneJobService`) when it doesn't, then asks for `Local`.
 
 **Scheduling.** Only `engine/android/.../work/` names WorkManager or JobScheduler. `Schedule` keeps two periodic runs (every six hours, and one on the charger) and queues one-time runs named by their constraints, so a run never waits behind a stricter one. `AnalysisJobs` runs analysis only in a job the system starts, with the app open or closed, because some OEM process freezers stop long work inside an already running process and so it keeps one pace. While the app is open, `WorkLoop` runs the other stages in-process.
 
