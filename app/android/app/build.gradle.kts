@@ -48,6 +48,11 @@ android {
     }
 
     buildTypes {
+        // Debug builds are signed with the debug key, which can't update a release install, and need an
+        // OAuth client of their own; a separate package keeps both on one phone.
+        debug {
+            applicationIdSuffix = ".dev"
+        }
         release {
             signingConfig = signingConfigs.findByName("release")
         }

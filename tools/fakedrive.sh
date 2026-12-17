@@ -10,7 +10,7 @@
 # mistake; with it, ANDROID_SERIAL must name the dedicated test device.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-APP=in.onpy.lightview
+APP=in.onpy.lightview.dev
 if [[ ${1:-} == --device ]]; then
   shift
   : "${ANDROID_SERIAL:?set ANDROID_SERIAL to the test device}"
