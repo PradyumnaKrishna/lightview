@@ -8,13 +8,13 @@ import '../../domain/models/drive_folders.dart';
 import '../../domain/models/scope.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/folders_providers.dart';
+import '../../providers/sync_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
-import '../../ui/components/overflow_menu.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
@@ -100,20 +100,6 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
             tooltip: l10n.foldersRename,
             onPressed: () => _rename(folder),
           ),
-          OverflowMenu(
-            entries: [
-              (
-                icon: Icons.phonelink_erase,
-                label: l10n.foldersRemoveHere,
-                onTap: () => _remove(folder, fromLibrary: false),
-              ),
-              (
-                icon: Icons.folder_delete_outlined,
-                label: l10n.foldersRemoveFromLibrary,
-                onTap: () => _remove(folder, fromLibrary: true),
-              ),
-            ],
-          ),
         ],
       ],
       body: AsyncBody(
@@ -163,7 +149,13 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
                     children: [
                       for (final s in subfolders.requireValue)
                         SubfolderTile(key: ValueKey(s.path), folderId: folder.id, subfolder: s),
-                      if (top) _ThisFolder(folder: folder, divider: subfolders.requireValue.isNotEmpty),
+                      if (top)
+                        _ThisFolder(
+                          folder: folder,
+                          divider: subfolders.requireValue.isNotEmpty,
+                          synced: ref.watch(syncStatusProvider.select((s) => s.value?.on ?? false)),
+                          onRemove: (fromLibrary, synced) => _remove(folder, fromLibrary: fromLibrary, synced: synced),
+                        ),
                     ],
                   ),
                   OwnPhotosSection(
@@ -217,13 +209,21 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
     }
   }
 
-  Future<void> _remove(LibraryFolder folder, {required bool fromLibrary}) async {
+  Future<void> _remove(LibraryFolder folder, {required bool fromLibrary, required bool synced}) async {
     final folders = ref.read(libraryFoldersProvider.notifier);
     final l10n = context.l10n;
     final sure = await confirm(
       context,
-      title: fromLibrary ? l10n.foldersRemoveFromLibraryTitle : l10n.foldersRemoveHereTitle,
-      message: fromLibrary ? l10n.foldersRemoveFromLibraryMessage : l10n.foldersRemoveHereMessage,
+      title: !synced
+          ? l10n.foldersRemoveTitle
+          : fromLibrary
+          ? l10n.foldersRemoveFromLibraryTitle
+          : l10n.foldersRemoveHereTitle,
+      message: !synced
+          ? l10n.foldersRemoveMessage
+          : fromLibrary
+          ? l10n.foldersRemoveFromLibraryMessage
+          : l10n.foldersRemoveHereMessage,
       action: l10n.commonRemove,
       destructive: true,
     );
@@ -234,11 +234,17 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
 }
 
 class _ThisFolder extends StatelessWidget {
-  const _ThisFolder({required this.folder, required this.divider});
+  const _ThisFolder({required this.folder, required this.divider, required this.synced, required this.onRemove});
 
   final LibraryFolder folder;
 
   final bool divider;
+
+  /// Without sync this phone is the whole library, so one removal covers both.
+  final bool synced;
+
+  /// With the sync state the rows were built for, so the dialog's wording matches the row tapped.
+  final void Function(bool fromLibrary, bool synced) onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -250,15 +256,21 @@ class _ThisFolder extends StatelessWidget {
         if (folder.missing > 0)
           ListRow(
             title: l10n.foldersGoneCount(folder.missing),
-            chevron: true,
             onTap: () => context.push(Routes.gone(folderId: folder.id)),
           ),
         if (!folder.onPhone)
           ListRow(
             title: l10n.foldersReconnect,
             subtitle: l10n.foldersReconnectHint,
-            chevron: true,
             onTap: () => context.push(Routes.reconnectFolder(folder.id, folder.name)),
+          ),
+        if (!folder.onPhone && synced)
+          ListRow(title: l10n.foldersRemoveHere, destructive: true, onTap: () => onRemove(false, synced)),
+        if (!folder.onPhone)
+          ListRow(
+            title: synced ? l10n.foldersRemoveFromLibrary : l10n.foldersRemove,
+            destructive: true,
+            onTap: () => onRemove(true, synced),
           ),
       ],
     );

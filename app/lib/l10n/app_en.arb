@@ -2106,6 +2106,12 @@
   "foldersRename": "Rename",
   "foldersRemoveHere": "Remove from this phone",
   "foldersRemoveFromLibrary": "Remove from library",
+  "foldersRemove": "Remove folder",
+  "@foldersRemove": {
+    "description": "Removes a Drive folder from the library when sync is off, so this phone is the whole library"
+  },
+  "foldersRemoveTitle": "Remove this folder?",
+  "foldersRemoveMessage": "Its favorites stay. Drive doesn't change.",
   "foldersNoLongerInLibrary": "This folder is no longer in your library",
   "foldersRenameTitle": "Rename folder",
   "foldersRenameMessage": "On all your devices. Drive keeps its own name.",

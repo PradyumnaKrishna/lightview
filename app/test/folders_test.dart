@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:light_view/domain/models/drive_folders.dart';
 import 'package:light_view/domain/models/outcome.dart';
 import 'package:light_view/domain/models/scope.dart';
+import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/presentation/folders/add_folder_page.dart';
 import 'package:light_view/ui/components/media_tile.dart';
@@ -151,10 +152,11 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
-  testWidgets('removing a folder from this phone asks first, and keeps it in the library', (tester) async {
-    await start(tester, FakeEngine(itemCount: 2000));
+  testWidgets('with sync on, removing a folder from this phone asks first, and keeps it in the library', (
+    tester,
+  ) async {
+    await start(tester, FakeEngine(itemCount: 2000)..choiceSync = const SyncStatus(on: true));
     await openFolder(tester);
-    await tap(tester, find.byIcon(Icons.more_vert));
     await tap(tester, find.text('Remove from this phone'));
     expect(await engine.libraryFolders(), isNotEmpty, reason: 'nothing changes before the user agrees');
 
@@ -163,11 +165,10 @@ void main() {
     expect(await engine.notShownFolders(), isNotEmpty, reason: 'still in the library');
   });
 
-  testWidgets('removing a folder from the library leaves it nowhere to show again', (tester) async {
+  testWidgets('with sync off, removing a folder takes it out of the library, nowhere to show again', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await openFolder(tester);
-    await tap(tester, find.byIcon(Icons.more_vert));
-    await tap(tester, find.text('Remove from library'));
+    await tap(tester, find.text('Remove folder'));
     await tap(tester, find.widgetWithText(FilledButton, 'Remove'));
 
     expect(await engine.libraryFolders(), isEmpty);
