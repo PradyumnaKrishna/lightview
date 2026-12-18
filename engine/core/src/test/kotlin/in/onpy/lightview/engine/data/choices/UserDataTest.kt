@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.data.choices
+
+import `in`.onpy.lightview.engine.FakeMediaSource
+import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.data.identity.Fingerprint
+import `in`.onpy.lightview.engine.library.scan.Scanner
+import `in`.onpy.lightview.engine.media.tags.testJpeg
+import `in`.onpy.lightview.engine.readDetails
+import `in`.onpy.lightview.engine.testKept
+import `in`.onpy.lightview.engine.testUser
+import kotlinx.coroutines.test.runTest
+import java.time.Instant
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+
+class UserDataTest {
+    private val kept = testKept()
+    private val user = testUser()
+    private val source = FakeMediaSource()
+    private val catalog = TestCatalog()
+    private val choices = catalog.userData(user)
+
+    private suspend fun scanAndProcess(on: TestCatalog = catalog, userData: UserData = choices) {
+        Scanner(on.db).scan(on.sourceId, source)
+        readDetails(on, source, kept, userData)
+    }
+
+    private fun fingerprintOf(locator: String, on: TestCatalog = catalog): Fingerprint {
+        val id = on.assetAt(locator)!!.id
+        return Fingerprint(
+            on.db.assetMetadataQueries
+                .fingerprintsOf(listOf(id))
+                .executeAsOne()
+                .fingerprint,
+        )
+    }
+
+    private fun favorites(on: TestCatalog = catalog) =
+        on.db.browseQueries
+            .scoped("favorite", null, null, null, Long.MAX_VALUE, 0)
+            .executeAsList()
+            .map { it.name }
+
+    @Test
+    fun `a mark survives a catalog rebuild without reading files`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            scanAndProcess()
+            choices.mark(setOf(fingerprintOf("a.jpg")), Mark.Favorite, on = true)
+            val opens = source.opens
+
+            val rebuilt = TestCatalog()
+            scanAndProcess(on = rebuilt, userData = rebuilt.userData(user))
+
+            assertEquals(listOf("a.jpg"), favorites(on = rebuilt))
+            assertEquals(opens, source.opens)
+        }
+
+    @Test
+    fun `burst frames with the same size and time keep separate marks`() =
+        runTest {
+            val time = Instant.parse("2025-07-14T10:00:00Z")
+            source.put("burst1.jpg", testJpeg("2025:07:14 10:00:00"), modifiedAt = time)
+            source.put("burst2.jpg", testJpeg("2025:07:14 10:00:01"), modifiedAt = time)
+            scanAndProcess()
+
+            choices.mark(setOf(fingerprintOf("burst1.jpg")), Mark.Favorite, on = true)
+
+            assertEquals(listOf("burst1.jpg"), favorites())
+        }
+
+    @Test
+    fun `an edit in place carries choices to the new content and forgets the old`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            scanAndProcess()
+            val before = fingerprintOf("a.jpg")
+            choices.mark(setOf(before), Mark.Favorite, on = true)
+
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:11"), modifiedAt = Instant.parse("2025-08-01T00:00:00Z"))
+            scanAndProcess()
+
+            val after = fingerprintOf("a.jpg")
+            assertNotEquals(before, after)
+            assertEquals(listOf("a.jpg"), favorites())
+            assertEquals(
+                listOf(after.hex),
+                user.userQueries
+                    .marks()
+                    .executeAsList()
+                    .map { it.fingerprint },
+            )
+        }
+
+    @Test
+    fun `a catalog from before fingerprints gains them from kept data without reading files`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            scanAndProcess()
+            val expected = fingerprintOf("a.jpg")
+            // An asset processed without a fingerprint, as a catalog rebuilt from kept data may hold.
+            catalog.driver.execute(null, "UPDATE processing_state SET fingerprint = NULL", 0)
+            val opens = source.opens
+
+            scanAndProcess()
+
+            assertEquals(expected, fingerprintOf("a.jpg"))
+            assertEquals(opens, source.opens)
+        }
+
+    @Test
+    fun `a mark that missed the catalog copy appears after syncing`() =
+        runTest {
+            source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
+            scanAndProcess()
+            // A crash after user.db committed, before the copy was updated.
+            user.transaction {
+                user.userQueries.setMark(fingerprintOf("a.jpg").hex, Mark.Favorite.dbValue, 0)
+                user.userQueries.bumpGeneration()
+            }
+
+            assertEquals(UserData.MirrorSync.Refilled, choices.syncMirror())
+            assertEquals(listOf("a.jpg"), favorites())
+        }
+}

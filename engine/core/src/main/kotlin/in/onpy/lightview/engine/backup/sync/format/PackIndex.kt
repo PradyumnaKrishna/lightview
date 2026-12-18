@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.backup.sync.format
+import `in`.onpy.lightview.engine.common.DocumentVersion
+import `in`.onpy.lightview.engine.common.objects
+import `in`.onpy.lightview.engine.common.optText
+import `in`.onpy.lightview.engine.common.parsedOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.time.Instant
+
+enum class ItemKind(val wire: String, val version: Long) {
+    Details("details", 1),
+
+    Preview("preview", 1),
+}
+
+/**
+ * [hint] is the content key (file ID, size, modified time) by which a device listing the same file
+ * matches it with no read; null when the writer listed none.
+ */
+data class IndexedItem(
+    val id: String,
+    val fingerprint: String,
+    val kind: ItemKind,
+    val version: Long,
+    val offset: Long,
+    val length: Long,
+    val month: String,
+    val hint: String?,
+)
+
+/** Immutable, read once by every device and kept; [md5] is the pack's as uploaded, checked against Drive's own. */
+data class PackIndex(
+    val pack: Logical,
+    val bytes: Long,
+    val md5: String,
+    val at: Instant,
+    val items: List<IndexedItem>,
+) {
+    fun encode(): ByteArray =
+        JSONObject()
+            .put("format", FORMAT)
+            .put("version", VERSION)
+            .put("readVersion", VERSION)
+            .put("pack", pack.name)
+            .put("bytes", bytes)
+            .put("md5", md5)
+            .put("at", at.toString())
+            .put(
+                "items",
+                JSONArray(
+                    items.map {
+                        JSONObject()
+                            .put("id", it.id)
+                            .put("fingerprint", it.fingerprint)
+                            .put("kind", it.kind.wire)
+                            .put("version", it.version)
+                            .put("offset", it.offset)
+                            .put("length", it.length)
+                            .put("month", it.month)
+                            .putOpt("hint", it.hint)
+                    },
+                ),
+            ).toString()
+            .toByteArray()
+
+    companion object {
+        const val FORMAT = "lightview-pack-index"
+        const val VERSION = 2
+
+        fun decode(logical: Logical, plain: ByteArray): PackIndex? =
+            parsedOrNull {
+                val root = JSONObject(String(plain))
+                val pack = Logical.parse(root.getString("pack"))
+                if (root.optString("format") != FORMAT ||
+                    DocumentVersion.of(root, VERSION, oldest = VERSION) != DocumentVersion.Readable ||
+                    pack != Logical.pack(logical.stream, logical.n)
+                ) {
+                    null
+                } else {
+                    val items = root.getJSONArray("items")
+                    PackIndex(
+                        pack,
+                        root.getLong("bytes"),
+                        root.getString("md5"),
+                        Instant.parse(root.getString("at")),
+                        // An item of a kind this app doesn't know is left out: it can't use it.
+                        items.objects().mapNotNull { o ->
+                            ItemKind.entries.firstOrNull { it.wire == o.getString("kind") }?.let { kind ->
+                                IndexedItem(
+                                    o.getString("id"),
+                                    o.getString("fingerprint"),
+                                    kind,
+                                    o.getLong("version"),
+                                    o.getLong("offset"),
+                                    o.getLong("length"),
+                                    o.getString("month"),
+                                    o.optText("hint"),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+    }
+}

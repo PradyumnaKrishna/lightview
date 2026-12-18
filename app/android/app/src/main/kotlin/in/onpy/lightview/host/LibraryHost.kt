@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
-import `in`.onpy.lightview.engine.library.DayBucket
-import `in`.onpy.lightview.engine.library.ItemQuery
-import `in`.onpy.lightview.engine.library.TimelineItem
+import `in`.onpy.lightview.engine.browse.timeline.DayBucket
+import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
+import `in`.onpy.lightview.engine.browse.timeline.TimelineItem
 import `in`.onpy.lightview.host.library.ArchivedQueryMessage
 import `in`.onpy.lightview.host.library.DayMessage
 import `in`.onpy.lightview.host.library.FavoritesQueryMessage

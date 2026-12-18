@@ -31,7 +31,10 @@ class SyncArchitectureTest {
 
     @Test
     fun `only the key code writes key files or deletion marks`() {
-        val keyCode = setOf("Keys.kt", "Epoch.kt", "SyncKey.kt", "Deletion.kt").map { "$main/sync/$it" }
+        val keyCode =
+            setOf("epochs/Keys.kt", "crypto/Epoch.kt", "crypto/SyncKey.kt", "Deletion.kt").map {
+                "$main/backup/sync/$it"
+            }
         // The calls that write them, and a create or update named as one.
         val writes =
             Regex(
@@ -45,7 +48,7 @@ class SyncArchitectureTest {
 
     @Test
     fun `LibrarySync and the Android engine write nothing to app data themselves`() {
-        val files = sources(android) + root.resolve("$main/sync/LibrarySync.kt")
+        val files = sources(android) + root.resolve("$main/backup/sync/LibrarySync.kt")
         val text = files.joinToString("\n") { it.readText() }
         val clients =
             Regex("""\b(\w+): AppData\b|\bval (\w+) = \w*AppData\(""")
@@ -61,7 +64,7 @@ class SyncArchitectureTest {
     @Test
     fun `download budget is reserved only where reads are metered`() {
         val reserves = Regex("""\.reserve\(|\bspend\(""")
-        val allowed = listOf("$main/budget/", "$main/pipeline/StageRunner.kt")
+        val allowed = listOf("$main/source/budget/", "$main/work/StageRunner.kt")
         val outside =
             sources(main, android).filterNot { file ->
                 allowed.any { file.relativeTo(root).path.startsWith(it) }

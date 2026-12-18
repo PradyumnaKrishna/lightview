@@ -3,12 +3,12 @@ package `in`.onpy.lightview.engine
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.catalog.openCatalog
-import `in`.onpy.lightview.engine.catalog.openKept
-import `in`.onpy.lightview.engine.catalog.openUser
-import `in`.onpy.lightview.engine.metadata.GeoPoint
-import `in`.onpy.lightview.engine.store.KeptStore
-import `in`.onpy.lightview.engine.user.UserData
+import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.db.openCatalog
+import `in`.onpy.lightview.engine.data.db.openKept
+import `in`.onpy.lightview.engine.data.db.openUser
+import `in`.onpy.lightview.engine.data.kept.KeptStore
+import `in`.onpy.lightview.engine.media.tags.GeoPoint
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.Clock
 import java.time.Duration

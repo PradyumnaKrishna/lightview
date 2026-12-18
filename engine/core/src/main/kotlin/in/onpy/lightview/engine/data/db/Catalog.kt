@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.data.db
+import app.cash.sqldelight.TransacterImpl
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlSchema
+import `in`.onpy.lightview.engine.catalog.db.Asset
+import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.db.Scan_run
+import `in`.onpy.lightview.engine.catalog.db.Source_object
+import `in`.onpy.lightview.engine.catalog.db.Work_attempt
+import `in`.onpy.lightview.engine.data.kept.KeptStore
+import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
+import `in`.onpy.lightview.engine.library.scan.ScanStatus
+import `in`.onpy.lightview.engine.source.MediaKind
+import `in`.onpy.lightview.engine.user.db.UserDatabase
+import `in`.onpy.lightview.engine.work.WorkAttempts
+import java.time.LocalDate
+import java.time.ZoneOffset
+
+/** Well under SQLite's limit on bound parameters. */
+const val IN_CHUNK = 500
+
+internal const val DAY_MILLIS = 86_400_000L
+
+/** Stored times are wall-clock millis read as UTC. */
+internal fun LocalDate.startMillis() = atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+
+fun openCatalog(driver: SqlDriver): CatalogDatabase {
+    val kind = TextColumn(MediaKind.entries, MediaKind::dbValue)
+    return CatalogDatabase(
+        driver,
+        assetAdapter = Asset.Adapter(kind),
+        scan_runAdapter = Scan_run.Adapter(TextColumn(ScanStatus.entries, ScanStatus::dbValue)),
+        source_objectAdapter = Source_object.Adapter(kind),
+        work_attemptAdapter = Work_attempt.Adapter(TextColumn(WorkAttempts.Stage.entries, WorkAttempts.Stage::dbValue)),
+    ).also { ensureSchema(driver, CatalogSchema) }
+}
+
+fun openKept(driver: SqlDriver): KeptStore = KeptStore(driver.also { ensureSchema(it, KeptSchema) })
+
+fun openUser(driver: SqlDriver): UserDatabase = UserDatabase(driver).also { ensureSchema(driver, UserSchema) }
+
+fun openDerived(driver: SqlDriver): DerivedDatabase =
+    DerivedDatabase(driver).also { ensureSchema(driver, DerivedSchema) }
+
+/**
+ * The version lives in `user_version`, where Android's `SupportSQLiteOpenHelper` keeps it, so a driver that already
+ * created or migrated the schema leaves nothing to do. SQLite turns foreign keys off per connection by default.
+ */
+private fun ensureSchema(driver: SqlDriver, schema: SqlSchema<QueryResult.Value<Unit>>) {
+    driver.execute(null, "PRAGMA foreign_keys = ON", 0)
+    val target = schema.version
+    val current =
+        driver
+            .executeQuery(null, "PRAGMA user_version", { cursor ->
+                QueryResult.Value(if (cursor.next().value) cursor.getLong(0) ?: 0L else 0L)
+            }, 0)
+            .value
+    check(current <= target) { "Schema version $current is newer than this app's $target" }
+    if (current == target) return
+    // SQLDelight's own transaction, so it holds one connection whatever the driver's pooling.
+    object : TransacterImpl(driver) {}.transaction {
+        if (current == 0L) schema.create(driver) else schema.migrate(driver, current, target)
+        driver.execute(null, "PRAGMA user_version = $target", 0)
+    }
+}

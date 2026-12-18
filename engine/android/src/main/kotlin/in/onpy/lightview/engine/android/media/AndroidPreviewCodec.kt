@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.android.media
+import android.content.res.AssetFileDescriptor
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.util.Size
+import `in`.onpy.lightview.engine.library.previews.EncodedImage
+import `in`.onpy.lightview.engine.library.previews.MasterInput
+import `in`.onpy.lightview.engine.library.previews.MasterResult
+import `in`.onpy.lightview.engine.library.previews.PreviewCodec
+import `in`.onpy.lightview.engine.library.previews.Previews
+import `in`.onpy.lightview.engine.library.previews.ThumbnailInput
+import `in`.onpy.lightview.engine.library.previews.ThumbnailResult
+import `in`.onpy.lightview.engine.media.preview.EmbeddedPreview
+import `in`.onpy.lightview.engine.media.preview.HeifContainer
+import `in`.onpy.lightview.engine.source.MediaKind
+import `in`.onpy.lightview.engine.source.SourceFile
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.util.concurrent.Semaphore
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+/**
+ * One photo decode and one video frame at a time across the process, so memory stays bounded at
+ * about two master-sized bitmaps. Videos have their own slot because they decode while streaming
+ * from the source: a slow one must not hold up every photo behind it.
+ */
+internal class AndroidPreviewCodec(private val descriptors: SourceDescriptors, private val videoFrames: VideoFrames) :
+    PreviewCodec {
+    override fun master(input: MasterInput): MasterResult =
+        when (input) {
+            is MasterInput.Original -> original(input.file, input.kind)
+            is MasterInput.Preview -> preview(input.jpeg, input.orientation)
+        }
+
+    private fun preview(jpeg: ByteArray, orientation: Int?): MasterResult {
+        decodeSlot.acquire()
+        try {
+            val bitmap =
+                try {
+                    orient(decodeBytes(jpeg, ::masterSize), orientation)
+                } catch (e: Exception) {
+                    return MasterResult.Undecodable("${e.javaClass.simpleName}: ${e.message}".take(500))
+                }
+            return masterOf(bitmap)
+        } finally {
+            decodeSlot.release()
+        }
+    }
+
+    private fun original(file: SourceFile, kind: MediaKind): MasterResult {
+        val slot = if (kind == MediaKind.Video) videoSlot else decodeSlot
+        slot.acquire()
+        try {
+            if (kind == MediaKind.Video) {
+                return when (val frame = videoFrames.frame(file, Previews.MASTER_LONG_EDGE)) {
+                    is VideoFrames.Result.Frame -> {
+                        masterOf(frame.bitmap)
+                    }
+
+                    is VideoFrames.Result.SourceFailed -> {
+                        MasterResult.SourceFailed(
+                            frame.failure.error,
+                            frame.failure.message,
+                        )
+                    }
+
+                    is VideoFrames.Result.NoFrame -> {
+                        MasterResult.Undecodable(frame.reason)
+                    }
+                }
+            }
+            // Opened inside the try, so a failure to open never keeps the decode slot.
+            val descriptor = descriptors.open(file)
+            try {
+                val bitmap =
+                    try {
+                        photo(descriptor, file.size)
+                    } catch (e: Exception) {
+                        // Platform decoders throw many types for bad input; only a source failure
+                        // means "unknown", everything else means this device cannot decode it.
+                        descriptor.sourceFailure?.let { return MasterResult.SourceFailed(it.error, it.message) }
+                        return MasterResult.Undecodable("${e.javaClass.simpleName}: ${e.message}".take(500))
+                    }
+                descriptor.sourceFailure?.let {
+                    bitmap?.recycle()
+                    return MasterResult.SourceFailed(it.error, it.message)
+                }
+                return masterOf(bitmap)
+            } finally {
+                descriptor.fd.close()
+            }
+        } finally {
+            slot.release()
+        }
+    }
+
+    override fun thumbnail(input: ThumbnailInput): ThumbnailResult {
+        decodeSlot.acquire()
+        try {
+            val bitmap =
+                try {
+                    when (input) {
+                        is ThumbnailInput.Master -> {
+                            decodeBytes(input.webp, ::thumbnailSize)
+                        }
+
+                        is ThumbnailInput.Embedded -> {
+                            when (input.preview.format) {
+                                EmbeddedPreview.Format.Jpeg -> {
+                                    orient(decodeBytes(input.bytes, ::thumbnailSize), input.orientation)
+                                }
+
+                                EmbeddedPreview.Format.HevcItem -> {
+                                    decodeBytes(
+                                        HeifContainer.wrap(input.bytes, input.preview.properties),
+                                        ::thumbnailSize,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    return ThumbnailResult.Undecodable("${e.javaClass.simpleName}: ${e.message}".take(500))
+                }
+            val image =
+                encode(bitmap, Previews.THUMB_QUALITY) ?: return ThumbnailResult.Undecodable("WebP encoding failed")
+            return ThumbnailResult.Encoded(image)
+        } finally {
+            decodeSlot.release()
+        }
+    }
+
+    private fun photo(descriptor: SourceDescriptor, length: Long): Bitmap =
+        ImageDecoder.decodeBitmap(
+            ImageDecoder.createSource { AssetFileDescriptor(descriptor.fd.dup(), 0, length) },
+        ) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            masterSize(info.size).let { decoder.setTargetSize(it.width, it.height) }
+        }
+
+    private fun decodeBytes(bytes: ByteArray, target: (Size) -> Size): Bitmap =
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            target(info.size).let { decoder.setTargetSize(it.width, it.height) }
+        }
+
+    // EXIF thumbnails and embedded previews carry no orientation of their own.
+    private fun orient(bitmap: Bitmap, orientation: Int?): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            2 -> {
+                matrix.setScale(-1f, 1f)
+            }
+
+            3 -> {
+                matrix.setRotate(180f)
+            }
+
+            4 -> {
+                matrix.setScale(1f, -1f)
+            }
+
+            5 -> {
+                matrix.apply {
+                    setRotate(90f)
+                    postScale(-1f, 1f)
+                }
+            }
+
+            6 -> {
+                matrix.setRotate(90f)
+            }
+
+            7 -> {
+                matrix.apply {
+                    setRotate(-90f)
+                    postScale(-1f, 1f)
+                }
+            }
+
+            8 -> {
+                matrix.setRotate(-90f)
+            }
+
+            else -> {
+                return bitmap
+            }
+        }
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also {
+            if (it !== bitmap) bitmap.recycle()
+        }
+    }
+
+    // Null when the pixel format cannot be compressed, rather than an empty file.
+    private fun encode(bitmap: Bitmap, quality: Int): EncodedImage? {
+        val out = ByteArrayOutputStream()
+        val compressed = bitmap.compress(Bitmap.CompressFormat.WEBP_LOSSY, quality, out)
+        return EncodedImage(out.toByteArray(), bitmap.width, bitmap.height)
+            .takeIf { compressed && out.size() > 0 }
+            .also { bitmap.recycle() }
+    }
+
+    private fun masterOf(bitmap: Bitmap): MasterResult =
+        encode(bitmap, Previews.MASTER_QUALITY)?.let(MasterResult::Encoded)
+            ?: MasterResult.Undecodable("The ${bitmap.width}×${bitmap.height} image could not be encoded as WebP")
+
+    internal companion object {
+        val decodeSlot = Semaphore(1)
+        val videoSlot = Semaphore(1)
+
+        fun masterSize(size: Size): Size =
+            scaled(
+                size,
+                min(
+                    1f,
+                    Previews.MASTER_LONG_EDGE.toFloat() / max(size.width, size.height),
+                ),
+            )
+
+        fun thumbnailSize(size: Size): Size {
+            val shortSide = min(size.width, size.height).toFloat()
+            val longSide = max(size.width, size.height).toFloat()
+            return scaled(
+                size,
+                minOf(1f, Previews.THUMB_SHORT_EDGE / shortSide, Previews.THUMB_MAX_LONG_EDGE / longSide),
+            )
+        }
+
+        fun scaled(size: Size, scale: Float) =
+            Size(max(1, (size.width * scale).roundToInt()), max(1, (size.height * scale).roundToInt()))
+    }
+}

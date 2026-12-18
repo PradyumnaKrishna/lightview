@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.ml.litert
 
-import `in`.onpy.lightview.engine.ml.Acceleration
-import `in`.onpy.lightview.engine.ml.Inferred
-import `in`.onpy.lightview.engine.ml.Model
-import `in`.onpy.lightview.engine.ml.ModelPack
-import `in`.onpy.lightview.engine.ml.Role
+import `in`.onpy.lightview.engine.models.Acceleration
+import `in`.onpy.lightview.engine.models.Inferred
+import `in`.onpy.lightview.engine.models.Model
+import `in`.onpy.lightview.engine.models.ModelPack
+import `in`.onpy.lightview.engine.models.Role
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs

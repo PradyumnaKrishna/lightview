@@ -3,7 +3,7 @@ package `in`.onpy.lightview.engine.work
 
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.scan.Scanner
+import `in`.onpy.lightview.engine.library.scan.Scanner
 import `in`.onpy.lightview.engine.source.SourceError
 import kotlinx.coroutines.test.runTest
 import java.time.Clock

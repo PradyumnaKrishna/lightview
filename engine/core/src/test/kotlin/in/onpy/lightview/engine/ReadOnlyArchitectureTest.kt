@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine
 
-import `in`.onpy.lightview.engine.ml.ModelCatalog
+import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceFile
 import java.io.File
@@ -32,9 +32,12 @@ class ReadOnlyArchitectureTest {
     @Test
     fun `nothing that reaches the user's media calls a write`() {
         val mediaCode =
-            root.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/source").walk() +
-                root.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/crypt").walk() +
-                root.resolve("engine/android/src/main/kotlin/in/onpy/lightview/engine/android/PhoneMediaStore.kt")
+            // The budget only counts bytes; it writes nothing but its own catalog rows.
+            root
+                .resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/source")
+                .walk()
+                .filterNot { "/source/budget/" in it.path } +
+                root.resolve("engine/android/src/main/kotlin/in/onpy/lightview/engine/android/phone/PhoneMediaStore.kt")
         val files = mediaCode.filter { it.isFile }.toList()
         val writes =
             Regex(
@@ -76,7 +79,7 @@ class ReadOnlyArchitectureTest {
     fun `sync writes only to the app data folder`() {
         val sync =
             root
-                .resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/sync")
+                .resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/backup/sync")
                 .walk()
                 .filter { it.isFile }
                 .joinToString("\n") { it.readText() }
@@ -97,8 +100,11 @@ class ReadOnlyArchitectureTest {
 
     @Test
     fun `models come only from their publishers' pinned hosts, by GET`() {
-        val ml = root.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/ml")
-        val code = ml.walk().filter { it.isFile }.joinToString("\n") { it.readText() }
+        val code =
+            listOf("models", "smart")
+                .flatMap { root.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/$it").walk() }
+                .filter { it.isFile }
+                .joinToString("\n") { it.readText() }
         // Local files are written and deleted on the phone; only HTTP requests matter here.
         val writes = Regex("""RequestBody|\.(post|patch|method)\(""")
 

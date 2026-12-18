@@ -2,10 +2,10 @@
 package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.LightViewEngine
-import `in`.onpy.lightview.engine.library.ItemFace
-import `in`.onpy.lightview.engine.ml.People
-import `in`.onpy.lightview.engine.user.DisplayName
-import `in`.onpy.lightview.engine.user.FaceKey
+import `in`.onpy.lightview.engine.browse.timeline.ItemFace
+import `in`.onpy.lightview.engine.data.choices.DisplayName
+import `in`.onpy.lightview.engine.data.identity.FaceKey
+import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.host.people.FaceInItemMessage
 import `in`.onpy.lightview.host.people.FaceMessage
 import `in`.onpy.lightview.host.people.PeopleApi
@@ -169,5 +169,5 @@ private suspend fun LightViewEngine.shownFaces(faces: List<FaceKey>): (List<Face
     return { some -> some.mapNotNull { found[it.toString()]?.toMessage() }.ifEmpty { null } }
 }
 
-private fun `in`.onpy.lightview.engine.library.PersonSummary.toMessage() =
+private fun `in`.onpy.lightview.engine.browse.timeline.PersonSummary.toMessage() =
     PersonMessage(id, name, shortName, hidden, cover.toMessage(), photos.toLong())

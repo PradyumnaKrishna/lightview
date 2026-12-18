@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.backup.file
+import `in`.onpy.lightview.engine.common.parsedOrNull
+import `in`.onpy.lightview.engine.common.strings
+import `in`.onpy.lightview.engine.data.identity.Fingerprint
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Files written before tag dumps stood alone also name header blocks, which are ignored.
+ *
+ * @property file where the writer last listed the content: a hint for matching, never its identity.
+ */
+data class ContentRecord(
+    val fingerprint: Fingerprint,
+    val size: Long,
+    val file: File? = null,
+    val tags: Tags? = null,
+    val thumbnail: Thumbnail? = null,
+    val preview: Preview? = null,
+    val ignored: Set<String> = emptySet(),
+) {
+    data class File(val source: String, val id: String, val name: String, val folder: String, val modifiedAt: Long)
+
+    data class Tags(val extractor: Long, val error: String?)
+
+    data class Thumbnail(val tier: String, val version: Long)
+
+    data class Preview(val version: Long, val decoder: Long, val width: Long?, val height: Long?, val failure: String?)
+
+    fun encode(): String =
+        JSONObject()
+            .put("fingerprint", fingerprint.hex)
+            .put("size", size)
+            .apply {
+                file?.let {
+                    put(
+                        "file",
+                        JSONObject()
+                            .put("source", it.source)
+                            .put("id", it.id)
+                            .put("name", it.name)
+                            .put("folder", it.folder)
+                            .put("modifiedAt", it.modifiedAt),
+                    )
+                }
+                tags?.let {
+                    put(
+                        "tags",
+                        JSONObject().put("extractor", it.extractor).put(
+                            "error",
+                            it.error ?: JSONObject.NULL,
+                        ),
+                    )
+                }
+                thumbnail?.let { put("thumbnail", JSONObject().put("tier", it.tier).put("version", it.version)) }
+                preview?.let {
+                    put(
+                        "preview",
+                        JSONObject()
+                            .put("version", it.version)
+                            .put("decoder", it.decoder)
+                            .putOpt("width", it.width)
+                            .putOpt("height", it.height)
+                            .put("failure", it.failure ?: JSONObject.NULL),
+                    )
+                }
+                if (ignored.isNotEmpty()) put("ignored", JSONArray(ignored.sorted()))
+            }.toString()
+
+    companion object {
+        /** Null when damaged; unknown fields are ignored. */
+        fun decode(text: String): ContentRecord? =
+            parsedOrNull {
+                val root = JSONObject(text)
+                ContentRecord(
+                    fingerprint = Fingerprint.parse(root.getString("fingerprint")) ?: return null,
+                    size = root.getLong("size"),
+                    file =
+                        root.optJSONObject("file")?.let {
+                            File(
+                                it.getString("source"),
+                                it.getString("id"),
+                                it.optString("name"),
+                                it.optString("folder"),
+                                it.getLong("modifiedAt"),
+                            )
+                        },
+                    tags = root.optJSONObject("tags")?.let { Tags(it.getLong("extractor"), it.text("error")) },
+                    thumbnail =
+                        root
+                            .optJSONObject(
+                                "thumbnail",
+                            )?.let { Thumbnail(it.getString("tier"), it.getLong("version")) },
+                    preview =
+                        root.optJSONObject("preview")?.let {
+                            Preview(
+                                version = it.getLong("version"),
+                                decoder = it.getLong("decoder"),
+                                width = if (it.has("width")) it.getLong("width") else null,
+                                height = if (it.has("height")) it.getLong("height") else null,
+                                failure = it.text("failure"),
+                            )
+                        },
+                    ignored =
+                        root.optJSONArray("ignored")?.let { all ->
+                            all.strings().toSet()
+                        }
+                            ?: emptySet(),
+                )
+            }
+
+        private fun JSONObject.text(name: String): String? = if (isNull(name)) null else getString(name)
+    }
+}

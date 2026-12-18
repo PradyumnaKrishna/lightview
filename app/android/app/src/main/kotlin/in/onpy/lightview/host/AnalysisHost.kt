@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
-import `in`.onpy.lightview.engine.ml.Analysis
-import `in`.onpy.lightview.engine.ml.Component
-import `in`.onpy.lightview.engine.ml.ModelDownloads
-import `in`.onpy.lightview.engine.ml.ModelFetcher
-import `in`.onpy.lightview.engine.ml.PassCount
-import `in`.onpy.lightview.engine.ml.PassId
-import `in`.onpy.lightview.engine.ml.PeopleMode
-import `in`.onpy.lightview.engine.ml.SmartFeatures
+import `in`.onpy.lightview.engine.models.Component
+import `in`.onpy.lightview.engine.models.ModelDownloads
+import `in`.onpy.lightview.engine.models.ModelFetcher
+import `in`.onpy.lightview.engine.smart.SmartFeatures
+import `in`.onpy.lightview.engine.smart.analysis.Analysis
+import `in`.onpy.lightview.engine.smart.analysis.PassCount
+import `in`.onpy.lightview.engine.smart.analysis.PassId
+import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.host.analysis.AnalysisApi
 import `in`.onpy.lightview.host.analysis.ComponentMessage
 import `in`.onpy.lightview.host.analysis.DownloadFailureMessage

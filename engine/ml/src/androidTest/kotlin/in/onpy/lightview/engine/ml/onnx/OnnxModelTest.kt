@@ -3,13 +3,13 @@ package `in`.onpy.lightview.engine.ml.onnx
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import `in`.onpy.lightview.engine.ml.Acceleration
-import `in`.onpy.lightview.engine.ml.Component
-import `in`.onpy.lightview.engine.ml.Inferred
-import `in`.onpy.lightview.engine.ml.Model
-import `in`.onpy.lightview.engine.ml.ModelCatalog
-import `in`.onpy.lightview.engine.ml.Pixels
-import `in`.onpy.lightview.engine.ml.Role
+import `in`.onpy.lightview.engine.models.Acceleration
+import `in`.onpy.lightview.engine.models.Component
+import `in`.onpy.lightview.engine.models.Inferred
+import `in`.onpy.lightview.engine.models.Model
+import `in`.onpy.lightview.engine.models.ModelCatalog
+import `in`.onpy.lightview.engine.models.Pixels
+import `in`.onpy.lightview.engine.models.Role
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File

@@ -10,13 +10,13 @@ import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import `in`.onpy.lightview.engine.android.EngineLog
 import `in`.onpy.lightview.engine.android.LightViewEngine
-import `in`.onpy.lightview.engine.android.Notifications
 import `in`.onpy.lightview.engine.android.R
+import `in`.onpy.lightview.engine.android.notices.Notifications
+import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.android.processScope
 import `in`.onpy.lightview.engine.android.startedEngine
-import `in`.onpy.lightview.engine.ml.ModelDownloads
+import `in`.onpy.lightview.engine.models.ModelDownloads
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart

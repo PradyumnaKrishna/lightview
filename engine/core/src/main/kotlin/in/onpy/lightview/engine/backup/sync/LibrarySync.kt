@@ -1,0 +1,919 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.backup.sync
+
+import `in`.onpy.lightview.engine.backup.file.BackupKey
+import `in`.onpy.lightview.engine.backup.file.BackupLevel
+import `in`.onpy.lightview.engine.backup.file.LibraryBackup
+import `in`.onpy.lightview.engine.backup.file.Passphrase
+import `in`.onpy.lightview.engine.backup.keys.BackupKeys
+import `in`.onpy.lightview.engine.backup.keys.PassphraseRead
+import `in`.onpy.lightview.engine.backup.sync.crypto.Roster
+import `in`.onpy.lightview.engine.backup.sync.crypto.TurnOnRefusal
+import `in`.onpy.lightview.engine.backup.sync.epochs.Keys
+import `in`.onpy.lightview.engine.backup.sync.epochs.LocalKeys
+import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
+import `in`.onpy.lightview.engine.backup.sync.format.ItemKind
+import `in`.onpy.lightview.engine.backup.sync.format.read
+import `in`.onpy.lightview.engine.backup.sync.space.AppData
+import `in`.onpy.lightview.engine.backup.sync.space.DriveFull
+import `in`.onpy.lightview.engine.backup.sync.space.DriveSpace
+import `in`.onpy.lightview.engine.backup.sync.space.RecordedAppData
+import `in`.onpy.lightview.engine.backup.sync.state.IntentKind
+import `in`.onpy.lightview.engine.backup.sync.state.IntentState
+import `in`.onpy.lightview.engine.backup.sync.state.Intents
+import `in`.onpy.lightview.engine.backup.sync.state.KeyIntent
+import `in`.onpy.lightview.engine.backup.sync.state.Membership
+import `in`.onpy.lightview.engine.backup.sync.state.Milestone
+import `in`.onpy.lightview.engine.backup.sync.state.NewPassphrase
+import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
+import `in`.onpy.lightview.engine.common.Logger
+import `in`.onpy.lightview.engine.common.SecretStore
+import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.db.Memo
+import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import `in`.onpy.lightview.engine.system.settings.EngineSettings
+import `in`.onpy.lightview.engine.work.Pipeline
+import `in`.onpy.lightview.engine.work.PipelineRequests
+import `in`.onpy.lightview.engine.work.PipelineStatus
+import `in`.onpy.lightview.engine.work.StageId
+import `in`.onpy.lightview.engine.work.Wait
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * On while this device keeps the library's data key (under the Keystore). While this phone can't
+ * take the head key epoch, or the library was deleted from Drive, nothing is written: core keeps
+ * that stop ([SyncStore.stop]) and its writers check it; the stages here only skip work it stops.
+ * Failures never stop browsing.
+ */
+class LibrarySync(
+    private val appData: AppData,
+    private val user: UserData,
+    private val known: SyncStore,
+    private val device: () -> DeviceInfo,
+    private val keys: BackupKeys,
+    private val store: SecretStore,
+    private val clock: Clock,
+    private val settings: () -> EngineSettings,
+    private val backup: LibraryBackup,
+    /** The daily limit, which packs share with reads of originals. */
+    private val budget: () -> DownloadBudget,
+    /** The earliest capture time in the preview scope; [Long.MAX_VALUE] for none. */
+    private val previewsSince: () -> Long,
+    private val requests: PipelineRequests,
+    /** Each user action writes an intent and asks for the stage that publishes it; none talks to Drive. */
+    private val intents: Intents,
+    private val ask: (StageId) -> Unit,
+    /** Choices are asked later so a burst of changes goes in one batch. */
+    private val askLater: (StageId, Duration) -> Unit,
+    private val pipeline: () -> StateFlow<PipelineStatus>,
+    private val dailyLimit: () -> Wait.DailyLimit,
+    private val notices: SyncNotices,
+    private val walkedInFull: () -> Boolean,
+    private val log: Logger = Logger.None,
+) {
+    /** Not counted against the daily limit, but recorded in today's use. */
+    private val recorded = RecordedAppData(appData) { budget().record(it) }
+
+    /** One sync slice, turn-on or delete at a time. */
+    private val running = Mutex()
+
+    /** Keys, Choices and Copy waiting for [running]: a transfer holding it stops within one file. */
+    private val lockWanted = AtomicInteger()
+
+    private val runs = AtomicLong()
+
+    /** Slices numbered up to this were cancelled ([cancel]): they stop before their next file; later ones run. */
+    @Volatile private var cancelledUpTo = 0L
+
+    /** Off until [start] reads what this phone keeps: building it does no I/O. */
+    private val state = MutableStateFlow(SyncStatus(on = false, lastSynced = null, problem = null))
+
+    /** Once, as the engine starts. Call on IO. */
+    fun start() {
+        // A deletion of Drive's data asked before the process ended, sync not yet off: off now.
+        if (intents.states().any { it.kind == IntentKind.DeleteAll } && joining() != null) {
+            switchOff(clearLastSynced = true)
+        }
+        state.value = load()
+    }
+
+    val status: StateFlow<SyncStatus> = state.asStateFlow()
+
+    /** Decrypted once: read on every change of choices and every sync. */
+    @Volatile private var joined: Membership? = null
+
+    private fun joining(): Membership? = joined ?: store.load()?.let(Membership::decode)?.also { joined = it }
+
+    private fun keepJoining(membership: Membership) {
+        store.save(membership.encode())
+        joined = membership
+    }
+
+    private val localKeys =
+        object : LocalKeys {
+            override fun membership() = joining()
+
+            override fun keep(membership: Membership) = keepJoining(membership)
+
+            override fun passphraseKey() = keys.kept()
+
+            // Read after the app's credential prompt; locked or unknown, the user is asked instead.
+            override fun passphrase() = (keys.passphrase() as? PassphraseRead.Known)?.passphrase
+
+            override fun passphraseKnown() = keys.passphraseKnown()
+
+            override fun adopt(recovery: NewPassphrase) {
+                recovery.passphrase?.let { keys.adopt(it, recovery.key) } ?: keys.adoptKey(recovery.key)
+            }
+        }
+
+    private val keyStage = Keys(recorded, known, device, clock, localKeys, intents)
+
+    /**
+     * Asked at every step, and each verifies every epoch's signature, so it is memoised on the
+     * epochs read and the membership.
+     */
+    private fun roster(membership: Membership): Roster? =
+        if (membership.head == null) keyStage.roster(membership) else rosters[known.epochChanges.count to membership]
+
+    private val rosters = Memo<Pair<Long, Membership>, Roster?> { (_, membership) -> keyStage.roster(membership) }
+
+    /** For the status only: what stops writes is core's ([SyncStore.stop]). */
+    @Volatile private var keysProblem: SyncProblem? = null
+
+    /** It runs once in each process, then every [EVERY]; while the key changed elsewhere, choices are due from then. */
+    @Volatile private var keysRanAt: Instant? = null
+
+    private val turnOnWait = MutableStateFlow<Wait?>(null)
+
+    /**
+     * Called holding [running], so a slice under way (a Keys stage keeping what it joined) ends
+     * first and can't turn sync back on.
+     */
+    private fun switchOff(clearLastSynced: Boolean) {
+        cancel()
+        store.delete()
+        joined = null
+        keysProblem = null
+        known.stop = null
+        turningOn.cancel()
+        turnOnWait.value = null
+        requests.update { it.copy(choicesAt = null) }
+        intents.clear()
+        state.update {
+            SyncStatus(
+                on = false,
+                lastSynced = it.lastSynced.takeUnless { clearLastSynced },
+                problem = null,
+                keyReplaced = it.keyReplaced,
+            )
+        }
+        save()
+        notices.problem(null)
+    }
+
+    private val turningOn = Unlock()
+
+    private fun showTurningOn() = state.update { it.copy(turningOn = turningOn.state.value) }
+
+    /**
+     * Returns at once, as deriving the passphrase's key takes seconds. A library is started only
+     * with a passphrase the user was shown and is kept here.
+     */
+    fun turnOn(passphrase: Passphrase?): TurnOn {
+        intents.turnOn(passphrase)
+        turnOnWait.value = null
+        turningOn.request()
+        showTurningOn()
+        ask(StageId.Keys)
+        return TurnOn.Started
+    }
+
+    suspend fun turnOnOutcome(): TurnOn =
+        withTimeoutOrNull(OUTCOME_WAIT.toMillis()) {
+            combine(turningOn.state, pipeline(), turnOnWait) { asked, pipeline, unreached ->
+                when (asked) {
+                    null -> {
+                        TurnOn.Failed(SourceError.Unknown)
+                    }
+
+                    Unlock.State.Asked -> {
+                        (pipeline.stages.firstOrNull { it.id == StageId.Keys }?.waiting ?: unreached)
+                            ?.let(TurnOn::Waiting)
+                    }
+
+                    is Unlock.State.On -> {
+                        TurnOn.Done(asked.created)
+                    }
+
+                    is Unlock.State.NeedsKey -> {
+                        if (asked.wrong) {
+                            TurnOn.WrongPassphrase
+                        } else {
+                            TurnOn.NeedsPassphrase(
+                                asked.libraryExists,
+                            )
+                        }
+                    }
+
+                    is Unlock.State.Refused -> {
+                        TurnOn.Refused(asked.refusal)
+                    }
+
+                    is Unlock.State.Failed -> {
+                        TurnOn.Failed(asked.error)
+                    }
+                }
+            }.filterNotNull().first()
+        } ?: TurnOn.Waiting(null)
+
+    /**
+     * Runs once in each process before the other stages, when Choices met a change to the keys, and
+     * every [EVERY]; not before every sync of choices.
+     */
+    val keysStage =
+        object : Pipeline.Stage {
+            override val id = StageId.Keys
+
+            override suspend fun pending(): Pipeline.Pending? {
+                val wanted = intents.pending()
+                if (wanted.any { it is KeyIntent.DeleteAll }) return Pipeline.Pending(null)
+                val ran = keysRanAt
+                return Pipeline.Pending(null).takeIf {
+                    wanted.any { it is KeyIntent.TurnOn } ||
+                        (
+                            joining() != null &&
+                                (
+                                    wanted.isNotEmpty() || known.keysDue || ran == null ||
+                                        Duration.between(ran, clock.instant()) >= EVERY
+                                )
+                        )
+                }
+            }
+
+            override suspend fun later() = intents.nextTry()
+
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
+                soon {
+                    // Paused or out of time: one run of the Keys stage is never cut part-way.
+                    if (!keepGoing()) return@soon Pipeline.Slice.More
+                    val asked = turningOn.state.value
+                    // Asked before the process ended: tried again with what the intent holds.
+                    if (asked == null && intents.pending().any { it is KeyIntent.TurnOn }) turningOn.request()
+                    val changed = known.keysDue
+                    val deleting = intents.pending().any { it is KeyIntent.DeleteAll }
+                    val report =
+                        try {
+                            keyStage.run(join = asked !is Unlock.State.NeedsKey, keepGoing = keepGoing)
+                        } catch (e: SourceException) {
+                            val problem = SyncProblem.Unreachable(e.error)
+                            val pending = intents.pending()
+                            pending.forEach { intents.failed(it.id, problem) }
+                            turnOnUnreached(pending, problem)
+                            return@soon sliceOf(problem)
+                        } catch (_: DriveFull) {
+                            intents.pending().forEach { intents.failed(it.id, SyncProblem.DriveFull) }
+                            return@soon sliceOf(SyncProblem.DriveFull)
+                        } finally {
+                            // Once the run ended, whatever came of it: one under way hasn't run yet.
+                            keysRanAt = clock.instant()
+                        }
+                    report.turnOn?.let {
+                        turningOn.settle(it)
+                        showTurningOn()
+                    }
+                    val on = report.turnOn as? Unlock.State.On
+                    if (on != null) {
+                        // New to a library that exists: its collections are on their way.
+                        if (on.firstJoin) {
+                            joining()?.let { known.await(it.key.libraryId, listOf(Milestone.CollectionsReady)) }
+                        }
+                        state.update { it.copy(on = true, problem = null) }
+                        save()
+                        askChoices(Duration.ZERO)
+                    }
+                    keysProblem = report.problem
+                    // The change the Choices stage stopped for is taken: it goes on. Still due
+                    // (the head can't be taken), it isn't asked, or each stage would ask the other.
+                    if (changed && !known.keysDue) ask(StageId.Choices)
+                    if (report.keyReplaced) {
+                        keys.markReplaced(true)
+                        state.update { it.copy(keyReplaced = true) }
+                    }
+                    report.problem?.let { problem ->
+                        state.update { it.copy(problem = known.stop ?: problem) }
+                        notices.problem(state.value.problem)
+                    }
+                    deleteLeft = report.deleting
+                    // The deletion's intent goes once Drive holds nothing of Light View's: once.
+                    // One the user cancelled part-way stopped with files left.
+                    if (deleting && report.deleting == null &&
+                        intents.states().none { it.kind == IntentKind.DeleteAll }
+                    ) {
+                        notices.deletedFromDrive()
+                    }
+                    when {
+                        // Stopped part-way: goes on from a new listing.
+                        report.deleting != null -> Pipeline.Slice.More
+
+                        turningOn.state.value is Unlock.State.NeedsKey -> Pipeline.Slice.Waiting(Wait.NeedsPassphrase)
+
+                        else -> sliceOf(report.problem)
+                    }
+                }
+        }
+
+    @Volatile private var deleteLeft: Int? = null
+
+    /**
+     * A failure that passes waits for its intent's backoff; any other fails visibly, and isn't
+     * tried again behind the user's back.
+     */
+    private fun turnOnUnreached(pending: List<KeyIntent>, problem: SyncProblem.Unreachable) {
+        val intent = pending.filterIsInstance<KeyIntent.TurnOn>().lastOrNull() ?: return
+        if (turningOn.state.value != Unlock.State.Asked) return
+        if (problem.passes) {
+            turnOnWait.value = Wait.Offline
+        } else {
+            intents.satisfied(intent.id)
+            turningOn.settle(Unlock.State.Failed(problem.error))
+            showTurningOn()
+        }
+    }
+
+    fun intentStates(): List<IntentState> =
+        intents.states().map { if (it.kind == IntentKind.DeleteAll) it.copy(left = deleteLeft) else it }
+
+    fun cancelIntent(id: Long): Boolean {
+        if (!intents.cancel(id)) return false
+        ask(StageId.Keys)
+        return true
+    }
+
+    fun keyChanged(new: NewPassphrase) {
+        state.update { it.copy(keyReplaced = false) }
+        if (joining() == null) return
+        intents.changeKey(new, user.clockNow())
+        ask(StageId.Keys)
+    }
+
+    fun keyShown() {
+        if (!state.value.keyReplaced) return
+        keys.markReplaced(false)
+        state.update { it.copy(keyReplaced = false) }
+    }
+
+    suspend fun turnOff() =
+        withContext(Dispatchers.IO) {
+            // A slice under way stops before its next file; a Keys stage ends first.
+            cancel()
+            running.withLock { switchOff(clearLastSynced = false) }
+        }
+
+    /**
+     * The way out when the passphrase is lost, so it needs only the folder's grant. Turning sync on
+     * meanwhile waits for it, then starts a new library.
+     */
+    suspend fun deleteDriveData() =
+        withContext(Dispatchers.IO) {
+            // A slice under way stops before its next file, rather than this waiting for it.
+            cancel()
+            running.withLock {
+                // The intent first: while one is pending, sync stays off ([start]), so a
+                // crash before it is switched off here is safe.
+                intents.deleteAll(joining()?.key?.libraryId)
+                switchOff(clearLastSynced = true)
+                deleteLeft = null
+                ask(StageId.Keys)
+            }
+        }
+
+    /** Not within [OPENED_AGAIN] of the last sync, so switching apps doesn't sync each time. */
+    fun opened() {
+        if (joining() == null) return
+        val last = state.value.lastSynced
+        if (last != null && Duration.between(last, clock.instant()) < OPENED_AGAIN) return
+        askChoices(Duration.ZERO)
+    }
+
+    suspend fun driveData(): DriveData =
+        withContext(Dispatchers.IO) {
+            if (joining() != null) return@withContext DriveData.Exists
+            try {
+                if (appData.isEmpty(except = Deletion.PREFIX)) DriveData.None else DriveData.Exists
+            } catch (_: SourceException) {
+                DriveData.Unknown
+            }
+        }
+
+    suspend fun driveSpace(): DriveSpace? =
+        withContext(Dispatchers.IO) {
+            try {
+                DriveSpace.measure(appData, joining()?.key, known)
+            } catch (_: SourceException) {
+                null
+            }
+        }
+
+    fun syncNow(): SyncStatus {
+        if (joining() != null) askChoices(Duration.ZERO)
+        return state.value
+    }
+
+    fun requestSoon() {
+        if (joining() != null) askChoices(SOON)
+    }
+
+    private fun askChoices(after: Duration) {
+        requests.update { it.copy(choicesAt = clock.instant().plus(after)) }
+        if (after.isZero) ask(StageId.Choices) else askLater(StageId.Choices, after)
+    }
+
+    /** Slices started after this aren't affected. */
+    fun cancel() {
+        cancelledUpTo = runs.get()
+    }
+
+    /**
+     * While writes are stopped no sync finishes, so [EVERY] counts from the last Keys run: Drive is
+     * asked again every few hours, not at every step.
+     */
+    private fun choicesDue(): Boolean {
+        val now = clock.instant()
+        val asked = requests.get().choicesAt
+        val last = (if (stopped()) keysRanAt else null) ?: state.value.lastSynced
+        return (asked != null && !asked.isAfter(now)) || last == null || Duration.between(last, now) >= EVERY
+    }
+
+    /** A run ending first comes back then. */
+    private fun choicesLater(): Instant? = requests.get().choicesAt?.takeIf { it.isAfter(clock.instant()) }
+
+    /**
+     * Meeting a change to the keys, it publishes nothing and asks for the Keys stage, which asks
+     * for it again once it has taken the change.
+     */
+    val choices =
+        object : Pipeline.Stage {
+            override val id = StageId.Choices
+
+            override suspend fun pending() = Pipeline.Pending(null).takeIf { joining() != null && choicesDue() }
+
+            override suspend fun later() = joining()?.let { choicesLater() }
+
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
+                soon {
+                    val joining = joining() ?: return@soon Pipeline.Slice.Done
+                    val run = runs.incrementAndGet()
+                    val asked = requests.get().choicesAt
+                    val started = System.nanoTime()
+                    var report: ChoiceSync.Report? = null
+                    val problem =
+                        try {
+                            ChoiceSync(
+                                recorded,
+                                joining.key,
+                                user,
+                                known,
+                                device(),
+                                clock,
+                                joining.signer,
+                                roster(joining),
+                                joining.head,
+                            ).run(keepGoing = { cancelledUpTo < run && keepGoing() })
+                                .also { report = it }
+                                .let {
+                                    it.stop
+                                        ?: keysProblem
+                                        ?: it.rolledBack?.let(SyncProblem::Rollback)
+                                        ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
+                                        ?: problemOf(it.otherKey, it.damaged)
+                                }
+                        } catch (e: SourceException) {
+                            SyncProblem.Unreachable(e.error)
+                        } catch (_: DriveFull) {
+                            SyncProblem.DriveFull
+                        }
+                    val ran = report
+                    // What a run read, so a slow first sync shows on what (counts only, no names).
+                    ran?.takeIf { it.read.isNotEmpty() }?.let {
+                        val took = (System.nanoTime() - started) / 1_000_000
+                        log.debug(
+                            "choices read ${it.read.entries.joinToString { (k, n) ->
+                                "$n $k"
+                            }} in $took ms, merged ${it.merged}",
+                        )
+                    }
+                    if (ran?.keysDue == true) ask(StageId.Keys)
+                    // Stopped, or for the Keys stage: it didn't finish.
+                    val stopped = ran?.stopped == true || ran?.keysDue == true
+                    val on = joining() != null
+                    state.update {
+                        when {
+                            // Stopped: it didn't finish, so when it last did stays as it was.
+                            stopped -> it.copy(on = on)
+
+                            ran == null || ran.stop != null -> it.copy(on = on, problem = problem)
+
+                            else -> SyncStatus(on, lastSynced = clock.instant(), problem, keyReplaced = it.keyReplaced)
+                        }
+                    }
+                    save()
+                    notices.problem(state.value.problem)
+                    // Only a full run that met no problem: the collections are all here then. What
+                    // the backup holds for this device is on its way from then (the fetch stages).
+                    if (ran != null && !stopped && problem == null) {
+                        if (reached(joining.key.libraryId, Milestone.CollectionsReady)) {
+                            known.await(joining.key.libraryId, listOf(Milestone.ContentsRestored))
+                        }
+                        // Fetch may have nothing left to do once the last walk ends: settled here then.
+                        fetchEnded(joining.key.libraryId, contentSync(joining), fetched = false)
+                    }
+                    when {
+                        // Cancelled by the user: the next run goes on from there. Or set aside
+                        // for the Keys stage, which asks for it again, so it doesn't spin while
+                        // the Keys stage can't run.
+                        stopped && (cancelledUpTo >= run || ran?.keysDue == true) -> {
+                            Pipeline.Slice.Done
+                        }
+
+                        stopped -> {
+                            Pipeline.Slice.More
+                        }
+
+                        else -> {
+                            // This ask is answered once Drive was read; one made since stays, and
+                            // one Drive couldn't answer stays for the pipeline's retry ([freshen]).
+                            if (ran !=
+                                null
+                            ) {
+                                requests.update { if (it.choicesAt == asked) it.copy(choicesAt = null) else it }
+                            }
+                            sliceOf(problem)
+                        }
+                    }
+                }
+        }
+
+    val fetchDetails = fetchStage(StageId.FetchDetails, setOf(ItemKind.Details))
+
+    val fetchPreviews = fetchStage(StageId.FetchPreviews, setOf(ItemKind.Preview))
+
+    /**
+     * One stage per kind, so each follows its own mobile-data switch; never waits for the charger.
+     * Counting work ([Pipeline.Stage.pending]) never settles [Milestone.ContentsRestored].
+     */
+    private fun fetchStage(stage: StageId, kinds: Set<ItemKind>) =
+        object : Pipeline.Stage {
+            override val id = stage
+
+            override suspend fun pending(): Pipeline.Pending? {
+                if (known.stream().isEmpty() || stopped()) return null
+                val joining = joining() ?: return null
+                val contents = contentSync(joining)
+                val wanted = contents.wanted(previewsSince(), kinds)
+                return wanted.size.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
+            }
+
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
+                copies(keepGoing) { library, contents, keepCopying ->
+                    // Counted by what is wanted: a preview merged into kept content restores no content.
+                    val wanted = contents.wanted(previewsSince()).size
+                    contents.fetch(previewsSince(), kinds = kinds, keepGoing = keepCopying).also {
+                        fetchEnded(library, contents, fetched = wanted > 0)
+                        // Details kept make previews fetchable: first, before Previews downloads their originals.
+                        if (stage == StageId.FetchDetails && it.received > 0) ask(StageId.FetchPreviews)
+                    }
+                }
+        }
+
+    private fun fetchEnded(library: String, contents: ContentSync, fetched: Boolean) {
+        val restored =
+            known.fetchedContents(library, fetched) {
+                walkedInFull() && contents.wanted(previewsSince()).isEmpty()
+            }
+        if (restored) notices.reached(Milestone.ContentsRestored)
+    }
+
+    private fun reached(library: String, milestone: Milestone): Boolean =
+        known.reached(library, milestone).also { if (it) notices.reached(milestone) }
+
+    fun covered(): Set<String> {
+        if (known.stream().isEmpty()) return emptySet()
+        return joining()?.let { contentSync(it).covered() }.orEmpty()
+    }
+
+    /**
+     * Before Upload packs or Details reads originals, another device may have packed the same
+     * content: the choices are read here first, not asked of the Sync lane, which a background run
+     * may have finished already. A read Drive couldn't answer counts, as its ask stays.
+     */
+    suspend fun freshen() {
+        if (joining() == null || known.stream().isEmpty() || stopped()) return
+        if (PackView.fresh(state.value.lastSynced, requests.get().choicesAt, clock.instant())) return
+        requests.update { it.copy(choicesAt = clock.instant()) }
+        choices.slice { true }
+    }
+
+    val upload =
+        object : Pipeline.Stage {
+            override val id = StageId.Upload
+
+            override suspend fun pending(): Pipeline.Pending? {
+                val level = settings().syncBackup
+                if (level == BackupLevel.Data || known.stream().isEmpty() || stopped()) return null
+                val joining = joining() ?: return null
+                return contentSync(joining).toUpload(level).takeIf { it > 0 }?.let { Pipeline.Pending(it) }
+            }
+
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+                // Packing by an old view may send what another device just sent.
+                freshen()
+                return copies(keepGoing) { library, contents, keepCopying ->
+                    val level = settings().syncBackup
+                    if (level == BackupLevel.Data) {
+                        ContentSync.Report()
+                    } else {
+                        contents.upload(level, keepCopying).also {
+                            if (it.sent > 0 && !it.stopped && contents.toUpload(level) == 0) {
+                                reached(library, Milestone.BackedUp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+    private fun contentSync(joining: Membership) =
+        ContentSync(
+            appData,
+            joining.key,
+            known,
+            backup,
+            budget(),
+            clock,
+            view = packView,
+            signer = joining.signer,
+        )
+
+    private val packView = PackView(known, backup)
+
+    private fun copySync(joining: Membership) =
+        CopySync(
+            appData,
+            joining.key,
+            user,
+            known,
+            backup,
+            budget(),
+            device(),
+            clock,
+            signer = joining.signer,
+            roster = roster(joining),
+            head = joining.head,
+        )
+
+    /**
+     * The commit point of what sync did. In its own lane, apart from Upload: packs sent after a copy
+     * are listed by the next one, a day later at most.
+     */
+    val copy =
+        object : Pipeline.Stage {
+            override val id = StageId.Copy
+
+            override suspend fun pending(): Pipeline.Pending? {
+                if (known.stream().isEmpty() || stopped()) return null
+                val joining = joining() ?: return null
+                val due = copySync(joining).due()
+                return Pipeline.Pending(null).takeIf { due || known.journaled().isNotEmpty() }
+            }
+
+            override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
+                soon {
+                    val joining = joining() ?: return@soon Pipeline.Slice.Done
+                    val problem =
+                        try {
+                            val copies = copySync(joining)
+                            copies.finishDeletes()
+                            if (!copies.due()) return@soon Pipeline.Slice.Done
+                            when (copies.commit(settings().syncBackup)) {
+                                is CopySync.Outcome.Committed -> {
+                                    null
+                                }
+
+                                CopySync.Outcome.BudgetSpent -> {
+                                    return@soon Pipeline.Slice.Waiting(dailyLimit())
+                                }
+
+                                CopySync.Outcome.Damaged -> {
+                                    SyncProblem.Damaged(1)
+                                }
+
+                                CopySync.Outcome.Stopped -> {
+                                    known.stop
+                                }
+                            }
+                        } catch (e: SourceException) {
+                            SyncProblem.Unreachable(e.error)
+                        } catch (_: DriveFull) {
+                            SyncProblem.DriveFull
+                        }
+                    state.update { it.copy(problem = known.stop ?: problem ?: it.problem) }
+                    notices.problem(state.value.problem)
+                    sliceOf(problem)
+                }
+        }
+
+    /** [running] for the few-KB stages, ahead of any transfer of another lane holding it. */
+    private suspend fun <T> soon(block: suspend () -> T): T {
+        lockWanted.incrementAndGet()
+        try {
+            running.lock()
+        } finally {
+            lockWanted.decrementAndGet()
+        }
+        try {
+            return block()
+        } finally {
+            running.unlock()
+        }
+    }
+
+    private suspend fun copies(
+        keepGoing: () -> Boolean,
+        copy: (library: String, ContentSync, keepGoing: () -> Boolean) -> ContentSync.Report,
+    ): Pipeline.Slice =
+        running.withLock {
+            val joining = joining() ?: return@withLock Pipeline.Slice.Done
+            val run = runs.incrementAndGet()
+            var report: ContentSync.Report? = null
+            val problem =
+                try {
+                    copy(joining.key.libraryId, contentSync(joining)) {
+                        cancelledUpTo < run && keepGoing() && lockWanted.get() == 0
+                    }.also { report = it }
+                        .let { problemOf(0, it.damaged) }
+                } catch (e: SourceException) {
+                    SyncProblem.Unreachable(e.error)
+                } catch (_: DriveFull) {
+                    SyncProblem.DriveFull
+                }
+            // A problem found here stands until the next sync finds none; one that stops writes, until it ends.
+            state.update { it.copy(on = joining() != null, problem = known.stop ?: problem ?: it.problem) }
+            notices.problem(state.value.problem)
+            val copied = report
+            when {
+                copied?.stopped == true -> if (cancelledUpTo >= run) Pipeline.Slice.Done else Pipeline.Slice.More
+                copied?.budgetSpent == true -> Pipeline.Slice.Waiting(dailyLimit())
+                else -> sliceOf(problem)
+            }
+        }
+
+    private fun sliceOf(problem: SyncProblem?): Pipeline.Slice =
+        when (problem) {
+            null -> Pipeline.Slice.Done
+            is SyncProblem.Unreachable -> Pipeline.Slice.Problem(problem.passes, "sync: ${problem.error.name}")
+            else -> Pipeline.Slice.Problem(passes = false, "sync: ${problem::class.simpleName}")
+        }
+
+    private fun stopped(): Boolean = known.writesStopped
+
+    suspend fun devices(): Devices =
+        withContext(Dispatchers.IO) {
+            if (joining() == null) return@withContext Devices.NeedsKey
+            val own = known.stream()
+            val now = clock.instant()
+            Devices.Listed(
+                known
+                    .peers()
+                    .map {
+                        SyncDevice(
+                            stream = it.stream,
+                            name = it.name,
+                            lastSeen = it.lastSeen,
+                            thisDevice = it.stream == own,
+                            stale = it.stream != own && Duration.between(it.lastSeen, now) >= STALE,
+                        )
+                    }.sortedByDescending { it.lastSeen },
+            )
+        }
+
+    /**
+     * The new recovery key is drawn while the user's screen lock is fresh (the app asks first);
+     * this phone and the other members take it once its epoch is the head.
+     */
+    suspend fun removeDevice(stream: String): RemoveDevice =
+        withContext(Dispatchers.IO) {
+            joining() ?: return@withContext RemoveDevice.NotJoined
+            if (stream == known.stream()) return@withContext RemoveDevice.ThisDevice
+            // The removed device holds the recovery key too: a new one, drawn here, goes with the new key.
+            val drawn =
+                withContext(Dispatchers.Default) {
+                    Passphrase.random().let { NewPassphrase(BackupKey.derive(it), it) }
+                }
+            // Shown now, kept in the intent; this phone takes it as its own only once the Keys
+            // stage publishes it, so a removal cancelled after failing changes nothing.
+            val key = intents.remove(stream, drawn, user.clockNow())
+            ask(StageId.Keys)
+            RemoveDevice.Removed(key.passphrase)
+        }
+
+    private fun problemOf(otherKey: Int, damaged: Int): SyncProblem? =
+        when {
+            otherKey > 0 -> SyncProblem.KeyChanged
+            damaged > 0 -> SyncProblem.Damaged(damaged)
+            else -> null
+        }
+
+    private fun load() =
+        SyncStatus(
+            on = store.load() != null,
+            lastSynced = known.lastSynced,
+            problem = known.stop,
+            keyReplaced = keys.replaced(),
+        )
+
+    private fun save() {
+        known.lastSynced = state.value.lastSynced
+    }
+
+    private companion object {
+        /** Opening the app again within this brings nothing new often enough to sync. */
+        val OPENED_AGAIN: Duration = Duration.ofMinutes(5)
+
+        /** Other devices' changes arrive within this; the user's own go out within [SOON]. */
+        val EVERY: Duration = Duration.ofHours(6)
+        val SOON: Duration = Duration.ofSeconds(30)
+
+        val OUTCOME_WAIT: Duration = Duration.ofMinutes(1)
+
+        val STALE: Duration = Duration.ofDays(90)
+    }
+}
+
+data class SyncStatus(
+    val on: Boolean,
+    val lastSynced: Instant?,
+    val problem: SyncProblem?,
+    val turningOn: Unlock.State? = null,
+    val keyReplaced: Boolean = false,
+)
+
+sealed interface Devices {
+    data class Listed(val devices: List<SyncDevice>) : Devices
+
+    data object NeedsKey : Devices
+}
+
+sealed interface RemoveDevice {
+    /** [newKey] is null when the library doesn't sign yet and removing only tidies. */
+    data class Removed(val newKey: Passphrase?) : RemoveDevice
+
+    data object NotJoined : RemoveDevice
+
+    data object ThisDevice : RemoveDevice
+}
+
+sealed interface TurnOn {
+    data object Started : TurnOn
+
+    /** [why] is null while still under way. */
+    data class Waiting(val why: Wait?) : TurnOn
+
+    data class Done(val created: Boolean) : TurnOn
+
+    data class NeedsPassphrase(val libraryExists: Boolean) : TurnOn
+
+    data object WrongPassphrase : TurnOn
+
+    data class Refused(val refusal: TurnOnRefusal) : TurnOn
+
+    data class Failed(val error: SourceError) : TurnOn
+}
+
+enum class DriveData { Exists, None, Unknown }
+
+data class SyncDevice(
+    val stream: String,
+    val name: String,
+    val lastSeen: Instant,
+    val thisDevice: Boolean,
+    val stale: Boolean,
+)

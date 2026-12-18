@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.android.phone
+
+import android.Manifest
+import android.content.ContentResolver
+import android.content.Context
+import android.content.IntentSender
+import android.content.pm.PackageManager
+import android.database.Cursor
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
+import android.provider.MediaStore.Files.FileColumns
+import android.util.Size
+import `in`.onpy.lightview.engine.android.backup.read
+import `in`.onpy.lightview.engine.android.engine
+import `in`.onpy.lightview.engine.android.media.refusal
+import `in`.onpy.lightview.engine.android.smart.decodeUpright
+import `in`.onpy.lightview.engine.source.MediaKind
+import `in`.onpy.lightview.engine.source.PhoneFile
+import `in`.onpy.lightview.engine.source.PhoneMedia
+import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.source.SourceFile
+import `in`.onpy.lightview.engine.source.Volume
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.time.Instant
+import kotlin.math.roundToInt
+
+enum class PhoneAccess { Full, Partial, None }
+
+/**
+ * Android's media store, read-only but for [trashRequest]: only queries and files opened in mode `"r"`, and
+ * Android's own request to move the user's chosen items to its trash, which asks the user first.
+ */
+class PhoneMediaStore(private val context: Context) : PhoneMedia {
+    private val resolver = context.contentResolver
+
+    override val partial: Boolean get() = access() == PhoneAccess.Partial
+
+    fun access(): PhoneAccess {
+        fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+        return when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> {
+                if (granted(Manifest.permission.READ_EXTERNAL_STORAGE)) PhoneAccess.Full else PhoneAccess.None
+            }
+
+            granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_MEDIA_VIDEO) -> {
+                PhoneAccess.Full
+            }
+
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> {
+                PhoneAccess.Partial
+            }
+
+            else -> {
+                PhoneAccess.None
+            }
+        }
+    }
+
+    // The store's opaque versions may hold anything; the source's cursor keeps one per line, split by ':'.
+    override fun volumes(): Map<String, Volume> =
+        refusal {
+            MediaStore.getExternalVolumeNames(context).associateWith {
+                Volume(
+                    MediaStore.getVersion(context, it).replace(Regex("[:\\n]"), "_"),
+                    MediaStore.getGeneration(context, it),
+                )
+            }
+        }
+
+    override fun folders(): Set<String> =
+        query(ALL, arrayOf(FileColumns.RELATIVE_PATH), MEDIA) { cursor ->
+            buildSet { while (cursor.moveToNext()) cursor.getString(0)?.let { add(it.trimEnd('/')) } }
+        }
+
+    override fun files(folder: String): List<PhoneFile> =
+        files(ALL, "$MEDIA AND ${FileColumns.RELATIVE_PATH} = ?", arrayOf("$folder/"))
+
+    override fun changedSince(volume: String, generation: Long): List<PhoneFile> =
+        files(
+            MediaStore.Files.getContentUri(volume),
+            "$MEDIA AND ${FileColumns.GENERATION_MODIFIED} > ?",
+            arrayOf(generation.toString()),
+        )
+
+    override fun ids(): Set<Long> =
+        query(ALL, arrayOf(FileColumns._ID), MEDIA) { cursor ->
+            HashSet<Long>(cursor.count).apply { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+        }
+
+    override fun count(): Long = query(ALL, arrayOf(FileColumns._ID), MEDIA) { it.count.toLong() }
+
+    override fun find(id: Long): PhoneFile? =
+        files(ALL, "$MEDIA AND ${FileColumns._ID} = ?", arrayOf(id.toString())).firstOrNull()
+
+    override fun open(id: Long): SourceFile {
+        val uri = uri(id)
+        val descriptor =
+            refusal {
+                try {
+                    // The original keeps its location and its bytes, so its fingerprint matches the same file elsewhere.
+                    resolver.openFileDescriptor(MediaStore.setRequireOriginal(uri), "r")
+                } catch (_: SecurityException) {
+                    resolver.openFileDescriptor(uri, "r")
+                } catch (_: UnsupportedOperationException) {
+                    resolver.openFileDescriptor(uri, "r")
+                }
+            } ?: throw SourceException(SourceError.NotFound, "No file for $id")
+        return DescriptorFile(descriptor)
+    }
+
+    /** The one write the app asks for: Android shows its dialog, and only the user's yes moves anything. */
+    fun trashRequest(items: Collection<Pair<Long, MediaKind>>, trashed: Boolean): IntentSender =
+        MediaStore.createTrashRequest(resolver, items.map { (id, kind) -> mediaUri(id, kind) }, trashed).intentSender
+
+    // Android takes only its photo and video collections' addresses in a request.
+    private fun mediaUri(id: Long, kind: MediaKind): Uri =
+        when (kind) {
+            MediaKind.Image -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL, id)
+            MediaKind.Video -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL, id)
+        }
+
+    /** What is in Android's trash now; it empties itself 30 days after each item went in. */
+    fun trashedIds(): List<Long> =
+        refusal {
+            val query =
+                Bundle().apply {
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, MEDIA)
+                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
+                }
+            resolver.query(ALL, arrayOf(FileColumns._ID), query, null)?.use { cursor ->
+                buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+            } ?: throw SourceException(SourceError.Unavailable, "The media store did not answer")
+        }
+
+    /** The store's own address for it, which the viewer, the player and other apps read through. */
+    fun uri(id: Long): Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL, id)
+
+    /**
+     * The tile of a phone item as JPEG with [side] as its short side: for a photo stored mirrored ([orientation]
+     * 2, 4, 5 or 7) or taken with the [frontCamera], one decoded from its file, otherwise Android's own thumbnail
+     * from its cache. Null when there is
+     * none to give. Android shrinks only by whole steps, so what it gives can be twice the size asked for.
+     */
+    fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean = false): ByteArray? {
+        // Pixel Camera, saving selfies as previewed, mirrors the photo but not the thumbnail it embeds.
+        if (orientation in MIRRORED || frontCamera) {
+            // Not found among present files when in Android's trash; its thumbnail is better than no tile.
+            val shown =
+                try {
+                    shown(id)
+                } catch (_: SourceException) {
+                    null
+                }
+            shown?.let { uprightTile(File(it.path), it.width, it.height, side) }?.let { return it }
+        }
+        return try {
+            tile(resolver.loadThumbnail(uri(id), Size(side, side), null), side)
+        } catch (_: IOException) {
+            null
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    /**
+     * The file's path, which apps allowed to read the phone's photos may open directly, and its size upright.
+     * Null when the store no longer has it.
+     */
+    fun shown(id: Long): Shown? =
+        query(
+            ALL,
+            arrayOf(
+                FileColumns.DATA,
+                FileColumns.WIDTH,
+                FileColumns.HEIGHT,
+                FileColumns.ORIENTATION,
+                FileColumns.MEDIA_TYPE,
+            ),
+            "$MEDIA AND ${FileColumns._ID} = ?",
+            arrayOf(id.toString()),
+        ) { cursor ->
+            if (!cursor.moveToFirst()) return@query null
+            val path = cursor.getString(0) ?: return@query null
+            val (width, height) = cursor.getInt(1) to cursor.getInt(2)
+            val video = cursor.getInt(4) == FileColumns.MEDIA_TYPE_VIDEO
+            if (cursor.getInt(3) % 180 == 0) Shown(path, width, height, video) else Shown(path, height, width, video)
+        }
+
+    data class Shown(val path: String, val width: Int, val height: Int, val video: Boolean)
+
+    /**
+     * Upright and subsampled to about [longSide]: a photo decoded from its file, a video as the frame Android
+     * gives for it. Null when gone or unreadable.
+     */
+    fun upright(id: Long, longSide: Int): Bitmap? {
+        val shown =
+            try {
+                shown(id)
+            } catch (_: SourceException) {
+                null
+            } ?: return null
+        if (!shown.video) return decodeUpright(File(shown.path), longSide)
+        return try {
+            resolver.loadThumbnail(uri(id), Size(longSide, longSide), null)
+        } catch (_: IOException) {
+            null
+        }
+    }
+
+    private fun files(uri: Uri, selection: String, args: Array<String>): List<PhoneFile> =
+        query(uri, COLUMNS, selection, args) { cursor ->
+            buildList {
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(1) ?: continue
+                    add(
+                        PhoneFile(
+                            id = cursor.getLong(0),
+                            name = name,
+                            folder = cursor.getString(2)?.trimEnd('/') ?: "",
+                            size = cursor.getLong(3),
+                            modifiedAt = Instant.ofEpochSecond(cursor.getLong(4)),
+                            mimeType = cursor.getString(5),
+                            volume = cursor.getString(6) ?: MediaStore.VOLUME_EXTERNAL_PRIMARY,
+                        ),
+                    )
+                }
+            }
+        }
+
+    private fun <T> query(
+        uri: Uri,
+        projection: Array<String>,
+        selection: String,
+        args: Array<String>? = null,
+        read: (Cursor) -> T,
+    ): T =
+        refusal {
+            resolver.query(uri, projection, selection, args, null)?.use(read)
+                ?: throw SourceException(SourceError.Unavailable, "The media store did not answer")
+        }
+
+    private inline fun <T> refusal(block: () -> T): T =
+        try {
+            block()
+        } catch (e: SecurityException) {
+            throw SourceException(SourceError.PermissionRevoked, "No access to the phone's photos", e)
+        } catch (e: FileNotFoundException) {
+            throw SourceException(SourceError.NotFound, "Not in the media store", e)
+        }
+
+    private class DescriptorFile(private val descriptor: ParcelFileDescriptor) : SourceFile {
+        private val channel = FileInputStream(descriptor.fileDescriptor).channel
+
+        override val size: Long = descriptor.statSize
+
+        override fun read(position: Long, dst: ByteBuffer): Int =
+            try {
+                channel.read(dst, position)
+            } catch (e: IOException) {
+                throw SourceException(SourceError.ReadFailed, "Read failed", e)
+            }
+
+        override fun close() {
+            channel.close()
+            descriptor.close()
+        }
+    }
+
+    private companion object {
+        // Android's thumbnail turns the photo's embedded thumbnail for 3, 6 and 8 only, leaving these mirrored.
+        val MIRRORED = setOf(2, 4, 5, 7)
+
+        val ALL: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+
+        val MEDIA =
+            "${FileColumns.MEDIA_TYPE} IN (${FileColumns.MEDIA_TYPE_IMAGE}, ${FileColumns.MEDIA_TYPE_VIDEO})"
+
+        val COLUMNS =
+            arrayOf(
+                FileColumns._ID,
+                FileColumns.DISPLAY_NAME,
+                FileColumns.RELATIVE_PATH,
+                FileColumns.SIZE,
+                FileColumns.DATE_MODIFIED,
+                FileColumns.MIME_TYPE,
+                FileColumns.VOLUME_NAME,
+            )
+    }
+}
+
+/**
+ * The photo in [file], whose upright size is [width] by [height], decoded upright with every EXIF orientation
+ * applied, as a JPEG tile with [side] as its short side; null when undecodable.
+ */
+internal fun uprightTile(file: File, width: Int, height: Int, side: Int): ByteArray? {
+    val short = minOf(width, height)
+    val longSide = if (short > 0) (side.toLong() * maxOf(width, height) / short).toInt() else side
+    return decodeUpright(file, longSide)?.let { tile(it, side) }
+}
+
+// Recycles [given].
+private fun tile(given: Bitmap, side: Int): ByteArray {
+    val scale = side.toFloat() / minOf(given.width, given.height)
+    val bitmap =
+        if (scale >= 1) {
+            given
+        } else {
+            Bitmap
+                .createScaledBitmap(
+                    given,
+                    (given.width * scale).roundToInt(),
+                    (given.height * scale).roundToInt(),
+                    true,
+                ).also { given.recycle() }
+        }
+    return ByteArrayOutputStream().use { out ->
+        bitmap.compress(Bitmap.CompressFormat.JPEG, THUMBNAIL_QUALITY, out)
+        bitmap.recycle()
+        out.toByteArray()
+    }
+}
+
+private const val THUMBNAIL_QUALITY = 85

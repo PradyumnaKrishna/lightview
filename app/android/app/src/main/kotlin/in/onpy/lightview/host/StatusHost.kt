@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
-import `in`.onpy.lightview.engine.library.LibraryStatus
-import `in`.onpy.lightview.engine.library.NetworkClass
-import `in`.onpy.lightview.engine.library.SyncState
-import `in`.onpy.lightview.engine.library.WaitReason
-import `in`.onpy.lightview.engine.pipeline.StageId
-import `in`.onpy.lightview.engine.pipeline.Wait
+import `in`.onpy.lightview.engine.system.status.LibraryStatus
+import `in`.onpy.lightview.engine.system.status.NetworkClass
+import `in`.onpy.lightview.engine.system.status.SyncState
+import `in`.onpy.lightview.engine.system.status.WaitReason
+import `in`.onpy.lightview.engine.work.StageId
+import `in`.onpy.lightview.engine.work.Wait
 import `in`.onpy.lightview.host.status.NetworkMessage
 import `in`.onpy.lightview.host.status.PigeonEventSink
 import `in`.onpy.lightview.host.status.StageMessage

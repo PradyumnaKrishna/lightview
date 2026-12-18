@@ -32,7 +32,7 @@
 
     <application>
         <provider
-            android:name="in.onpy.lightview.engine.android.preview.MediaContentProvider"
+            android:name="in.onpy.lightview.engine.android.media.MediaContentProvider"
             android:authorities="${applicationId}.media"
             android:exported="false" />
 
@@ -41,7 +41,7 @@
             android:exported="false" />
 
         <receiver
-            android:name="in.onpy.lightview.engine.android.StopDownloadReceiver"
+            android:name="in.onpy.lightview.engine.android.media.StopDownloadReceiver"
             android:exported="false" />
 
         <service

@@ -9,7 +9,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
-import `in`.onpy.lightview.engine.android.EngineLog
+import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.android.startedEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

@@ -8,7 +8,7 @@ import androidx.work.ExperimentalConfigurationApi
 import `in`.onpy.lightview.engine.android.EngineHost
 import `in`.onpy.lightview.engine.android.EngineWorkerFactory
 import `in`.onpy.lightview.engine.android.LightViewEngine
-import `in`.onpy.lightview.engine.diagnostics.LogFile
+import `in`.onpy.lightview.engine.system.diagnostics.LogFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

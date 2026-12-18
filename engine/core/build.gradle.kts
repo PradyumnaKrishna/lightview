@@ -96,5 +96,5 @@ tasks.test {
 // The fake Drive for the app on the emulator: ./gradlew :engine:core:runFakeDrive --args="<folder> [port]"
 tasks.register<JavaExec>("runFakeDrive") {
     classpath = sourceSets["testFixtures"].runtimeClasspath
-    mainClass.set("in.onpy.lightview.engine.source.FakeDriveMainKt")
+    mainClass.set("in.onpy.lightview.engine.source.drive.FakeDriveMainKt")
 }

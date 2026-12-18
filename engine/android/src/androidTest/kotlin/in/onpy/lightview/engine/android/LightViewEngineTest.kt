@@ -8,16 +8,18 @@ import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import `in`.onpy.lightview.engine.FakeMediaSource
+import `in`.onpy.lightview.engine.android.platform.SettingsStore
+import `in`.onpy.lightview.engine.android.platform.bundledPlaces
 import `in`.onpy.lightview.engine.android.work.Schedule
-import `in`.onpy.lightview.engine.catalog.CatalogSchema
-import `in`.onpy.lightview.engine.catalog.DerivedSchema
-import `in`.onpy.lightview.engine.catalog.KeptSchema
-import `in`.onpy.lightview.engine.catalog.UserSchema
-import `in`.onpy.lightview.engine.catalog.openCatalog
-import `in`.onpy.lightview.engine.catalog.openDerived
-import `in`.onpy.lightview.engine.catalog.openKept
-import `in`.onpy.lightview.engine.catalog.openUser
-import `in`.onpy.lightview.engine.scan.ScanStatus
+import `in`.onpy.lightview.engine.data.db.CatalogSchema
+import `in`.onpy.lightview.engine.data.db.DerivedSchema
+import `in`.onpy.lightview.engine.data.db.KeptSchema
+import `in`.onpy.lightview.engine.data.db.UserSchema
+import `in`.onpy.lightview.engine.data.db.openCatalog
+import `in`.onpy.lightview.engine.data.db.openDerived
+import `in`.onpy.lightview.engine.data.db.openKept
+import `in`.onpy.lightview.engine.data.db.openUser
+import `in`.onpy.lightview.engine.library.scan.ScanStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -87,7 +89,7 @@ class LightViewEngineTest {
 
     private suspend fun walkEveryFolder() {
         engine.indexNow()
-        engine.pipeline.run(Instant.MAX)
+        engine.lanes.run(Instant.MAX)
     }
 
     // The asset packager unpacks assets named .gz, which left the engine without its place table.

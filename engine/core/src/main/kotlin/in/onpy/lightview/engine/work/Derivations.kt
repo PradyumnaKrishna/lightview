@@ -4,10 +4,10 @@ package `in`.onpy.lightview.engine.work
 import com.drew.imaging.FileType
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.kept.db.Tag_dump
-import `in`.onpy.lightview.engine.metadata.MediaRules
-import `in`.onpy.lightview.engine.metadata.RawTags
-import `in`.onpy.lightview.engine.metadata.TagReader
-import `in`.onpy.lightview.engine.preview.Previews
+import `in`.onpy.lightview.engine.library.previews.Previews
+import `in`.onpy.lightview.engine.media.tags.MediaRules
+import `in`.onpy.lightview.engine.media.tags.RawTags
+import `in`.onpy.lightview.engine.media.tags.TagReader
 
 /**
  * Bumping [rules] or [thumbnails] re-derives from kept data with no downloads. Bumping [extractor]

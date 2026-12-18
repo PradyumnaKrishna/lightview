@@ -120,8 +120,8 @@ for file in "${changed[@]}"; do
       if [[ $rest != "$file" && $rest == */* ]]; then
         packages+=("${rest%%/*}")
       fi
-      # The catalog's tests run its queries.
-      [[ $file == "$core"/main/sqldelight* ]] && packages+=(catalog)
+      # The databases' tests run their queries.
+      [[ $file == "$core"/main/sqldelight* ]] && packages+=(data)
       case "$file" in
         "$core"/main/sqldelight/*) tasks+=(:engine:core:verifyMainCatalogDatabaseMigration) ;;
         "$core"/main/sqldelight-kept/*) tasks+=(:engine:core:verifyMainKeptDatabaseMigration) ;;

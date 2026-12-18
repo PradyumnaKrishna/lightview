@@ -6,19 +6,19 @@ import com.google.ai.edge.litert.CompiledModel
 import com.google.ai.edge.litert.Environment
 import com.google.ai.edge.litert.LiteRtException
 import com.google.ai.edge.litert.TensorBuffer
-import `in`.onpy.lightview.engine.ml.Acceleration
-import `in`.onpy.lightview.engine.ml.FaceDetector
-import `in`.onpy.lightview.engine.ml.FaceEmbedder
-import `in`.onpy.lightview.engine.ml.ImageEncoder
-import `in`.onpy.lightview.engine.ml.Inferred
-import `in`.onpy.lightview.engine.ml.Model
-import `in`.onpy.lightview.engine.ml.ModelRuntime
-import `in`.onpy.lightview.engine.ml.Pixels
-import `in`.onpy.lightview.engine.ml.Role
-import `in`.onpy.lightview.engine.ml.SESSION_THREADS
-import `in`.onpy.lightview.engine.ml.TextEncoder
-import `in`.onpy.lightview.engine.ml.map
-import `in`.onpy.lightview.engine.ml.orElse
+import `in`.onpy.lightview.engine.models.Acceleration
+import `in`.onpy.lightview.engine.models.FaceDetector
+import `in`.onpy.lightview.engine.models.FaceEmbedder
+import `in`.onpy.lightview.engine.models.ImageEncoder
+import `in`.onpy.lightview.engine.models.Inferred
+import `in`.onpy.lightview.engine.models.Model
+import `in`.onpy.lightview.engine.models.ModelRuntime
+import `in`.onpy.lightview.engine.models.Pixels
+import `in`.onpy.lightview.engine.models.Role
+import `in`.onpy.lightview.engine.models.SESSION_THREADS
+import `in`.onpy.lightview.engine.models.TextEncoder
+import `in`.onpy.lightview.engine.models.map
+import `in`.onpy.lightview.engine.models.orElse
 import java.io.File
 
 /** Photo search's image encoder; People's models and Photo search's text encoder run on ONNX Runtime. */

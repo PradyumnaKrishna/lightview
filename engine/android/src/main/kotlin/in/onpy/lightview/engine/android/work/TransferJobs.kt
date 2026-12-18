@@ -10,8 +10,8 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
 import androidx.annotation.RequiresApi
-import `in`.onpy.lightview.engine.android.RunTrigger
-import `in`.onpy.lightview.engine.pipeline.Pipeline
+import `in`.onpy.lightview.engine.android.diagnostics.RunTrigger
+import `in`.onpy.lightview.engine.work.Pipeline
 
 /**
  * User-initiated data transfer jobs (Android 14+) are not held to standby-bucket quotas or the

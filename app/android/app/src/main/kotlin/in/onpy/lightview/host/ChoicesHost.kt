@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
-import `in`.onpy.lightview.engine.user.Mark
+import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.host.choices.ChoicesApi
 import `in`.onpy.lightview.host.choices.ItemsChangeMessage
 import `in`.onpy.lightview.host.choices.MarkMessage

@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
+import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.android.work.ModelDownloadWorker
 import `in`.onpy.lightview.engine.android.work.PipelineWorker
 import `in`.onpy.lightview.engine.android.work.ResumeWorker
