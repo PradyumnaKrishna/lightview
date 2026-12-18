@@ -10,13 +10,16 @@ import android.os.PowerManager
 import android.os.StatFs
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Run_log
+import `in`.onpy.lightview.engine.diagnostics.ExitTrace
 import `in`.onpy.lightview.engine.library.DeviceFacts
 import `in`.onpy.lightview.engine.library.StandbyBucket
 import `in`.onpy.lightview.engine.ml.Device
 import `in`.onpy.lightview.engine.work.Placement
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.IOException
 import java.time.Clock
+import java.time.Instant
 
 // OEM battery managers stop apps silently; this log tells "never ran" from "stopped" or "killed".
 class Reliability internal constructor(
@@ -42,24 +45,16 @@ class Reliability internal constructor(
         Paused("paused"),
     }
 
-    inner class Run internal constructor(
-        private val id: Long,
-        private val work: Work,
-        private val trigger: RunTrigger,
-    ) {
+    inner class Run internal constructor(private val id: Long) {
+        // Where it ran comes first, so a long detail is the part cut.
         fun finish(outcome: Outcome, detail: String? = null) {
-            EngineLog.info(
-                "${work.dbValue} run (${trigger.dbValue}) ended: ${outcome.dbValue}${detail?.let {
-                    ", $it"
-                }.orEmpty()}; ${placement()}",
-            )
-            db.runLogQueries.finish(clock.millis(), outcome.dbValue, detail?.take(300), id)
+            val noted = listOfNotNull(placement(), detail).joinToString(" · ")
+            db.runLogQueries.finish(clock.millis(), outcome.dbValue, noted.take(300), id)
         }
     }
 
-    fun begin(work: Work, trigger: RunTrigger, foreground: Boolean): Run {
-        EngineLog.info("${work.dbValue} run (${trigger.dbValue}) started; ${placement()}")
-        return db.transactionWithResult {
+    fun begin(work: Work, trigger: RunTrigger, foreground: Boolean): Run =
+        db.transactionWithResult {
             db.runLogQueries.begin(
                 work.dbValue,
                 trigger.dbValue,
@@ -72,9 +67,8 @@ class Reliability internal constructor(
             )
             val id = db.runLogQueries.lastInsertedId().executeAsOne()
             db.runLogQueries.prune(work.dbValue, KEEP_RUNS)
-            Run(id, work, trigger)
+            Run(id)
         }
-    }
 
     private fun placement(): String = "${Placement.current()}, thermal ${thermalName(power.currentThermalStatus)}"
 
@@ -100,6 +94,19 @@ class Reliability internal constructor(
                 db.runLogQueries.exited(exitReason(exit), exit.timestamp, exit.timestamp, exit.description)
             }
             db.runLogQueries.prune(EXIT, KEEP_RUNS)
+        }
+        for (exit in exits) {
+            if (exit.reason != ApplicationExitInfo.REASON_ANR) continue
+            val trace =
+                try {
+                    exit.traceInputStream?.use { ExitTrace.of(it.reader().readText()) }
+                } catch (_: IOException) {
+                    null
+                }
+            EngineLog.warn(
+                "not responding at ${Instant.ofEpochMilli(exit.timestamp)}: ${exit.description}\n" +
+                    (trace ?: "  no thread dump\n"),
+            )
         }
         val last = exits.maxByOrNull { it.timestamp }
         val device =

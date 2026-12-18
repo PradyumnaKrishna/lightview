@@ -7,7 +7,7 @@ CREATE TABLE run_log (
     started_at INTEGER NOT NULL,
     finished_at INTEGER,
     outcome TEXT,                    -- NULL: still running, or killed
-    detail TEXT,                     -- the system's stop reason, or an exit's description
+    detail TEXT,                     -- where a run ran and how it went or why it stopped, or an exit's description
     standby_bucket INTEGER,
     battery_exempt INTEGER,
     charging INTEGER,

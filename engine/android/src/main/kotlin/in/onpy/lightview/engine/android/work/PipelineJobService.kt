@@ -79,7 +79,10 @@ abstract class PipelineJobService(
                     // retry, a walk while offline, would otherwise back it off for hours.
                     reschedule = !systemJob && outcomes.values.any { it is RunOutcome.Retry }
                 } catch (e: CancellationException) {
-                    throw e // onStopJob logged it and the system reschedules
+                    // A stop while the run was being begun found none to finish; the system reschedules.
+                    val unfinished = execution.run.getAndSet(null)
+                    unfinished?.finish(Reliability.Outcome.Stopped, Reliability.stopReason(params.stopReason))
+                    throw e
                 } catch (e: Exception) {
                     failed(execution.run.getAndSet(null), e)
                     reschedule = true

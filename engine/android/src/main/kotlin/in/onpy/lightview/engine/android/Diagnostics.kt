@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport.Companion.bytes
 import `in`.onpy.lightview.engine.diagnostics.DiagnosticsReport.Companion.time
+import `in`.onpy.lightview.engine.diagnostics.LogFile
 import `in`.onpy.lightview.engine.io.StorageUse
 import `in`.onpy.lightview.engine.library.CheckFacts
 import `in`.onpy.lightview.engine.library.Health
@@ -84,7 +85,8 @@ internal suspend fun diagnosticsReport(
                 "Background runs, newest first (last $RUNS)",
                 runs.map { run ->
                     if (run.work == "exit") {
-                        "${time(run.started_at)} process ended: ${run.trigger}"
+                        "${time(run.started_at)} process ended: ${run.trigger}" +
+                            (run.detail?.let { " (${LogFile.withoutPaths(it).take(200)})" } ?: "")
                     } else {
                         val took =
                             run.finished_at?.let {
@@ -100,9 +102,8 @@ internal suspend fun diagnosticsReport(
                                 "metered".takeIf { run.metered == 1L },
                                 "foreground".takeIf { run.foreground == 1L },
                             )
-                        val reason = run.detail.takeIf { run.outcome == Reliability.Outcome.Stopped.dbValue }
                         "${time(run.started_at)} ${run.work} (${run.trigger}): ${run.outcome ?: "running or killed"}" +
-                            (reason?.let { ", $it" } ?: "") + (took ?: "") + flags.joinToString("") { ", $it" }
+                            (took ?: "") + flags.joinToString("") { ", $it" } + (run.detail?.let { "\n    $it" } ?: "")
                     }
                 },
             ).toString()

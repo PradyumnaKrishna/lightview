@@ -79,8 +79,9 @@ class MainActivity : FlutterFragmentActivity() {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         val prefs = getPreferences(MODE_PRIVATE)
         if (prefs.getBoolean(ASKED_NOTIFICATIONS, false)) return
-        val engine = withContext(Dispatchers.IO) { (application as EngineHost).engine }
-        engine.status().first { it.folders.isNotEmpty() }
+        // Built off the main thread: its first use registers with system services, which can stall.
+        val status = withContext(Dispatchers.IO) { (application as EngineHost).engine.status() }
+        status.first { it.folders.isNotEmpty() }
         prefs.edit().putBoolean(ASKED_NOTIFICATIONS, true).apply()
         requests.permission(Manifest.permission.POST_NOTIFICATIONS)
     }
