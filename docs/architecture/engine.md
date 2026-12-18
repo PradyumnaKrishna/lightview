@@ -28,7 +28,7 @@ All packages live under `in.onpy.lightview.engine`.
 
 **`metadata`** turns header bytes into catalog facts. `TagReader` extracts raw tags with metadata-extractor, plus `IsoBoxes` for HEIF and ISO media facts it doesn't expose. `MediaTags` is the only place that tolerates malformed tag text. `MediaRules` turns tags into dates, sizes, offsets and places.
 
-**`preview`** makes masters (one large preview per item, kept) and thumbnails (rebuilt from masters). `PreviewProcessor` keeps a master's file and `kept.db` row before the catalog records it, and claims each original while fetching so the worker and the viewer never download it twice. `LargePreview` and `EmbeddedPreview` find previews inside RAW and JPEG files so only a byte range is read.
+**`preview`** makes masters (one large preview per item, kept) and thumbnails (rebuilt from masters). `KeptMasters` keeps a master's file and `kept.db` row before the catalog records it; `Masters` claims each original while fetching so the worker and the viewer never download it twice, `MasterReader` reads it, and `Thumbnails` makes tiles from kept data only. `LargePreview` and `EmbeddedPreview` find previews inside RAW and JPEG files so only a byte range is read.
 
 **`places`**: `Places` is the GeoNames table in 1° cells, loaded only for a naming pass; `PlaceProcessor` names each photo after its nearest place, records the cities whose area or nearby ring holds it (a city's area grows with its population, so a photo named after a suburb is inside its city) and the country, region and district codes a search matches exactly, and reads no files.
 
@@ -38,12 +38,12 @@ All packages live under `in.onpy.lightview.engine`.
 |---|---|---|
 | `catalog` | opening every database | see [databases.md](databases.md) |
 | `store` | `kept.db` through `KeptStore` | kept data is never rebuilt, only dropped on the user's word |
-| `user` | `user.db` through `UserData` | `UserData` is the only writer; every change is an operation in a log, keyed by `Fingerprint` or `FaceKey`, never by catalog IDs |
+| `user` | `user.db` through `Choices` | `ChoiceLog` is the only writer of the log; every change is an operation in a log, keyed by `Fingerprint` or `FaceKey`, never by catalog IDs |
 | `settings` | `EngineSettings` | never in the catalog, which is rebuildable |
 
 ### Running work
 
-**`pipeline`** is the background work, in lanes ([overview](README.md#background-work)): `Lanes` runs one `Pipeline` loop per `Lane`, and `Turns` lets the heavy ones take turns. Each stage's needs are on `StageId`; the user's switches are `Rules`, and `Gate` holds a stage until they allow it. A stage that throws becomes `Slice.Problem` and is held back with a doubling backoff, so one bug neither crashes the app nor eats every run. `LibraryStages` provides Derive, Walk, Details, Previews and Tidy; `Maintenance` does repairs through the stages that own the data; `nextRequest` in `FollowUp.kt` merges every lane's follow-up runs. The phone's own photos are indexed apart, by `scan/PhoneIndex`.
+**`pipeline`** is the background work, in lanes ([overview](README.md#background-work)): `Lanes` runs one `Pipeline` loop per `Lane`, and `Turns` lets the heavy ones take turns. Each stage's needs are on `StageId`; the user's switches are `Rules`, and `Gate` holds a stage until they allow it. A stage that throws becomes `Slice.Problem` and is held back with a doubling backoff, so one bug neither crashes the app nor eats every run. `WalkStage`, `DetailsStage`, `DeriveStage`, `PreviewsStage` and `TidyStage` are the library's stages, over one `LibraryWork` (the folders in the cloud, what is left, how a slice ends); `Repairs` does repairs through the stages that own the data, and `Retention` and `ArchivedPreviews` let gone files, unused restored data and archived previews go; `nextRequest` in `FollowUp.kt` merges every lane's follow-up runs. The phone's own photos are indexed apart, by `scan/PhoneIndex`.
 
 **`work`**: `WorkAttempts` counts an attempt before any read, so content that kills the process still uses up its attempts. `Derivations` records which version made each derived row.
 

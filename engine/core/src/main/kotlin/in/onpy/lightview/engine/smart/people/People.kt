@@ -5,8 +5,8 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.People_face
 import `in`.onpy.lightview.engine.catalog.db.People_person
 import `in`.onpy.lightview.engine.common.Logger
-import `in`.onpy.lightview.engine.data.choices.DisplayName
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
+import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.models.Component

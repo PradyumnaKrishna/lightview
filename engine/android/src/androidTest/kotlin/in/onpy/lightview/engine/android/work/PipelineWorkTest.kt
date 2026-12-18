@@ -61,7 +61,7 @@ class PipelineWorkTest {
     fun aRunCutShortByADroppedConnectionIsRetried() =
         runBlocking {
             source.put("2025/a.jpg")
-            engine.addFolder("test", "root", "Test")
+            engine.folders.add("test", "root", "Test")
 
             source.down = SourceError.Offline
             val offline = runPass()
@@ -76,7 +76,7 @@ class PipelineWorkTest {
     fun aFollowUpRunDoesNotWalkAFolderWalkedRecently() =
         runBlocking {
             source.put("2025/a.jpg")
-            val folder = (engine.addFolder("test", "root", "Test") as AddFolderResult.Added).sourceId
+            val folder = (engine.folders.add("test", "root", "Test") as AddFolderResult.Added).sourceId
             runPass()
 
             source.put("2025/b.jpg")
@@ -90,7 +90,7 @@ class PipelineWorkTest {
     fun aRunWhileDownloadsArePausedReadsNothingUntilResumed() =
         runBlocking {
             source.put("2025/a.jpg")
-            engine.addFolder("test", "root", "Test")
+            engine.folders.add("test", "root", "Test")
 
             engine.updateSettings { it.copy(downloadsPaused = true) }
             runPass()

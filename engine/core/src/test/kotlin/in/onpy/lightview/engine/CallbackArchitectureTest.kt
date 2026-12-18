@@ -36,11 +36,6 @@ class CallbackArchitectureTest {
         val KNOWN =
             sortedMapOf(
                 "android.media.OwnerReads" to 4,
-                "android.phone.PhoneWatch" to 4,
-                "backup.sync.LibrarySync" to 3,
-                "library.LibraryStages" to 7,
-                "library.scan.PhoneIndex" to 4,
-                "library.tidy.Maintenance" to 5,
                 "smart.SmartFeatures" to 5,
                 "smart.SmartFeaturesOnPhone" to 6,
                 "system.health.Health" to 3,

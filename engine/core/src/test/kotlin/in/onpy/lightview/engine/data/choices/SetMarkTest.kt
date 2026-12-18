@@ -16,10 +16,10 @@ class SetMarkTest {
     fun `only an item leaving the archive asks for its kept data back`() =
         runTest {
             val catalog = TestCatalog()
-            val userData = catalog.userData(testUser())
+            val choices = catalog.choices(testUser())
             val source = FakeMediaSource().apply { put("a.jpg", testJpeg("2025:07:14 18:32:10")) }
             Scanner(catalog.db).scan(catalog.sourceId, source)
-            readDetails(catalog, source, testKept(), userData)
+            readDetails(catalog, source, testKept(), choices)
             val id = listOf(catalog.assetAt("a.jpg")!!.id)
             val unarchived =
                 listOf(
@@ -28,7 +28,7 @@ class SetMarkTest {
                     Mark.Archived to true,
                     Mark.Archived to false,
                     Mark.Archived to false,
-                ).map { (mark, on) -> userData.setMark(id, mark, on).unarchived }
+                ).map { (mark, on) -> choices.marks.setMark(id, mark, on).unarchived }
 
             assertEquals(listOf(false, false, false, true, false), unarchived)
         }

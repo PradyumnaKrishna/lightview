@@ -58,10 +58,10 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
         }
         // Only the form is checked here; whether it opens the library is the engine's, later.
         val given = typed(passphrase) ?: return TurnOnWrongPassphraseMessage()
-        return engine { sync.turnOn(given.passphrase) }.toMessage()
+        return engine { sync.control.turnOn(given.passphrase) }.toMessage()
     }
 
-    override suspend fun turnOnOutcome(): TurnOnMessage = engine { sync.turnOnOutcome() }.toMessage()
+    override suspend fun turnOnOutcome(): TurnOnMessage = engine { sync.control.turnOnOutcome() }.toMessage()
 
     private fun TurnOn.toMessage() =
         when (this) {
@@ -99,17 +99,17 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
             }
         }
 
-    override suspend fun turnOff() = engine { sync.turnOff() }
+    override suspend fun turnOff() = engine { sync.control.turnOff() }
 
     override suspend fun driveData(): DriveDataMessage =
-        when (engine { sync.driveData() }) {
+        when (engine { sync.control.driveData() }) {
             DriveData.Exists -> DriveDataMessage.EXISTS
             DriveData.None -> DriveDataMessage.NONE
             DriveData.Unknown -> DriveDataMessage.UNKNOWN
         }
 
     override suspend fun driveSpace(): DriveSpaceMessage? =
-        engine { driveSpace() }?.let {
+        engine { sync.control.driveSpace() }?.let {
             DriveSpaceMessage(it.total, it.choices, it.previews, it.free)
         }
 
@@ -131,7 +131,7 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
             is SignInResult.Failed -> return DeleteDriveDataFailedMessage(allowed.error.toMessage())
             is SignInResult.OtherAccount -> return DeleteDriveDataFailedMessage(SyncProblemMessage.SIGNED_OUT)
         }
-        engine { sync.deleteDriveData() }
+        engine { sync.control.deleteDriveData() }
         return DeleteDriveDataStartedMessage()
     }
 
@@ -145,7 +145,7 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
     override suspend fun cancelSync() = engine { sync.cancel() }
 
     override suspend fun devices(): DevicesMessage =
-        when (val devices = engine { sync.devices() }) {
+        when (val devices = engine { sync.devices.list() }) {
             is Devices.Listed -> {
                 DevicesListedMessage(
                     devices.devices.map {
@@ -166,7 +166,7 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
         }
 
     override suspend fun removeDevice(stream: String): RemoveDeviceMessage =
-        when (val removed = engine { sync.removeDevice(stream) }) {
+        when (val removed = engine { sync.devices.remove(stream) }) {
             is RemoveDevice.Removed -> DeviceRemovedMessage(removed.newKey != null, removed.newKey?.text)
             RemoveDevice.NotJoined, RemoveDevice.ThisDevice -> RemoveDeviceFailedMessage(SyncProblemMessage.UNKNOWN)
         }

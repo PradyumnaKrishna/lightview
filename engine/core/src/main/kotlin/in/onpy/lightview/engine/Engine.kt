@@ -1,12 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine
 
-import `in`.onpy.lightview.engine.backup.file.LibraryBackup
+import `in`.onpy.lightview.engine.backup.file.BackupFile
+import `in`.onpy.lightview.engine.backup.file.BackupMerger
+import `in`.onpy.lightview.engine.backup.file.BackupWriter
+import `in`.onpy.lightview.engine.backup.file.SyncItems
 import `in`.onpy.lightview.engine.backup.keys.BackupKeys
-import `in`.onpy.lightview.engine.backup.sync.LibrarySync
+import `in`.onpy.lightview.engine.backup.sync.JoinedLibrary
+import `in`.onpy.lightview.engine.backup.sync.Sync
+import `in`.onpy.lightview.engine.backup.sync.SyncEngines
+import `in`.onpy.lightview.engine.backup.sync.SyncShared
+import `in`.onpy.lightview.engine.backup.sync.SyncState
 import `in`.onpy.lightview.engine.backup.sync.SyncStatus
 import `in`.onpy.lightview.engine.backup.sync.space.DriveAppData
-import `in`.onpy.lightview.engine.backup.sync.space.DriveSpace
 import `in`.onpy.lightview.engine.backup.sync.state.Intents
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.browse.search.Search
@@ -18,34 +24,48 @@ import `in`.onpy.lightview.engine.browse.timeline.FaceInItem
 import `in`.onpy.lightview.engine.browse.timeline.Library
 import `in`.onpy.lightview.engine.browse.timeline.TimelineItem
 import `in`.onpy.lightview.engine.common.Today
+import `in`.onpy.lightview.engine.data.choices.Choices
 import `in`.onpy.lightview.engine.data.choices.ItemsChange
-import `in`.onpy.lightview.engine.data.choices.KIND_PHONE
 import `in`.onpy.lightview.engine.data.choices.Mark
-import `in`.onpy.lightview.engine.data.choices.UserData
 import `in`.onpy.lightview.engine.data.db.Databases
 import `in`.onpy.lightview.engine.data.db.IN_CHUNK
 import `in`.onpy.lightview.engine.data.db.LocalStorage
 import `in`.onpy.lightview.engine.data.db.StorageFull
-import `in`.onpy.lightview.engine.library.LibraryStages
-import `in`.onpy.lightview.engine.library.connections.SignInResult
-import `in`.onpy.lightview.engine.library.folders.AddFolderResult
-import `in`.onpy.lightview.engine.library.folders.Encryption
+import `in`.onpy.lightview.engine.library.LibraryWork
+import `in`.onpy.lightview.engine.library.connections.Account
+import `in`.onpy.lightview.engine.library.connections.FolderCrypt
+import `in`.onpy.lightview.engine.library.connections.Sources
+import `in`.onpy.lightview.engine.library.details.DetailsStage
+import `in`.onpy.lightview.engine.library.details.MetadataProcessor
+import `in`.onpy.lightview.engine.library.details.PlaceProcessor
+import `in`.onpy.lightview.engine.library.details.detailsDownloadBytes
 import `in`.onpy.lightview.engine.library.folders.Folders
-import `in`.onpy.lightview.engine.library.folders.RemoveFolderResult
-import `in`.onpy.lightview.engine.library.folders.ShowFolderResult
-import `in`.onpy.lightview.engine.library.previews.PreviewProcessor
+import `in`.onpy.lightview.engine.library.folders.LibrarySourceRows
+import `in`.onpy.lightview.engine.library.previews.KeptMasters
+import `in`.onpy.lightview.engine.library.previews.MasterReader
+import `in`.onpy.lightview.engine.library.previews.Masters
+import `in`.onpy.lightview.engine.library.previews.PreviewEstimate
+import `in`.onpy.lightview.engine.library.previews.PreviewEstimates
+import `in`.onpy.lightview.engine.library.previews.PreviewsStage
+import `in`.onpy.lightview.engine.library.previews.Thumbnails
+import `in`.onpy.lightview.engine.library.scan.Feed
 import `in`.onpy.lightview.engine.library.scan.PhoneIndex
 import `in`.onpy.lightview.engine.library.scan.Scanner
+import `in`.onpy.lightview.engine.library.scan.Sweep
+import `in`.onpy.lightview.engine.library.scan.WalkStage
+import `in`.onpy.lightview.engine.library.tidy.ArchivedPreviews
+import `in`.onpy.lightview.engine.library.tidy.DeriveStage
 import `in`.onpy.lightview.engine.library.tidy.GoneDeletion
-import `in`.onpy.lightview.engine.library.tidy.Maintenance
-import `in`.onpy.lightview.engine.library.tidy.RepairKind
+import `in`.onpy.lightview.engine.library.tidy.Repairs
+import `in`.onpy.lightview.engine.library.tidy.Retention
+import `in`.onpy.lightview.engine.library.tidy.TidyStage
 import `in`.onpy.lightview.engine.media.places.PlaceTable
+import `in`.onpy.lightview.engine.media.tags.GeoPoint
 import `in`.onpy.lightview.engine.smart.SmartFeaturesOnPhone
 import `in`.onpy.lightview.engine.smart.analysis.Device
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.PhoneItem
-import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.source.TrashMove
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.source.budget.MeteredMediaSource
@@ -55,8 +75,6 @@ import `in`.onpy.lightview.engine.system.health.Health
 import `in`.onpy.lightview.engine.system.health.Issues
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.system.settings.PhoneStorage
-import `in`.onpy.lightview.engine.system.settings.PreviewEstimate
-import `in`.onpy.lightview.engine.system.settings.PreviewEstimates
 import `in`.onpy.lightview.engine.system.settings.Settings
 import `in`.onpy.lightview.engine.system.settings.StorageUse
 import `in`.onpy.lightview.engine.system.settings.WorkSettingsEffects
@@ -77,6 +95,7 @@ import `in`.onpy.lightview.engine.work.OwnerReadGate
 import `in`.onpy.lightview.engine.work.PipelineRequests
 import `in`.onpy.lightview.engine.work.Rules
 import `in`.onpy.lightview.engine.work.StageId
+import `in`.onpy.lightview.engine.work.StageRunner
 import `in`.onpy.lightview.engine.work.Start
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import `in`.onpy.lightview.engine.work.WorkLoop
@@ -93,6 +112,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.time.ZoneId
 
 /**
  * The library engine, built from the [platform]'s ports. One instance per process, as the catalog has a
@@ -117,9 +137,11 @@ class Engine(
 
     private val io = platform.basics.io
 
+    private val zone = platform.basics.zone
+
     private val auth = platform.library.auth
 
-    private val today = Today(clock, platform.basics.zone)
+    private val today = Today(clock, zone)
 
     // A failure in one job ends that job alone, never the process, which would take the open app with it.
     private val onDemand =
@@ -148,7 +170,7 @@ class Engine(
 
     private val derivedStore = DerivedStore(databases.derived, database, clock, log)
 
-    private val userData = UserData(databases.user, database, clock)
+    private val choices = Choices(databases.user, database, clock, folderRows = LibrarySourceRows(database))
 
     private val storagePause = MutableStateFlow<StorageFull?>(null)
 
@@ -161,23 +183,27 @@ class Engine(
 
     private val originals = platform.system.originals
 
+    private val thumbnails = Thumbnails(database, kept, files, platform.media.previewCodec, storage)
+
+    private val keptMasters = KeptMasters(database, kept, files, thumbnails, attempts, clock)
+
     val previews =
-        PreviewProcessor(
+        Masters(
             database,
-            kept,
-            files,
-            platform.library.previewCodec,
-            clock,
-            attempts,
+            keptMasters,
+            MasterReader(platform.media.previewCodec),
+            StageRunner(attempts, activity, storage, Masters.PARALLEL, io),
             activity,
-            storage = storage,
+            clock,
         )
 
     private val phoneStorage = PhoneStorage(platform.system.files.root, originals)
 
-    val backupKeys = BackupKeys(platform.backup.key, platform.backup.passphrase)
+    private val backupKeys = BackupKeys(platform.backup.key, platform.backup.passphrase)
 
-    val libraryBackup = LibraryBackup(database, kept, userData, files, clock, derivedStore::forget)
+    private val backupWriter = BackupWriter(database, kept, choices, files, clock)
+
+    private val backupMerger = BackupMerger(database, kept, choices, files, clock)
 
     private val requests = PipelineRequests(platform.system.files.pipelineRequests)
 
@@ -193,33 +219,47 @@ class Engine(
             log,
         )
 
-    val sync: LibrarySync =
-        LibrarySync(
-            DriveAppData(auth.appData, config.driveApi, log = log),
-            userData,
+    private val joined = JoinedLibrary(platform.backup.syncKey, backupKeys)
+
+    private val syncState =
+        SyncState(
             syncStore,
-            device = platform.backup.device,
+            joined,
             backupKeys,
-            platform.backup.syncKey,
-            clock,
-            settings = { settings.value },
-            backup = libraryBackup,
-            budget = budget,
-            previewsSince = { settings.previewsSince() },
-            requests = requests,
-            intents = Intents(databases.user, platform.backup.intents, clock),
-            work = laneAsks,
-            notices = platform.backup.notices,
+            platform.backup.notices,
             walkedInFull = { database.scanRunQueries.walkedInFull().executeAsOne() },
+            previewsSince = settings::previewsSince,
+        )
+
+    private val syncEngines =
+        SyncEngines(
+            DriveAppData(auth.appData, config.driveApi, log = log),
+            choices,
+            syncStore,
+            SyncItems(backupWriter, backupMerger, kept.contents, database),
+            budget,
+            platform.backup.device,
+            clock,
+        )
+
+    val sync: Sync =
+        Sync(
+            SyncShared(syncStore, joined, syncState, syncEngines, requests, laneAsks, clock),
+            Intents(databases.user, platform.backup.intents, clock),
+            backupKeys,
+            syncBackup = { settings.value.syncBackup },
+            previewsSince = settings::previewsSince,
             log = log,
         )
+
+    val backup = BackupFile(backupKeys, backupWriter, backupMerger, sync.devices::keyChanged, sync.devices::keyShown)
 
     val smartFeatures: SmartFeaturesOnPhone =
         SmartFeaturesOnPhone(
             database,
             derivedStore,
-            userData.people,
-            userData.peopleChanges,
+            choices.people,
+            choices.people.changeCount,
             platform.system.files,
             files,
             platform.smart.faceImages,
@@ -252,26 +292,21 @@ class Engine(
 
     private val places = PlaceTable(platform.media.places)
 
+    private val zoneAt: (GeoPoint) -> ZoneId? = { places().zoneAt(it.latitude, it.longitude) }
+
     private val finder = Search(searchIndex, smartFeatures.search, clock, loadPlaces = places)
 
     val issues =
-        Issues(database, kept, userData, files, attempts.maxAttempts, previews::retryMasters) {
+        Issues(database, kept, choices.problems, files, attempts.maxAttempts, keptMasters::retryMasters) {
             withContext(io) { workAgain() }
         }
 
-    val maintenance =
-        Maintenance(
-            database,
-            kept,
-            files,
-            Derivations(),
-            previews::again,
-            clock,
-            userData::hidesFolders,
-            derivedStore::forget,
-            userData::archivedBefore,
-            userData::unignore,
-        )
+    private val retention =
+        Retention(database, kept, files, choices.folders, choices.problems, derivedStore::forget, clock)
+
+    private val archived = ArchivedPreviews(database, kept, files, choices.marks, clock)
+
+    val repairs = Repairs(database, kept, keptMasters, derivedStore::forget, laneAsks)
 
     val health =
         Health(
@@ -284,62 +319,50 @@ class Engine(
             clock = clock,
         )
 
-    val folders =
-        Folders(
-            database,
-            userData,
-            sync::requestSoon,
-            platform.library.cryptConfig,
-            auth,
-            { kind, root ->
-                config.sources.sourceFor(kind, root)
-                    ?: PhoneSource(platform.library.phoneMedia).takeIf { kind == KIND_PHONE }
-            },
-            config.driveApi,
-        )
+    private val crypt =
+        FolderCrypt(choices.folders, platform.library.cryptConfig, auth, config.driveApi, changed = sync::requestSoon)
 
-    private val stages =
-        LibraryStages(
-            database,
-            kept,
-            userData,
-            ::sourceOf,
-            previews,
-            maintenance,
-            libraryBackup,
-            budget,
-            ownerReads::awaitIdle,
-            attempts,
-            activity,
-            storage,
-            clock,
-            requests,
-            work = laneAsks,
-            places = places,
-            previewsSince = { settings.previewsSince() },
-            covered = sync::covered,
-            freshen = sync::freshen,
-            storagePaused = { storagePause.value = it },
-            alert = ::checkAccess,
-        )
+    private val sources =
+        Sources(database, crypt, auth, config.driveApi, platform.library.phoneMedia, config.sources)
+
+    private val sweep = Sweep(database, clock)
+
+    val folders =
+        Folders(database, choices.folders, sources, crypt, sweep, changed = sync::requestSoon, walkNow = {
+            nowActions.walkNow()
+        })
+
+    val account: Account = Account(auth, platform.library.access, database, clock, walkNow = { nowActions.walkNow() })
+
+    private val libraryWork =
+        LibraryWork(database, sources, ownerReads, budget, clock, settings::previewsSince) { storagePause.value = it }
+
+    private val placeProcessor = PlaceProcessor(database, places)
+
+    private val derive =
+        DeriveStage(libraryWork, placeProcessor, archived, thumbnails, database, clock, searchIndex::refreshDocs)
+
+    private val tidy = TidyStage(retention, archived, kept, clock)
+
+    private val walkScanner = Scanner(database, clock, activity = activity, io = io)
+
+    private val walk =
+        WalkStage(libraryWork, walkScanner, Feed(database, clock, io), requests, laneAsks, clock) { changed ->
+            if (changed) derive.catalogChanged()
+            tidy.walked()
+            account.checkAccess()
+        }
+
+    private val remoteDetails =
+        MetadataProcessor(database, kept, choices.marks, zoneAt, clock, attempts, activity, zone, storage = storage)
+
+    private val details = DetailsStage(libraryWork, remoteDetails, sync.others, account, derive::catalogChanged)
 
     private val pipelineStages =
-        listOf(
-            sync.keysStage,
-            sync.choices,
-            stages.walk,
-            sync.fetchDetails,
-            sync.fetchPreviews,
-            stages.details,
-            stages.derive,
-            stages.previews,
-            sync.upload,
-            sync.copy,
-            smartFeatures.stage,
-            stages.tidy,
-        )
+        sync.stages +
+            listOf(walk, details, derive, PreviewsStage(libraryWork, previews, requests), smartFeatures.stage, tidy)
 
-    private val previewEstimates = PreviewEstimates(database, kept, settings, io)
+    private val previewEstimates = PreviewEstimates(database, kept, today, io)
 
     private val nowActions =
         NowActions(
@@ -351,8 +374,10 @@ class Engine(
             settings = { settings.value },
             resume = settings::resume,
             budget = budget,
-            estimate = previewEstimates::ownerJobBytes,
-            signedOut = { withContext(io) { waitsForSignIn() } },
+            estimate = {
+                withContext(io) { database.detailsDownloadBytes() } + previewEstimates.downloadBytes(it.previewScope)
+            },
+            signedOut = { withContext(io) { account.needsSignIn() } },
             basics = platform.basics,
         )
 
@@ -368,16 +393,30 @@ class Engine(
             looked = nowActions::endGrant,
         )
 
+    private val phoneDetails =
+        MetadataProcessor(
+            database,
+            kept,
+            choices.marks,
+            zoneAt,
+            clock,
+            attempts,
+            activity,
+            zone,
+            storage = storage,
+            keeps = false,
+        )
+
     val phoneIndex =
         PhoneIndex(
             database,
-            { PhoneSource(platform.library.phoneMedia) },
-            stages::phoneDetails,
+            sources,
+            phoneDetails,
             clock,
             activity,
             // Places and search words in the open app's run; analysis in its own job, app open or not.
             changed = {
-                stages.catalogChanged()
+                derive.catalogChanged()
                 laneAsks.askWhileOpen(StageId.Derive)
                 // Its job runs every lane, so only when there is something to analyse.
                 onDemand.launch { if (smartFeatures.stage.pending() != null) laneAsks.ask(StageId.Analysis) }
@@ -450,18 +489,18 @@ class Engine(
     // Safe to run again after it threw: every step is idempotent.
     private suspend fun startNow() {
         withContext(io) {
-            sync.start()
+            sync.control.start()
             recover()
         }
     }
 
     private suspend fun recover() {
         // A rebuild or a restore leaves the catalog's copy of the user's choices behind.
-        userData.syncMirror()
+        choices.syncMirror()
         platform.system.files.legacyIntentSecrets
             .delete()
         // Checks for crypt folders kept before the library held them, for other devices' configs.
-        onDemand.launch { folders.recordCryptChecks() }
+        onDemand.launch { crypt.recordChecks() }
         attempts.closeInterrupted()
         platform.work.notices.clearLeftOverWork()
         // So status counts are right before any run.
@@ -469,7 +508,7 @@ class Engine(
         val exit = ExitLog(database, platform.system.exits, log).record()
         smartFeatures.recover(exit.stoppedByUser)
         onDemand.launch { device.lastExit(exit.device) }
-        onDemand.launch { checkAccess() }
+        onDemand.launch { account.checkAccess() }
         onDemand.launch { settings.reconcile() }
     }
 
@@ -484,7 +523,7 @@ class Engine(
 
     // Local work brings back what archiving cleaned up from an item unarchived.
     suspend fun setMark(assetIds: List<String>, mark: Mark, on: Boolean): ItemsChange =
-        withContext(io) { userData.setMark(assetIds, mark, on) }.also {
+        withContext(io) { choices.marks.setMark(assetIds, mark, on) }.also {
             sync.requestSoon()
             if (it.unarchived) laneAsks.ask(StageId.Derive)
         }
@@ -518,12 +557,6 @@ class Engine(
     suspend fun facesShown(itemId: String): List<FaceInItem>? =
         if (smartFeatures.peopleOn) library.facesIn(itemId).filterNot { it.personHidden } else null
 
-    suspend fun repair(assetIds: Set<String>, kinds: Set<RepairKind>): Int {
-        val touched = maintenance.run(assetIds, kinds)
-        if (touched > 0) withContext(io) { workAgain() }
-        return touched
-    }
-
     private fun workAgain() {
         laneAsks.ask(StageId.Details)
         laneAsks.ask(StageId.Derive)
@@ -531,19 +564,14 @@ class Engine(
         laneAsks.ask(StageId.Analysis)
     }
 
-    /** Never deletes anything in Drive, nor the user's choices. */
-    suspend fun deleteGone(ids: Set<Long>): GoneDeletion = maintenance.deleteGone(ids)
+    /** Never deletes anything in Drive; marks and folder choices stay. Blocks: call on IO. */
+    fun deleteGone(ids: Set<Long>): GoneDeletion = retention.deleteGone(ids)
 
     suspend fun ignoreCheck(kind: CheckKind, ignored: Boolean) {
         settings.update { it.copy(ignoredHealth = if (ignored) it.ignoredHealth + kind else it.ignoredHealth - kind) }
     }
 
     suspend fun libraryFolders(): List<FolderStatus> = withContext(io) { statusFeed.folders() }
-
-    suspend fun removeFolder(sourceId: Long, fromLibrary: Boolean): RemoveFolderResult =
-        withContext(io) { folders.remove(sourceId, fromLibrary) }
-
-    suspend fun addPhone(): AddFolderResult = withContext(io) { folders.addPhone() }
 
     /** The tile of a phone item, in Android's trash too, as JPEG; null for anything else or when there is none. */
     suspend fun phoneThumbnail(assetId: String, side: Int): ByteArray? =
@@ -570,7 +598,7 @@ class Engine(
                 assetIds.chunked(IN_CHUNK).flatMap { database.sourceObjectQueries.phoneFilesOf(it).executeAsList() }
             }
         if (phoneFiles.isEmpty() || !confirm(phoneFiles.map { PhoneItem(it.locator.toLong(), it.kind) })) return 0
-        withContext(io) { Scanner(database, clock).trashed(phoneFiles.map { it.id }, move) }
+        withContext(io) { sweep.trashed(phoneFiles.map { it.id }, move) }
         return phoneFiles.size
     }
 
@@ -584,47 +612,6 @@ class Engine(
             )
         }
 
-    /** Refuses another account than the library's: its folder IDs would read every file as gone. */
-    suspend fun signIn(signIn: suspend () -> SignInResult): SignInResult {
-        val hasDriveFolders = withContext(io) { folders.hasDriveFolders() }
-        val expected = auth.lastAccount?.takeIf { hasDriveFolders }
-        val result = signIn()
-        if (result !is SignInResult.SignedIn) return result
-        if (expected != null && result.email != null && result.email != expected) {
-            auth.signOut()
-            return SignInResult.OtherAccount(expected)
-        }
-        if (hasDriveFolders) nowActions.walkNow()
-        return result
-    }
-
-    suspend fun addDriveFolder(folderId: String, name: String, encryption: Encryption): AddFolderResult =
-        withContext(io) { folders.addDrive(folderId, name, encryption) }
-            .also { if (it is AddFolderResult.Added) nowActions.walkNow() }
-
-    suspend fun reconnectFolder(sourceId: Long, folderId: String, encryption: Encryption): AddFolderResult =
-        withContext(io) { folders.reconnect(sourceId, folderId, encryption) }
-            .also { if (it is AddFolderResult.Added) nowActions.walkNow() }
-
-    suspend fun addFolder(kind: String, root: String, name: String): AddFolderResult =
-        withContext(io) { folders.add(kind, root, name) }
-            .also { if (it is AddFolderResult.Added) nowActions.walkNow() }
-
-    /** Hidden files are never deleted and keep their user data. */
-    suspend fun resolveHeldSweep(sourceId: Long, hide: Boolean): Long =
-        withContext(io) { Scanner(database, clock).resolveHeldSweep(sourceId, hide) }
-
-    suspend fun showFolder(key: String): ShowFolderResult =
-        withContext(io) { folders.show(key) }
-            .also { if (it is ShowFolderResult.Shown) nowActions.walkNow() }
-
-    suspend fun driveSpace(): DriveSpace? = sync.driveSpace()
-
-    /** Alerts the user when Drive needs them: signed out, a folder's access lost, a folder long unchecked. */
-    fun checkAccess() {
-        platform.library.access.show(folders.accessAlert(signedIn = auth.account.value != null, clock.instant()))
-    }
-
     suspend fun indexNow(onMobileData: Boolean): Start = nowActions.indexNow(onMobileData)
 
     suspend fun readDetailsNow(onMobileData: Boolean): Start = nowActions.readDetailsNow(onMobileData)
@@ -636,16 +623,14 @@ class Engine(
 
     suspend fun mobileConsentNeeded(action: NowAction): Set<MobileData> = nowActions.mobileConsentNeeded(action)
 
-    suspend fun previewEstimates(): List<PreviewEstimate> = previewEstimates.all()
+    suspend fun previewEstimates(): List<PreviewEstimate> = previewEstimates.all(settings.value.dailyLimit.bytes)
 
     suspend fun storage(): StorageUse = phoneStorage.use()
 
     suspend fun clearOriginalCache(): Long = phoneStorage.clearOriginalCache()
 
     // Counted, never limited; background reads reserve their bytes instead.
-    fun ownerSource(sourceId: Long): MediaSource = MeteredMediaSource(sourceOf(sourceId), budget)
-
-    private fun sourceOf(sourceId: Long): MediaSource = folders.sourceOf(sourceId)
+    fun ownerSource(sourceId: Long): MediaSource = MeteredMediaSource(sources.of(sourceId), budget)
 
     fun status(): Flow<EngineStatus> = statusFlows.status
 
@@ -660,9 +645,6 @@ class Engine(
     suspend fun whileOpen() = work.whileOpen(platform.work.phone)
 
     // Call on IO.
-    private fun waitsForSignIn() = auth.account.value == null && folders.hasDriveFolders()
-
-    // Call on IO.
     private fun rules(settings: EngineSettings): Rules = Rules.of(settings, requests.get(), clock.instant())
 
     private fun conditions(): Conditions {
@@ -670,7 +652,7 @@ class Engine(
         storagePause.value = low
         val phone = platform.work.phone.value
         return Conditions(
-            signedIn = !waitsForSignIn(),
+            signedIn = !account.needsSignIn(),
             online = phone.online,
             metered = phone.metered,
             power = phone.power,

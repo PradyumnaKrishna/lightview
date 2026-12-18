@@ -167,7 +167,7 @@ class PlacesTest {
             val source = FakeMediaSource()
             source.put("beach.jpg", testJpeg("2025:07:14 18:32:10"))
             Scanner(catalog.db).scan(catalog.sourceId, source)
-            readDetails(catalog, source, user = catalog.userData())
+            readDetails(catalog, source, user = catalog.choices())
             val processor = PlaceProcessor(catalog.db, { places })
 
             fun rows() =

@@ -3,8 +3,8 @@ package `in`.onpy.lightview.engine.smart.derived
 
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.browse.timeline.Library
-import `in`.onpy.lightview.engine.data.choices.DisplayName
-import `in`.onpy.lightview.engine.library.scan.Scanner
+import `in`.onpy.lightview.engine.data.identity.DisplayName
+import `in`.onpy.lightview.engine.library.scan.skipFolder
 import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.FakeRuntime
@@ -249,7 +249,7 @@ class ComparerSwitchTest {
     fun `a photo in a hidden folder doesn't hold back the switch`() =
         runTest {
             val lib = library(mapOf("a" to 4, "trip/a" to 1))
-            Scanner(lib.h.catalog.db, lib.h.clock).skipFolder(lib.h.catalog.sourceId, "trip", skipped = true)
+            with(lib.h.catalog) { db.skipFolder(sourceId, "trip", skipped = true) }
 
             lib.compare()
 

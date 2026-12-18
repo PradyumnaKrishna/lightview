@@ -10,17 +10,12 @@ import `in`.onpy.lightview.engine.android.media.ownerCause
 import `in`.onpy.lightview.engine.android.media.refusal
 import `in`.onpy.lightview.engine.android.media.saveToDownloads
 import `in`.onpy.lightview.engine.android.notices.Milestones
-import `in`.onpy.lightview.engine.backup.file.BackupCipher
-import `in`.onpy.lightview.engine.backup.file.BackupKey
+import `in`.onpy.lightview.engine.backup.file.BackupFile
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
 import `in`.onpy.lightview.engine.backup.file.BackupManifest
 import `in`.onpy.lightview.engine.backup.file.BackupRefusal
-import `in`.onpy.lightview.engine.backup.file.LibraryBackup
-import `in`.onpy.lightview.engine.backup.file.Passphrase
-import `in`.onpy.lightview.engine.backup.keys.BackupKeys
-import `in`.onpy.lightview.engine.backup.keys.PassphraseRead
-import `in`.onpy.lightview.engine.backup.sync.state.NewPassphrase
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.backup.keys.Passphrase
+import `in`.onpy.lightview.engine.data.choices.MergeReport
 import `in`.onpy.lightview.engine.source.Cause
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,65 +29,45 @@ import java.io.InputStream
 import java.time.Clock
 
 class Backups internal constructor(
-    private val backup: LibraryBackup,
-    private val keys: BackupKeys,
+    val file: BackupFile,
     private val resolver: ContentResolver,
     private val clock: Clock,
     private val appVersion: String,
     private val finished: Milestones,
-    private val passphraseChanged: (NewPassphrase) -> Unit = {},
-    private val passphraseShown: () -> Unit = {},
 ) {
-    private val writing = Mutex()
-    private val writingProgress = MutableStateFlow<BackupProgress?>(null)
+    private val exporting = Mutex()
+    private val exportProgress = MutableStateFlow<BackupProgress?>(null)
     private val restoring = MutableStateFlow<BackupProgress?>(null)
 
-    fun newPassphrase(): Passphrase = keys.newPassphrase()
-
-    fun hasPassphrase(): Boolean = keys.hasPassphrase()
-
-    /** Backup files made before still need the old passphrase. */
-    suspend fun setPassphrase() {
-        passphraseChanged(keys.setPassphrase() ?: return)
-    }
-
-    fun passphrase(): PassphraseRead = keys.passphrase().also { if (it is PassphraseRead.Known) passphraseShown() }
-
-    fun passphraseKnown(): Boolean = keys.passphraseKnown()
-
-    suspend fun sizes(): Map<BackupLevel, Long> = withContext(Dispatchers.IO) { backup.sizes() }
-
-    val progress: StateFlow<BackupProgress?> = writingProgress.asStateFlow()
+    val progress: StateFlow<BackupProgress?> = exportProgress.asStateFlow()
 
     val restoreProgress: StateFlow<BackupProgress?> = restoring.asStateFlow()
 
     suspend fun export(level: BackupLevel, encrypt: Boolean): BackupResult =
         withContext(Dispatchers.IO) {
-            val key = if (encrypt) keys.kept() ?: return@withContext BackupResult.NeedsPassphrase else null
-            if (!writing.tryLock()) {
+            val writing = file.writing(encrypt) ?: return@withContext BackupResult.NeedsPassphrase
+            if (!exporting.tryLock()) {
                 return@withContext BackupResult.Failed(
                     "A backup is already being made",
                     Cause.Unknown,
                 )
             }
             try {
-                writingProgress.value = BackupProgress(0, 0)
-                write(level, key)
+                exportProgress.value = BackupProgress(0, 0)
+                write(level, writing)
             } finally {
-                writingProgress.value = null
-                writing.unlock()
+                exportProgress.value = null
+                exporting.unlock()
             }
         }
 
-    private fun write(level: BackupLevel, key: BackupKey?): BackupResult {
+    private fun write(level: BackupLevel, writing: BackupFile.Writing): BackupResult {
         val name = "lightview-backup-${clock.fileStamp()}.lvbackup"
         val saved =
             resolver.saveToDownloads(name, "application/octet-stream") { out ->
-                val sink = key?.let { BackupCipher.encrypting(out, it) } ?: out
-                backup
-                    .write(sink, level, appVersion, Build.MODEL.orEmpty(), encrypted = key != null) { done, total ->
-                        writingProgress.value = BackupProgress(done.toLong(), total.toLong())
-                    }.also { if (key != null) sink.close() }
+                writing.write(out, level, appVersion, Build.MODEL.orEmpty()) { done, total ->
+                    exportProgress.value = BackupProgress(done.toLong(), total.toLong())
+                }
             }
         return when (saved) {
             is DownloadsWrite.Saved -> {
@@ -106,70 +81,53 @@ class Backups internal constructor(
         }
     }
 
-    suspend fun inspect(file: Uri, passphrase: Passphrase? = null): RestoreFile =
+    suspend fun inspect(uri: Uri, passphrase: Passphrase? = null): RestoreFile =
         withContext(Dispatchers.IO) {
-            read(file, resolver, { it }) { input ->
-                when (val plain = keys.open(input, passphrase)) {
-                    is BackupKeys.Plain.Shut -> {
-                        refusalOf(plain.why)
-                    }
-
-                    is BackupKeys.Plain.Open -> {
-                        when (val inspected = backup.inspect(plain.stream)) {
-                            is LibraryBackup.Inspected.Backup -> RestoreFile.Backup(inspected.manifest)
-                            is LibraryBackup.Inspected.Invalid -> Refusal.Invalid(inspected.refusal)
-                        }
-                    }
+            read(uri, resolver, { it }) { input ->
+                when (val inspected = file.inspect(input, passphrase)) {
+                    is BackupFile.Inspected.Backup -> RestoreFile.Backup(inspected.manifest)
+                    is BackupFile.Refused -> refusalOf(inspected)
                 }
             }
         }
 
     /** The file is read again, as it may have changed since [inspect]. */
-    suspend fun restore(file: Uri, passphrase: Passphrase? = null): RestoreResult =
+    suspend fun restore(uri: Uri, passphrase: Passphrase? = null): RestoreResult =
         withContext(Dispatchers.IO) {
-            val total = sizeOf(file)
+            val total = sizeOf(uri)
             restoring.value = BackupProgress(0, total)
             try {
-                merge(file, passphrase, total)
+                merge(uri, passphrase, total)
             } finally {
                 restoring.value = null
             }
         }
 
-    private fun merge(file: Uri, passphrase: Passphrase?, total: Long): RestoreResult =
-        read(file, resolver, { it }) { raw ->
+    private fun merge(uri: Uri, passphrase: Passphrase?, total: Long): RestoreResult =
+        read(uri, resolver, { it }) { raw ->
             val input = Counting(raw) { read -> restoring.value = BackupProgress(read, total) }
-            when (val plain = keys.open(input, passphrase)) {
-                is BackupKeys.Plain.Shut -> {
-                    refusalOf(plain.why)
+            when (val restored = file.restore(input, passphrase)) {
+                is BackupFile.Restored.Merged -> {
+                    finished.restoredFromFile()
+                    RestoreResult.Restored(restored.choices, restored.contents, restored.skipped)
                 }
 
-                is BackupKeys.Plain.Open -> {
-                    when (val restored = backup.restore(plain.stream)) {
-                        is LibraryBackup.Restored.Merged -> {
-                            plain.adopt()
-                            finished.restoredFromFile()
-                            RestoreResult.Restored(restored.choices, restored.contents, restored.skipped)
-                        }
-
-                        is LibraryBackup.Restored.Invalid -> {
-                            Refusal.Invalid(restored.refusal)
-                        }
-                    }
+                is BackupFile.Refused -> {
+                    refusalOf(restored)
                 }
             }
         }
 
-    private fun refusalOf(why: BackupKeys.Plain.Why): Refusal =
-        when (why) {
-            BackupKeys.Plain.Why.Locked -> Refusal.Locked
-            BackupKeys.Plain.Why.WrongPassphrase -> Refusal.WrongPassphrase
-            BackupKeys.Plain.Why.Damaged -> Refusal.Invalid(BackupRefusal.Damaged)
+    private fun refusalOf(refused: BackupFile.Refused): Refusal =
+        when (refused) {
+            is BackupFile.Refused.Invalid -> Refusal.Invalid(refused.refusal)
+            BackupFile.Refused.Locked -> Refusal.Locked
+            BackupFile.Refused.WrongPassphrase -> Refusal.WrongPassphrase
         }
 
-    private fun sizeOf(file: Uri): Long =
+    private fun sizeOf(uri: Uri): Long =
         try {
-            resolver.openAssetFileDescriptor(file, "r")?.use { it.length.coerceAtLeast(0) } ?: 0
+            resolver.openAssetFileDescriptor(uri, "r")?.use { it.length.coerceAtLeast(0) } ?: 0
         } catch (_: IOException) {
             0
         } catch (_: SecurityException) {
@@ -232,7 +190,7 @@ sealed interface RestoreFile {
 }
 
 sealed interface RestoreResult {
-    data class Restored(val choices: UserData.MergeReport, val contents: Int, val skipped: Int) : RestoreResult
+    data class Restored(val choices: MergeReport, val contents: Int, val skipped: Int) : RestoreResult
 }
 
 internal inline fun <R> read(

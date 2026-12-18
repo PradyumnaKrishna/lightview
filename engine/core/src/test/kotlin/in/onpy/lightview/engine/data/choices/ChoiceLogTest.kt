@@ -9,32 +9,33 @@ import `in`.onpy.lightview.engine.testUser
 import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class ChoiceLogTest {
     private val user = testUser()
     private val catalog = TestCatalog()
     private val clock = MutableClock()
-    private val choices = UserData(user, catalog.db, clock).also { it.syncMirror() }
+    private val choices = testChoices(user, catalog.db, clock).also { it.syncMirror() }
     private val a = Fingerprint("a".repeat(64))
     private val b = Fingerprint("b".repeat(64))
 
     private fun favorites() =
-        choices
-            .snapshot()
+        user
+            .markSnapshot()
             .filter { it.mark == Mark.Favorite }
             .map { it.fingerprint }
 
     private fun ops() = user.userQueries.opCount().executeAsOne()
 
     private fun otherLog(fingerprint: Fingerprint, at: Long) =
-        listOf(UserData.LoggedOp("other:$at", at, 0, "other", fingerprint.hex, Mark.Favorite.dbValue, "", "1"))
+        listOf(LoggedOp("other:$at", at, 0, "other", fingerprint.hex, Mark.Favorite.dbValue, "", "1"))
 
     @Test
     fun `an older merged log never brings back a choice changed since`() {
-        choices.mark(setOf(a), Mark.Favorite, on = true)
+        choices.marks.mark(setOf(a), Mark.Favorite, on = true)
         clock.advance(Duration.ofMinutes(1))
-        choices.mark(setOf(a), Mark.Favorite, on = false)
+        choices.marks.mark(setOf(a), Mark.Favorite, on = false)
 
         choices.mergeLog(otherLog(a, at = clock.millis() - 30_000))
 
@@ -45,7 +46,7 @@ class ChoiceLogTest {
     fun `a change made after merging a log dated ahead still wins`() {
         choices.mergeLog(otherLog(a, at = clock.millis() + Duration.ofHours(12).toMillis()))
 
-        choices.mark(setOf(a), Mark.Favorite, on = false)
+        choices.marks.mark(setOf(a), Mark.Favorite, on = false)
 
         assertEquals(emptyList(), favorites())
     }
@@ -56,7 +57,8 @@ class ChoiceLogTest {
 
         choices.mergeLog(otherLog(a, at = ahead))
 
-        assertEquals(ahead, choices.log().single().at)
+        val ops = choices.log.ops()
+        assertEquals(ahead, ops.single().at)
     }
 
     @Test
@@ -72,8 +74,21 @@ class ChoiceLogTest {
     }
 
     @Test
+    fun `a held operation whose write fails stays held`() {
+        val failing = Choices(user, catalog.db, clock, folderRows = { error("copy failed") })
+        val at = clock.millis() + Duration.ofDays(2).toMillis()
+        failing.mergeLog(listOf(LoggedOp("folder-op", at, 0, "other", "drive:root", FolderChoices.FOLDER, "", "drive")))
+
+        clock.advance(Duration.ofDays(2))
+
+        assertFailsWith<IllegalStateException> { failing.releaseHeld() }
+        val held = user.userQueries.heldUntil(Long.MAX_VALUE).executeAsList()
+        assertEquals(1, held.size)
+    }
+
+    @Test
     fun `merging a log brings its marks to the catalog, keeping the rest`() {
-        choices.mark(setOf(b), Mark.Hidden, on = true)
+        choices.marks.mark(setOf(b), Mark.Hidden, on = true)
 
         val report = choices.mergeLog(otherLog(a, clock.millis()))
 
@@ -93,18 +108,18 @@ class ChoiceLogTest {
 
     @Test
     fun `carrying choices to an edited file twice adds nothing the second time`() {
-        choices.mark(setOf(a), Mark.Favorite, on = true)
+        choices.marks.mark(setOf(a), Mark.Favorite, on = true)
 
-        choices.carryOver(a, b)
+        choices.marks.carryOver(a, b)
         val once = ops()
-        choices.carryOver(a, b)
+        choices.marks.carryOver(a, b)
 
         assertEquals(once, ops())
         assertTrue(b in favorites())
     }
 
     private fun op(id: String, subject: String, field: String, value: String?, item: String = "") =
-        UserData.LoggedOp(
+        LoggedOp(
             id,
             at = 1,
             n = 0,
@@ -134,17 +149,17 @@ class ChoiceLogTest {
     fun `an operation on a field this version doesn't know is kept for a newer one`() {
         choices.mergeLog(listOf(op("future", a.hex, "rotation", "90")))
 
-        assertTrue(choices.log().any { it.field == "rotation" })
-        assertEquals(emptyList(), choices.snapshot())
+        assertTrue(choices.log.ops().any { it.field == "rotation" })
+        assertEquals(emptyList(), user.markSnapshot())
     }
 
     @Test
     fun `clearing choices of a file gone from this phone never leaves in an export`() {
-        choices.mark(setOf(a), Mark.Favorite, on = true)
+        choices.marks.mark(setOf(a), Mark.Favorite, on = true)
 
-        choices.releaseUnreferenced(listOf(a))
+        choices.marks.releaseUnreferenced(listOf(a))
 
         assertEquals(emptyList(), favorites())
-        assertTrue(choices.log().none { it.value == "0" }, "another phone that still has the file keeps its choice")
+        assertTrue(choices.log.ops().none { it.value == "0" }, "another phone that still has the file keeps its choice")
     }
 }

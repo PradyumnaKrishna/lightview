@@ -3,10 +3,11 @@ package `in`.onpy.lightview.engine.source
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
+import `in`.onpy.lightview.engine.source.crypt.ContentCipher
 import java.nio.ByteBuffer
 
 /** rclone crypt encrypts in independent 64 KiB chunks, so a whole block costs about as much to fetch as part of one. */
-const val CRYPT_BLOCK_SIZE = 64 * 1024
+const val CRYPT_BLOCK_SIZE = ContentCipher.BLOCK
 
 internal fun SourceFile.counting(onRead: (Int) -> Unit): SourceFile {
     val file = this

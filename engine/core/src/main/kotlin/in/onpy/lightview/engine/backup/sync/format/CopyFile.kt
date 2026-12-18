@@ -6,8 +6,7 @@ import `in`.onpy.lightview.engine.common.DocumentVersion
 import `in`.onpy.lightview.engine.common.objects
 import `in`.onpy.lightview.engine.common.parsedOrNull
 import `in`.onpy.lightview.engine.common.strings
-import `in`.onpy.lightview.engine.data.choices.ChoiceLogFile
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.LoggedOp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -24,7 +23,7 @@ data class CopyFile(
     val level: BackupLevel,
     val folders: List<BackupFolder>,
     val opsNext: Long,
-    val choices: List<UserData.LoggedOp>,
+    val choices: List<LoggedOp>,
     val items: List<String>,
 ) {
     fun encode(): ByteArray =
@@ -37,19 +36,9 @@ data class CopyFile(
             .put("at", at.toString())
             .put("appVersion", appVersion)
             .put("level", level.wire)
-            .put(
-                "folders",
-                JSONArray(
-                    folders.map {
-                        JSONObject()
-                            .put("source", it.source)
-                            .put("crypt", it.crypt)
-                            .put("id", it.id)
-                            .put("name", it.name)
-                    },
-                ),
-            ).put("opsNext", opsNext)
-            .put("choices", ChoiceLogFile.opsToJson(choices))
+            .put("folders", JSONArray(folders.map { it.toJson() }))
+            .put("opsNext", opsNext)
+            .put("choices", LoggedOp.opsToJson(choices))
             .put("items", JSONArray(items))
             .toString()
             .toByteArray()
@@ -81,7 +70,7 @@ data class CopyFile(
                             )
                         },
                     opsNext = root.getLong("opsNext"),
-                    choices = ChoiceLogFile.opsFromJson(root.getJSONArray("choices")).first,
+                    choices = LoggedOp.opsFromJson(root.getJSONArray("choices")).first,
                     items = items.strings(),
                 ).takeIf {
                     root.optString("format") == FORMAT &&

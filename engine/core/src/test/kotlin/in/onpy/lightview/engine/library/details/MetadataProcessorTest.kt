@@ -13,7 +13,7 @@ import `in`.onpy.lightview.engine.media.tags.TagReader
 import `in`.onpy.lightview.engine.media.tags.UnreadableCause
 import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.media.tags.testMp4
-import `in`.onpy.lightview.engine.source.BlockFile
+import `in`.onpy.lightview.engine.source.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
@@ -80,7 +80,7 @@ class MetadataProcessorTest {
             listAndRead(budget = budget)
 
             assertEquals(LocalDateTime.parse("2025-07-14T18:32:10"), localDateTime("a.jpg"))
-            assertEquals(BlockFile.BLOCK.toLong(), budget.usedToday())
+            assertEquals(CRYPT_BLOCK_SIZE.toLong(), budget.usedToday())
         }
 
     @Test
@@ -161,7 +161,7 @@ class MetadataProcessorTest {
                     modifiedAt = Instant.parse("2025-07-1${i}T10:00:00Z"),
                 )
             }
-            val oneBlock = BlockFile.BLOCK.toLong()
+            val oneBlock = CRYPT_BLOCK_SIZE.toLong()
 
             // Reads side by side each reserve their block first, so only one fits on day 1.
             val day1 = listAndRead(budget = budgetOn("2025-08-01", limit = oneBlock))

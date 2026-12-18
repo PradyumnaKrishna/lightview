@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.people
 
-import `in`.onpy.lightview.engine.data.choices.DisplayName
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
+import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint

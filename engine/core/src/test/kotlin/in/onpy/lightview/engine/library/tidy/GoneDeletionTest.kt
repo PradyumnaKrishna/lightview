@@ -24,20 +24,20 @@ class GoneDeletionTest {
         runBlocking<Unit> {
             pipeline.indexed("a.jpg", "b.jpg", "c.jpg")
             val key = pipeline.contentKey("a.jpg")
-            val choices = pipeline.catalog.userData(pipeline.user)
+            val choices = pipeline.catalog.choices(pipeline.user)
             val fingerprint = fingerprintOf("a.jpg")
-            choices.mark(setOf(fingerprint), Mark.Favorite, on = true)
+            choices.marks.mark(setOf(fingerprint), Mark.Favorite, on = true)
             pipeline.source.remove("a.jpg")
             pipeline.list()
 
-            val outcome = pipeline.maintenance().deleteGone(gone().map { it.id }.toSet())
+            val outcome = pipeline.retention().deleteGone(gone().map { it.id }.toSet())
 
             assertEquals(GoneDeletion.Deleted(1), outcome)
             assertEquals(emptyList(), gone())
             assertNull(pipeline.kept.master(key))
             assertFalse(pipeline.files.master(key).isFile)
             assertNotNull(pipeline.kept.master(pipeline.contentKey("b.jpg")))
-            assertEquals(setOf(fingerprint), choices.marked(setOf(fingerprint), Mark.Favorite))
+            assertEquals(setOf(fingerprint), choices.marks.marked(setOf(fingerprint), Mark.Favorite))
         }
 
     @Test
@@ -50,7 +50,7 @@ class GoneDeletionTest {
             // A walk stopped before its first folder: it stays running.
             Scanner(pipeline.catalog.db, pipeline.clock).scan(pipeline.catalog.sourceId, pipeline.source) { false }
 
-            assertEquals(GoneDeletion.WalkRunning, pipeline.maintenance().deleteGone(ids))
+            assertEquals(GoneDeletion.WalkRunning, pipeline.retention().deleteGone(ids))
             assertEquals(1, gone().size)
         }
 
@@ -63,9 +63,9 @@ class GoneDeletionTest {
             pipeline.clock.advance(Duration.ofDays(20))
             pipeline.source.remove("b.jpg")
             pipeline.list()
-            pipeline.clock.advance(Maintenance.GONE_FOR.minusDays(20))
+            pipeline.clock.advance(Retention.GONE_FOR.minusDays(20))
 
-            assertEquals(1, pipeline.maintenance().deleteLongGone())
+            assertEquals(1, pipeline.retention().deleteLongGone())
             assertEquals(listOf("b.jpg"), gone().map { it.name })
         }
 
@@ -75,14 +75,14 @@ class GoneDeletionTest {
             pipeline.indexed("a.jpg", "b.jpg")
             val key = pipeline.contentKey("a.jpg")
             // Another folder of the library, not shown here: a copy of a.jpg may sit there.
-            val choices = pipeline.catalog.userData(pipeline.user)
-            choices.addFolder("drive", "other", "Other", cryptCheck = null)
-            choices.removeFolder(folderKey("drive", "other"), fromLibrary = false)
+            val choices = pipeline.catalog.choices(pipeline.user)
+            choices.folders.addFolder("drive", "other", "Other", cryptCheck = null)
+            choices.folders.removeFolder(folderKey("drive", "other"), fromLibrary = false)
             pipeline.source.remove("a.jpg")
             pipeline.list()
-            pipeline.clock.advance(Maintenance.GONE_FOR.plusDays(1))
+            pipeline.clock.advance(Retention.GONE_FOR.plusDays(1))
 
-            pipeline.maintenance().deleteLongGone()
+            pipeline.retention().deleteLongGone()
 
             assertNotNull(pipeline.kept.master(key))
         }
@@ -101,9 +101,9 @@ class GoneDeletionTest {
             pipeline.readDetails()
             pipeline.source.remove("a.jpg")
             pipeline.list()
-            pipeline.clock.advance(Maintenance.GONE_FOR)
+            pipeline.clock.advance(Retention.GONE_FOR)
 
-            assertEquals(1, pipeline.maintenance().deleteLongGone())
+            assertEquals(1, pipeline.retention().deleteLongGone())
             assertNotNull(pipeline.kept.master(pipeline.contentKey("copy/a.jpg")))
         }
 

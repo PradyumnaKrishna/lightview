@@ -2,7 +2,7 @@
 package `in`.onpy.lightview.engine.backup.sync
 
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
-import `in`.onpy.lightview.engine.backup.file.LibraryBackup
+import `in`.onpy.lightview.engine.backup.file.SyncItems
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
 import `in`.onpy.lightview.engine.backup.sync.format.ItemKind
 import `in`.onpy.lightview.engine.backup.sync.format.read
@@ -15,16 +15,16 @@ import java.time.Instant
  * Memoised because the pipeline asks at every step: worked out again only when the stores or what
  * this device keeps change.
  */
-class PackView(private val store: SyncStore, private val backup: LibraryBackup) {
+internal class PackView(private val store: SyncStore, private val syncItems: SyncItems) {
     private val memo =
         Memo<Triple<Long, Long, DataKey>, Snapshot> { (_, _, key) -> Snapshot(key) }
 
-    fun now(key: DataKey): Snapshot = memo[Triple(store.changes.count, backup.changes(), key)]
+    fun now(key: DataKey): Snapshot = memo[Triple(store.changes.count, syncItems.changes(), key)]
 
     inner class Snapshot internal constructor(private val key: DataKey) {
         private val items = store.items()
-        private val listed by lazy { backup.listedContents() }
-        private val holdings = backup.holdings()
+        private val listed by lazy { syncItems.listedContents() }
+        private val holdings = syncItems.holdings()
 
         /** Packs their writers mean to delete: nothing new is taken from them, nor counted on. */
         private val condemned =

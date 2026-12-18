@@ -3,7 +3,7 @@ package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.browse.timeline.ItemFace
-import `in`.onpy.lightview.engine.data.choices.DisplayName
+import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.host.people.FaceInItemMessage

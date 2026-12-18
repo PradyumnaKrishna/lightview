@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.sync.crypto
 
-import `in`.onpy.lightview.engine.backup.file.BackupKey
-import `in`.onpy.lightview.engine.backup.file.Passphrase
+import `in`.onpy.lightview.engine.backup.keys.BackupKey
+import `in`.onpy.lightview.engine.backup.keys.NewPassphrase
 import `in`.onpy.lightview.engine.backup.sync.space.AppData
 import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
-import `in`.onpy.lightview.engine.backup.sync.state.NewPassphrase
 import `in`.onpy.lightview.engine.common.DocumentVersion
+import `in`.onpy.lightview.engine.common.b64
+import `in`.onpy.lightview.engine.common.hmac
 import `in`.onpy.lightview.engine.common.objects
 import `in`.onpy.lightview.engine.common.optText
 import `in`.onpy.lightview.engine.common.parsedOrNull
 import `in`.onpy.lightview.engine.common.strings
 import `in`.onpy.lightview.engine.common.toHex
+import `in`.onpy.lightview.engine.common.unb64
 import `in`.onpy.lightview.engine.data.choices.ClockTime
 import org.json.JSONException
 import org.json.JSONObject
@@ -73,13 +75,7 @@ class Epoch private constructor(
         val associated = boxAssociated(keyId)
         for (box in boxes) {
             val plain = own.openBox(box, associated) ?: continue
-            return parsedOrNull {
-                val o = JSONObject(String(plain))
-                NewPassphrase(
-                    BackupKey.decode(unb64(o.getString("passphraseKey"))),
-                    o.optText("passphrase")?.let(Passphrase::parse),
-                ).takeIf { wrappedWith(it.key) }
-            }
+            return parsedOrNull { NewPassphrase.fromJson(JSONObject(String(plain))).takeIf { wrappedWith(it.key) } }
         }
         return null
     }
@@ -165,12 +161,7 @@ class Epoch private constructor(
                             ByteArray(NONCE_BYTES).also(random::nextBytes),
                         )
                 }
-            val gift =
-                JSONObject()
-                    .put("passphraseKey", b64(recovery.key.encode()))
-                    .apply { recovery.passphrase?.let { put("passphrase", it.text) } }
-                    .toString()
-                    .toByteArray()
+            val gift = recovery.toJson().toString().toByteArray()
             val boxes =
                 members.filter { it.stream != by }.map { DeviceKeys.box(it.boxKey, gift, boxAssociated(key.id)) }
             val body = body(parent.library, parent.id, by, removed, members, key.id, at, recovery.key, wraps, boxes)
@@ -389,6 +380,15 @@ object EpochCard {
             }
         }
     }
+}
+
+class Roster(private val signKeys: Map<String, ByteArray>) {
+    fun signKeyOf(stream: String): ByteArray? = signKeys[stream]
+
+    val streams: Set<String> get() = signKeys.keys
+
+    /** Changes whenever the members do, so files that waited under another stamp are read again. */
+    val stamp: String get() = signKeys.keys.sorted().joinToString(",")
 }
 
 /**

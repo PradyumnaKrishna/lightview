@@ -2,7 +2,7 @@
 package `in`.onpy.lightview.engine.media.tags
 import com.drew.lang.BufferBoundsException
 import com.drew.lang.RandomAccessReader
-import `in`.onpy.lightview.engine.source.BlockFile
+import `in`.onpy.lightview.engine.source.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.source.ReadAllowance
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
@@ -39,7 +39,7 @@ internal class SeekingReader(private val file: SourceFile, private val allowance
 
     override fun getBytes(index: Int, count: Int): ByteArray {
         validateIndex(index, count)
-        if (count > BlockFile.BLOCK) return read(index.toLong(), count)
+        if (count > CRYPT_BLOCK_SIZE) return read(index.toLong(), count)
         val held = windowAt(index.toLong())
         val from = (index - windowStart).toInt()
         return if (from + count <= held.size) held.copyOfRange(from, from + count) else read(index.toLong(), count)
@@ -47,8 +47,8 @@ internal class SeekingReader(private val file: SourceFile, private val allowance
 
     private fun windowAt(position: Long): ByteArray {
         if (position < windowStart || position >= windowStart + window.size) {
-            val start = position / BlockFile.BLOCK * BlockFile.BLOCK
-            window = read(start, minOf(BlockFile.BLOCK.toLong(), file.size - start).toInt())
+            val start = position / CRYPT_BLOCK_SIZE * CRYPT_BLOCK_SIZE
+            window = read(start, minOf(CRYPT_BLOCK_SIZE.toLong(), file.size - start).toInt())
             windowStart = start
         }
         return window
@@ -58,9 +58,9 @@ internal class SeekingReader(private val file: SourceFile, private val allowance
 
     private fun read(position: Long, count: Int): ByteArray {
         if (count == 0) return ByteArray(0)
-        for (block in position / BlockFile.BLOCK..(position + count - 1) / BlockFile.BLOCK) {
+        for (block in position / CRYPT_BLOCK_SIZE..(position + count - 1) / CRYPT_BLOCK_SIZE) {
             if (charged.add(block)) {
-                allowance.take(minOf(BlockFile.BLOCK.toLong(), file.size - block * BlockFile.BLOCK).toInt())
+                allowance.take(minOf(CRYPT_BLOCK_SIZE.toLong(), file.size - block * CRYPT_BLOCK_SIZE).toInt())
             }
         }
         return try {

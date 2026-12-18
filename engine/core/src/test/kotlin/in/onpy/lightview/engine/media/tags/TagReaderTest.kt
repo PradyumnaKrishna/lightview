@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.media.tags
-import `in`.onpy.lightview.engine.library.previews.InMemoryFile
 import `in`.onpy.lightview.engine.source.BlockFile
+import `in`.onpy.lightview.engine.source.CRYPT_BLOCK_SIZE
+import `in`.onpy.lightview.engine.source.InMemoryFile
 import `in`.onpy.lightview.engine.source.LocalFolderSource
 import `in`.onpy.lightview.engine.source.SourceFile
 import org.junit.jupiter.api.Assumptions.assumeTrue
@@ -9,7 +10,9 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Instant
+import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -74,7 +77,7 @@ class TagReaderTest {
 
         TagReader.read(BlockFile(file.size) { file })
 
-        assertTrue(fetched <= BlockFile.BLOCK, "fetched $fetched bytes")
+        assertTrue(fetched <= CRYPT_BLOCK_SIZE, "fetched $fetched bytes")
     }
 
     @Test
@@ -89,6 +92,16 @@ class TagReaderTest {
 
             assertTrue(blocks.fetched.size <= 2, "$name fetched ${blocks.fetched.size} blocks")
         }
+    }
+
+    @Test
+    fun `a JPEG's EXIF thumbnail is read as its exact bytes`() {
+        // Random, so a read at any other offset differs.
+        val thumbnail = Random(1).nextBytes(3_000)
+
+        val read = TagReader.read(InMemoryFile(testJpeg("2025:07:14 18:32:10", thumbnail = thumbnail)))
+
+        assertContentEquals(thumbnail, assertIs<TagReadResult.Read>(read).embedded)
     }
 
     @Test

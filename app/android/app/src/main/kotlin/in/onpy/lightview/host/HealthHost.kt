@@ -133,10 +133,10 @@ internal class HealthHost(
         engine { ignoreCheck(kind.toEngine(), ignored) }
 
     override suspend fun repairs(itemIds: List<String>): List<RepairOfferMessage> =
-        engine { maintenance.offers(itemIds.toSet()) }.map { it.toMessage() }
+        engine { repairs.offers(itemIds.toSet()) }.map { it.toMessage() }
 
     override suspend fun repair(itemIds: List<String>, ids: List<String>): Long =
-        engine { repair(itemIds.toSet(), RepairKind.named(ids.toSet())) }.toLong()
+        engine { repairs.repair(itemIds.toSet(), RepairKind.named(ids.toSet())) }.toLong()
 
     private fun Check.toMessage() =
         CheckMessage(

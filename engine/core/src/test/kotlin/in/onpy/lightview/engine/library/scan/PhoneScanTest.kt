@@ -17,11 +17,13 @@ class PhoneScanTest {
     private val catalog = TestCatalog()
     private val media = FakePhoneMedia()
     private val scanner = Scanner(catalog.db, sweepGuard = SweepGuard.PROBES_ONLY)
+    private val feed = Feed(catalog.db)
+    private val sweep = Sweep(catalog.db)
 
     private suspend fun walk() =
         assertEquals(ScanStatus.Complete, scanner.scan(catalog.sourceId, PhoneSource(media)).status)
 
-    private suspend fun follow() = scanner.follow(catalog.sourceId, PhoneSource(media))
+    private suspend fun follow() = feed.follow(catalog.sourceId, PhoneSource(media))
 
     private fun file(id: Long) =
         catalog.db.sourceObjectQueries
@@ -46,7 +48,7 @@ class PhoneScanTest {
             media.remove(removed)
             val source = PhoneSource(media)
             assertTrue(assertIs<FeedReport.Read>(follow()).removed)
-            assertTrue(scanner.sweepAbsent(catalog.sourceId, source, source.present()!!))
+            assertTrue(sweep.absent(catalog.sourceId, source, source.present()!!))
             assertNotNull(file(removed)?.missing_since)
             assertNull(file(kept)?.missing_since)
             assertFalse(scanner.needsWalk(catalog.sourceId))
@@ -79,10 +81,10 @@ class PhoneScanTest {
             walk()
             val id = file(photo)!!.id
 
-            scanner.trashed(listOf(id), TrashMove.ToTrash)
+            sweep.trashed(listOf(id), TrashMove.ToTrash)
             assertEquals(0, catalog.visibleAssets())
 
-            scanner.trashed(listOf(id), TrashMove.Restore)
+            sweep.trashed(listOf(id), TrashMove.Restore)
             assertEquals(1, catalog.visibleAssets())
         }
 
@@ -95,7 +97,7 @@ class PhoneScanTest {
             media.picked = setOf(picked)
             val source = PhoneSource(media)
 
-            assertFalse(scanner.sweepAbsent(catalog.sourceId, source, source.present()!!))
+            assertFalse(sweep.absent(catalog.sourceId, source, source.present()!!))
             assertNull(file(other)?.missing_since)
             assertTrue(scanner.needsWalk(catalog.sourceId))
         }

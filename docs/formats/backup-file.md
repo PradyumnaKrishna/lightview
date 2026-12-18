@@ -21,7 +21,7 @@ integer followed by its first `min(size, 65536)` bytes of plaintext (decrypted, 
 ## Container
 
 A ZIP archive (ZIP64 allowed), plain or inside the [encryption envelope](#encryption-envelope). Entries, in this order
-(`LibraryBackup`):
+(`BackupWriter`, in `BackupFile.kt`):
 
 | Entry | Levels | Content |
 |---|---|---|
@@ -74,7 +74,7 @@ escaped as `\\`, `\t`, `\n`, `\r`. Values are library-neutral text (ISO 8601 ins
 
 ## choices.json
 
-The user's choices as an operation log (`user/ChoiceLogFile.kt`, `user/UserData.kt`):
+The user's choices as an operation log (`backup/file/ChoiceLogFile.kt`, `data/choices/LoggedOp.kt`, `data/choices/ChoiceLog.kt`):
 
 ```json
 {"format": "lightview-choices", "version": 6, "readVersion": 6,
@@ -108,7 +108,7 @@ The user's choices as an operation log (`user/ChoiceLogFile.kt`, `user/UserData.
   encrypted, and the suffix, joined by 0x00. An unencrypted backup leaves every `cryptCheck` out.
 
 A reader keeps an operation on an unknown `field` in its log, unfolded, and writes it back in what it exports and syncs.
-It refolds the whole log when `UserData.FOLD_VERSION` rises. It skips and counts a malformed operation on a known field,
+It refolds the whole log when `ChoiceLog.FOLD_VERSION` rises. It skips and counts a malformed operation on a known field,
 and holds back one dated more than a day past its clock. Operations with origin `local` are never exported.
 
 ## Encryption envelope

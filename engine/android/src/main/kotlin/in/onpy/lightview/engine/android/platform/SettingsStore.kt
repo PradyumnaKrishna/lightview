@@ -14,12 +14,12 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
+import `in`.onpy.lightview.engine.library.previews.PreviewScope
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.source.budget.DailyLimit
 import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.system.settings.PrefsStore
-import `in`.onpy.lightview.engine.system.settings.PreviewScope
 import `in`.onpy.lightview.engine.work.MobileData
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking

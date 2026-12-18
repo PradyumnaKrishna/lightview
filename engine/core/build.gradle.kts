@@ -105,6 +105,8 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
+    // A test JUnit can't run (one returning a value, say) fails the build instead of being dropped.
+    systemProperty("junit.platform.discovery.issue.severity.critical", "WARNING")
     // Fixture-based tests read .cache/fixtures and skip themselves when it is absent.
     systemProperty("lightview.fixtures", rootProject.file(".cache/fixtures").absolutePath)
     // The bundled place table, so fixture dates get time zones from their positions.

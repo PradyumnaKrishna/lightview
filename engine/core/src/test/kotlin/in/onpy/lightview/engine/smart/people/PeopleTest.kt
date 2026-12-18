@@ -4,7 +4,7 @@ package `in`.onpy.lightview.engine.smart.people
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
@@ -98,7 +98,7 @@ class PeopleTest {
     fun `every choice about people follows the faces found again with new IDs and moved boxes`() {
         val fake = FakeFaces()
         val c = fake.person()
-        val user = UserData(testUser(), TestCatalog().db, MutableClock()).also { it.syncMirror() }
+        val user = testChoices(testUser(), TestCatalog().db, MutableClock()).also { it.syncMirror() }
         user.people.makeEveryChoice(choiceFaces())
         val chosen = user.people.folded()
 

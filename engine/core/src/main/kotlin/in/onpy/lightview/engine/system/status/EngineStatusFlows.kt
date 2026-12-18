@@ -2,8 +2,8 @@
 package `in`.onpy.lightview.engine.system.status
 
 import `in`.onpy.lightview.engine.browse.timeline.Library
-import `in`.onpy.lightview.engine.data.choices.KIND_PHONE
 import `in`.onpy.lightview.engine.library.connections.DriveAccount
+import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.system.health.Health
 import `in`.onpy.lightview.engine.system.health.Severity
 import `in`.onpy.lightview.engine.work.NetworkClass
@@ -60,7 +60,7 @@ class EngineStatusFlows(
                 LibraryStatus.of(
                     StatusFacts(
                         signedIn = account != null,
-                        driveFolders = s.folders.any { it.kind != KIND_PHONE },
+                        driveFolders = s.folders.any { FolderKind.of(it.kind) != FolderKind.Phone },
                         paused = s.settings.downloadsPaused,
                         storagePaused = s.storagePaused,
                         indexing = s.indexing,

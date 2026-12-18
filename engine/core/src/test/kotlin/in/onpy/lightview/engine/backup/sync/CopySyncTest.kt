@@ -5,7 +5,7 @@ import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
-import `in`.onpy.lightview.engine.backup.file.LibraryBackup
+import `in`.onpy.lightview.engine.backup.file.syncItems
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
 import `in`.onpy.lightview.engine.backup.sync.crypto.DeviceKeys
 import `in`.onpy.lightview.engine.backup.sync.crypto.Epoch
@@ -18,8 +18,8 @@ import `in`.onpy.lightview.engine.backup.sync.format.read
 import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.common.Today
+import `in`.onpy.lightview.engine.data.choices.ChoiceLog
 import `in`.onpy.lightview.engine.data.choices.Mark
-import `in`.onpy.lightview.engine.data.choices.UserData
 import `in`.onpy.lightview.engine.data.choices.logOldAlbum
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
@@ -39,13 +39,12 @@ class CopySyncTest {
 
     private inner class Phone(name: String) {
         val library = PipelineHarness(source = source, clock = clock)
-        val user = library.catalog.userData(library.user)
+        val user = library.catalog.choices(library.user)
         val store = SyncStore(library.user)
         val key = libraryKey
         private val device = DeviceInfo(name, name, "test")
         private val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, Today(clock))
-        private val backup =
-            LibraryBackup(library.catalog.db, library.kept, user, library.files, clock, library.store::forget)
+        private val backup = syncItems(library, user)
         val contents = ContentSync(drive, key, store, backup, budget, clock)
 
         var head: String? = null
@@ -84,21 +83,21 @@ class CopySyncTest {
     @Test
     fun `a new device gets every choice from a copy once the batches it covers are gone`() {
         val phone = Phone("phone")
-        phone.user.mark(setOf(a), Mark.Favorite, on = true)
+        phone.user.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.choices()
         assertIs<CopySync.Outcome.Committed>(phone.backUp())
 
         val tablet = Phone("tablet")
         tablet.choices()
 
-        assertEquals(setOf(a), tablet.user.marked(setOf(a), Mark.Favorite))
+        assertEquals(setOf(a), tablet.user.marks.marked(setOf(a), Mark.Favorite))
         assertTrue(drive.list().none { phone.key.kindOf(it) == FileKind.Ops })
     }
 
     @Test
     fun `a copy an older build made with albums brings every other choice`() {
         val phone = Phone("phone")
-        phone.user.mark(setOf(a), Mark.Favorite, on = true)
+        phone.user.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.library.user.logOldAlbum(a, clock.millis())
         phone.choices()
         assertIs<CopySync.Outcome.Committed>(phone.backUp())
@@ -106,33 +105,34 @@ class CopySyncTest {
         val tablet = Phone("tablet")
         tablet.choices()
 
-        assertEquals(setOf(a), tablet.user.marked(setOf(a), Mark.Favorite))
-        assertTrue(tablet.user.log().none { it.field in UserData.RETIRED })
+        assertEquals(setOf(a), tablet.user.marks.marked(setOf(a), Mark.Favorite))
+        val ops = tablet.user.log.ops()
+        assertTrue(ops.none { it.field in ChoiceLog.RETIRED })
     }
 
     @Test
     fun `a peer's copy under a key not held yet is read once, and other peers' choices still come in`() {
         val b = Fingerprint("b".repeat(64))
         val phone = Phone("phone")
-        phone.user.mark(setOf(a), Mark.Favorite, on = true)
+        phone.user.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.backUp()
         val copy = phone.copyUnder(phone.key.rotated())
         val laptop = Phone("laptop")
-        laptop.user.mark(setOf(b), Mark.Favorite, on = true)
+        laptop.user.marks.mark(setOf(b), Mark.Favorite, on = true)
         laptop.backUp()
         val readBefore = drive.reads[copy] ?: 0
 
         val tablet = Phone("tablet")
         repeat(2) { tablet.choices() }
 
-        assertEquals(setOf(b), tablet.user.marked(setOf(a, b), Mark.Favorite))
+        assertEquals(setOf(b), tablet.user.marks.marked(setOf(a, b), Mark.Favorite))
         assertEquals(1, drive.reads.getValue(copy) - readBefore)
     }
 
     @Test
     fun `a peer's copy that can be read only later brings its choices then`() {
         val phone = Phone("phone")
-        phone.user.mark(setOf(a), Mark.Favorite, on = true)
+        phone.user.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.backUp()
         val newer = phone.key.rotated()
         phone.copyUnder(newer)
@@ -141,7 +141,7 @@ class CopySyncTest {
 
         tablet.choices(newer)
 
-        assertEquals(setOf(a), tablet.user.marked(setOf(a), Mark.Favorite))
+        assertEquals(setOf(a), tablet.user.marks.marked(setOf(a), Mark.Favorite))
     }
 
     private fun Phone.packs() = drive.list().count { key.kindOf(it) == FileKind.Pack }

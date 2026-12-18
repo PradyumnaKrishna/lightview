@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.connections
 
+import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.drive.TokenProvider
 import kotlinx.coroutines.flow.StateFlow
+import java.time.Clock
+import java.time.Instant
 
 /** A signed-in account; [email] is null when Drive didn't give one. */
 data class DriveAccount(val email: String?)
@@ -20,6 +24,55 @@ interface Auth : TokenProvider {
     val appData: TokenProvider
 
     suspend fun signOut()
+}
+
+/** The library's Google account, as its Drive folders need it. Blocks on the catalog: call on IO. */
+class Account internal constructor(
+    private val auth: Auth,
+    private val notices: AccessNotices,
+    private val database: CatalogDatabase,
+    private val clock: Clock,
+    private val walkNow: suspend () -> Unit,
+) {
+    /** Refuses another account than the library's: its folder IDs would read every file as gone. */
+    suspend fun signIn(signIn: suspend () -> SignInResult): SignInResult {
+        val hasDriveFolders = hasDriveFolders()
+        val expected = auth.lastAccount?.takeIf { hasDriveFolders }
+        val result = signIn()
+        if (result !is SignInResult.SignedIn) return result
+        if (expected != null && result.email != null && result.email != expected) {
+            auth.signOut()
+            return SignInResult.OtherAccount(expected)
+        }
+        if (hasDriveFolders) walkNow()
+        return result
+    }
+
+    fun needsSignIn(): Boolean = auth.account.value == null && hasDriveFolders()
+
+    /** Alerts the user when Drive needs them: signed out, a folder's access lost, a folder long unchecked. */
+    fun checkAccess() {
+        notices.show(
+            AccessAlert.of(
+                signedIn = auth.account.value != null,
+                walks =
+                    database.runLogQueries
+                        .lastCompleteWalks()
+                        .executeAsList()
+                        .map { it.display_name to it.finished_at?.let(Instant::ofEpochMilli) },
+                lost = database.scanRunQueries.accessLost().executeAsList(),
+                now = clock.instant(),
+            ),
+        )
+    }
+
+    suspend fun signOut() = auth.signOut()
+
+    private fun hasDriveFolders(): Boolean =
+        database.librarySourceQueries
+            .all()
+            .executeAsList()
+            .any { FolderKind.of(it.kind)?.signsIn == true }
 }
 
 sealed interface SignInResult {

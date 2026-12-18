@@ -3,8 +3,9 @@ package `in`.onpy.lightview.engine.backup.sync.state
 
 import `in`.onpy.lightview.engine.MemoryIntentSecrets
 import `in`.onpy.lightview.engine.MutableClock
-import `in`.onpy.lightview.engine.backup.file.BackupKey
-import `in`.onpy.lightview.engine.backup.file.Passphrase
+import `in`.onpy.lightview.engine.backup.keys.BackupKey
+import `in`.onpy.lightview.engine.backup.keys.NewPassphrase
+import `in`.onpy.lightview.engine.backup.keys.Passphrase
 import `in`.onpy.lightview.engine.backup.sync.SyncProblem
 import `in`.onpy.lightview.engine.data.choices.ClockTime
 import `in`.onpy.lightview.engine.source.SourceError

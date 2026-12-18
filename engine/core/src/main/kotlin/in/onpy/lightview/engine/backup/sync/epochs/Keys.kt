@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.sync.epochs
 
-import `in`.onpy.lightview.engine.backup.file.BackupKey
-import `in`.onpy.lightview.engine.backup.file.Passphrase
+import `in`.onpy.lightview.engine.backup.keys.BackupKey
+import `in`.onpy.lightview.engine.backup.keys.NewPassphrase
+import `in`.onpy.lightview.engine.backup.keys.Passphrase
 import `in`.onpy.lightview.engine.backup.sync.Deletion
 import `in`.onpy.lightview.engine.backup.sync.DeviceEntries
 import `in`.onpy.lightview.engine.backup.sync.DeviceInfoSource
@@ -16,7 +17,6 @@ import `in`.onpy.lightview.engine.backup.sync.crypto.EpochTree
 import `in`.onpy.lightview.engine.backup.sync.crypto.Member
 import `in`.onpy.lightview.engine.backup.sync.crypto.Roster
 import `in`.onpy.lightview.engine.backup.sync.crypto.TurnOnRefusal
-import `in`.onpy.lightview.engine.backup.sync.crypto.b64
 import `in`.onpy.lightview.engine.backup.sync.format.FileKind
 import `in`.onpy.lightview.engine.backup.sync.format.Logical
 import `in`.onpy.lightview.engine.backup.sync.format.read
@@ -26,8 +26,8 @@ import `in`.onpy.lightview.engine.backup.sync.state.Authored
 import `in`.onpy.lightview.engine.backup.sync.state.KeyIntent
 import `in`.onpy.lightview.engine.backup.sync.state.KeyIntents
 import `in`.onpy.lightview.engine.backup.sync.state.Membership
-import `in`.onpy.lightview.engine.backup.sync.state.NewPassphrase
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
+import `in`.onpy.lightview.engine.common.b64
 import `in`.onpy.lightview.engine.data.choices.ClockTime
 import `in`.onpy.lightview.engine.source.SourceException
 import java.time.Clock

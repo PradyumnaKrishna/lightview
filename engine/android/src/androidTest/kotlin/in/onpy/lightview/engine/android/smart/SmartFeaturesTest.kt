@@ -142,7 +142,7 @@ class SmartFeaturesTest {
             )
             source.put("a.jpg", photo(Color.RED))
             source.put("b.jpg", photo(Color.BLUE))
-            engine.addFolder("test", "root", "Test")
+            engine.folders.add("test", "root", "Test")
 
             engine.lanes.run(Instant.MAX, systemJob = true)
             assertEquals(Wait.Charger, analysisWait())

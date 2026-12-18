@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 /**
  * Who may write what in Drive's app data and the daily budget, checked in the sources as
  * [ReadOnlyArchitectureTest] checks reads: the key files (epochs, cards) and deletion marks
- * only from the key code, no app-data write from `LibrarySync` or the Android engine, and
+ * only from the key code, no app-data write from `Sync`, its state and its stages or the Android engine, and
  * download budget reserved only where it is metered.
  */
 class SyncArchitectureTest {
@@ -47,15 +47,17 @@ class SyncArchitectureTest {
     }
 
     @Test
-    fun `LibrarySync and the Android engine write nothing to app data themselves`() {
-        val files = sources(android) + root.resolve("$main/backup/sync/LibrarySync.kt")
+    fun `the sync's owners and the Android engine write nothing to app data themselves`() {
+        val files =
+            sources(android) +
+                listOf("Sync.kt", "SyncState.kt", "SyncStages.kt").map { root.resolve("$main/backup/sync/$it") }
         val text = files.joinToString("\n") { it.readText() }
         val clients =
             Regex("""\b(\w+): AppData\b|\bval (\w+) = \w*AppData\(""")
                 .findAll(text)
                 .map { it.groupValues[1].ifEmpty { it.groupValues[2] } }
                 .toSet()
-        val writes = Regex("""\b(${clients.joinToString("|")})\.(create|update|delete)\(""")
+        val writes = Regex("""\b(${clients.joinToString("|")})\.(create|createSealed|setProperties|update|delete)\(""")
 
         assertTrue(clients.size >= 2, "found only $clients")
         assertEquals(emptyList(), found(files, writes))

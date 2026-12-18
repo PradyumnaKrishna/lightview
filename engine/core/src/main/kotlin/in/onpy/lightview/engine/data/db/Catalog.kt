@@ -17,6 +17,14 @@ import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.LocalDate
 import java.time.ZoneOffset
 
+/** The engine's four databases, opened through their schemas. */
+class Databases(
+    val catalog: CatalogDatabase,
+    val kept: KeptStore,
+    val user: UserDatabase,
+    val derived: DerivedDatabase,
+)
+
 /** The phone's own photo holding [contentKey], by its media store id; null when it is not on the phone. */
 internal fun PreviewQueries.phoneIdOf(contentKey: String): Long? =
     phoneLocatorOf(contentKey).executeAsOneOrNull()?.toLong()

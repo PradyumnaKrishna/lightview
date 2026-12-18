@@ -9,8 +9,8 @@ import `in`.onpy.lightview.engine.catalog.db.Asset_content
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
+import `in`.onpy.lightview.engine.library.previews.Masters
 import `in`.onpy.lightview.engine.library.previews.OpenedMaster
-import `in`.onpy.lightview.engine.library.previews.PreviewProcessor
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
@@ -27,7 +27,7 @@ class OwnerReads internal constructor(
     private val database: CatalogDatabase,
     private val kept: KeptStore,
     private val files: PreviewFiles,
-    private val previews: PreviewProcessor,
+    private val previews: Masters,
     private val originals: Originals,
     private val downloads: OwnerDownloads,
     private val source: (sourceId: Long) -> MediaSource,

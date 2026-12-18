@@ -38,14 +38,14 @@ class KeysChangedTest {
             d.keys.run()
         }
         repeat(3) { all.forEach { it.keys.run().also { _ -> it.choices() } } }
-        phone.asked += KeyIntent.Remove(2, old.store.stream(), recoveryKey(), phone.user.clockNow())
+        phone.asked += KeyIntent.Remove(2, old.store.stream(), recoveryKey(), phone.user.log.clockNow())
         phone.keys.run()
     }
 
     @Test
     fun `choices meeting a new epoch publish nothing until the Keys stage took it`() {
         oldRemoved()
-        tablet.user.mark(setOf(Fingerprint("a".repeat(64))), Mark.Favorite, on = true)
+        tablet.user.marks.mark(setOf(Fingerprint("a".repeat(64))), Mark.Favorite, on = true)
         val before = drive.names
 
         tablet.choices()
@@ -70,7 +70,7 @@ class KeysChangedTest {
     fun `choices go on without the Keys stage when the keys didn't change since it ran`() {
         oldRemoved()
         tablet.keys.run()
-        tablet.user.mark(setOf(Fingerprint("a".repeat(64))), Mark.Favorite, on = true)
+        tablet.user.marks.mark(setOf(Fingerprint("a".repeat(64))), Mark.Favorite, on = true)
 
         val report = tablet.choices()
 

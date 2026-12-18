@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.keys
 
-import `in`.onpy.lightview.engine.backup.file.BackupCipher
-import `in`.onpy.lightview.engine.backup.file.BackupKey
-import `in`.onpy.lightview.engine.backup.file.Passphrase
-import `in`.onpy.lightview.engine.backup.sync.state.NewPassphrase
 import `in`.onpy.lightview.engine.common.SecretStore
 import `in`.onpy.lightview.engine.common.UnlockedSecretStore
-import `in`.onpy.lightview.engine.common.readBytesUpTo
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import `in`.onpy.lightview.engine.common.b64
+import `in`.onpy.lightview.engine.common.optText
+import `in`.onpy.lightview.engine.common.randomBytes
+import `in`.onpy.lightview.engine.common.unb64
+import org.bouncycastle.crypto.generators.SCrypt
 import org.json.JSONObject
-import java.io.InputStream
-import java.util.Base64
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.UUID
 
 /**
@@ -23,7 +21,7 @@ import java.util.UUID
  * A shared random `id` pairs them. The passphrase is written first, then the key naming it, so
  * a crash in between leaves a passphrase no key names, which reads as unknown, never as another key's.
  */
-class BackupKeys(private val store: SecretStore, private val passphrases: UnlockedSecretStore) {
+internal class BackupKeys(private val store: SecretStore, private val passphrases: UnlockedSecretStore) {
     private class Kept(val key: BackupKey, val id: String?, val replaced: Boolean)
 
     @Volatile private var cached: Kept? = null
@@ -39,18 +37,14 @@ class BackupKeys(private val store: SecretStore, private val passphrases: Unlock
      *
      * @return null when none was offered since (nothing changes).
      */
-    suspend fun setPassphrase(): NewPassphrase? {
+    fun setPassphrase(): NewPassphrase? {
         val passphrase = offered?.takeIf { it.isStrong() } ?: return null
-        return withContext(Dispatchers.Default) {
-            BackupKey.derive(passphrase).let {
-                keep(it, passphrase)
-                offered = null
-                NewPassphrase(it, passphrase)
-            }
+        return BackupKey.derive(passphrase).let {
+            adopt(passphrase, it)
+            offered = null
+            NewPassphrase(it, passphrase)
         }
     }
-
-    fun adopt(passphrase: Passphrase, key: BackupKey) = keep(key, passphrase)
 
     /** For when another device rotated the library's key: the passphrase stays unknown here until entered. */
     @Synchronized
@@ -97,7 +91,7 @@ class BackupKeys(private val store: SecretStore, private val passphrases: Unlock
     private fun load(): Kept? = cached ?: store.load()?.let(::decode)?.also { cached = it }
 
     @Synchronized
-    private fun keep(key: BackupKey, passphrase: Passphrase) {
+    fun adopt(passphrase: Passphrase, key: BackupKey) {
         val id = UUID.randomUUID().toString()
         val known = passphrases.save(entry(id, passphrase))
         store.save(keyEntry(key, id.takeIf { known }, stillReplaced(key)))
@@ -111,7 +105,7 @@ class BackupKeys(private val store: SecretStore, private val passphrases: Unlock
 
     private fun keyEntry(key: BackupKey, id: String?, replaced: Boolean = false) =
         JSONObject()
-            .put("key", Base64.getEncoder().encodeToString(key.encode()))
+            .put("key", b64(key.encode()))
             .apply {
                 if (id != null) put("id", id)
                 if (replaced) put("replaced", true)
@@ -120,67 +114,10 @@ class BackupKeys(private val store: SecretStore, private val passphrases: Unlock
     private fun decode(text: String): Kept {
         val o = JSONObject(text)
         return Kept(
-            BackupKey.decode(Base64.getDecoder().decode(o.getString("key"))),
+            BackupKey.decode(unb64(o.getString("key"))),
             o.optString("id").ifEmpty { null },
             o.optBoolean("replaced"),
         )
-    }
-
-    sealed interface Plain {
-        /** [adopt] keeps the key only when this phone keeps none: a kept key is never swapped silently. */
-        class Open(val stream: InputStream, val adopt: () -> Unit = {}) : Plain
-
-        class Shut(val why: Why) : Plain
-
-        enum class Why {
-            Locked,
-            WrongPassphrase,
-            Damaged,
-        }
-    }
-
-    fun open(input: InputStream, passphrase: Passphrase?): Plain {
-        val buffered = input.buffered()
-        buffered.mark(MAGIC_BYTES)
-        val head = buffered.readBytesUpTo(MAGIC_BYTES)
-        buffered.reset()
-        if (!BackupCipher.isEncrypted(head)) return Plain.Open(buffered)
-        val kept = kept()
-        var derived: BackupKey? = null
-        val opened =
-            BackupCipher.open(buffered) { salt, logN ->
-                if (kept != null && kept.salt.contentEquals(salt) && kept.logN == logN) {
-                    kept
-                } else {
-                    // Same passphrase under another salt: a file made before this phone rejoined.
-                    (passphrase ?: (passphrase() as? PassphraseRead.Known)?.passphrase)
-                        ?.let { BackupKey.derive(it, salt, logN) }
-                        .also { derived = it }
-                }
-            }
-        return when (opened) {
-            is BackupCipher.Opened.Open -> {
-                Plain.Open(opened.stream) {
-                    if (kept == null) derived?.let { key -> passphrase?.let { keep(key, it) } }
-                }
-            }
-
-            BackupCipher.Opened.Locked -> {
-                Plain.Shut(Plain.Why.Locked)
-            }
-
-            BackupCipher.Opened.WrongPassphrase -> {
-                Plain.Shut(Plain.Why.WrongPassphrase)
-            }
-
-            BackupCipher.Opened.Damaged -> {
-                Plain.Shut(Plain.Why.Damaged)
-            }
-        }
-    }
-
-    private companion object {
-        const val MAGIC_BYTES = 8
     }
 }
 
@@ -191,4 +128,95 @@ sealed interface PassphraseRead {
     data object Locked : PassphraseRead
 
     data object Unknown : PassphraseRead
+}
+
+/**
+ * Crockford's base32, about 120 bits. Only the upper-case [text] is ever derived, so its
+ * strength is what the check value and Drive's key epochs rely on; [parse] reads O, I and L as 0, 1, 1.
+ */
+@JvmInline
+value class Passphrase private constructor(val text: String) {
+    override fun toString() = "Passphrase(…)"
+
+    companion object {
+        const val LENGTH = 24
+
+        const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+        fun parse(text: String): Passphrase? {
+            val bare = text.filterNot { it == ' ' || it == '-' }
+            val normal =
+                bare
+                    .uppercase()
+                    .map {
+                        when (it) {
+                            'O' -> '0'
+                            'I', 'L' -> '1'
+                            else -> it
+                        }
+                    }.joinToString("")
+            return normal.takeIf { n -> n.length == LENGTH && n.all { it in ALPHABET } }?.let(::Passphrase)
+        }
+
+        /** Drawn again until [isStrong], which costs under one bit of entropy. */
+        fun random(): Passphrase {
+            val random = SecureRandom()
+            while (true) {
+                val drawn = Passphrase((1..LENGTH).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString(""))
+                if (drawn.isStrong()) return drawn
+            }
+        }
+
+        private const val DISTINCT = 11
+
+        private const val RUN = 4
+    }
+
+    /** Asked only of new passphrases, never when opening data. */
+    fun isStrong(): Boolean {
+        if (text.length != LENGTH || text.any { it !in ALPHABET }) return false
+        if (text.toSet().size < DISTINCT) return false
+        val steps = text.zipWithNext { a, b -> ALPHABET.indexOf(b) - ALPHABET.indexOf(a) }
+        return steps.windowed(RUN - 1).none { w -> w.all { it == 0 } || w.all { it == 1 } || w.all { it == -1 } }
+    }
+}
+
+/** Derived once and kept under the Keystore, so backups need no prompt; a restore derives it again. */
+class BackupKey internal constructor(internal val bytes: ByteArray, val salt: ByteArray, val logN: Int) {
+    companion object {
+        /** scrypt's cost: N = 2^16, r = 8, p = 1, about 64 MB and a second on a phone. */
+        const val LOG_N = 16
+        internal const val SALT_BYTES = 16
+        internal const val KEY_BYTES = 32
+
+        fun derive(passphrase: Passphrase, salt: ByteArray = randomBytes(SALT_BYTES), logN: Int = LOG_N): BackupKey =
+            BackupKey(SCrypt.generate(passphrase.text.toByteArray(), salt, 1 shl logN, 8, 1, KEY_BYTES), salt, logN)
+
+        fun decode(kept: ByteArray): BackupKey =
+            BackupKey(
+                kept.copyOfRange(SALT_BYTES + 1, kept.size),
+                kept.copyOfRange(0, SALT_BYTES),
+                kept[SALT_BYTES].toInt(),
+            )
+    }
+
+    internal fun encode(): ByteArray = salt + byteArrayOf(logN.toByte()) + bytes
+
+    fun sameAs(other: BackupKey): Boolean =
+        logN == other.logN && salt.contentEquals(other.salt) && MessageDigest.isEqual(bytes, other.bytes)
+}
+
+class NewPassphrase internal constructor(internal val key: BackupKey, val passphrase: Passphrase?) {
+    internal fun toJson(): JSONObject =
+        JSONObject()
+            .put("passphraseKey", b64(key.encode()))
+            .apply { passphrase?.let { put("passphrase", it.text) } }
+
+    companion object {
+        fun fromJson(o: JSONObject): NewPassphrase =
+            NewPassphrase(
+                BackupKey.decode(unb64(o.getString("passphraseKey"))),
+                o.optText("passphrase")?.let(Passphrase::parse),
+            )
+    }
 }

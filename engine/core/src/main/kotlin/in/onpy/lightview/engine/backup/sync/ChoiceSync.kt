@@ -20,8 +20,8 @@ import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.common.DocumentVersion
 import `in`.onpy.lightview.engine.common.parsedOrNull
-import `in`.onpy.lightview.engine.data.choices.ChoiceLogFile
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.Choices
+import `in`.onpy.lightview.engine.data.choices.LoggedOp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -39,7 +39,7 @@ import java.time.Clock
 class ChoiceSync(
     private val data: AppData,
     private val key: DataKey,
-    private val user: UserData,
+    private val choices: Choices,
     private val store: SyncStore,
     device: DeviceInfo,
     clock: Clock,
@@ -76,7 +76,7 @@ class ChoiceSync(
         newerApp = false
         deleted = null
         // Choices held back as dated ahead whose time came, from earlier runs.
-        user.releaseHeld()
+        choices.releaseHeld()
         val tally = Tally()
         val finished = pull(stream, tally, keepGoing)
         val rolledBack = store.rolledBack()?.name
@@ -330,7 +330,7 @@ class ChoiceSync(
             return
         }
         if (decoded.stream == stream) return
-        user.mergeLog(decoded.ops, synced = true)
+        choices.mergeLog(decoded.ops, synced = true)
         tally.merged += decoded.ops.size
         store.batchMerged(read.logical.stream, read.logical.n)
         store.sawFile(file, FileKind.Ops)
@@ -395,7 +395,7 @@ class ChoiceSync(
             }
             store.doneWaiting(file.id)
             tally.read.merge("copy", 1, Int::plus)
-            user.mergeLog(copy.choices, synced = true)
+            choices.mergeLog(copy.choices, synced = true)
             store.sawCopy(logical.name, copy.items)
             store.mergedUpTo(peer.stream, copy.opsNext)
             tally.merged += copy.choices.size
@@ -448,14 +448,14 @@ class ChoiceSync(
     private fun ownNames(stream: String): Set<String> =
         (store.batchesFrom..store.nextSeq).mapTo(mutableSetOf()) { key.nameOf(Logical.ops(stream, it).name) }
 
-    private class Batch(val stream: String, val ops: List<UserData.LoggedOp>) {
+    private class Batch(val stream: String, val ops: List<LoggedOp>) {
         fun encode(): ByteArray =
             JSONObject()
                 .put("format", FORMAT)
                 .put("version", VERSION)
                 .put("readVersion", READ_VERSION)
                 .put("stream", stream)
-                .put("ops", ChoiceLogFile.opsToJson(ops))
+                .put("ops", LoggedOp.opsToJson(ops))
                 .toString()
                 .toByteArray()
 
@@ -468,7 +468,7 @@ class ChoiceSync(
                     ) {
                         null
                     } else {
-                        Batch(root.getString("stream"), ChoiceLogFile.opsFromJson(root.getJSONArray("ops")).first)
+                        Batch(root.getString("stream"), LoggedOp.opsFromJson(root.getJSONArray("ops")).first)
                     }
                 }
         }

@@ -35,7 +35,7 @@ class RemovalCrashTest {
 
     /** The epoch removing [old], uploaded by [phone] as it crashed. */
     private fun removalCrashed(): Epoch {
-        phone.asked += KeyIntent.Remove(9, old.store.stream(), recoveryKey(), phone.user.clockNow())
+        phone.asked += KeyIntent.Remove(9, old.store.stream(), recoveryKey(), phone.user.log.clockNow())
         val crashing =
             object : AppData by drive {
                 override fun create(
@@ -72,12 +72,12 @@ class RemovalCrashTest {
     fun `the user's recovery key settling a fork the removed device made takes the removal`() {
         // Past the genesis, where cards may author; then a key of its own for the epoch past
         // the fork, so the key the user gives chooses its branch.
-        phone.asked += KeyIntent.ChangeKey(7, recoveryKey(), phone.user.clockNow())
+        phone.asked += KeyIntent.ChangeKey(7, recoveryKey(), phone.user.log.clockNow())
         phone.keys.run()
         old.keys.run()
         val forked = epoch { it.id == phone.membership!!.head }
         val shown = recoveryKey()
-        phone.asked += KeyIntent.ChangeKey(8, shown, phone.user.clockNow())
+        phone.asked += KeyIntent.ChangeKey(8, shown, phone.user.log.clockNow())
         phone.keys.run()
         val removal = removalCrashed()
         val o = old.membership!!

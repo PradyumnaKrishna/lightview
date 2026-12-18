@@ -2,8 +2,9 @@
 package `in`.onpy.lightview.engine.backup.sync
 
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.backup.file.BackupKey
-import `in`.onpy.lightview.engine.backup.file.Passphrase
+import `in`.onpy.lightview.engine.backup.keys.BackupKey
+import `in`.onpy.lightview.engine.backup.keys.NewPassphrase
+import `in`.onpy.lightview.engine.backup.keys.Passphrase
 import `in`.onpy.lightview.engine.backup.sync.epochs.Keys
 import `in`.onpy.lightview.engine.backup.sync.epochs.LocalKeys
 import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
@@ -11,9 +12,8 @@ import `in`.onpy.lightview.engine.backup.sync.space.AppData
 import `in`.onpy.lightview.engine.backup.sync.state.KeyIntent
 import `in`.onpy.lightview.engine.backup.sync.state.KeyIntents
 import `in`.onpy.lightview.engine.backup.sync.state.Membership
-import `in`.onpy.lightview.engine.backup.sync.state.NewPassphrase
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.testUser
 import java.security.MessageDigest
 import java.time.Clock
@@ -30,9 +30,13 @@ fun fakeDerive(passphrase: Passphrase, salt: ByteArray): BackupKey =
 fun recoveryKey(): NewPassphrase =
     Passphrase.random().let { NewPassphrase(fakeDerive(it, ByteArray(16).also(Random()::nextBytes)), it) }
 
+/** [NewPassphrase.toJson] for a test outside the core, where it is internal so that no key becomes bytes there. */
+fun giftJson(kept: ByteArray, passphrase: String): String =
+    NewPassphrase(BackupKey.decode(kept), Passphrase.parse(passphrase)).toJson().toString()
+
 class TestSyncDevice(name: String, private val drive: AppData, private val clock: Clock, var recovery: NewPassphrase) {
     val db = testUser()
-    val user = UserData(db, TestCatalog().db, clock).also { it.syncMirror() }
+    val user = testChoices(db, TestCatalog().db, clock).also { it.syncMirror() }
     val store = SyncStore(db)
     val info = DeviceInfo(name, name, "test")
     var membership: Membership? = null

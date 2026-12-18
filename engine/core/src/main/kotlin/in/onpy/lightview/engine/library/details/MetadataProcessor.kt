@@ -5,11 +5,14 @@ import `in`.onpy.lightview.engine.catalog.db.Asset_metadata
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Pending
 import `in`.onpy.lightview.engine.catalog.db.Processing_state
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.common.ZoneSource
+import `in`.onpy.lightview.engine.data.choices.Marks
 import `in`.onpy.lightview.engine.data.db.LocalStorage
 import `in`.onpy.lightview.engine.data.db.writing
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.data.kept.KeptStore
+import `in`.onpy.lightview.engine.library.LibraryWork
+import `in`.onpy.lightview.engine.library.connections.Account
 import `in`.onpy.lightview.engine.media.tags.GeoPoint
 import `in`.onpy.lightview.engine.media.tags.MediaMetadata
 import `in`.onpy.lightview.engine.media.tags.MediaRules
@@ -17,11 +20,13 @@ import `in`.onpy.lightview.engine.media.tags.RawTags
 import `in`.onpy.lightview.engine.media.tags.TagReadResult
 import `in`.onpy.lightview.engine.media.tags.TagReader
 import `in`.onpy.lightview.engine.source.BlockFile
+import `in`.onpy.lightview.engine.source.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.FileStage
+import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.StageRunner
 import `in`.onpy.lightview.engine.work.StopReason
@@ -42,15 +47,15 @@ import java.time.ZoneOffset
  * @param parallelReads a header read is mostly waiting on round trips, so a few at once fill the
  *   connection; Drive's per-user rate limit (about ten requests a second) caps the useful number.
  */
-class MetadataProcessor(
+internal class MetadataProcessor(
     private val catalog: CatalogDatabase,
     private val kept: KeptStore,
-    private val user: UserData,
+    private val marks: Marks,
     private val zoneAt: (GeoPoint) -> ZoneId?,
     private val clock: Clock = Clock.systemUTC(),
     private val attempts: WorkAttempts = WorkAttempts(catalog, clock),
     private val activity: Activity = Activity(clock),
-    private val deviceZone: ZoneId = ZoneId.systemDefault(),
+    private val deviceZone: ZoneSource = ZoneSource { ZoneId.systemDefault() },
     private val batchSize: Long = 50,
     private val maxReadBytes: Long = 16L * 1024 * 1024,
     private val derivations: Derivations = Derivations(),
@@ -66,7 +71,7 @@ class MetadataProcessor(
      * Only reads run on [readDispatcher]; everything else happens on the caller's coroutine in the
      * files' order, so outcomes are the same as one at a time.
      *
-     * @param budget null reads without limit or count (tests).
+     * @param budget null reads without limit or count: the phone's own files, and tests.
      * @param leave content keys whose details come from Drive's app data instead.
      */
     suspend fun process(
@@ -138,7 +143,7 @@ class MetadataProcessor(
 
     private fun planOf(item: Pending): FileStage.Plan<Result> {
         // Kept stores are keyed by the file, never by the asset, so a rebuilt catalog
-        // finds them again; the `asset_content` view owns the key rule.
+        // finds them again; the `asset_content` view owns the key rule, which `ContentKey` repeats.
         val contentKey = item.content_key
         val dump = kept.takeIf { keeps }?.dump(contentKey)?.takeIf(derivations::reuses)
         val fingerprint = dump?.let { kept.fingerprint(contentKey) }
@@ -148,7 +153,7 @@ class MetadataProcessor(
             )
         }
         // Most headers sit in the first block; a read that needs more grows the reservation.
-        return FileStage.Plan.Read(minOf(item.size, BlockFile.BLOCK.toLong())) { source, _ ->
+        return FileStage.Plan.Read(minOf(item.size, CRYPT_BLOCK_SIZE.toLong())) { source, _ ->
             val file = BlockFile(item.size) { source.open(item.locator) }
             val read = readTags(file, item.size)
             FileStage.Fetched.Got { keep(item, file, read) }
@@ -199,20 +204,20 @@ class MetadataProcessor(
         readFromSource: Boolean,
     ): Result {
         val kind = item.kind
-        val metadata = MediaRules.derive(tags, kind, Instant.ofEpochMilli(item.modified_at), deviceZone, zoneAt)
+        val metadata = MediaRules.derive(tags, kind, Instant.ofEpochMilli(item.modified_at), deviceZone.zone(), zoneAt)
         return Result(item, contentKey, fingerprint, metadata, error, readFromSource)
     }
 
     private fun record(results: List<Result>) {
         val now = clock.millis()
         // Content changed in place: carry the user's choices before the commit
-        // replaces the old fingerprint, release them after (see UserData).
+        // replaces the old fingerprint, release them after (see `Marks.carryOver`).
         val replaced =
             results.mapNotNull { r ->
                 r.item.previous_fingerprint
                     ?.let(::Fingerprint)
                     ?.takeIf { it != r.fingerprint }
-                    ?.also { user.carryOver(it, r.fingerprint) }
+                    ?.also { marks.carryOver(it, r.fingerprint) }
             }
         catalog.writing {
             for (r in results) {
@@ -265,14 +270,63 @@ class MetadataProcessor(
                 )
             }
         }
-        user.releaseUnreferenced(replaced)
+        marks.releaseUnreferenced(replaced)
     }
 }
 
-data class ProcessReport(
+internal data class ProcessReport(
     val processed: Int = 0,
     val readFromSource: Int = 0,
     val unreadable: Int = 0,
     val skipped: Int = 0,
     val stop: StopReason = StopReason.Done,
 )
+
+/** What other devices already did, so details leave it to them and nothing is downloaded twice. */
+internal interface OtherDevices {
+    /** Content keys whose details another device's index covers. Asked with every `pending()`: cheap, never throws. */
+    fun covered(): Set<String>
+
+    /**
+     * Merges other devices' choices into the log unless done lately, recording the read in the asks (`choicesAt`), so
+     * [covered] is current. A Drive that doesn't answer leaves [covered] as it was: it returns, never throws.
+     */
+    suspend fun freshen()
+}
+
+internal class DetailsStage(
+    private val library: LibraryWork,
+    private val reader: MetadataProcessor,
+    private val others: OtherDevices,
+    private val account: Account,
+    private val changed: () -> Unit,
+) : Pipeline.Stage {
+    override val id = StageId.Details
+
+    private fun left(): Int = library.detailsLeft(others.covered())
+
+    override suspend fun pending() = left().takeIf { it > 0 }?.let { Pipeline.Pending(it) }
+
+    override suspend fun later(): Instant? = library.counts().details_retry_at?.let(Instant::ofEpochMilli)
+
+    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+        others.freshen()
+        val leave = others.covered()
+        return try {
+            library.slice(id) { sourceId, source ->
+                val report = reader.process(sourceId, source, library.budget, leave) { library.goOn(keepGoing) }
+                if (report.processed > 0) changed()
+                report.stop
+            }
+        } finally {
+            account.checkAccess()
+        }
+    }
+}
+
+internal fun CatalogDatabase.detailsDownloadBytes(): Long =
+    // `pending` doesn't read `since`.
+    workQueries.folderProgress(Long.MAX_VALUE).executeAsList().sumOf { it.pending } * TYPICAL_HEADER_BYTES
+
+/** Measured about 130 KB per file on the fixtures. */
+private const val TYPICAL_HEADER_BYTES = 150_000L

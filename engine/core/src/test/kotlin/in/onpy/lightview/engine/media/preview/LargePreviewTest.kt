@@ -2,8 +2,6 @@
 package `in`.onpy.lightview.engine.media.preview
 
 import `in`.onpy.lightview.engine.FakeMediaSource
-import `in`.onpy.lightview.engine.library.previews.mpfJpeg
-import `in`.onpy.lightview.engine.library.previews.previewJpeg
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertNull
@@ -23,6 +21,13 @@ class LargePreviewTest {
         val read = previewOf(mpfJpeg(withExif, type = 0x010002))
 
         assertContentEquals(previewJpeg(1920, 1280, size = 300_000 - 54), read)
+    }
+
+    @Test
+    fun `a camera JPEG's MPF preview after its EXIF segment is found, and its bytes are read`() {
+        val preview = previewJpeg(1920, 1280, size = 300_000)
+
+        assertContentEquals(preview, previewOf(mpfJpeg(preview, type = 0x010002, exif = true)))
     }
 
     @Test

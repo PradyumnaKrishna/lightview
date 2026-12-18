@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.data.kept
+import `in`.onpy.lightview.engine.common.replaceThrough
 import `in`.onpy.lightview.engine.common.toHex
 import java.io.File
-import java.io.FileOutputStream
 import java.security.MessageDigest
 
 /**
@@ -22,11 +22,7 @@ class PreviewFiles(private val masterDir: File, private val thumbnailDir: File) 
         target.parentFile.mkdirs()
         // A unique temp name, as two passes may render the same thumbnail at once.
         val temp = File.createTempFile(target.name, ".tmp", target.parentFile)
-        FileOutputStream(temp).use {
-            it.write(bytes)
-            it.fd.sync()
-        }
-        check(temp.renameTo(target)) { "Cannot move $temp into place" }
+        check(target.replaceThrough(temp) { it.write(bytes) }) { "Cannot move $temp into place" }
     }
 
     private fun nameOf(contentKey: String): String =

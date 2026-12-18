@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.media.preview
 
-import `in`.onpy.lightview.engine.library.previews.Previews
+import `in`.onpy.lightview.engine.media.tags.jpegSegmentAfter
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.readUpTo
 import java.io.ByteArrayOutputStream
@@ -109,21 +109,8 @@ object LargePreview {
         return Range(strip, stripLength)
     }
 
-    private fun mpfPreviews(file: SourceFile): List<Range> {
-        var position = 2L
-        repeat(MAX_JPEG_SEGMENTS) {
-            val header = file.readUpTo(position, 8)
-            if (header.size < 8 || header.u8(0) != 0xFF) return emptyList()
-            val marker = header.u8(1)
-            val length = header.u16(2, ByteOrder.BIG_ENDIAN)
-            if (marker == 0xDA || length < 2) return emptyList()
-            if (marker == 0xE2 && header.copyOfRange(4, 8).contentEquals(MPF_ID)) {
-                return mpfIndex(file, position + 8)
-            }
-            position += 2 + length
-        }
-        return emptyList()
-    }
+    private fun mpfPreviews(file: SourceFile): List<Range> =
+        file.jpegSegmentAfter(0xE2, MPF_ID)?.let { mpfIndex(file, it) }.orEmpty()
 
     /** MP Entry offsets are relative to the TIFF header at [start]. */
     private fun mpfIndex(file: SourceFile, start: Long): List<Range> {
@@ -258,6 +245,5 @@ object LargePreview {
 
     private const val MAX_IFDS = 16
     private const val MAX_IFD_ENTRIES = 1_000
-    private const val MAX_JPEG_SEGMENTS = 32
     private const val MAX_MP_ENTRIES = 16
 }

@@ -4,7 +4,7 @@ package `in`.onpy.lightview.engine
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
 import `in`.onpy.lightview.engine.library.connections.FakeAuth
 import `in`.onpy.lightview.engine.library.folders.AddFolderResult
-import `in`.onpy.lightview.engine.library.folders.Encryption
+import `in`.onpy.lightview.engine.source.Encryption
 import `in`.onpy.lightview.engine.source.drive.FakeDrive
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.system.settings.FakePrefsStore
@@ -59,7 +59,7 @@ class EngineTest {
                     ).use { engine ->
                         engine.start()
 
-                        val added = engine.addDriveFolder(server.id("Photos"), "Photos", Encryption.None)
+                        val added = engine.folders.addDrive(server.id("Photos"), "Photos", Encryption.None)
                         assertIs<AddFolderResult.Added>(added)
                         var runs = 0
                         while (engine.lanes

@@ -1,0 +1,469 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.library.previews
+
+import `in`.onpy.lightview.engine.catalog.db.Asset_content
+import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.data.db.IN_CHUNK
+import `in`.onpy.lightview.engine.data.kept.KeptStore
+import `in`.onpy.lightview.engine.data.kept.PreviewFiles
+import `in`.onpy.lightview.engine.kept.db.Master
+import `in`.onpy.lightview.engine.library.LibraryWork
+import `in`.onpy.lightview.engine.media.preview.EncodedImage
+import `in`.onpy.lightview.engine.media.preview.LargePreview
+import `in`.onpy.lightview.engine.media.preview.MasterInput
+import `in`.onpy.lightview.engine.media.preview.MasterResult
+import `in`.onpy.lightview.engine.media.preview.PreviewCodec
+import `in`.onpy.lightview.engine.media.preview.Previews
+import `in`.onpy.lightview.engine.source.BlockFile
+import `in`.onpy.lightview.engine.source.InMemoryFile
+import `in`.onpy.lightview.engine.source.MediaKind
+import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.ReadPattern
+import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.source.SourceFile
+import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import `in`.onpy.lightview.engine.source.cause
+import `in`.onpy.lightview.engine.source.readUpTo
+import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.Derivations
+import `in`.onpy.lightview.engine.work.FileStage
+import `in`.onpy.lightview.engine.work.Pipeline
+import `in`.onpy.lightview.engine.work.PipelineRequests
+import `in`.onpy.lightview.engine.work.StageId
+import `in`.onpy.lightview.engine.work.StageRunner
+import `in`.onpy.lightview.engine.work.StopReason
+import `in`.onpy.lightview.engine.work.WorkAttempts
+import kotlinx.coroutines.CompletableDeferred
+import java.io.File
+import java.time.Clock
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
+
+/**
+ * One instance per engine: each original is claimed while it is fetched, so the worker and the
+ * viewer never download the same one twice at once.
+ */
+class Masters internal constructor(
+    private val catalog: CatalogDatabase,
+    private val keptMasters: KeptMasters,
+    private val reader: MasterReader,
+    private val runner: StageRunner,
+    private val activity: Activity,
+    private val clock: Clock,
+) {
+    private val inProgress = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
+    /** @param since wall clock read as UTC, as `local_date_time`. */
+    internal suspend fun fetchMasters(
+        sourceId: Long,
+        source: MediaSource,
+        budget: DownloadBudget?,
+        since: Long = Long.MIN_VALUE,
+        keepGoing: suspend () -> Boolean = { true },
+    ): MasterReport {
+        keptMasters.retryOutdated()
+        val due = { skipped: Set<String> ->
+            catalog.previewQueries
+                .pendingMasters(sourceId, since, clock.millis(), BATCH + skipped.size, ::MasterItem)
+                .executeAsList()
+                .filterNot { it.assetId in skipped }
+        }
+        var report = MasterReport()
+        val run =
+            runner.run(stage, due, { source }, budget, keepGoing) { fetched ->
+                report =
+                    when (fetched) {
+                        null -> {
+                            report.copy(skipped = report.skipped + 1)
+                        }
+
+                        is Fetched.Kept -> {
+                            report.copy(
+                                kept = report.kept + 1,
+                                bytesRead =
+                                    report.bytesRead + fetched.bytesRead,
+                            )
+                        }
+
+                        Fetched.AlreadyKept -> {
+                            report.copy(alreadyKept = report.alreadyKept + 1)
+                        }
+
+                        Fetched.Undecodable -> {
+                            report.copy(undecodable = report.undecodable + 1)
+                        }
+                    }
+            }
+        return report.copy(stop = run.stop)
+    }
+
+    /** No budget applies: a user read is counted by the caller's metered source, never blocked. */
+    suspend fun openMaster(content: Asset_content, source: MediaSource): OpenedMaster {
+        keptMaster(content.content_key)?.let { return it }
+        val item =
+            MasterItem(
+                content.asset_id,
+                content.kind,
+                content.source_id,
+                content.locator,
+                content.name,
+                content.content_key,
+                content.orientation,
+                content.size,
+            )
+        return fetchNow(item, source)?.let(OpenedMaster::SourceFailed) ?: keptMaster(item.contentKey)!!
+    }
+
+    fun keptMaster(contentKey: String): OpenedMaster? = keptMasters.keptMaster(contentKey)
+
+    /** Null once its master is kept or found undecodable. */
+    private suspend fun fetchNow(item: MasterItem, source: MediaSource): SourceError? {
+        while (true) {
+            val claim = claim(item.contentKey)
+            if (claim == null) {
+                inProgress[item.contentKey]?.await()
+                // That fetch failed when nothing is kept: try it here.
+                if (keptMaster(item.contentKey) != null) return null
+                continue
+            }
+            try {
+                val plan = planOf(item) as? FileStage.Plan.Read ?: return null
+                val work = activity.startRead(item.assetId, item.name)
+                return when (val fetched = runner.read(plan, source, work)) {
+                    is FileStage.Fetched.Failed -> {
+                        work.finish(Activity.Outcome.Failed, Activity.Why.Source(fetched.error.cause))
+                        fetched.error
+                    }
+
+                    is FileStage.Fetched.Got -> {
+                        val (shown, detail) = stage.shown(fetched.keep())
+                        work.finish(shown, detail)
+                        null
+                    }
+                }
+            } finally {
+                inProgress.remove(item.contentKey, claim)
+                claim.complete(Unit)
+            }
+        }
+    }
+
+    private fun claim(contentKey: String): CompletableDeferred<Unit>? {
+        val claim = CompletableDeferred<Unit>()
+        return if (inProgress.putIfAbsent(contentKey, claim) == null) claim else null
+    }
+
+    private sealed interface Fetched {
+        class Kept(val bytesRead: Long) : Fetched
+
+        data object AlreadyKept : Fetched
+
+        data object Undecodable : Fetched
+    }
+
+    private val stage =
+        object : FileStage<MasterItem, Fetched> {
+            override val id = StageId.Previews
+
+            override fun about(item: MasterItem) = FileStage.About(item.contentKey, item.assetId, item.name)
+
+            override fun plan(item: MasterItem) = planOf(item)
+
+            override fun claim(item: MasterItem): Boolean = claim(item.contentKey) != null
+
+            override fun release(item: MasterItem) {
+                // The runner releases each claim once, and only its own: the entry is this run's.
+                inProgress.remove(item.contentKey)?.complete(Unit)
+            }
+
+            override fun shown(result: Fetched) =
+                if (result == Fetched.Undecodable) {
+                    Activity.Outcome.Failed to Activity.Why.Undecodable
+                } else {
+                    Activity.Outcome.Done to null
+                }
+        }
+
+    private fun planOf(item: MasterItem): FileStage.Plan<Fetched> {
+        if (keptMasters.mirrorIfKept(item)) return FileStage.Plan.Ready(Fetched.AlreadyKept)
+        // A photo is read whole; a video as far as its frame needs, usually within the cap,
+        // and a read past it grows the reservation while today has room.
+        val expected = if (item.kind == MediaKind.Video) minOf(item.size, VIDEO_RESERVATION_BYTES) else item.size
+        return FileStage.Plan.Read(expected) { source, work ->
+            val result = reader.read(item, source, work)
+            val bytesRead = work.bytesRead
+            when (result) {
+                is MasterResult.SourceFailed -> {
+                    FileStage.Fetched.Failed(result.error, result.detail)
+                }
+
+                is MasterResult.Undecodable -> {
+                    FileStage.Fetched.Got {
+                        keptMasters.undecodable(item, result.reason, bytesRead)
+                        Fetched.Undecodable
+                    }
+                }
+
+                is MasterResult.Encoded -> {
+                    FileStage.Fetched.Got {
+                        keptMasters.keep(item, result.image, bytesRead)
+                        Fetched.Kept(bytesRead)
+                    }
+                }
+            }
+        }
+    }
+
+    internal companion object {
+        /** Photos are read whole side by side; only their decode waits, as Android decodes one at a time. */
+        const val PARALLEL = 3
+
+        /** A 543 MB test video's frame took under 1 MB; a few times that covers an index at the far end. */
+        const val VIDEO_RESERVATION_BYTES = 8L shl 20
+
+        const val BATCH = 50L
+    }
+}
+
+internal class PreviewsStage(
+    private val library: LibraryWork,
+    private val masters: Masters,
+    private val requests: PipelineRequests,
+) : Pipeline.Stage {
+    override val id = StageId.Previews
+
+    override suspend fun pending(): Pipeline.Pending? =
+        library
+            .counts()
+            .masters
+            .takeIf { it > 0 }
+            ?.let { Pipeline.Pending(it.toInt()) }
+
+    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+        val since = library.previewsSince()
+        val outcome =
+            library.slice(id) { sourceId, source ->
+                masters
+                    .fetchMasters(
+                        sourceId,
+                        source,
+                        library.budget,
+                        since = since,
+                        // A narrower scope stops the slice at once; the next takes the new one.
+                        keepGoing = { library.goOn(keepGoing) && library.previewsSince() == since },
+                    ).stop
+            }
+        val nothingLeft = outcome == Pipeline.Slice.Done && library.counts().masters == 0L
+        if (nothingLeft) requests.update { it.copy(previewsNow = false) }
+        return outcome
+    }
+}
+
+/**
+ * Masters are kept (file, then `kept.db` row) before the catalog records them, so a crash in
+ * between costs no download: the next pass only mirrors the kept master.
+ */
+internal class KeptMasters(
+    private val catalog: CatalogDatabase,
+    private val kept: KeptStore,
+    private val files: PreviewFiles,
+    private val thumbnails: Thumbnails,
+    private val attempts: WorkAttempts,
+    private val clock: Clock,
+    private val derivations: Derivations = Derivations(),
+) {
+    /** Kept previews stay until a new one is written. */
+    fun again(contentKeys: Collection<String>) {
+        contentKeys.chunked(IN_CHUNK).forEach { catalog.previewQueries.masterAgain(it) }
+        retryMasters(contentKeys)
+    }
+
+    fun retryMasters(contentKeys: Collection<String>) {
+        for (chunk in contentKeys.chunked(IN_CHUNK)) {
+            // The catalog first: interrupted between the two, the item is as it was, since
+            // a fetch mirrors a kept row back to the catalog.
+            catalog.previewQueries.forgetMasters(chunk)
+            kept.forgetFailures(chunk)
+        }
+    }
+
+    fun retryOutdated() {
+        // Failures an older decoder recorded get one more try with this one, unless the
+        // user ignores them.
+        val outdated = kept.outdatedFailures(derivations.decoder)
+        val ignored =
+            outdated
+                .chunked(
+                    IN_CHUNK,
+                ).flatMap { catalog.workQueries.ignoredMasters(it).executeAsList() }
+                .toSet()
+        retryMasters(outdated - ignored)
+    }
+
+    fun keptMaster(contentKey: String): OpenedMaster? {
+        val row = kept.master(contentKey) ?: return null
+        row.failure?.let { return OpenedMaster.Undecodable(it) }
+        val file = files.master(contentKey)
+        return if (file.isFile) OpenedMaster.Ready(file, row.width!!.toInt(), row.height!!.toInt()) else null
+    }
+
+    /** False when the master must be fetched. */
+    fun mirrorIfKept(item: MasterItem): Boolean {
+        val existing = kept.master(item.contentKey)
+        // A kept row whose file is gone (app data partly cleared) is fetched again, and so
+        // is one the user asked for again.
+        val again = catalog.previewQueries.isMasterAgain(item.contentKey).executeAsOne()
+        if (existing != null && !again && (existing.failure != null || files.master(item.contentKey).isFile)) {
+            // Kept before the catalog knew (a rebuilt catalog): mirror it once.
+            if (catalog.previewQueries
+                    .stateOf(item.contentKey)
+                    .executeAsOneOrNull()
+                    ?.master == null
+            ) {
+                thumbnails.deriveThumbnail(item.contentKey, item.orientation)
+            }
+            return true
+        }
+        return false
+    }
+
+    fun keep(item: MasterItem, image: EncodedImage, bytesRead: Long) {
+        // The file first, replacing any old one in one rename; the request is done before
+        // the row, so a crash between them never downloads it twice.
+        files.write(files.master(item.contentKey), image.bytes)
+        catalog.previewQueries.masterAgainDone(item.contentKey)
+        put(item.contentKey, image, bytesRead, failure = null)
+        attempts.finish(StageId.Previews, item.contentKey, item.assetId)
+        thumbnails.deriveThumbnail(item.contentKey, item.orientation, masterWebp = image.bytes)
+    }
+
+    fun undecodable(item: MasterItem, reason: String, bytesRead: Long) {
+        attempts.finish(StageId.Previews, item.contentKey, item.assetId)
+        // Asked for again, but undecodable now: the master kept before stays (it cost a
+        // download), and the catalog never stopped saying so.
+        if (catalog.previewQueries.isMasterAgain(item.contentKey).executeAsOne()) {
+            catalog.previewQueries.masterAgainDone(item.contentKey)
+            return
+        }
+        put(item.contentKey, image = null, bytesRead, failure = reason)
+        catalog.previewQueries.setMaster(item.contentKey, MASTER_UNDECODABLE)
+    }
+
+    private fun put(contentKey: String, image: EncodedImage?, bytesRead: Long, failure: String?) {
+        kept.putMaster(
+            Master(
+                content_key = contentKey,
+                master_version = Previews.MASTER_VERSION,
+                width = image?.width?.toLong(),
+                height = image?.height?.toLong(),
+                bytes = image?.bytes?.size?.toLong(),
+                source_bytes_read = bytesRead,
+                created_at = clock.millis(),
+                failure = failure,
+                decoder_version = derivations.decoder,
+            ),
+        )
+    }
+}
+
+/**
+ * Touches no database, so reads run side by side. A source failure ends as `Fetched.Failed`, whether thrown or
+ * returned by the codec. One instance per engine.
+ *
+ * @param prefetchMemoryBytes shared by every fetch, so a download waits for room rather than
+ *   running the app out of memory.
+ */
+internal class MasterReader(
+    private val codec: PreviewCodec,
+    private val maxPrefetchBytes: Int = 16 shl 20,
+    prefetchMemoryBytes: Int = 48 shl 20,
+) {
+    /** In KiB. */
+    private val prefetchMemory =
+        Semaphore(prefetchMemoryBytes shr 10).also {
+            require(maxPrefetchBytes <= prefetchMemoryBytes) { "A photo read whole must fit in the prefetch memory" }
+        }
+
+    fun read(item: MasterItem, source: MediaSource, work: Activity.Work): MasterResult =
+        when (item.kind) {
+            MediaKind.Image -> photo(item, source, work)
+            MediaKind.Video -> streamed(item, source, work)
+        }
+
+    private fun photo(item: MasterItem, source: MediaSource, work: Activity.Work): MasterResult {
+        source.open(item.locator, ReadPattern.Ranges).use { opened ->
+            val file = BlockFile(opened.size, HOLD_BYTES, passLargeReads = true) { opened }
+            LargePreview.read(file)?.let { jpeg ->
+                val master = codec.master(MasterInput.Preview(jpeg, item.orientation?.toInt()))
+                // A preview this device cannot decode still leaves the photo itself to try.
+                if (master !is MasterResult.Undecodable) return master
+            }
+            if (file.size <= maxPrefetchBytes) {
+                work.expect(work.bytesRead + file.size)
+                // Held from reading the photo until its decode is done, while it is in memory.
+                val kib = ((file.size + 1023) shr 10).toInt()
+                prefetchMemory.acquire(kib)
+                try {
+                    val whole = file.readWhole()
+                    return codec.master(MasterInput.Original(InMemoryFile(whole), MediaKind.Image))
+                } finally {
+                    prefetchMemory.release(kib)
+                }
+            }
+        }
+        return streamed(item, source, work)
+    }
+
+    private fun streamed(item: MasterItem, source: MediaSource, work: Activity.Work): MasterResult =
+        source.open(item.locator, ReadPattern.Sequential).use { opened ->
+            val file = BlockFile(opened.size, HOLD_BYTES, passLargeReads = true) { opened }
+            if (item.kind == MediaKind.Image) {
+                work.expect(work.bytesRead + file.size)
+            }
+            codec.master(MasterInput.Original(file, item.kind))
+        }
+
+    private companion object {
+        const val HOLD_BYTES = 4 shl 20
+    }
+}
+
+// Stored in `preview_state.master`, so they never change.
+internal const val MASTER_KEPT = "kept"
+internal const val MASTER_UNDECODABLE = "undecodable"
+
+// Constructor matches the columns of the pending-master queries, so it is their mapper.
+internal data class MasterItem(
+    val assetId: String,
+    val kind: MediaKind,
+    val sourceId: Long,
+    val locator: String,
+    val name: String,
+    val contentKey: String,
+    val orientation: Long?,
+    val size: Long,
+)
+
+internal data class MasterReport(
+    val kept: Int = 0,
+    val alreadyKept: Int = 0,
+    val bytesRead: Long = 0,
+    val undecodable: Int = 0,
+    val skipped: Int = 0,
+    val stop: StopReason = StopReason.Done,
+)
+
+sealed interface OpenedMaster {
+    data class Ready(val file: File, val width: Int, val height: Int) : OpenedMaster
+
+    data class Undecodable(val reason: String) : OpenedMaster
+
+    data class SourceFailed(val error: SourceError) : OpenedMaster
+}
+
+private fun SourceFile.readWhole(): ByteArray {
+    val bytes = readUpTo(0, size.toInt())
+    if (bytes.size.toLong() != size) throw SourceException(SourceError.Changed, "Original shorter than its listed size")
+    return bytes
+}

@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.library.scan
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.data.db.StorageFull
+import `in`.onpy.lightview.engine.library.connections.Sources
 import `in`.onpy.lightview.engine.library.details.MetadataProcessor
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.source.SourceError
@@ -25,18 +26,22 @@ import java.time.Clock
  * a sweep that didn't finish).
  * Details are read from the files where they are, with nothing kept and no budget.
  *
- * @param details a reader that keeps nothing, made afresh for each update.
+ * @param details a reader that keeps nothing.
  * @param changed called after an update that changed the catalog: work derived from it is due.
  */
-class PhoneIndex(
+class PhoneIndex internal constructor(
     private val database: CatalogDatabase,
-    private val sourceOf: (Long) -> PhoneSource,
-    private val details: () -> MetadataProcessor,
+    private val sources: Sources,
+    private val details: MetadataProcessor,
     private val clock: Clock,
     private val activity: Activity,
     private val changed: () -> Unit,
     private val storageFull: (StorageFull) -> Unit,
 ) {
+    private val scanner = Scanner(database, clock, activity = activity, sweepGuard = SweepGuard.PROBES_ONLY)
+    private val feed = Feed(database, clock)
+    private val sweep = Sweep(database, clock)
+
     private val running = Mutex()
 
     private val busy = MutableStateFlow(false)
@@ -62,13 +67,12 @@ class PhoneIndex(
             }
             try {
                 for (sourceId in database.librarySourceQueries.onPhone().executeAsList()) {
-                    val source = sourceOf(sourceId)
-                    val scanner = Scanner(database, clock, activity = activity, sweepGuard = SweepGuard.PROBES_ONLY)
+                    val source = sources.phone()
                     if (!scanner.needsWalk(sourceId)) {
-                        when (val read = scanner.follow(sourceId, source)) {
+                        when (val read = feed.follow(sourceId, source)) {
                             is FeedReport.Read -> {
                                 catalogChanged = catalogChanged || read.changedFiles
-                                if (read.removed && sweep(scanner, sourceId, source, read)) catalogChanged = true
+                                if (read.removed && sweep(sourceId, source, read)) catalogChanged = true
                             }
 
                             is FeedReport.Failed -> {
@@ -86,7 +90,7 @@ class PhoneIndex(
                             continue
                         }
                     }
-                    val read = details().process(sourceId, source, budget = null, keepGoing = working)
+                    val read = details.process(sourceId, source, budget = null, keepGoing = working)
                     catalogChanged = catalogChanged || read.processed > 0
                     when (val stop = read.stop) {
                         is StopReason.LocalResource -> {
@@ -107,17 +111,23 @@ class PhoneIndex(
             failed
         }
 
+    fun hasPhone(): Boolean =
+        database.librarySourceQueries
+            .all()
+            .executeAsList()
+            .any { it.on_phone != 0L }
+
     /**
      * Hides what was removed by comparing every ID the store holds with the catalog. A removal that
      * came with additions may be a file moved to a new ID, which only a walk gives its old asset back.
      */
-    private suspend fun sweep(scanner: Scanner, sourceId: Long, source: PhoneSource, read: FeedReport.Read): Boolean {
+    private suspend fun sweep(sourceId: Long, source: PhoneSource, read: FeedReport.Read): Boolean {
         val present = source.present()
         if (read.added > 0 || present == null) {
-            scanner.expireFeed(sourceId)
+            feed.expire(sourceId)
             return false
         }
         busy.value = true
-        return scanner.sweepAbsent(sourceId, source, present)
+        return sweep.absent(sourceId, source, present)
     }
 }

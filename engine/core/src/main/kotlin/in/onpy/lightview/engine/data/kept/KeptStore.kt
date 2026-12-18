@@ -5,7 +5,6 @@ import app.cash.sqldelight.Query
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import `in`.onpy.lightview.engine.data.db.IN_CHUNK
-import `in`.onpy.lightview.engine.data.db.TableChanges
 import `in`.onpy.lightview.engine.data.db.writing
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.kept.db.KeptDatabase
@@ -25,7 +24,7 @@ class KeptStore(private val driver: SqlDriver) {
     private val database = KeptDatabase(driver)
     private val q = database.keptQueries
 
-    val changes = TableChanges(q.contents(), q.madeMasterIds())
+    val contents = KeptContents(database)
 
     fun dump(key: String): Tag_dump? = q.dumpFor(key).executeAsOneOrNull()
 
@@ -48,7 +47,8 @@ class KeptStore(private val driver: SqlDriver) {
             val id = idFor(fingerprint) ?: key
             q.putDump(id, extractor, tags, bytesRead, error)
             if (embedded != null) q.putEmbedded(id, embedded)
-            register(id, fingerprint)
+            // The first ID recorded wins.
+            q.registerContent(id, fingerprint.hex)
             id
         }
 
@@ -84,47 +84,6 @@ class KeptStore(private val driver: SqlDriver) {
     }
 
     fun idFor(fingerprint: Fingerprint): String? = q.contentFor(fingerprint.hex).executeAsOneOrNull()
-
-    /** Of [fingerprints], those kept, with their IDs. */
-    fun idsFor(fingerprints: Collection<Fingerprint>): Map<Fingerprint, String> =
-        fingerprints.map { it.hex }.chunked(IN_CHUNK).flatMap { q.contentsFor(it).executeAsList() }.associate {
-            Fingerprint(it.fingerprint) to it.content_id
-        }
-
-    // The first ID recorded wins.
-    private fun register(id: String, fingerprint: Fingerprint) = q.registerContent(id, fingerprint.hex)
-
-    fun contents(): List<Pair<String, Fingerprint>> =
-        q.contents().executeAsList().map { it.content_id to Fingerprint(it.fingerprint) }
-
-    fun backupBytes(): BackupBytes = q.backupBytes().executeAsOne().let { BackupBytes(it.details, it.previews) }
-
-    fun madeMasterIds(): Set<String> = q.madeMasterIds().executeAsList().toSet()
-
-    class Kept(val dump: Tag_dump?, val master: Master?)
-
-    /** One query per kind rather than two per content: a backup reads a few dozen at a time. */
-    fun keptOf(ids: Collection<String>): Map<String, Kept> {
-        val dumps = q.dumpsOf(ids).executeAsList().associateBy { it.content_key }
-        val masters = q.mastersOf(ids).executeAsList().associateBy { it.content_key }
-        return ids.associateWith { id -> Kept(dumps[id], masters[id]) }
-    }
-
-    class Restored(val key: String, val fingerprint: Fingerprint, val dump: Dump?, val master: Master?)
-
-    class Dump(val extractor: Long, val tags: ByteArray, val error: String?)
-
-    /** Pass only contents not kept already, and write each master's file first. */
-    fun restore(contents: List<Restored>, now: Long) =
-        database.writing {
-            for (c in contents) {
-                // Read nothing for it on this phone: the backup's cost was paid where it was made.
-                c.dump?.let { q.putDump(c.key, it.extractor, it.tags, 0, it.error) }
-                c.master?.let { q.putMaster(it) }
-                register(c.key, c.fingerprint)
-                q.markRestored(c.key, now)
-            }
-        }
 
     fun restoredSince(): Long? = q.restoredSince().executeAsOne().since
 
@@ -196,5 +155,3 @@ class KeptStore(private val driver: SqlDriver) {
         const val COMPACT_FROM_BYTES = 8L shl 20
     }
 }
-
-data class BackupBytes(val details: Long, val previews: Long)

@@ -11,7 +11,7 @@ import `in`.onpy.lightview.engine.android.backup.RestoreFile
 import `in`.onpy.lightview.engine.android.backup.RestoreResult
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
 import `in`.onpy.lightview.engine.backup.file.BackupRefusal
-import `in`.onpy.lightview.engine.backup.file.Passphrase
+import `in`.onpy.lightview.engine.backup.keys.Passphrase
 import `in`.onpy.lightview.engine.backup.keys.PassphraseRead
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.host.backup.BackupApi
@@ -52,27 +52,27 @@ internal class BackupHost(
     private val requests: ActivityRequests,
     private val resolver: ContentResolver,
 ) : BackupApi {
-    override suspend fun hasPassphrase(): Boolean = engine { backups.hasPassphrase() }
+    override suspend fun hasPassphrase(): Boolean = engine { backups.file.hasPassphrase() }
 
-    override suspend fun newPassphrase(): String = engine { backups.newPassphrase().text }
+    override suspend fun newPassphrase(): String = engine { backups.file.newPassphrase().text }
 
     override suspend fun setPassphrase(): Boolean =
         engine {
-            backups.setPassphrase()
-            backups.passphraseKnown()
+            backups.file.setPassphrase()
+            backups.file.passphraseKnown()
         }
 
-    override suspend fun passphraseKnown(): Boolean = engine { backups.passphraseKnown() }
+    override suspend fun passphraseKnown(): Boolean = engine { backups.file.passphraseKnown() }
 
     override suspend fun passphrase(): PassphraseReadMessage =
-        when (val read = engine { backups.passphrase() }) {
+        when (val read = engine { backups.file.passphrase() }) {
             is PassphraseRead.Known -> PassphraseShownMessage(read.passphrase.text)
             PassphraseRead.Locked -> PassphraseLockedMessage()
             PassphraseRead.Unknown -> PassphraseUnknownMessage()
         }
 
     override suspend fun backupSizes(): BackupSizesMessage =
-        engine { backups.sizes() }.let {
+        engine { backups.file.sizes() }.let {
             BackupSizesMessage(
                 it.getValue(BackupLevel.Data),
                 it.getValue(BackupLevel.Details),

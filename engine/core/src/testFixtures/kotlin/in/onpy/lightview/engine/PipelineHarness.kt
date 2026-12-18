@@ -1,18 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine
 
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.Choices
+import `in`.onpy.lightview.engine.data.choices.testChoices
+import `in`.onpy.lightview.engine.data.db.LocalStorage
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
+import `in`.onpy.lightview.engine.library.LibraryWork
 import `in`.onpy.lightview.engine.library.details.MetadataProcessor
-import `in`.onpy.lightview.engine.library.previews.FakeCodec
+import `in`.onpy.lightview.engine.library.folders.testFolders
+import `in`.onpy.lightview.engine.library.previews.KeptMasters
+import `in`.onpy.lightview.engine.library.previews.MasterReader
+import `in`.onpy.lightview.engine.library.previews.Masters
 import `in`.onpy.lightview.engine.library.previews.OpenedMaster
-import `in`.onpy.lightview.engine.library.previews.PreviewCodec
-import `in`.onpy.lightview.engine.library.previews.PreviewProcessor
+import `in`.onpy.lightview.engine.library.previews.Thumbnails
 import `in`.onpy.lightview.engine.library.scan.ScanReport
 import `in`.onpy.lightview.engine.library.scan.Scanner
-import `in`.onpy.lightview.engine.library.tidy.Maintenance
+import `in`.onpy.lightview.engine.library.tidy.ArchivedPreviews
+import `in`.onpy.lightview.engine.library.tidy.Repairs
+import `in`.onpy.lightview.engine.library.tidy.Retention
+import `in`.onpy.lightview.engine.media.preview.FakeCodec
+import `in`.onpy.lightview.engine.media.preview.PreviewCodec
 import `in`.onpy.lightview.engine.media.tags.GeoPoint
 import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.models.FakePixelDecoder
@@ -39,8 +48,13 @@ import `in`.onpy.lightview.engine.system.health.Issues
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
+import `in`.onpy.lightview.engine.work.FakeWorkRequests
+import `in`.onpy.lightview.engine.work.OwnerReadGate
+import `in`.onpy.lightview.engine.work.StageRunner
 import `in`.onpy.lightview.engine.work.StopReason
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import `in`.onpy.lightview.engine.work.WorkRequests
+import kotlinx.coroutines.Dispatchers
 import java.io.File
 import java.nio.file.Files
 import java.time.Clock
@@ -90,7 +104,7 @@ class PipelineHarness(
 
     val store: DerivedStore by lazy { DerivedStore(derived, catalog.db, clock) }
 
-    val choices: UserData by lazy { UserData(user, catalog.db, clock).also { it.syncMirror() } }
+    val choices: Choices by lazy { testChoices(user, catalog.db, clock).also { it.syncMirror() } }
 
     val people: People by lazy { People(store, catalog.db, choices.people, models = fakeCatalog()) }
 
@@ -134,19 +148,22 @@ class PipelineHarness(
             originals = originals,
         )
 
-    suspend fun list(from: MediaSource = source): ScanReport = Scanner(catalog.db, clock).scan(catalog.sourceId, from)
+    suspend fun list(from: MediaSource = source, sourceId: Long = catalog.sourceId): ScanReport =
+        Scanner(catalog.db, clock).scan(sourceId, from)
 
     suspend fun readDetails(
         from: MediaSource = source,
         budget: DownloadBudget? = null,
         tuning: Tuning = Tuning(),
         leave: Set<String> = emptySet(),
+        sourceId: Long = catalog.sourceId,
     ): PassResult =
         readDetails(
             catalog,
             from,
             kept,
-            catalog.userData(user),
+            catalog.choices(user),
+            sourceId = sourceId,
             budget = budget,
             clock = clock,
             tuning = tuning,
@@ -159,7 +176,7 @@ class PipelineHarness(
         since: Long = Long.MIN_VALUE,
         tuning: Tuning = Tuning(),
     ): PassResult {
-        val report = previews(tuning).fetchMasters(catalog.sourceId, from, budget, since = since)
+        val report = previews(tuning).masters.fetchMasters(catalog.sourceId, from, budget, since = since)
         return PassResult(
             done = report.kept,
             failed = report.skipped,
@@ -171,7 +188,7 @@ class PipelineHarness(
     }
 
     fun deriveThumbnails(tuning: Tuning = Tuning()): ThumbnailResult {
-        val report = previews(tuning).deriveThumbnails(catalog.sourceId)
+        val report = previews(tuning).thumbnails.deriveThumbnails(catalog.sourceId)
         return ThumbnailResult(fromPreviews = report.fromMasters, fromEmbedded = report.fromEmbedded)
     }
 
@@ -179,24 +196,35 @@ class PipelineHarness(
         Issues(
             catalog.db,
             kept,
-            choices,
+            choices.problems,
             files,
             WorkAttempts(catalog.db, clock).maxAttempts,
-            previews(tuning)::retryMasters,
+            previews(tuning).keptMasters::retryMasters,
         ) {}
 
-    fun maintenance(tuning: Tuning = Tuning()) =
-        Maintenance(
+    internal fun retention(): Retention {
+        val choices = testChoices(user, catalog.db, clock)
+        return Retention(catalog.db, kept, files, choices.folders, choices.problems, store::forget, clock)
+    }
+
+    internal fun archived() =
+        ArchivedPreviews(catalog.db, kept, files, testChoices(user, catalog.db, clock).marks, clock)
+
+    fun repairs(work: WorkRequests = FakeWorkRequests(), tuning: Tuning = Tuning()) =
+        Repairs(catalog.db, kept, previews(tuning).keptMasters, store::forget, work, tuning.derivations)
+
+    fun masters(tuning: Tuning = Tuning()): Masters = previews(tuning).masters
+
+    /** No daily limit; each folder is read from [source] unless its kind is in [others]. */
+    internal fun libraryWork(others: Map<String, MediaSource> = emptyMap()) =
+        LibraryWork(
             catalog.db,
-            kept,
-            files,
-            tuning.derivations,
-            previews(tuning)::again,
+            testFolders(catalog.db, choices.folders, extra = { kind, _ -> others[kind] ?: source }).sources,
+            OwnerReadGate(),
+            DownloadBudget(catalog.db, null, clock),
             clock,
-            hidesFolders = { UserData(user, catalog.db, clock).hidesFolders() },
-            forgetAnalysis = store::forget,
-            archivedBefore = { UserData(user, catalog.db, clock).archivedBefore(it) },
-            unignore = { UserData(user, catalog.db, clock).unignore(it) },
+            previewsSince = { Long.MIN_VALUE },
+            storagePaused = {},
         )
 
     suspend fun indexed(vararg names: String) {
@@ -213,31 +241,35 @@ class PipelineHarness(
             .executeAsOne()
 
     suspend fun openPreview(locator: String, from: MediaSource = source, tuning: Tuning = Tuning()): OpenedMaster =
-        previews(tuning).openMaster(
+        previews(tuning).masters.openMaster(
             catalog.db.previewQueries
                 .contentOf(catalog.assetAt(locator)!!.id)
                 .executeAsOne(),
             from,
         )
 
-    // One processor per tuning, as the engine keeps one: calls with the same tuning share its claims.
-    private val previewsByTuning = mutableMapOf<Tuning, PreviewProcessor>()
+    private class PreviewSet(val thumbnails: Thumbnails, val keptMasters: KeptMasters, val masters: Masters)
 
-    private fun previews(tuning: Tuning) = previewsByTuning.getOrPut(tuning) { previewProcessor(tuning) }
+    // One set per tuning, as the engine keeps one: calls with the same tuning share its claims.
+    private val previewsByTuning = mutableMapOf<Tuning, PreviewSet>()
 
-    private fun previewProcessor(tuning: Tuning) =
-        PreviewProcessor(
-            catalog.db,
-            kept,
-            files,
-            codec,
-            clock = clock,
-            activity = tuning.activity,
-            derivations = tuning.derivations,
-            parallelFetches = tuning.parallel ?: 3,
-            maxPrefetchBytes = tuning.maxPrefetchBytes,
-            prefetchMemoryBytes = tuning.prefetchMemoryBytes,
-        )
+    private fun previews(tuning: Tuning) =
+        previewsByTuning.getOrPut(tuning) {
+            val attempts = WorkAttempts(catalog.db, clock)
+            val thumbnails = Thumbnails(catalog.db, kept, files, codec, LocalStorage.Unchecked, tuning.derivations)
+            val keptMasters = KeptMasters(catalog.db, kept, files, thumbnails, attempts, clock, tuning.derivations)
+            val parallel = tuning.parallel ?: Masters.PARALLEL
+            val masters =
+                Masters(
+                    catalog.db,
+                    keptMasters,
+                    MasterReader(codec, tuning.maxPrefetchBytes, tuning.prefetchMemoryBytes),
+                    StageRunner(attempts, tuning.activity, LocalStorage.Unchecked, parallel, Dispatchers.IO),
+                    tuning.activity,
+                    clock,
+                )
+            PreviewSet(thumbnails, keptMasters, masters)
+        }
 }
 
 /** Every test that reads details goes through here or [PipelineHarness], so restructuring changes one place. */
@@ -245,7 +277,7 @@ suspend fun readDetails(
     catalog: TestCatalog,
     from: MediaSource,
     kept: KeptStore = testKept(),
-    user: UserData = catalog.userData(),
+    user: Choices = catalog.choices(),
     zoneAt: (GeoPoint) -> ZoneId? = noZones,
     sourceId: Long = catalog.sourceId,
     budget: DownloadBudget? = null,
@@ -258,10 +290,10 @@ suspend fun readDetails(
         MetadataProcessor(
             catalog.db,
             kept,
-            user,
+            user.marks,
             zoneAt,
             clock = clock,
-            deviceZone = deviceZone,
+            deviceZone = { deviceZone },
             derivations = tuning.derivations,
             parallelReads = tuning.parallel ?: 4,
         ).process(sourceId, from, budget, leave)

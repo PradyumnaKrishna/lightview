@@ -36,7 +36,7 @@ class SearchTest {
     private suspend fun add(vararg photos: Pair<String, String>) {
         photos.forEach { (name, taken) -> source.put(name, testJpeg(taken)) }
         Scanner(catalog.db).scan(catalog.sourceId, source)
-        readDetails(catalog, source, user = catalog.userData())
+        readDetails(catalog, source, user = catalog.choices())
     }
 
     /**

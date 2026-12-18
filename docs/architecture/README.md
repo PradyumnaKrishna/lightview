@@ -22,18 +22,18 @@ Everything that can be plain Kotlin lives in `engine/core`, so most behaviour is
 Drive ──list──▶ Scanner ──▶ catalog.db (source_object, asset)
   ├──read ranges──▶ TagReader ──▶ kept.db (tag dump) ──MediaRules──▶ metadata, places, search
   │                               └─ embedded preview ──▶ thumbnail
-  └──read original──▶ PreviewProcessor ──▶ master (kept) ──▶ thumbnail ──▶ Analysis ──▶ derived.db
+  └──read original──▶ Masters ──▶ master (kept) ──▶ thumbnail ──▶ Analysis ──▶ derived.db
 ```
 
-**Listing.** `Scanner` brings the catalog in line with one library folder by mark and sweep. A walk lists one folder per transaction and keeps its frontier in `walk_dir`, so a killed walk resumes where it stopped. Only a walk that listed every folder may treat unseen files as missing, because absence from a partial listing proves nothing. Even then, a large sweep waits for the user (`SweepGuard`), since a truncated listing reported as success looks exactly like mass deletion, and a small one hides only files the source confirms gone (`MediaSource.probe`). Missing files are hidden, not deleted; `Maintenance` removes them when the user deletes them or 30 days after a complete walk found them gone. It also takes an archived item's preview off the phone 30 days after it was archived, keeping its tile and what the catalog is rebuilt from, and asks for the preview again once it is unarchived ([Archive](../ui/archive.md)).
+**Listing.** `Scanner` brings the catalog in line with one library folder by mark and sweep. A walk lists one folder per transaction and keeps its frontier in `walk_dir`, so a killed walk resumes where it stopped. Only a walk that listed every folder may treat unseen files as missing, because absence from a partial listing proves nothing. Even then, a large sweep waits for the user (`SweepGuard`), since a truncated listing reported as success looks exactly like mass deletion, and a small one hides only files the source confirms gone (`MediaSource.probe`). Missing files are hidden, not deleted; `Retention` removes them when the user deletes them or 30 days after a complete walk found them gone. `ArchivedPreviews` takes an archived item's preview off the phone 30 days after it was archived, keeping its tile and what the catalog is rebuilt from, and asks for the preview again once it is unarchived ([Archive](../ui/archive.md)).
 
 **The phone's photos.** `PhoneSource` presents Android's media store as one library folder whose folders are its relative paths and whose locators are the store's IDs. Its feed follows the store's generations; a `ContentObserver` asks for it while the app runs, and coming back to the app does too, as access may have changed in Settings. The feed can't name what was removed, so when fewer files are there than it expects it expires and a walk follows, which asks the store about each file it no longer finds rather than holding the sweep (`SweepGuard.PROBES_ONLY`). With only the photos the user picked readable, a probe can't tell gone from not picked, so nothing is marked missing. The folder is in `user.db` with this phone's own operations, which never sync or export: no other device can read it. `library_source.on_phone` keeps its files out of downloads, kept data and backups.
 
-**The change feed.** Walks are costly, so they run about daily. Between walks, a source that implements `ChangeFeed` is read at most every 15 minutes, and `Scanner.follow` records new, changed and moved files. A removal in the feed only makes a file a suspect; only a walk hides it.
+**The change feed.** Walks are costly, so they run about daily. Between walks, a source that implements `ChangeFeed` is read at most every 15 minutes, and `Feed.follow` records new, changed and moved files. A removal in the feed only makes a file a suspect; only a complete listing hides it: a walk, or for the phone `Sweep.absent`.
 
 **Details.** `MetadataProcessor` prefers a kept tag dump and reads the original's headers only without a current one, usually its first 64 KiB block. `TagReader` parses only the part of a file that holds metadata (`ParsedPart`). `kept.db` keeps a dump of every tag, the file's fingerprint and, until the item's preview is made, its embedded preview, so a grid thumbnail needs no further download. An extractor change reads again only the file types it names. `MediaRules` turns raw tags into dates, sizes and places, following Immich's server rules, with place names from the bundled GeoNames table (`Places`).
 
-**Previews.** `PreviewProcessor` makes a *master* (a large preview) from the original, or from only the byte range of a full-size JPEG the camera embedded (`LargePreview`). Masters are kept; thumbnails derive from them. Analysis reads kept masters only and never downloads ([smart-features.md](smart-features.md)).
+**Previews.** `Masters` makes a *master* (a large preview) from the original, or from only the byte range of a full-size JPEG the camera embedded (`LargePreview`). Masters are kept; thumbnails derive from them. Analysis reads kept masters only and never downloads ([smart-features.md](smart-features.md)).
 
 **Browsing.** `Library` answers every scope (timeline, folders, search, people) from the catalog alone. Each day carries a signature that changes when anything its tiles show changes, so the app reloads only the months that moved.
 
@@ -45,11 +45,11 @@ Background work runs in five `Lane`s, grouped by what they consume, each run by 
 
 | Lane | Stages, in order | Takes turns | Owner |
 |---|---|---|---|
-| Sync | `Keys`, `Choices`, `Copy`: key epochs, the choice log, the dated copy | no | `LibrarySync` |
-| Indexing | `Derive` (places, thumbnails, search words), `Walk`, `FetchDetails`, `Details` | no | `LibraryStages`, `Scanner`, `MetadataProcessor` |
-| Media | `FetchPreviews`, `Previews`, then `Analysis` after each of their slices, newest first | yes, first | `PreviewProcessor`, `Analysis` |
-| Backup | `Upload`: sync's packs | yes | `LibrarySync` |
-| Tidy | `Tidy`: long-gone files, archive expiry, compaction, unused restored data | yes, last | `LibraryStages`, `Maintenance` |
+| Sync | `Keys`, `Choices`, `Copy`: key epochs, the choice log, the dated copy | no | `KeysStage`, `ChoicesStage`, `CopyStage` |
+| Indexing | `Derive` (places, thumbnails, search words), `Walk`, `FetchDetails`, `Details` | no | `DeriveStage`, `WalkStage`, `FetchStage`, `DetailsStage`, `Scanner`, `MetadataProcessor` |
+| Media | `FetchPreviews`, `Previews`, then `Analysis` after each of their slices, newest first | yes, first | `FetchStage`, `PreviewsStage`, `Masters`, `Analysis` |
+| Backup | `Upload`: sync's packs | yes | `UploadStage` |
+| Tidy | `Tidy`: long-gone files, archive expiry, compaction, unused restored data | yes, last | `TidyStage`, `Retention`, `ArchivedPreviews` |
 
 Work lives in the stores, not in a queue: each stage computes what is due from the databases, so a paused or killed run leaves its work for the next. `StageRunner` owns what every downloading stage must get right. Each read reserves its bytes in `DownloadBudget` first, so parallel reads never overshoot the daily limit. Each attempt ends in exactly one of finish, fail or refund (`WorkAttempts`), so an outage costs no file anything, while content that crashes the process still uses up its attempts.
 
@@ -87,6 +87,7 @@ A command runs through `Ref.command` (`providers/command.dart`), which invalidat
 | Models come only from their publishers' pinned hosts, by GET | `ModelFetcher`, `ModelCatalog.HOSTS`; `ReadOnlyArchitectureTest` |
 | Background downloads never pass the daily limit | `DownloadBudget`, reserved only in `budget/` and `StageRunner`; `SyncArchitectureTest` |
 | Only the scheduler names WorkManager or JobScheduler | `work/Schedule`; `SchedulingArchitectureTest` |
-| Only a complete walk hides files | `Scanner`, `SweepGuard`, `Maintenance` |
-| Kept data is written before catalog data | `StageRunner`, `MetadataProcessor`, `PreviewProcessor`, `DerivedStore` |
+| Only a complete walk hides files | `Scanner`, `Sweep`, `SweepGuard`; `ReadOnlyArchitectureTest` |
+| Kept data and gone files' rows leave only through tidy | `Retention`, `ArchivedPreviews`; `ReadOnlyArchitectureTest` |
+| Kept data is written before catalog data | `StageRunner`, `MetadataProcessor`, `KeptMasters`, `DerivedStore` |
 | Re-derivation needs no downloads | `Derivations` and the stages ([re-derivation.md](../developer/re-derivation.md)) |

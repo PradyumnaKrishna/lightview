@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.system.health
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.IgnoredProblems
 import `in`.onpy.lightview.engine.data.db.IN_CHUNK
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
@@ -22,7 +22,7 @@ import java.time.Instant
 class Issues(
     private val db: CatalogDatabase,
     private val kept: KeptStore,
-    private val user: UserData,
+    private val problems: IgnoredProblems,
     private val files: PreviewFiles,
     private val maxAttempts: Int,
     private val retryMasters: (contentKeys: List<String>) -> Unit,
@@ -132,7 +132,7 @@ class Issues(
         if (assetIds.isEmpty()) return
         withContext(Dispatchers.IO) {
             for (chunk in assetIds.chunked(IN_CHUNK)) {
-                user.ignore(
+                problems.ignore(
                     db.workQueries
                         .ignorable(chunk)
                         .executeAsList()
@@ -151,7 +151,7 @@ class Issues(
     suspend fun unignore(assetIds: List<String>) {
         if (assetIds.isEmpty()) return
         withContext(Dispatchers.IO) {
-            user.unignore(assetIds.chunked(IN_CHUNK).flatMap { db.workQueries.problemKeysOf(it).executeAsList() })
+            problems.unignore(assetIds.chunked(IN_CHUNK).flatMap { db.workQueries.problemKeysOf(it).executeAsList() })
         }
     }
 

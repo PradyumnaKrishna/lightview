@@ -28,8 +28,8 @@ INSERT INTO generation VALUES (0, 0);
 
 -- Never deleted, but for fields a migration retires, so export, import, sync and undo all come
 -- from one place. Per (subject, field, item) the largest (at, n, id) wins; the tables above hold
--- the winners, written in the same transaction. Fields are validated in UserData, so new ones
--- need no schema change.
+-- the winners, written in the same transaction. Fields are validated by their kind (`ChoiceKind`),
+-- so new ones need no schema change.
 CREATE TABLE choice_op (
     id TEXT NOT NULL PRIMARY KEY,
     at INTEGER NOT NULL,               -- hybrid logical clock: wall millis

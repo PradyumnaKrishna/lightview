@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.system.settings
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
+import `in`.onpy.lightview.engine.library.previews.PreviewScope
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.source.budget.DailyLimit
 import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.work.MobileData
 import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneOffset
 
 /**
  * Kept outside the catalog, which is rebuildable and must never hold the only copy
@@ -42,21 +41,4 @@ data class EngineSettings(
         require(timelineColumns == null || timelineColumns > 0) { "Columns must be positive" }
         require(originalCacheBytes >= 0) { "The original cache cannot be negative" }
     }
-}
-
-enum class PreviewScope {
-    All,
-
-    LastYear,
-
-    Opened,
-    ;
-
-    /** Wall clock read as UTC, as `local_date_time` stores it. */
-    fun since(now: LocalDateTime): Long =
-        when (this) {
-            All -> Long.MIN_VALUE
-            LastYear -> now.minusMonths(12).toInstant(ZoneOffset.UTC).toEpochMilli()
-            Opened -> Long.MAX_VALUE
-        }
 }

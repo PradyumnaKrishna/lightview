@@ -27,7 +27,7 @@ import kotlin.test.assertTrue
 
 class SearchIndexTest {
     private val catalog = TestCatalog()
-    private val choices = catalog.userData()
+    private val choices = catalog.choices()
     private val source = FakeMediaSource()
 
     private val library =
@@ -57,7 +57,7 @@ class SearchIndexTest {
             readDetails(catalog, source, user = choices)
             catalog.driver.execute(null, "UPDATE asset_metadata SET latitude = 15.544, longitude = 73.755", 0)
             PlaceProcessor(catalog.db, { placesTable(placeLine(1, "Panaji", 15.4909, 73.8278)) }).process()
-            choices.mark(setOf(fingerprintOf("secret.jpg")), Mark.Hidden, on = true)
+            choices.marks.mark(setOf(fingerprintOf("secret.jpg")), Mark.Hidden, on = true)
 
             assertEquals(listOf("party.jpg", "beach.jpg"), search("goa"))
             // Hidden items are not counted among a place's photos either.
@@ -143,8 +143,8 @@ class SearchIndexTest {
             Scanner(catalog.db).scan(catalog.sourceId, source)
             readDetails(catalog, source, user = choices)
             val both = setOf(fingerprintOf("loved.jpg"), fingerprintOf("old.jpg"))
-            choices.mark(both, Mark.Favorite, on = true)
-            choices.mark(setOf(fingerprintOf("old.jpg")), Mark.Archived, on = true)
+            choices.marks.mark(both, Mark.Favorite, on = true)
+            choices.marks.mark(setOf(fingerprintOf("old.jpg")), Mark.Archived, on = true)
 
             assertEquals(listOf("loved.jpg"), search("favourites"))
         }

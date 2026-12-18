@@ -6,6 +6,7 @@ import android.database.ContentObserver
 import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.android.work.PhoneJobService
 import `in`.onpy.lightview.engine.library.scan.PhoneIndex
+import `in`.onpy.lightview.engine.work.OwnerReadGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -24,8 +25,7 @@ internal class PhoneWatch(
     private val context: Context,
     private val index: PhoneIndex,
     private val started: suspend () -> Unit,
-    private val hasPhone: () -> Boolean,
-    private val ownerIdle: suspend () -> Unit,
+    private val gate: OwnerReadGate,
     private val updated: suspend () -> Unit,
 ) {
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -75,12 +75,12 @@ internal class PhoneWatch(
     }
 
     /** For the job: whether to keep it, as only a library with the phone's photos needs it. */
-    fun wanted(): Boolean = hasPhone()
+    fun wanted(): Boolean = index.hasPhone()
 
     private suspend fun update() {
         try {
             // Before the engine starts: a library without the phone's photos needs nothing here.
-            if (!hasPhone()) {
+            if (!index.hasPhone()) {
                 PhoneJobService.cancel(context)
                 return
             }
@@ -89,7 +89,7 @@ internal class PhoneWatch(
             val (failed, took) =
                 measureTimedValue {
                     index.update {
-                        ownerIdle()
+                        gate.awaitIdle()
                         !asked.get()
                     }
                 }

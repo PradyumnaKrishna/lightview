@@ -2,7 +2,8 @@
 package `in`.onpy.lightview.engine.backup.sync
 
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
-import `in`.onpy.lightview.engine.backup.file.LibraryBackup
+import `in`.onpy.lightview.engine.backup.file.BackupWriter
+import `in`.onpy.lightview.engine.backup.file.SyncItems
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
 import `in`.onpy.lightview.engine.backup.sync.crypto.DeviceKeys
 import `in`.onpy.lightview.engine.backup.sync.format.FileKind
@@ -32,16 +33,16 @@ import java.time.Clock
  * computes alike, so what Drive carries is known by ID. Transfers count against the daily limit by
  * the bytes that moved, so one cut short counts only what went.
  */
-class ContentSync(
+internal class ContentSync(
     private val data: AppData,
     private val key: DataKey,
     private val store: SyncStore,
-    private val backup: LibraryBackup,
+    private val syncItems: SyncItems,
     private val budget: DownloadBudget,
     private val clock: Clock,
     private val packBytes: Long = PACK_BYTES,
     private val spanBytes: Long = SPAN_BYTES,
-    private val view: PackView = PackView(store, backup),
+    private val view: PackView = PackView(store, syncItems),
     private val signer: DeviceKeys? = null,
 ) {
     data class Report(
@@ -142,7 +143,7 @@ class ContentSync(
 
         fun flush() {
             if (items.isEmpty()) return
-            received += backup.mergeItems(items.map { it.second })
+            received += syncItems.mergeItems(items.map { it.second })
             items.forEach { store.itemHere(it.first.id) }
             items.clear()
             bytes = 0
@@ -188,7 +189,7 @@ class ContentSync(
         require(level != BackupLevel.Data) { "Nothing to upload beside choices" }
         if (store.writesStopped) return Report()
         val stream = stream()
-        val items = backup.items()
+        val items = syncItems.items()
         val view = view.now(key)
         val todo =
             items.sources.flatMap { source ->
@@ -252,8 +253,8 @@ class ContentSync(
     /** Written to a temporary file with its MD5 taken on the way, so only one item is in memory. */
     private fun build(
         pack: Logical,
-        left: ArrayDeque<Pair<LibraryBackup.ItemSource, ItemKind>>,
-        items: LibraryBackup.Items,
+        left: ArrayDeque<Pair<BackupWriter.ItemSource, ItemKind>>,
+        items: BackupWriter.Items,
     ): Built {
         val file = File.createTempFile("pack", null)
         try {

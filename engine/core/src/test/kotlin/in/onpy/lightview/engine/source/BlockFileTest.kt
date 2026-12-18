@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.source
-import `in`.onpy.lightview.engine.source.SourceFile
 import java.nio.ByteBuffer
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 
 class BlockFileTest {
-    private val block = BlockFile.BLOCK
+    private val block = CRYPT_BLOCK_SIZE
 
     private class CountingFile(blocks: Int) : SourceFile {
-        val bytes = ByteArray(blocks * BlockFile.BLOCK) { (it % 251).toByte() }
+        val bytes = ByteArray(blocks * CRYPT_BLOCK_SIZE) { (it % 251).toByte() }
         var reads = 0
         override val size = bytes.size.toLong()
 

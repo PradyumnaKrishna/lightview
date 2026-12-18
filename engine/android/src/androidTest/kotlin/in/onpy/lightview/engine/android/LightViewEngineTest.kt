@@ -59,7 +59,7 @@ class LightViewEngineTest {
             source.put("2024/a.jpg")
             source.put("2025/b.mp4")
             source.put("notes.txt")
-            engine.addFolder("test", "root", "Test")
+            engine.folders.add("test", "root", "Test")
             walkEveryFolder()
 
             source.unreadableDirs += "2025"

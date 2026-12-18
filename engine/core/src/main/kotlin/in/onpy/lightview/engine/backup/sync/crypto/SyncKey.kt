@@ -3,8 +3,11 @@ package `in`.onpy.lightview.engine.backup.sync.crypto
 
 import `in`.onpy.lightview.engine.backup.sync.format.FileKind
 import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
+import `in`.onpy.lightview.engine.common.b64
+import `in`.onpy.lightview.engine.common.hmac
 import `in`.onpy.lightview.engine.common.readBytesUpTo
 import `in`.onpy.lightview.engine.common.toHex
+import `in`.onpy.lightview.engine.common.unb64
 import org.json.JSONException
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -14,7 +17,6 @@ import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
-import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
@@ -245,12 +247,6 @@ class DataKey internal constructor(keys: List<Generation>, currentId: String = k
         internal fun padTo(bytes: Int): Int = maxOf(MIN_SIZE, Integer.highestOneBit(maxOf(bytes - 1, 1)) shl 1)
     }
 }
-
-internal fun hmac(key: ByteArray, data: ByteArray): ByteArray =
-    Mac.getInstance("HmacSHA256").run {
-        init(SecretKeySpec(key, "HmacSHA256"))
-        doFinal(data)
-    }
 
 private fun gzip(bytes: ByteArray): ByteArray =
     java.io

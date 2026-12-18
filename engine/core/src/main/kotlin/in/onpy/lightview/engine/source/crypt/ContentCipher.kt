@@ -132,14 +132,14 @@ class ContentCipher(private val keys: CryptKeys) {
         return ByteArray(box.size - TAG).also { stream.processBytes(box, TAG, it.size, it, 0) }
     }
 
-    private companion object {
-        val MAGIC = "RCLONE\u0000\u0000".toByteArray()
-        const val HEADER = 32
-        const val TAG = 16
+    internal companion object {
+        private val MAGIC = "RCLONE\u0000\u0000".toByteArray()
+        private const val HEADER = 32
+        private const val TAG = 16
         const val BLOCK = 65536
-        const val BLOCK_CIPHER = BLOCK + TAG
+        private const val BLOCK_CIPHER = BLOCK + TAG
 
         /** Caps one read's plaintext, so a large read holds little memory. */
-        const val MAX_SPAN = 64L * BLOCK
+        private const val MAX_SPAN = 64L * BLOCK
     }
 }

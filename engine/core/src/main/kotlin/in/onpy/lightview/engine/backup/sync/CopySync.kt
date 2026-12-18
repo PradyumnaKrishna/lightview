@@ -2,7 +2,7 @@
 package `in`.onpy.lightview.engine.backup.sync
 
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
-import `in`.onpy.lightview.engine.backup.file.LibraryBackup
+import `in`.onpy.lightview.engine.backup.file.SyncItems
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
 import `in`.onpy.lightview.engine.backup.sync.crypto.DeviceKeys
 import `in`.onpy.lightview.engine.backup.sync.crypto.Epoch
@@ -21,7 +21,7 @@ import `in`.onpy.lightview.engine.backup.sync.format.read
 import `in`.onpy.lightview.engine.backup.sync.space.AppData
 import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.Choices
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import java.time.Clock
 import java.time.Duration
@@ -32,12 +32,12 @@ import java.time.Instant
  * deleted. Deletes go through a journal on the phone, so a run stopped part-way finishes them next
  * time.
  */
-class CopySync(
+internal class CopySync(
     private val data: AppData,
     private val key: DataKey,
-    private val user: UserData,
+    private val choices: Choices,
     private val store: SyncStore,
-    private val backup: LibraryBackup,
+    private val syncItems: SyncItems,
     private val budget: DownloadBudget,
     private val device: DeviceInfo,
     private val clock: Clock,
@@ -90,9 +90,9 @@ class CopySync(
                 now,
                 device.appVersion,
                 level,
-                backup.folders(),
+                syncItems.folders(),
                 opsNext,
-                user.snapshotOps(),
+                choices.log.snapshotOps(),
                 items,
             )
         val name = key.nameOf(logical.name)
@@ -266,7 +266,7 @@ class CopySync(
     private fun itemsAt(level: BackupLevel): List<String> {
         if (level == BackupLevel.Data) return emptyList()
         val kept =
-            backup
+            syncItems
                 .holdings()
                 .kept.values
                 .mapTo(mutableSetOf()) { it.hex }

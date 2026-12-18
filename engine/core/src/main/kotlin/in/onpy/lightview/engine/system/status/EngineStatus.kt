@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.system.status
 
-import `in`.onpy.lightview.engine.library.folders.Encryption
-import `in`.onpy.lightview.engine.library.folders.Folders
 import `in`.onpy.lightview.engine.library.scan.ScanStatus
+import `in`.onpy.lightview.engine.source.Encryption
+import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.work.PipelineStatus
@@ -43,7 +43,7 @@ data class FolderStatus(
 ) {
     val needsRepick: Boolean get() = lastScan?.cause == SourceError.PermissionRevoked
 
-    val encryption: Encryption get() = if (kind == Folders.KIND_CRYPT) Encryption.RcloneCrypt else Encryption.None
+    val encryption: Encryption get() = FolderKind.of(kind)?.encryption ?: Encryption.None
 }
 
 data class ScanSummary(

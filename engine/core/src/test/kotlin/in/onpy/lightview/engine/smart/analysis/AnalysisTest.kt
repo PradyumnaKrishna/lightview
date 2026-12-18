@@ -2,8 +2,8 @@
 package `in`.onpy.lightview.engine.smart.analysis
 
 import `in`.onpy.lightview.engine.PipelineHarness
-import `in`.onpy.lightview.engine.data.choices.DisplayName
 import `in`.onpy.lightview.engine.data.choices.Mark
+import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.imageVector
@@ -88,7 +88,7 @@ class AnalysisTest {
                         listOf(archived),
                     ).executeAsOne()
                     .fingerprint!!
-            h.choices.mark(setOf(Fingerprint(fingerprint)), Mark.Archived, true)
+            h.choices.marks.mark(setOf(Fingerprint(fingerprint)), Mark.Archived, true)
 
             h.analysis().slice { true }
 
@@ -268,7 +268,7 @@ class AnalysisTest {
             h.source.remove("a.jpg")
             h.list()
 
-            h.maintenance().deleteGone(
+            h.retention().deleteGone(
                 h
                     .issues()
                     .gone()
@@ -288,7 +288,7 @@ class AnalysisTest {
             h.analysis().slice { true }
             h.source.remove("a.jpg")
             h.list()
-            h.maintenance().deleteGone(
+            h.retention().deleteGone(
                 h
                     .issues()
                     .gone()
@@ -311,7 +311,7 @@ class AnalysisTest {
             h.analysis().slice { true }
             val asset = h.catalog.assetAt("a.jpg")!!.id
 
-            h.maintenance().run(setOf(asset), setOf(RepairKind.PreviewAgain))
+            h.repairs().repair(setOf(asset), setOf(RepairKind.PreviewAgain))
             assertNull(h.analysis().pending())
             h.fetchPreviews()
 
@@ -365,7 +365,7 @@ class AnalysisTest {
                     crashOn = {
                         if (it.rgb.contentEquals(last)) {
                             runBlocking {
-                                h.maintenance().run(
+                                h.repairs().repair(
                                     setOf(asset),
                                     setOf(RepairKind.PreviewAgain),
                                 )

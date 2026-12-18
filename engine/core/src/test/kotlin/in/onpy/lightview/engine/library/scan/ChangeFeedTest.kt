@@ -27,6 +27,7 @@ import kotlin.test.assertTrue
 class ChangeFeedTest {
     private val catalog = TestCatalog()
     private val scanner = Scanner(catalog.db, sweepGuard = SweepGuard(maxShare = 1.0))
+    private val feed = Feed(catalog.db)
     private val folder =
         Files.createTempDirectory("drive").toFile().apply {
             resolve("2024").mkdirs()
@@ -61,10 +62,10 @@ class ChangeFeedTest {
             walk()
             drive.add("2024/b.jpg", ByteArray(200))
 
-            assertEquals(FeedReport.Read(added = 1, changed = 0, moved = 0), scanner.follow(catalog.sourceId, source))
+            assertEquals(FeedReport.Read(added = 1, changed = 0, moved = 0), feed.follow(catalog.sourceId, source))
             assertNotNull(catalog.assetAt(drive.id("2024/b.jpg")))
             val before = drive.requests
-            scanner.follow(catalog.sourceId, source)
+            feed.follow(catalog.sourceId, source)
             assertEquals(1, drive.requests - before)
         }
 
@@ -75,7 +76,7 @@ class ChangeFeedTest {
             val id = drive.id("2024/a.jpg")
             drive.move("2024/a.jpg", "2024/beach.jpg")
 
-            scanner.follow(catalog.sourceId, source)
+            feed.follow(catalog.sourceId, source)
 
             assertEquals("2024" to "beach.jpg", file(id)?.let { it.parent_path to it.name })
         }
@@ -88,7 +89,7 @@ class ChangeFeedTest {
             drive.add("2025/trip/b.jpg", ByteArray(200))
             drive.move("2024/a.jpg", "2025/trip/a.jpg")
 
-            scanner.follow(catalog.sourceId, source)
+            feed.follow(catalog.sourceId, source)
 
             assertEquals("2025/trip", file(drive.id("2025/trip/b.jpg"))?.parent_path)
             assertEquals("2025/trip", file(id)?.parent_path)
@@ -100,7 +101,7 @@ class ChangeFeedTest {
             walk()
             drive.remove("2024/a.jpg")
 
-            scanner.follow(catalog.sourceId, source)
+            feed.follow(catalog.sourceId, source)
             val afterFeed = catalog.visibleAssets()
             walk()
 
@@ -115,11 +116,11 @@ class ChangeFeedTest {
             drive.add("2024/b.jpg", ByteArray(200))
             drive.expireCursors()
 
-            assertEquals(FeedReport.Expired, scanner.follow(catalog.sourceId, source))
+            assertEquals(FeedReport.Expired, feed.follow(catalog.sourceId, source))
             assertTrue(scanner.needsWalk(catalog.sourceId))
             walk()
             assertFalse(scanner.needsWalk(catalog.sourceId))
-            assertIs<FeedReport.Read>(scanner.follow(catalog.sourceId, source))
+            assertIs<FeedReport.Read>(feed.follow(catalog.sourceId, source))
         }
 
     @Test
@@ -131,7 +132,7 @@ class ChangeFeedTest {
             walk()
 
             assertNull(file(drive.id("c.jpg")))
-            scanner.follow(catalog.sourceId, source)
+            feed.follow(catalog.sourceId, source)
             assertNotNull(file(drive.id("c.jpg")))
         }
 
@@ -141,8 +142,8 @@ class ChangeFeedTest {
             val local = FakeMediaSource().apply { put("2024/a.jpg") }
             walk(local)
 
-            assertEquals(FeedReport.NoFeed, scanner.follow(catalog.sourceId, local))
-            assertFalse(scanner.feedDue(catalog.sourceId))
+            assertEquals(FeedReport.NoFeed, feed.follow(catalog.sourceId, local))
+            assertFalse(feed.due(catalog.sourceId))
         }
 
     @Test
@@ -177,7 +178,7 @@ class ChangeFeedTest {
                 val sizes = encrypted("sizes").name
                 drive.add("$sizes/${photo.name}", photo.readBytes())
 
-                scanner.follow(catalog.sourceId, crypt)
+                feed.follow(catalog.sourceId, crypt)
 
                 val added = file(drive.id("$sizes/${photo.name}"))
                 assertEquals("sizes" to "IMG 0001.jpg", added?.let { it.parent_path to it.name })

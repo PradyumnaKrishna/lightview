@@ -2,6 +2,8 @@
 package `in`.onpy.lightview.engine.backup.sync.crypto
 
 import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
+import `in`.onpy.lightview.engine.common.b64
+import `in`.onpy.lightview.engine.common.unb64
 import org.bouncycastle.crypto.agreement.X25519Agreement
 import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator
@@ -17,7 +19,6 @@ import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
-import kotlin.io.encoding.Base64
 
 /** Made on the phone and never sent anywhere. */
 class DeviceKeys private constructor(private val signing: ByteArray, private val boxing: ByteArray) {
@@ -150,7 +151,3 @@ class DeviceKeys private constructor(private val signing: ByteArray, private val
         }
     }
 }
-
-internal fun b64(bytes: ByteArray): String = Base64.encode(bytes)
-
-internal fun unb64(text: String): ByteArray = Base64.decode(text)

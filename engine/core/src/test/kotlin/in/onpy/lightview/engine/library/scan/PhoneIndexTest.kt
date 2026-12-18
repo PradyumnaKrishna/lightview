@@ -2,10 +2,10 @@
 package `in`.onpy.lightview.engine.library.scan
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.library.details.MetadataProcessor
+import `in`.onpy.lightview.engine.library.folders.testFolders
 import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.noZones
 import `in`.onpy.lightview.engine.source.FakePhoneMedia
-import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.testKept
 import `in`.onpy.lightview.engine.work.Activity
 import kotlinx.coroutines.test.runTest
@@ -20,8 +20,8 @@ class PhoneIndexTest {
     private fun index(catalog: TestCatalog, media: FakePhoneMedia, changed: () -> Unit = {}) =
         PhoneIndex(
             catalog.db,
-            { PhoneSource(media) },
-            { MetadataProcessor(catalog.db, testKept(), catalog.userData(), noZones, keeps = false) },
+            testFolders(catalog.db, catalog.choices().folders, phone = media).sources,
+            MetadataProcessor(catalog.db, testKept(), catalog.choices().marks, noZones, keeps = false),
             Clock.systemUTC(),
             Activity(Clock.systemUTC()),
             changed = changed,

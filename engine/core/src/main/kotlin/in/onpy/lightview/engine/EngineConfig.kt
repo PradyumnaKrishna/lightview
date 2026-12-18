@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine
 
+import `in`.onpy.lightview.engine.library.connections.FolderSources
 import `in`.onpy.lightview.engine.models.ModelSource
-import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.drive.DRIVE_API
 
 /**
@@ -18,14 +18,5 @@ class EngineConfig(
 ) {
     companion object {
         val RELEASE = EngineConfig()
-    }
-}
-
-/** Opens a folder of a kind the engine doesn't know; null leaves it to the engine. */
-fun interface FolderSources {
-    fun sourceFor(kind: String, root: String): MediaSource?
-
-    companion object {
-        val NONE = FolderSources { _, _ -> null }
     }
 }

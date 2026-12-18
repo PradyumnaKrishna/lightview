@@ -17,7 +17,7 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
-import `in`.onpy.lightview.engine.system.settings.PreviewScope
+import `in`.onpy.lightview.engine.library.previews.PreviewScope
 import `in`.onpy.lightview.engine.work.Start
 import `in`.onpy.lightview.host.device.AuthMessage
 import `in`.onpy.lightview.host.device.CauseMessage

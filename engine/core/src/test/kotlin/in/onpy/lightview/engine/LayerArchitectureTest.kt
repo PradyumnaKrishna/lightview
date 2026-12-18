@@ -122,12 +122,7 @@ class LayerArchitectureTest {
 
         val KNOWN =
             sortedSetOf(
-                "backup.sync -> system.settings",
-                "data.choices -> backup.file",
                 "data.db -> library.scan",
-                "library -> backup.file",
-                "library -> browse.search",
-                "media.preview -> library.previews",
                 "models -> data.db",
                 "models -> smart",
                 "models -> smart.analysis",
@@ -136,7 +131,6 @@ class LayerArchitectureTest {
                 "source.budget -> catalog.db",
                 "source.budget -> data.db",
                 "work -> backup.sync.state",
-                "work -> library.previews",
                 "work -> system.settings",
             )
     }

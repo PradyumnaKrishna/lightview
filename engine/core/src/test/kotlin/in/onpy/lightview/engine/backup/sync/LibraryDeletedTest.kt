@@ -53,7 +53,7 @@ class LibraryDeletedTest {
     @Test
     fun `choices stop at the mark and publish nothing`() {
         val library = library()
-        tablet.user.mark(setOf(Fingerprint("a".repeat(64))), Mark.Favorite, on = true)
+        tablet.user.marks.mark(setOf(Fingerprint("a".repeat(64))), Mark.Favorite, on = true)
         deleteAll(library, marked = true)
 
         val report = tablet.choices()
@@ -159,7 +159,7 @@ class LibraryDeletedTest {
             // The tablet goes on between deletes: an upload under way since before the mark
             // lands after the listing, and its next sync comes.
             if (favorite == 0) drive.create("in-flight", ByteArray(1))
-            tablet.user.mark(setOf(Fingerprint("%064x".format(favorite++))), Mark.Favorite, on = true)
+            tablet.user.marks.mark(setOf(Fingerprint("%064x".format(favorite++))), Mark.Favorite, on = true)
             tablet.choices()
             problem = tablet.keys.run().problem
             true
@@ -189,7 +189,7 @@ class LibraryDeletedTest {
         library()
         val changed = recoveryKey()
         phone.recovery = changed
-        phone.asked += KeyIntent.ChangeKey(1, changed, phone.user.clockNow())
+        phone.asked += KeyIntent.ChangeKey(1, changed, phone.user.log.clockNow())
         repeat(2) { listOf(phone, tablet).forEach { it.sync() } }
         val head = tablet.membership!!.head!!
         assertNotEquals(tablet.membership!!.genesis, head)

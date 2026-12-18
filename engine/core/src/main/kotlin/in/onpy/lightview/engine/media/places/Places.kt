@@ -13,6 +13,43 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+/** A country's, region's or district's place row ID: its GeoNames codes joined, "IN", "IN.19" or "IN.19.572". */
+@JvmInline
+value class AreaCode(val id: String) {
+    val country: String get() = id.substringBefore('.')
+
+    val admin1: String? get() = codes.getOrNull(1)
+
+    val admin2: String? get() = codes.getOrNull(2)
+
+    /** The region it is or lies in; null for a country. */
+    val region: AreaCode? get() = admin1?.let { of(country, it) }
+
+    private val codes get() = id.split('.')
+
+    companion object {
+        fun of(country: String, admin1: String? = null, admin2: String? = null): AreaCode =
+            AreaCode(listOfNotNull(country, admin1, admin2?.takeIf { admin1 != null }).joinToString("."))
+    }
+}
+
+/**
+ * The catalog's levels of place, smallest first: a city before the district or region of its name.
+ * [stored] is as the catalog's `place.level` holds it.
+ */
+enum class PlaceLevel(val stored: String) {
+    City("city"),
+    Locality("locality"),
+    District("district"),
+    Region("region"),
+    Country("country"),
+    ;
+
+    companion object {
+        fun of(stored: String): PlaceLevel = entries.first { it.stored == stored }
+    }
+}
+
 /**
  * A country, region or district: its [code], then its name, when the table has one, and its other
  * names, '|'-separated.

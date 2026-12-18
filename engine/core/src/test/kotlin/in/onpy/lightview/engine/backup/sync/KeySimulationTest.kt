@@ -3,7 +3,8 @@ package `in`.onpy.lightview.engine.backup.sync
 
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.backup.file.Passphrase
+import `in`.onpy.lightview.engine.backup.keys.NewPassphrase
+import `in`.onpy.lightview.engine.backup.keys.Passphrase
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
 import `in`.onpy.lightview.engine.backup.sync.crypto.DeviceKeys
 import `in`.onpy.lightview.engine.backup.sync.crypto.Epoch
@@ -19,11 +20,10 @@ import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
 import `in`.onpy.lightview.engine.backup.sync.state.KeyIntent
 import `in`.onpy.lightview.engine.backup.sync.state.KeyIntents
 import `in`.onpy.lightview.engine.backup.sync.state.Membership
-import `in`.onpy.lightview.engine.backup.sync.state.NewPassphrase
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.data.choices.ClockTime
 import `in`.onpy.lightview.engine.data.choices.Mark
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
@@ -195,7 +195,7 @@ class KeySimulationTest {
 
     private inner class Device(val name: String, private val world: World) {
         val db = testUser()
-        val user = UserData(db, TestCatalog().db, world.clock).also { it.syncMirror() }
+        val user = testChoices(db, TestCatalog().db, world.clock).also { it.syncMirror() }
         val store = SyncStore(db)
         val info = DeviceInfo(name, name, "test")
         val asked = Asked()
@@ -283,7 +283,7 @@ class KeySimulationTest {
             world.made += this to key
             given += key.passphrase!!
             world.targeted += target
-            asked.add { KeyIntent.Remove(it, target, key, user.clockNow()) }
+            asked.add { KeyIntent.Remove(it, target, key, user.log.clockNow()) }
         }
 
         fun changeKey() {
@@ -291,10 +291,10 @@ class KeySimulationTest {
             recovery = key
             world.made += this to key
             given += key.passphrase!!
-            asked.add { KeyIntent.ChangeKey(it, key, user.clockNow()) }
+            asked.add { KeyIntent.ChangeKey(it, key, user.log.clockNow()) }
         }
 
-        fun favorites() = user.marked(FINGERPRINTS.toSet(), Mark.Favorite)
+        fun favorites() = user.marks.marked(FINGERPRINTS.toSet(), Mark.Favorite)
 
         private fun survive(run: () -> Unit) {
             try {
@@ -355,7 +355,7 @@ class KeySimulationTest {
             }
 
             5 -> {
-                device.user.mark(setOf(FINGERPRINTS.random(random)), Mark.Favorite, on = random.nextBoolean())
+                device.user.marks.mark(setOf(FINGERPRINTS.random(random)), Mark.Favorite, on = random.nextBoolean())
             }
 
             6 -> {

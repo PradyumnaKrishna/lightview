@@ -48,7 +48,7 @@ class LibraryTest {
                     .fingerprintsOf(listOf(id))
                     .executeAsOne()
                     .fingerprint!!
-            pipeline.catalog.userData(pipeline.user).mark(setOf(Fingerprint(fingerprint)), Mark.Favorite, on = true)
+            pipeline.choices.marks.mark(setOf(Fingerprint(fingerprint)), Mark.Favorite, on = true)
             val marked = signatures()
             assertNotEquals(thumbed[july14], marked[july14])
             assertEquals(thumbed[july15], marked[july15])
@@ -165,9 +165,9 @@ class LibraryTest {
                     People_face("$fp:100,100,300,300", fp, fp, 100, 100, 300, 300, 0.9, "asha", "grouped", null),
                 )
             }
-            val choices = pipeline.catalog.userData(pipeline.user)
-            choices.mark(setOf(Fingerprint(fingerprints.getValue("c"))), Mark.Hidden, on = true)
-            choices.mark(setOf(Fingerprint(fingerprints.getValue("b"))), Mark.Archived, on = true)
+            val choices = pipeline.catalog.choices(pipeline.user)
+            choices.marks.mark(setOf(Fingerprint(fingerprints.getValue("c"))), Mark.Hidden, on = true)
+            choices.marks.mark(setOf(Fingerprint(fingerprints.getValue("b"))), Mark.Archived, on = true)
 
             assertEquals(1, library.people().single().photos)
             assertEquals(1, library.count(ItemQuery.Person("asha")))
@@ -180,7 +180,7 @@ class LibraryTest {
             pipeline.source.put("b.jpg", testJpeg("2025:07:15 10:00:00"))
             pipeline.list()
             pipeline.readDetails()
-            pipeline.catalog.userData(pipeline.user).mark(setOf(fingerprintOf("b.jpg")), Mark.Archived, on = true)
+            pipeline.choices.marks.mark(setOf(fingerprintOf("b.jpg")), Mark.Archived, on = true)
 
             assertEquals(listOf("a.jpg"), library.items(ItemQuery.Timeline).map { it.name })
             assertEquals(1, library.count(ItemQuery.Folder(pipeline.catalog.sourceId, "")))

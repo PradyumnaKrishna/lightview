@@ -24,4 +24,4 @@ A new model file changes its key and re-derives every pass that uses it by itsel
 
 ## Check it
 
-Run `./gradlew :engine:core:test`. `MetadataProcessorTest`, `PreviewProcessorTest` and `AnalysisTest` cover re-derivation, and that an extractor bump reads only the types it names.
+Run `./gradlew :engine:core:test`. `MetadataProcessorTest`, `MastersTest` and `AnalysisTest` cover re-derivation, and that an extractor bump reads only the types it names.

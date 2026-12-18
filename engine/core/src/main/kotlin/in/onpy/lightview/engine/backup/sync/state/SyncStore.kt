@@ -10,7 +10,7 @@ import `in`.onpy.lightview.engine.backup.sync.format.ItemKind
 import `in`.onpy.lightview.engine.backup.sync.format.Logical
 import `in`.onpy.lightview.engine.backup.sync.format.PackIndex
 import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.LoggedOp
 import `in`.onpy.lightview.engine.data.db.TableChanges
 import `in`.onpy.lightview.engine.user.db.Sync_index
 import `in`.onpy.lightview.engine.user.db.Sync_item
@@ -365,9 +365,9 @@ class SyncStore(private val db: UserDatabase) {
     val packsNumbered: Long
         get() = row().pack_next
 
-    fun unpublished(): List<Pair<Long, UserData.LoggedOp>> =
+    fun unpublished(): List<Pair<Long, LoggedOp>> =
         state.unpublished(row().published).executeAsList().map {
-            it.row to UserData.LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
+            it.row to LoggedOp(it.id, it.at, it.n, it.origin, it.subject, it.field_, it.item, it.value_)
         }
 
     fun published(nextSeq: Long, upTo: Long) = state.published(nextSeq, upTo)
@@ -452,4 +452,17 @@ class SyncStore(private val db: UserDatabase) {
         const val HEX = 16
         const val ID_BYTES = 16
     }
+}
+
+/**
+ * Told once per library, never per run, so turning sync off and on in the same library doesn't tell
+ * it again. An [awaited] one is reached only after [SyncStore.await].
+ */
+enum class Milestone(val wire: String, val awaited: Boolean) {
+    CollectionsReady("collectionsReady", awaited = true),
+
+    /** Settled untold when there was nothing to fetch. */
+    ContentsRestored("contentsRestored", awaited = true),
+
+    BackedUp("backedUp", awaited = false),
 }

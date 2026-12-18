@@ -1,255 +1,149 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.folders
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.common.SecretStore
-import `in`.onpy.lightview.engine.data.choices.DisplayName
-import `in`.onpy.lightview.engine.data.choices.KIND_PHONE
+import `in`.onpy.lightview.engine.catalog.db.Library_source
+import `in`.onpy.lightview.engine.data.choices.FolderChoices
+import `in`.onpy.lightview.engine.data.choices.FolderFold
+import `in`.onpy.lightview.engine.data.choices.FolderRows
 import `in`.onpy.lightview.engine.data.choices.LibraryFolder
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.PHONE_KEY
 import `in`.onpy.lightview.engine.data.choices.folderKey
-import `in`.onpy.lightview.engine.library.connections.AccessAlert
-import `in`.onpy.lightview.engine.library.scan.Scanner
-import `in`.onpy.lightview.engine.source.Listing
-import `in`.onpy.lightview.engine.source.MediaSource
-import `in`.onpy.lightview.engine.source.Presence
-import `in`.onpy.lightview.engine.source.ReadPattern
-import `in`.onpy.lightview.engine.source.SourceDir
+import `in`.onpy.lightview.engine.data.identity.DisplayName
+import `in`.onpy.lightview.engine.library.connections.FolderCrypt
+import `in`.onpy.lightview.engine.library.connections.Sources
+import `in`.onpy.lightview.engine.library.scan.Sweep
+import `in`.onpy.lightview.engine.source.Encryption
+import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.SourceException
-import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.source.crypt.ConfigCheck
-import `in`.onpy.lightview.engine.source.crypt.CryptConfig
-import `in`.onpy.lightview.engine.source.crypt.CryptKeys
-import `in`.onpy.lightview.engine.source.crypt.CryptProblem
-import `in`.onpy.lightview.engine.source.crypt.CryptSource
-import `in`.onpy.lightview.engine.source.crypt.NameCipher
-import `in`.onpy.lightview.engine.source.drive.Browse
-import `in`.onpy.lightview.engine.source.drive.DRIVE_API
-import `in`.onpy.lightview.engine.source.drive.DriveFolders
-import `in`.onpy.lightview.engine.source.drive.DriveLocation
-import `in`.onpy.lightview.engine.source.drive.DriveSource
 import `in`.onpy.lightview.engine.source.drive.Nesting
-import `in`.onpy.lightview.engine.source.drive.TokenProvider
-import java.time.Instant
 
 /**
  * The folder list is synced with the user's choices; which folders this phone shows, and what it
- * hides inside them, are its own. The catalog holds only the folders shown here.
+ * hides inside them, are its own. The catalog holds only the folders shown here. Blocks: call off the
+ * main thread. Adding a folder other than the phone's, reconnecting one or showing one asks for a walk.
  */
-class Folders(
+class Folders internal constructor(
     private val database: CatalogDatabase,
-    private val userData: UserData,
+    private val choices: FolderChoices,
+    val sources: Sources,
+    val crypt: FolderCrypt,
+    private val sweep: Sweep,
     private val changed: () -> Unit,
-    private val secrets: SecretStore,
-    private val tokens: TokenProvider,
-    private val sources: (kind: String, root: String) -> MediaSource? = { _, _ -> null },
-    private val driveApi: String = DRIVE_API,
+    private val walkNow: suspend () -> Unit,
 ) {
-    /** The alert the folders' Drive access calls for: from the run log's complete walks and the scans that lost it. */
-    fun accessAlert(signedIn: Boolean, now: Instant): AccessAlert? =
-        AccessAlert.of(
-            signedIn = signedIn,
-            walks =
-                database.runLogQueries
-                    .lastCompleteWalks()
-                    .executeAsList()
-                    .map { it.display_name to it.finished_at?.let(Instant::ofEpochMilli) },
-            lost = database.scanRunQueries.accessLost().executeAsList(),
-            now = now,
-        )
+    val subfolders = Subfolders(database, choices, sweep, changed)
 
-    /** Keys for the kept config, derived once: scrypt is deliberately slow. */
-    private var crypt: Pair<CryptConfig, CryptKeys>? = null
-
-    /**
-     * Kept only when it opens the library's encrypted folders: a config with other passwords
-     * would make every file read as unreadable. Blocks on the network.
-     */
-    @Synchronized
-    fun importCrypt(text: String): CryptConfig.Parsed {
-        val parsed = CryptConfig.parse(text)
-        if (parsed !is CryptConfig.Parsed.Valid) return parsed
-        val keys = CryptKeys.derive(parsed.config)
-        refusal(parsed.config, keys)?.let { return CryptConfig.Parsed.Invalid(it) }
-        secrets.save(parsed.section)
-        crypt = parsed.config to keys
-        recordCryptChecks()
-        return parsed
-    }
-
-    /** With no encrypted folder shown here, [config] must fit one of the library's checks, if any. */
-    private fun refusal(config: CryptConfig, keys: CryptKeys): CryptProblem? {
-        val encrypted = userData.libraryFolders().filter { it.kind == KIND_CRYPT }
-        val fits = { folder: LibraryFolder ->
-            folder.cryptCheck?.let { ConfigCheck.fits(config, keys, folder.root, it) }
-        }
-        for (folder in encrypted.filter { it.shown }) {
-            val check =
-                fits(folder) ?: ConfigCheck.of(config, DriveSource(folder.root, tokens, driveApi), keys).let {
-                    if (it is ConfigCheck.CantCheck) {
-                        return CryptProblem.CantCheck(folder.name, it.error)
-                    }
-                    it == ConfigCheck.Opens
-                }
-            if (!check) {
-                return CryptProblem.DoesNotOpen(folder.name)
-            }
-        }
-        if (encrypted.none { it.shown } && encrypted.any { it.cryptCheck != null } &&
-            encrypted.none { fits(it) == true }
-        ) {
-            return CryptProblem.DoesNotOpenLibrary
-        }
-        return null
-    }
-
-    /** Folders added before crypt checks were kept have none, and other devices need one. */
-    fun recordCryptChecks() {
-        val missing = userData.libraryFolders().filter { it.kind == KIND_CRYPT && it.shown && it.cryptCheck == null }
-        if (missing.isEmpty()) return
-        val (config, keys) = cryptKeys() ?: return
-        missing.forEach { userData.setCryptCheck(it.key, ConfigCheck.value(config, keys, it.root)) }
-        changed()
-    }
-
-    /** Blocks on the network, as do the other browse calls. */
-    fun browseTop(encryption: Encryption): Browse = browser(encryption)?.top() ?: Browse.NoConfig
-
-    fun browse(id: String, encryption: Encryption): Browse = browser(encryption)?.open(id) ?: Browse.NoConfig
-
-    fun browseLink(link: String, encryption: Encryption): Browse =
-        browser(encryption)?.let { folders -> DriveFolders.folderIdOf(link)?.let(folders::open) ?: Browse.NotFound }
-            ?: Browse.NoConfig
-
-    private fun browser(encryption: Encryption): DriveFolders? {
-        val drive = DriveSource("root", tokens, driveApi)
-        return when (encryption) {
-            Encryption.None -> {
-                DriveFolders(drive, DriveLocation.PLAIN)
-            }
-
-            Encryption.RcloneCrypt -> {
-                cryptKeys()?.let { (config, keys) ->
-                    DriveFolders(drive, config.location, NameCipher(keys, config)::decryptFolder)
-                }
-            }
-        }
-    }
-
-    /** Lists nothing until Android grants access to photos; a walk then finds them. */
-    fun addPhone(): AddFolderResult = add(KIND_PHONE, root = "", name = KIND_PHONE)
-
-    fun hasPhone(): Boolean =
-        database.librarySourceQueries
-            .all()
-            .executeAsList()
-            .any { it.on_phone != 0L }
-
-    fun hasDriveFolders(): Boolean =
-        database.librarySourceQueries
-            .all()
-            .executeAsList()
-            .any { it.kind in DRIVE_KINDS }
-
-    fun cryptRemote(): String? =
-        secrets
-            .load()
-            ?.lineSequence()
-            ?.firstOrNull()
-            ?.removeSurrounding("[", "]")
+    /** Lists nothing until Android grants access to photos; the phone's index then finds them. */
+    suspend fun addPhone(): AddFolderResult = add(FolderKind.Phone.dbValue, root = "", name = FolderKind.Phone.dbValue)
 
     /**
      * Lists the folder once, so a wrong folder or crypt config fails here rather than in the
      * background. A folder nested with a library folder is refused: its files would be listed twice.
      */
-    fun addDrive(folderId: String, name: String, encryption: Encryption): AddFolderResult {
-        val kind = if (encryption == Encryption.RcloneCrypt) KIND_CRYPT else KIND_DRIVE
-        sourceAt(kind, folderId).check()?.let { return AddFolderResult.FolderUnreadable(it) }
-        val drives =
-            database.librarySourceQueries
-                .all()
-                .executeAsList()
-                .filter { it.kind in DRIVE_KINDS }
-        when (val nesting = Nesting.of(folderId, drives.map { it.root }) { DriveSource(it, tokens, driveApi) }) {
-            is Nesting.Inside -> return AddFolderResult.Overlaps(
-                drives.first { it.root == nesting.root }.id,
-                inside = true,
-            )
-
-            is Nesting.Holds -> return AddFolderResult.Overlaps(
-                drives.first { it.root == nesting.root }.id,
-                inside = false,
-            )
-
-            is Nesting.Unknown -> return AddFolderResult.FolderUnreadable(nesting.error)
-
-            Nesting.Apart -> Unit
-        }
-        return add(kind, folderId, name, cryptCheckOf(kind, folderId))
+    suspend fun addDrive(folderId: String, name: String, encryption: Encryption): AddFolderResult {
+        val kind = FolderKind.drive(encryption)
+        sources.at(kind.dbValue, folderId).check()?.let { return AddFolderResult.FolderUnreadable(it) }
+        overlap(folderId, database.librarySourceQueries.all().executeAsList())?.let { return it }
+        return add(kind.dbValue, folderId, name, crypt.checkOf(kind, folderId))
     }
-
-    private fun cryptCheckOf(kind: String, folderId: String): String? =
-        if (kind ==
-            KIND_CRYPT
-        ) {
-            cryptKeys()?.let { (config, keys) -> ConfigCheck.value(config, keys, folderId) }
-        } else {
-            null
-        }
 
     /**
      * The next walk matches each file to the old one at the same path and size, or failing that
      * the same kind, size and modified time, so its choices and processing stay.
      */
-    fun reconnect(sourceId: Long, folderId: String, encryption: Encryption): AddFolderResult {
-        val kind = if (encryption == Encryption.RcloneCrypt) KIND_CRYPT else KIND_DRIVE
-        sourceAt(kind, folderId).check()?.let { return AddFolderResult.FolderUnreadable(it) }
+    suspend fun reconnect(sourceId: Long, folderId: String, encryption: Encryption): AddFolderResult {
+        val kind = FolderKind.drive(encryption)
+        sources.at(kind.dbValue, folderId).check()?.let { return AddFolderResult.FolderUnreadable(it) }
         val others =
             database.librarySourceQueries
                 .all()
                 .executeAsList()
                 .filter { it.id != sourceId }
-        others.firstOrNull { it.kind == kind && it.root == folderId }?.let {
-            return AddFolderResult.AlreadyAdded(
-                it.id,
-            )
-        }
-        val drives = others.filter { it.kind in DRIVE_KINDS }
-        when (val nesting = Nesting.of(folderId, drives.map { it.root }) { DriveSource(it, tokens, driveApi) }) {
-            is Nesting.Inside -> return AddFolderResult.Overlaps(
-                drives.first { it.root == nesting.root }.id,
-                inside = true,
-            )
-
-            is Nesting.Holds -> return AddFolderResult.Overlaps(
-                drives.first { it.root == nesting.root }.id,
-                inside = false,
-            )
-
-            is Nesting.Unknown -> return AddFolderResult.FolderUnreadable(nesting.error)
-
-            Nesting.Apart -> Unit
-        }
+        val taken = others.firstOrNull { FolderKind.of(it.kind) == kind && it.root == folderId }
+        if (taken != null) return AddFolderResult.AlreadyAdded(taken.id)
+        overlap(folderId, others)?.let { return it }
         val row =
             database.librarySourceQueries.byId(sourceId).executeAsOneOrNull()
                 ?: return AddFolderResult.FolderUnreadable(SourceError.NotFound)
-        userData.reconnectFolder(folderKey(row.kind, row.root), kind, folderId, cryptCheckOf(kind, folderId))
+        choices.reconnectFolder(folderKey(row.kind, row.root), kind.dbValue, folderId, crypt.checkOf(kind, folderId))
         changed()
+        walkNow()
         return AddFolderResult.Added(sourceId)
     }
 
     fun rename(sourceId: Long, name: DisplayName): Boolean {
-        val key = keyOf(sourceId) ?: return false
-        return userData.renameFolder(key, name).also { if (it) changed() }
+        val key = database.folderKeyOf(sourceId) ?: return false
+        return choices.renameFolder(key, name).also { if (it) changed() }
     }
 
-    private fun keyOf(sourceId: Long): String? =
-        database.librarySourceQueries
-            .byId(sourceId)
-            .executeAsOneOrNull()
-            ?.let { folderKey(it.kind, it.root) }
+    suspend fun add(kind: String, root: String, name: String, cryptCheck: String? = null): AddFolderResult {
+        database.librarySourceQueries.byRoot(kind, root).executeAsOneOrNull()?.let {
+            return AddFolderResult.AlreadyAdded(it)
+        }
+        choices.addFolder(kind, root, name, cryptCheck)
+        changed()
+        val added =
+            database.librarySourceQueries.byRoot(kind, root).executeAsOneOrNull()
+                ?: return AddFolderResult.FolderUnreadable(SourceError.Unknown)
+        // The phone's index, not a walk, reads the phone's photos.
+        if (FolderKind.of(kind) != FolderKind.Phone) walkNow()
+        return AddFolderResult.Added(added)
+    }
 
+    fun notShown(): List<LibraryFolder> = choices.folded().byName.filter { !it.shown }
+
+    suspend fun show(key: String): ShowFolderResult {
+        val folder = choices.folded().byName.firstOrNull { it.key == key } ?: return ShowFolderResult.NotFound
+        if (FolderKind.of(folder.kind) == FolderKind.DriveCrypt) {
+            val (config, keys) = crypt.keys() ?: return ShowFolderResult.NeedsConfig
+            val check = folder.cryptCheck
+            if (check != null &&
+                !ConfigCheck.fits(config, keys, folder.root, check)
+            ) {
+                return ShowFolderResult.ConfigDoesNotFit
+            }
+        }
+        choices.showFolder(key)
+        val shown =
+            database.librarySourceQueries.byRoot(folder.kind, folder.root).executeAsOneOrNull()
+                ?: return ShowFolderResult.NotFound
+        walkNow()
+        return ShowFolderResult.Shown(shown)
+    }
+
+    /** Choices and backed-up data stay, keyed by content. A running pass skips removed folders. */
+    fun remove(sourceId: Long, fromLibrary: Boolean): RemoveFolderResult {
+        val folder =
+            database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() ?: return RemoveFolderResult.NotFound
+        val key = folderKey(folder.kind, folder.root)
+        if (!choices.removeFolder(key, fromLibrary)) return RemoveFolderResult.NotFound
+        if (fromLibrary) changed()
+        if (FolderKind.of(folder.kind) == FolderKind.DriveCrypt) crypt.forgetUnused()
+        return RemoveFolderResult.Removed
+    }
+
+    fun resolveHeld(sourceId: Long, hide: Boolean): Long = sweep.resolveHeld(sourceId, hide)
+
+    private fun overlap(folderId: String, rows: List<Library_source>): AddFolderResult? {
+        val drives = rows.filter { FolderKind.of(it.kind)?.signsIn == true }
+        return when (val nesting = Nesting.of(folderId, drives.map { it.root }, sources::drive)) {
+            is Nesting.Inside -> AddFolderResult.Overlaps(drives.first { it.root == nesting.root }.id, inside = true)
+            is Nesting.Holds -> AddFolderResult.Overlaps(drives.first { it.root == nesting.root }.id, inside = false)
+            is Nesting.Unknown -> AddFolderResult.FolderUnreadable(nesting.error)
+            Nesting.Apart -> null
+        }
+    }
+}
+
+/** What this phone shows inside each folder, as the folder screen lists it. */
+class Subfolders internal constructor(
+    private val database: CatalogDatabase,
+    private val choices: FolderChoices,
+    private val sweep: Sweep,
+    private val changed: () -> Unit,
+) {
     fun exists(sourceId: Long): Boolean = database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() != null
 
     /**
@@ -334,132 +228,77 @@ class Folders(
     }
 
     /** Hiding [everywhere] needs the folder's ID ([Subfolder.byId]); false without one. */
-    fun showSubfolder(sourceId: Long, path: String, shown: Boolean, everywhere: Boolean): Boolean {
-        val key = keyOf(sourceId) ?: return false
+    fun show(sourceId: Long, path: String, shown: Boolean, everywhere: Boolean): Boolean {
+        val key = database.folderKeyOf(sourceId) ?: return false
         val dir = database.librarySourceQueries.dirAt(sourceId, path).executeAsOneOrNull()
         when {
             shown -> {
-                userData.skipHere(key, path, skipped = false)
+                choices.skipHere(key, path, skipped = false)
                 if (dir != null && path in database.librarySourceQueries.excludedPaths(sourceId).executeAsList()) {
-                    userData.excludeEverywhere(key, dir, excluded = false)
+                    choices.excludeEverywhere(key, dir, excluded = false)
                     changed()
                 }
-                Scanner(database).folderShown(sourceId)
+                sweep.release(sourceId)
             }
 
             everywhere -> {
-                userData.excludeEverywhere(key, dir ?: return false, excluded = true)
+                choices.excludeEverywhere(key, dir ?: return false, excluded = true)
                 changed()
             }
 
             else -> {
-                userData.skipHere(key, path, skipped = true)
+                choices.skipHere(key, path, skipped = true)
             }
         }
         return true
     }
+}
 
-    fun add(kind: String, root: String, name: String, cryptCheck: String? = null): AddFolderResult {
-        database.librarySourceQueries.byRoot(kind, root).executeAsOneOrNull()?.let {
-            return AddFolderResult.AlreadyAdded(it)
-        }
-        userData.addFolder(kind, root, name, cryptCheck)
-        changed()
-        return database.librarySourceQueries
-            .byRoot(kind, root)
-            .executeAsOneOrNull()
-            ?.let(AddFolderResult::Added) ?: AddFolderResult.FolderUnreadable(SourceError.Unknown)
-    }
+internal fun CatalogDatabase.folderKeyOf(sourceId: Long): String? =
+    librarySourceQueries
+        .byId(sourceId)
+        .executeAsOneOrNull()
+        ?.let { folderKey(it.kind, it.root) }
 
-    fun notShown(): List<LibraryFolder> = userData.libraryFolders().filter { !it.shown }
-
-    fun show(key: String): ShowFolderResult {
-        val folder = userData.libraryFolders().firstOrNull { it.key == key } ?: return ShowFolderResult.NotFound
-        if (folder.kind == KIND_CRYPT) {
-            val (config, keys) = cryptKeys() ?: return ShowFolderResult.NeedsConfig
-            val check = folder.cryptCheck
-            if (check != null &&
-                !ConfigCheck.fits(config, keys, folder.root, check)
-            ) {
-                return ShowFolderResult.ConfigDoesNotFit
+internal class LibrarySourceRows(private val catalog: CatalogDatabase) : FolderRows {
+    /**
+     * "Not shown" only comes from an operation or the user's choice here, never from something missing, so a
+     * folder the log never named stays. One that moved to a place shown here keeps its files.
+     */
+    override fun follow(fold: FolderFold) {
+        val folders = catalog.librarySourceQueries
+        val rows = folders.all().executeAsList().associateByTo(mutableMapOf()) { folderKey(it.kind, it.root) }
+        for ((key, row) in rows.toMap()) {
+            if (key in fold.shown || (key !in fold.library && key !in fold.removed)) continue
+            val to = fold.placeOf(key)?.takeIf { key in fold.removed && it in fold.shown && it !in rows }
+            if (to != null) {
+                val kind = fold.library.getValue(to).kind
+                folders.reconnect(kind, to.substringAfter(':'), row.id)
+                rows.remove(key)
+                rows[to] = row.copy(kind = kind, root = to.substringAfter(':'))
+            } else {
+                folders.deleteAssetsOf(row.id)
+                folders.delete(row.id)
             }
         }
-        userData.showFolder(key)
-        return database.librarySourceQueries
-            .byRoot(folder.kind, folder.root)
-            .executeAsOneOrNull()
-            ?.let(ShowFolderResult::Shown) ?: ShowFolderResult.NotFound
-    }
-
-    /** Choices and backed-up data stay, keyed by content. A running pass skips removed folders. */
-    @Synchronized
-    fun remove(sourceId: Long, fromLibrary: Boolean): RemoveFolderResult {
-        val folder =
-            database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() ?: return RemoveFolderResult.NotFound
-        val key = folderKey(folder.kind, folder.root)
-        if (!userData.removeFolder(key, fromLibrary)) return RemoveFolderResult.NotFound
-        if (fromLibrary) changed()
-        val lastCrypt =
-            folder.kind == KIND_CRYPT &&
-                database.librarySourceQueries
-                    .all()
-                    .executeAsList()
-                    .none { it.kind == KIND_CRYPT }
-        if (lastCrypt) {
-            secrets.delete()
-            crypt = null
-        }
-        return RemoveFolderResult.Removed
-    }
-
-    fun sourceOf(sourceId: Long): MediaSource =
-        database.librarySourceQueries
-            .byId(sourceId)
-            .executeAsOneOrNull()
-            ?.let { sourceAt(it.kind, it.root) }
-            ?: NoAccess
-
-    private fun sourceAt(kind: String, root: String): MediaSource =
-        sources(kind, root)
-            ?: when (kind) {
-                KIND_DRIVE -> {
-                    DriveSource(root, tokens, driveApi)
-                }
-
-                KIND_CRYPT -> {
-                    cryptKeys()?.let { (config, keys) ->
-                        CryptSource(DriveSource(root, tokens, driveApi), config, keys)
+        for (key in fold.shown) {
+            val folder = fold.library.getValue(key)
+            val row = rows[key]
+            val id =
+                if (row == null) {
+                    folders.insert(folder.kind, key.substringAfter(':'), folder.name, if (key == PHONE_KEY) 1 else 0)
+                    folders.lastInsertedId().executeAsOne()
+                } else {
+                    if (row.kind != folder.kind || row.display_name != folder.name) {
+                        folders.update(folder.kind, folder.name, row.id)
                     }
+                    row.id
                 }
-
-                else -> {
-                    null
-                }
-            } ?: NoAccess
-
-    @Synchronized
-    private fun cryptKeys(): Pair<CryptConfig, CryptKeys>? =
-        crypt ?: secrets
-            .load()
-            ?.let { text ->
-                (CryptConfig.parse(text) as? CryptConfig.Parsed.Valid)?.config?.let { it to CryptKeys.derive(it) }
-            }?.also { crypt = it }
-
-    private object NoAccess : MediaSource {
-        override val root = SourceDir(id = "", path = "")
-
-        override fun list(dir: SourceDir): Listing = Listing.Failed(SourceError.PermissionRevoked)
-
-        override fun open(locator: String, pattern: ReadPattern): SourceFile =
-            throw SourceException(SourceError.PermissionRevoked, "Import the crypt config again")
-
-        override fun probe(locator: String): Presence = Presence.Unknown(SourceError.PermissionRevoked)
-    }
-
-    companion object {
-        const val KIND_DRIVE = "drive"
-        const val KIND_CRYPT = "drive-crypt"
-        private val DRIVE_KINDS = setOf(KIND_DRIVE, KIND_CRYPT)
+            folders.clearSkipped(id)
+            fold.skippedIn(key).forEach { folders.skip(id, it) }
+            folders.clearExcluded(id)
+            fold.excluded[key].orEmpty().forEach { folders.exclude(id, it) }
+        }
     }
 }
 
@@ -502,10 +341,4 @@ sealed interface RemoveFolderResult {
     data object Removed : RemoveFolderResult
 
     data object NotFound : RemoveFolderResult
-}
-
-enum class Encryption {
-    None,
-
-    RcloneCrypt,
 }

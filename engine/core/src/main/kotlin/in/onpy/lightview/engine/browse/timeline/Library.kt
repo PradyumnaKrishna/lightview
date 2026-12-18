@@ -18,7 +18,7 @@ import `in`.onpy.lightview.engine.data.db.IN_CHUNK
 import `in`.onpy.lightview.engine.data.db.startMillis
 import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
-import `in`.onpy.lightview.engine.library.previews.Previews
+import `in`.onpy.lightview.engine.media.preview.Previews
 import `in`.onpy.lightview.engine.media.tags.UnreadableCause
 import `in`.onpy.lightview.engine.smart.people.PersonMoves
 import `in`.onpy.lightview.engine.source.MediaKind

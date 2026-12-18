@@ -4,7 +4,7 @@ package `in`.onpy.lightview.engine.smart.people
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
 import `in`.onpy.lightview.engine.browse.timeline.Library
-import `in`.onpy.lightview.engine.data.choices.DisplayName
+import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.FakePixelDecoder

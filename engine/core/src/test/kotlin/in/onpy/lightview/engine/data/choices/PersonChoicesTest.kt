@@ -3,6 +3,8 @@ package `in`.onpy.lightview.engine.data.choices
 
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.backup.file.ChoiceLogFile
+import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
@@ -15,7 +17,7 @@ import kotlin.test.assertNull
 class PersonChoicesTest {
     private val clock = MutableClock()
 
-    private fun store() = UserData(testUser(), TestCatalog().db, clock).also { it.syncMirror() }
+    private fun store() = testChoices(testUser(), TestCatalog().db, clock).also { it.syncMirror() }
 
     private val here = store()
     private val face1 = FaceKey(Fingerprint("a".repeat(64)), FaceBox(100, 120, 300, 380))
@@ -28,7 +30,7 @@ class PersonChoicesTest {
         here.people.ignore(FaceKey(face2.fingerprint, FaceBox(0, 0, 10, 10)), ignored = true)
 
         val there = store()
-        there.mergeLog((ChoiceLogFile.decode(ChoiceLogFile.encode(here.log())) as ChoiceLogFile.Decoded.Valid).ops)
+        there.mergeLog((ChoiceLogFile.decode(ChoiceLogFile.encode(here.log.ops())) as ChoiceLogFile.Decoded.Valid).ops)
 
         assertEquals(here.people.folded(), there.people.folded())
         assertEquals(
@@ -93,13 +95,13 @@ class PersonChoicesTest {
         val asha = here.people.create(listOf(face1), DisplayName.parse("Asha"))
         val other = here.people.create(listOf(face2))
         val there = store()
-        there.mergeLog(here.log())
+        there.mergeLog(here.log.ops())
 
         here.people.merge(asha, listOf(other))
         clock.advance(Duration.ofMinutes(1))
         val late = FaceKey(face1.fingerprint, FaceBox(600, 600, 700, 700))
         there.people.decide(other, listOf(late), confirmed = true)
-        here.mergeLog(there.log())
+        here.mergeLog(there.log.ops())
 
         val folded = here.people.folded()
         assertEquals(asha, folded.resolve(other))

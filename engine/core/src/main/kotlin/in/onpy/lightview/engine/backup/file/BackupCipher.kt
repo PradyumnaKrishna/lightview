@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.file
+import `in`.onpy.lightview.engine.backup.keys.BackupKey
+import `in`.onpy.lightview.engine.backup.keys.BackupKey.Companion.KEY_BYTES
+import `in`.onpy.lightview.engine.backup.keys.BackupKey.Companion.SALT_BYTES
+import `in`.onpy.lightview.engine.common.hmac
+import `in`.onpy.lightview.engine.common.randomBytes
 import `in`.onpy.lightview.engine.common.readBytesUpTo
-import org.bouncycastle.crypto.generators.SCrypt
 import java.io.DataInputStream
 import java.io.EOFException
 import java.io.FilterOutputStream
@@ -9,87 +13,11 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.zip.ZipException
 import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
-import javax.crypto.Mac
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
-
-/**
- * Crockford's base32, about 120 bits. Only the upper-case [text] is ever derived, so its
- * strength is what the check value and Drive's key epochs rely on; [parse] reads O, I and L as 0, 1, 1.
- */
-@JvmInline
-value class Passphrase private constructor(val text: String) {
-    override fun toString() = "Passphrase(…)"
-
-    companion object {
-        const val LENGTH = 24
-
-        const val ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
-
-        fun parse(text: String): Passphrase? {
-            val bare = text.filterNot { it == ' ' || it == '-' }
-            val normal =
-                bare
-                    .uppercase()
-                    .map {
-                        when (it) {
-                            'O' -> '0'
-                            'I', 'L' -> '1'
-                            else -> it
-                        }
-                    }.joinToString("")
-            return normal.takeIf { n -> n.length == LENGTH && n.all { it in ALPHABET } }?.let(::Passphrase)
-        }
-
-        /** Drawn again until [isStrong], which costs under one bit of entropy. */
-        fun random(): Passphrase {
-            val random = SecureRandom()
-            while (true) {
-                val drawn = Passphrase((1..LENGTH).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString(""))
-                if (drawn.isStrong()) return drawn
-            }
-        }
-
-        private const val DISTINCT = 11
-
-        private const val RUN = 4
-    }
-
-    /** Asked only of new passphrases, never when opening data. */
-    fun isStrong(): Boolean {
-        if (text.length != LENGTH || text.any { it !in ALPHABET }) return false
-        if (text.toSet().size < DISTINCT) return false
-        val steps = text.zipWithNext { a, b -> ALPHABET.indexOf(b) - ALPHABET.indexOf(a) }
-        return steps.windowed(RUN - 1).none { w -> w.all { it == 0 } || w.all { it == 1 } || w.all { it == -1 } }
-    }
-}
-
-/** Derived once and kept under the Keystore, so backups need no prompt; a restore derives it again. */
-class BackupKey internal constructor(internal val bytes: ByteArray, val salt: ByteArray, val logN: Int) {
-    companion object {
-        /** scrypt's cost: N = 2^16, r = 8, p = 1, about 64 MB and a second on a phone. */
-        const val LOG_N = 16
-
-        fun derive(passphrase: Passphrase, salt: ByteArray = random(SALT_BYTES), logN: Int = LOG_N): BackupKey =
-            BackupKey(SCrypt.generate(passphrase.text.toByteArray(), salt, 1 shl logN, 8, 1, KEY_BYTES), salt, logN)
-
-        fun decode(kept: ByteArray): BackupKey =
-            BackupKey(
-                kept.copyOfRange(SALT_BYTES + 1, kept.size),
-                kept.copyOfRange(0, SALT_BYTES),
-                kept[SALT_BYTES].toInt(),
-            )
-    }
-
-    fun encode(): ByteArray = salt + byteArrayOf(logN.toByte()) + bytes
-
-    fun sameAs(other: BackupKey): Boolean =
-        logN == other.logN && salt.contentEquals(other.salt) && MessageDigest.isEqual(bytes, other.bytes)
-}
 
 /**
  * Streaming, so a backup of gigabytes needs no more memory than one segment.
@@ -109,8 +37,8 @@ object BackupCipher {
     fun isEncrypted(head: ByteArray): Boolean = head.size >= MAGIC.size && head.copyOf(MAGIC.size).contentEquals(MAGIC)
 
     fun encrypting(out: OutputStream, key: BackupKey, segment: Int = SEGMENT): OutputStream {
-        val fileSalt = random(FILE_SALT_BYTES)
-        val prefix = random(PREFIX_BYTES)
+        val fileSalt = randomBytes(FILE_SALT_BYTES)
+        val prefix = randomBytes(PREFIX_BYTES)
         val header = MAGIC + byteArrayOf(VERSION, key.logN.toByte()) + key.salt + fileSalt + prefix
         val full = header + check(key.bytes, fileSalt)
         out.write(full)
@@ -272,12 +200,6 @@ object BackupCipher {
     private fun check(ownerKey: ByteArray, fileSalt: ByteArray): ByteArray =
         hmac(hmac(fileSalt, ownerKey), CHECK_INFO + byteArrayOf(1)).copyOf(CHECK_BYTES)
 
-    private fun hmac(key: ByteArray, data: ByteArray): ByteArray =
-        Mac.getInstance("HmacSHA256").run {
-            init(SecretKeySpec(key, "HmacSHA256"))
-            doFinal(data)
-        }
-
     private val MAGIC = "LVBACKUP".toByteArray()
     private val INFO = "lightview-backup v1".toByteArray()
     private val CHECK_INFO = "lightview-backup v1 check".toByteArray()
@@ -291,8 +213,3 @@ object BackupCipher {
     private const val CHECK_BYTES = 16
     private val HEADER_BYTES = 8 + 2 + SALT_BYTES + FILE_SALT_BYTES + PREFIX_BYTES
 }
-
-private const val SALT_BYTES = 16
-private const val KEY_BYTES = 32
-
-private fun random(n: Int) = ByteArray(n).also { SecureRandom().nextBytes(it) }

@@ -41,7 +41,7 @@ class PhoneAnalysisTest {
         val id = media.add("DCIM/Camera", "IMG_1.jpg", bytes)
         File(originals, id.toString()).writeBytes(bytes)
         Scanner(h.catalog.db, sweepGuard = SweepGuard.PROBES_ONLY).scan(phoneId, PhoneSource(media))
-        MetadataProcessor(h.catalog.db, h.kept, h.catalog.userData(h.user), noZones, keeps = false)
+        MetadataProcessor(h.catalog.db, h.kept, h.catalog.choices(h.user).marks, noZones, keeps = false)
             .process(phoneId, PhoneSource(media), budget = null)
         return h.catalog.db.assetQueries
             .forLocator(phoneId, id.toString())

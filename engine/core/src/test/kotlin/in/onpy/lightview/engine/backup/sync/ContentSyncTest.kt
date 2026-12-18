@@ -4,7 +4,7 @@ package `in`.onpy.lightview.engine.backup.sync
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
-import `in`.onpy.lightview.engine.backup.file.LibraryBackup
+import `in`.onpy.lightview.engine.backup.file.syncItems
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
 import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
 import `in`.onpy.lightview.engine.backup.sync.format.ItemKind
@@ -39,11 +39,10 @@ class ContentSyncTest {
         val library = PipelineHarness(source = source)
         var limit = Long.MAX_VALUE
         val budget = DownloadBudget(library.catalog.db, { limit }, Today(library.clock))
-        val user = library.catalog.userData(library.user)
+        val user = library.catalog.choices(library.user)
         val store = SyncStore(library.user)
         val key = libraryKey
-        val backup =
-            LibraryBackup(library.catalog.db, library.kept, user, library.files, library.clock, library.store::forget)
+        val backup = syncItems(library, user)
         val contents =
             ContentSync(data, key, store, backup, budget, library.clock, packBytes, spanBytes = spanBytes)
 

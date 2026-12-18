@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.data.db
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
-import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.data.choices.Mark
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import java.io.File
 import java.nio.file.Files
@@ -46,11 +45,11 @@ class UserMigrationTest {
             }
         }
 
-        val choices = UserData(openUser(JdbcSqliteDriver("jdbc:sqlite:${file.path}")), TestCatalog().db, MutableClock())
+        val choices = testChoices(openUser(JdbcSqliteDriver("jdbc:sqlite:${file.path}")), TestCatalog().db)
         choices.syncMirror()
 
-        assertEquals(listOf("fav", "folder"), choices.log().map { it.id })
-        assertEquals(setOf(a), choices.marked(setOf(a), Mark.Favorite))
+        assertEquals(listOf("fav", "folder"), choices.log.ops().map { it.id })
+        assertEquals(setOf(a), choices.marks.marked(setOf(a), Mark.Favorite))
     }
 
     @Test
@@ -65,10 +64,10 @@ class UserMigrationTest {
             }
         }
 
-        val choices = UserData(openUser(JdbcSqliteDriver("jdbc:sqlite:${file.path}")), TestCatalog().db, MutableClock())
+        val choices = testChoices(openUser(JdbcSqliteDriver("jdbc:sqlite:${file.path}")), TestCatalog().db)
 
         val monthAgo = System.currentTimeMillis() - Duration.ofDays(30).toMillis()
-        assertEquals(emptyList(), choices.archivedBefore(monthAgo))
-        assertEquals(listOf(a), choices.archivedBefore(System.currentTimeMillis() + 1000))
+        assertEquals(emptyList(), choices.marks.archivedBefore(monthAgo))
+        assertEquals(listOf(a), choices.marks.archivedBefore(System.currentTimeMillis() + 1000))
     }
 }

@@ -19,9 +19,9 @@ import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.library.LibraryPorts
 import `in`.onpy.lightview.engine.library.connections.Auth
 import `in`.onpy.lightview.engine.library.connections.FakeAuth
-import `in`.onpy.lightview.engine.library.previews.FakeCodec
 import `in`.onpy.lightview.engine.media.MediaPorts
 import `in`.onpy.lightview.engine.media.places.Places
+import `in`.onpy.lightview.engine.media.preview.FakeCodec
 import `in`.onpy.lightview.engine.models.FakeRuntime
 import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PixelDecoder
@@ -68,9 +68,9 @@ fun testPlatform(
     basics: Basics = testBasics(clock),
     system: SystemPorts = testSystem(root),
     work: WorkPorts = testWork(),
-    library: LibraryPorts = LibraryPorts(auth, MemorySecret(), FakePhoneMedia(), FakeCodec()) {},
+    library: LibraryPorts = LibraryPorts(auth, MemorySecret(), FakePhoneMedia()) {},
     media: MediaPorts =
-        MediaPorts(places = { File(System.getProperty("lightview.places")).inputStream().use(Places::load) }),
+        MediaPorts({ File(System.getProperty("lightview.places")).inputStream().use(Places::load) }, FakeCodec()),
     smart: SmartPorts = testSmart(),
     backup: BackupPorts =
         BackupPorts(MemorySecret(), MemoryUnlockedSecret(), MemorySecret(), MemoryIntentSecrets(), SilentNotices) {
@@ -124,7 +124,7 @@ open class IdleScheduler : Scheduler {
     override fun analysisChargingChanged(chargingOnly: Boolean) = Unit
 }
 
-private object SilentNotices : WorkNotices, SyncNotices {
+internal object SilentNotices : WorkNotices, SyncNotices {
     override fun clearLeftOverWork() = Unit
 
     override fun problem(problem: SyncProblem?) = Unit
@@ -134,7 +134,7 @@ private object SilentNotices : WorkNotices, SyncNotices {
     override fun deletedFromDrive() = Unit
 }
 
-private class MemorySecret : SecretStore {
+internal class MemorySecret : SecretStore {
     private var text: String? = null
 
     override fun save(text: String) {
@@ -148,7 +148,7 @@ private class MemorySecret : SecretStore {
     }
 }
 
-private class MemoryUnlockedSecret : UnlockedSecretStore {
+internal class MemoryUnlockedSecret : UnlockedSecretStore {
     private var text: String? = null
 
     override fun save(text: String): Boolean {

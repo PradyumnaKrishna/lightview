@@ -9,14 +9,14 @@ import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
 import `in`.onpy.lightview.engine.backup.sync.space.DriveSpace
 import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
-import `in`.onpy.lightview.engine.data.choices.DisplayName
-import `in`.onpy.lightview.engine.data.choices.KIND_PHONE
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.choices.PHONE_KEY
-import `in`.onpy.lightview.engine.data.choices.UserData
 import `in`.onpy.lightview.engine.data.choices.folderKey
+import `in`.onpy.lightview.engine.data.choices.testChoices
+import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.library.scan.Scanner
+import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.crypt.ConfigCheck
 import `in`.onpy.lightview.engine.source.crypt.CryptConfig
 import `in`.onpy.lightview.engine.source.crypt.CryptKeys
@@ -39,7 +39,7 @@ class FolderSyncTest {
     private inner class Device(name: String) {
         val user = testUser()
         val catalog = TestCatalog()
-        val choices = UserData(user, catalog.db, clock).also { it.syncMirror() }
+        val choices = testChoices(user, catalog.db, clock).also { it.syncMirror() }
         private val sync =
             ChoiceSync(drive, libraryKey, choices, SyncStore(user), DeviceInfo(name, name, "test"), clock)
 
@@ -53,6 +53,8 @@ class FolderSyncTest {
                 .executeAsList()
                 .filter { it.kind == KIND }
 
+        fun folders() = choices.folders.folded().byName
+
         fun later() = clock.advance(Duration.ofMinutes(1))
     }
 
@@ -60,13 +62,13 @@ class FolderSyncTest {
     fun `the phone's own folder and what it hides stay on that phone`() {
         val phone = Device("phone")
         val tablet = Device("tablet")
-        phone.choices.addFolder(KIND_PHONE, "", "phone", cryptCheck = null)
-        phone.choices.skipHere(PHONE_KEY, "DCIM/Screenshots", skipped = true)
+        phone.choices.folders.addFolder(FolderKind.Phone.dbValue, "", "phone", cryptCheck = null)
+        phone.choices.folders.skipHere(PHONE_KEY, "DCIM/Screenshots", skipped = true)
         phone.sync()
         tablet.sync()
 
-        assertTrue(tablet.choices.libraryFolders().isEmpty())
-        assertTrue(phone.choices.log().isEmpty())
+        assertTrue(tablet.folders().isEmpty())
+        assertEquals(emptyList(), phone.choices.log.ops())
         assertEquals(
             1,
             phone.catalog.db.librarySourceQueries
@@ -80,13 +82,13 @@ class FolderSyncTest {
     fun `a folder renamed on one device shows its new name on another`() {
         val phone = Device("phone")
         val tablet = Device("tablet")
-        phone.choices.addFolder(KIND, ROOT, "Library", cryptCheck = null)
+        phone.choices.folders.addFolder(KIND, ROOT, "Library", cryptCheck = null)
         phone.sync()
         tablet.sync()
-        tablet.choices.showFolder(key)
+        tablet.choices.folders.showFolder(key)
 
         phone.later()
-        phone.choices.renameFolder(key, DisplayName.parse("Holidays")!!)
+        phone.choices.folders.renameFolder(key, DisplayName.parse("Holidays")!!)
         phone.sync()
         tablet.sync()
 
@@ -98,20 +100,20 @@ class FolderSyncTest {
         val phone = Device("phone")
         val tablet = Device("tablet")
         val a = Fingerprint("a".repeat(64))
-        phone.choices.addFolder(KIND, ROOT, "Library", cryptCheck = null)
-        phone.choices.mark(setOf(a), Mark.Favorite, on = true)
+        phone.choices.folders.addFolder(KIND, ROOT, "Library", cryptCheck = null)
+        phone.choices.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.sync()
         tablet.sync()
-        tablet.choices.showFolder(key)
+        tablet.choices.folders.showFolder(key)
 
         phone.later()
-        phone.choices.removeFolder(key, fromLibrary = true)
+        phone.choices.folders.removeFolder(key, fromLibrary = true)
         phone.sync()
         tablet.sync()
 
         assertEquals(emptyList(), tablet.shown())
-        assertEquals(emptyList(), tablet.choices.libraryFolders())
-        assertEquals(setOf(a), tablet.choices.marked(setOf(a), Mark.Favorite))
+        assertEquals(emptyList(), tablet.folders())
+        assertEquals(setOf(a), tablet.choices.marks.marked(setOf(a), Mark.Favorite))
     }
 
     @Test
@@ -119,12 +121,12 @@ class FolderSyncTest {
         runTest {
             val phone = Device("phone")
             val tablet = Device("tablet")
-            phone.choices.addFolder(KIND, ROOT, "Library", cryptCheck = null)
+            phone.choices.folders.addFolder(KIND, ROOT, "Library", cryptCheck = null)
             // FakeMediaSource names each folder by its path.
-            phone.choices.excludeEverywhere(key, "trip", excluded = true)
+            phone.choices.folders.excludeEverywhere(key, "trip", excluded = true)
             phone.sync()
             tablet.sync()
-            tablet.choices.showFolder(key)
+            tablet.choices.folders.showFolder(key)
             val folder = tablet.shown().single().id
             val files =
                 FakeMediaSource().apply {
@@ -147,11 +149,11 @@ class FolderSyncTest {
         runTest {
             val phone = Device("phone")
             val tablet = Device("tablet")
-            phone.choices.addFolder(KIND, ROOT, "Library", cryptCheck = null)
+            phone.choices.folders.addFolder(KIND, ROOT, "Library", cryptCheck = null)
             phone.sync()
             tablet.sync()
-            tablet.choices.showFolder(key)
-            tablet.choices.skipHere(key, "private", skipped = true)
+            tablet.choices.folders.showFolder(key)
+            tablet.choices.folders.skipHere(key, "private", skipped = true)
             val folder = tablet.shown().single().id
             Scanner(tablet.catalog.db).scan(
                 folder,
@@ -162,7 +164,7 @@ class FolderSyncTest {
             )
 
             phone.later()
-            phone.choices.reconnectFolder(key, KIND, "folder-2", cryptCheck = null)
+            phone.choices.folders.reconnectFolder(key, KIND, "folder-2", cryptCheck = null)
             phone.sync()
             tablet.sync()
 
@@ -185,13 +187,13 @@ class FolderSyncTest {
     @Test
     fun `a rebuilt catalog keeps the library's folders as named`() {
         val user = testUser()
-        val choices = UserData(user, TestCatalog().db, clock).also { it.syncMirror() }
-        choices.addFolder(KIND, ROOT, "Library", cryptCheck = null)
+        val choices = testChoices(user, TestCatalog().db, clock).also { it.syncMirror() }
+        choices.folders.addFolder(KIND, ROOT, "Library", cryptCheck = null)
         clock.advance(Duration.ofMinutes(1))
-        choices.renameFolder(key, DisplayName.parse("Holidays")!!)
+        choices.folders.renameFolder(key, DisplayName.parse("Holidays")!!)
 
         val rebuilt = TestCatalog()
-        UserData(user, rebuilt.db, clock).syncMirror()
+        testChoices(user, rebuilt.db, clock).syncMirror()
 
         assertEquals(
             listOf("Holidays"),
@@ -210,15 +212,11 @@ class FolderSyncTest {
         val opens = config("off")
         val other = config("standard")
         val keys = CryptKeys.derive(opens)
-        phone.choices.addFolder("drive-crypt", ROOT, "Library", ConfigCheck.value(opens, keys, ROOT))
+        phone.choices.folders.addFolder("drive-crypt", ROOT, "Library", ConfigCheck.value(opens, keys, ROOT))
         phone.sync()
         tablet.sync()
 
-        val check =
-            tablet.choices
-                .libraryFolders()
-                .single()
-                .cryptCheck!!
+        val check = tablet.folders().single().cryptCheck!!
 
         assertTrue(ConfigCheck.fits(opens, keys, ROOT, check))
         assertFalse(ConfigCheck.fits(other, CryptKeys.derive(other), ROOT, check))
@@ -227,7 +225,7 @@ class FolderSyncTest {
     @Test
     fun `Drive space counts every file in app data, and the account's free space`() {
         val phone = Device("phone")
-        phone.choices.mark(setOf(Fingerprint("b".repeat(64))), Mark.Favorite, on = true)
+        phone.choices.marks.mark(setOf(Fingerprint("b".repeat(64))), Mark.Favorite, on = true)
         phone.sync()
 
         val space = DriveSpace.measure(drive, libraryKey, SyncStore(phone.user))

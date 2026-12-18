@@ -34,7 +34,7 @@ Only **bug fixes** and **performance improvements** are accepted for now. Don't 
 
 | Path | Role | Depends on |
 |---|---|---|
-| `engine/core` | Plain Kotlin on the JVM: the source contract, Drive client, the phone's media source, rclone crypt, catalog (SQLDelight), scanner, download budget, metadata extraction (`TagReader`, `IsoBoxes`) and rules (`MediaRules`), kept stores, browsing (`Library`), folders, the pipeline's stages, sync (`LibrarySync`), settings, status and model downloads, and `Engine`, which builds them all from the ports of a `Platform`; Android sits behind those ports | nothing Android |
+| `engine/core` | Plain Kotlin on the JVM: the source contract, Drive client, the phone's media source, rclone crypt, catalog (SQLDelight), scanner, download budget, metadata extraction (`TagReader`, `IsoBoxes`) and rules (`MediaRules`), kept stores, browsing (`Library`), folders, the pipeline's stages, sync (`Sync`), settings, status and model downloads, and `Engine`, which builds them all from the ports of a `Platform`; Android sits behind those ports | nothing Android |
 | `engine/ml` | Inference with ONNX Runtime (People, Photo search's text tower) and LiteRT (Photo search's image tower) behind the core's model ports; the only native code in the engine | `engine/core` |
 | `engine/android` | `LightViewEngine` (the Android platform and the app's lifecycle), Android databases, the media store, the Keystore, background work (`work/` owns WorkManager and JobScheduler), notifications, settings storage | `engine/core`, `engine/ml` |
 | `app/android` | Hosts Flutter and the Pigeon hosts (`host/`); the application owns the engine for background work | `engine/android` |

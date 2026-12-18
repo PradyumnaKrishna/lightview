@@ -3,7 +3,7 @@ package `in`.onpy.lightview.engine
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.data.choices.UserData
+import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.data.db.openCatalog
 import `in`.onpy.lightview.engine.data.db.openKept
 import `in`.onpy.lightview.engine.data.db.openUser
@@ -26,17 +26,19 @@ class TestCatalog {
     /** For setting up states the engine's queries cannot reach, such as old schemas. */
     val driver = TestSqliteDriver()
     val db: CatalogDatabase = openCatalog(driver)
-    val sourceId: Long =
-        db.transactionWithResult {
-            db.librarySourceQueries.insert("local", "/fixtures", "Fixtures", 0)
-            db.librarySourceQueries.lastInsertedId().executeAsOne()
-        }
+    val sourceId: Long = addFolder("local", "/fixtures", "Fixtures")
 
     fun visibleAssets(): Long = db.assetQueries.countVisible(sourceId).executeAsOne()
 
-    fun userData(user: UserDatabase = testUser()) = UserData(user, db).also { it.syncMirror() }
+    fun choices(user: UserDatabase = testUser()) = testChoices(user, db).also { it.syncMirror() }
 
     fun assetAt(locator: String) = db.assetQueries.forLocator(sourceId, locator).executeAsOneOrNull()
+
+    fun addFolder(kind: String, root: String = "/$kind", name: String = kind): Long =
+        db.transactionWithResult {
+            db.librarySourceQueries.insert(kind, root, name, 0)
+            db.librarySourceQueries.lastInsertedId().executeAsOne()
+        }
 }
 
 class MutableClock(var now: Instant = Instant.parse("2025-08-01T12:00:00Z")) : Clock() {

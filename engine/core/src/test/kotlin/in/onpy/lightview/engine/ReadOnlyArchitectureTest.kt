@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine
 
+import com.lemonappdev.konsist.api.Konsist
 import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceFile
@@ -73,6 +74,37 @@ class ReadOnlyArchitectureTest {
         val calls = code.flatMap { file -> trash.findAll(file.readText()).map { "${file.name}: ${it.value}" } }
 
         assertEquals(listOf("PhoneMediaStore.kt: MediaStore.createTrashRequest"), calls)
+    }
+
+    @Test
+    fun `only the scan hides files or deletes one, and the feed does neither`() {
+        val hides = Regex("""markMissing\(|markMissingById\(|markTrashed\(|sourceObjectQueries\.delete\(""")
+        val outside =
+            listOf("engine", "app/android")
+                .flatMap { root.resolve(it).walk().filter { f -> f.extension == "kt" && "/src/main/" in f.path } }
+                .filterNot { "/library/scan/" in it.path }
+                .flatMap { file -> hides.findAll(file.readText()).map { "${file.name}: ${it.value}" } }
+        val feed = Konsist.scopeFromProduction("engine/core").classes().single { it.name == "Feed" }
+
+        assertEquals(emptyList(), outside)
+        assertEquals(emptyList(), hides.findAll(feed.text).map { it.value }.toList())
+    }
+
+    // Structural, like the scan's: a guard on where rule 4's deletions live, not on what they do.
+    @Test
+    fun `only tidy, and the kept store itself, lets kept data or gone files' rows go`() {
+        val lets =
+            Regex(
+                """sourceObjectQueries\.deleteAll\(|forgetPreviewState\(|cleanArchived\(|forgetArchived\(|""" +
+                    """\.forget\((?:[^()]|\([^()]*\))*::master""",
+            )
+        val outside =
+            listOf("engine", "app/android")
+                .flatMap { root.resolve(it).walk().filter { f -> f.extension == "kt" && "/src/main/" in f.path } }
+                .filterNot { "/library/tidy/" in it.path || "/data/kept/" in it.path }
+                .flatMap { file -> lets.findAll(file.readText()).map { "${file.name}: ${it.value}" } }
+
+        assertEquals(emptyList(), outside)
     }
 
     @Test

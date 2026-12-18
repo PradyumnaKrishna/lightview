@@ -23,7 +23,14 @@ enum class BackupLevel(val wire: String) {
     }
 }
 
-data class BackupFolder(val source: String, val crypt: Boolean, val id: String, val name: String)
+data class BackupFolder(val source: String, val crypt: Boolean, val id: String, val name: String) {
+    fun toJson(): JSONObject =
+        JSONObject()
+            .put("source", source)
+            .put("crypt", crypt)
+            .put("id", id)
+            .put("name", name)
+}
 
 data class BackupCounts(val ops: Int, val contents: Int, val thumbnails: Int, val previews: Int)
 
@@ -47,18 +54,8 @@ data class BackupManifest(
             .put("createdAt", createdAt.toString())
             .put("writer", JSONObject().put("app", "Light View").put("version", appVersion).put("device", device))
             .put("level", level.wire)
+            .put("folders", JSONArray(folders.map { it.toJson() }))
             .put(
-                "folders",
-                JSONArray(
-                    folders.map {
-                        JSONObject()
-                            .put("source", it.source)
-                            .put("crypt", it.crypt)
-                            .put("id", it.id)
-                            .put("name", it.name)
-                    },
-                ),
-            ).put(
                 "counts",
                 JSONObject()
                     .put("ops", counts.ops)
@@ -140,3 +137,5 @@ data class BackupManifest(
             } ?: Decoded.Invalid(BackupRefusal.Damaged)
     }
 }
+
+enum class BackupRefusal { NotABackup, MadeByNewer, MadeEarlier, Damaged, Incomplete }

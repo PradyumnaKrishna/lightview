@@ -314,7 +314,7 @@ class PipelineTest {
         }
 
     @Test
-    fun `a stage whose count throws keeps a grant for its kind alive`() =
+    fun `a stage whose count throws keeps a grant for its kind alive`(): Unit =
         runBlocking {
             val uncountable =
                 object : Pipeline.Stage {

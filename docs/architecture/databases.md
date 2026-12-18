@@ -15,7 +15,7 @@ All of it is in no-backup storage, so Android's own backup never copies it.
 
 Files beside the databases follow the same split: master previews are kept, thumbnails are rebuilt, and cached originals are downloaded again when viewed. Downloaded models live in `models/` and are downloaded again on demand.
 
-The catalog and `derived.db` hold only what can be rebuilt, so they can change shape freely. `kept.db` and `user.db` hold what can't, so writes go there first: kept data before the catalog rows that point at it, and each choice into `user.db` before its mirror in the catalog (`UserMirror.sq`), which `UserData.syncMirror` refills after a crash.
+The catalog and `derived.db` hold only what can be rebuilt, so they can change shape freely. `kept.db` and `user.db` hold what can't, so writes go there first: kept data before the catalog rows that point at it, and each choice into `user.db` before its mirror in the catalog (`UserMirror.sq`), which `Choices.syncMirror` refills after a crash.
 
 ## Opening a database
 

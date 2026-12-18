@@ -123,17 +123,7 @@ object TagReader {
     /** EXIF thumbnail offsets are relative to this TIFF header, not the file. */
     private fun exifTiffStart(file: SourceFile): Long? {
         if (!file.readUpTo(0, 2).contentEquals(byteArrayOf(0xFF.toByte(), 0xD8.toByte()))) return null
-        var position = 2L
-        repeat(MAX_JPEG_SEGMENTS) {
-            val header = file.readUpTo(position, 4)
-            if (header.size < 4 || header[0] != 0xFF.toByte()) return null
-            val marker = header[1].toInt() and 0xFF
-            val length = ((header[2].toInt() and 0xFF) shl 8) or (header[3].toInt() and 0xFF)
-            if (marker == 0xDA || length < 2) return null // image data starts; no EXIF before it
-            if (marker == 0xE1 && file.readUpTo(position + 4, 6).contentEquals(EXIF_ID)) return position + 10
-            position += 2 + length
-        }
-        return null
+        return file.jpegSegmentAfter(0xE1, EXIF_ID)
     }
 
     private fun Metadata.addFileType(type: FileType) = also { addDirectory(FileTypeDirectory(type)) }
@@ -154,7 +144,6 @@ object TagReader {
             FileType.Srw,
         )
 
-    private const val MAX_JPEG_SEGMENTS = 32
     private val EXIF_ID = "Exif\u0000\u0000".toByteArray(Charsets.ISO_8859_1)
 
     private fun describe(e: Exception) = "${e.javaClass.simpleName}: ${e.message}".take(500)
@@ -177,3 +166,20 @@ object TagReader {
         return text.trim().takeIf { it.isNotEmpty() && it.length <= MAX_VALUE_LENGTH }
     }
 }
+
+/** Where the bytes after [id] start in the first [marker] segment before the image data; the caller checks `FF D8`. */
+internal fun SourceFile.jpegSegmentAfter(marker: Int, id: ByteArray): Long? {
+    var position = 2L
+    repeat(MAX_JPEG_SEGMENTS) {
+        val header = readUpTo(position, 4)
+        if (header.size < 4 || header[0] != 0xFF.toByte()) return null
+        val found = header[1].toInt() and 0xFF
+        val length = ((header[2].toInt() and 0xFF) shl 8) or (header[3].toInt() and 0xFF)
+        if (found == 0xDA || length < 2) return null // image data starts
+        if (found == marker && readUpTo(position + 4, id.size).contentEquals(id)) return position + 4 + id.size
+        position += 2 + length
+    }
+    return null
+}
+
+private const val MAX_JPEG_SEGMENTS = 32

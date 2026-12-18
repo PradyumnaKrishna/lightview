@@ -24,7 +24,7 @@ class ArchiveCleanupTest {
         )
 
     private fun archive(locator: String, on: Boolean = true) =
-        pipeline.choices.mark(setOf(fingerprintOf(locator)), Mark.Archived, on)
+        pipeline.choices.marks.mark(setOf(fingerprintOf(locator)), Mark.Archived, on)
 
     @Test
     fun `30 days after archiving, the preview leaves and the tile and mark stay`() =
@@ -32,12 +32,12 @@ class ArchiveCleanupTest {
             pipeline.indexed("a.jpg", "b.jpg")
             val key = pipeline.contentKey("a.jpg")
             archive("a.jpg")
-            pipeline.clock.advance(Maintenance.ARCHIVED_FOR.minusDays(1))
-            pipeline.maintenance().settleArchive()
+            pipeline.clock.advance(ArchivedPreviews.ARCHIVED_FOR.minusDays(1))
+            pipeline.archived().settle()
             assertNotNull(pipeline.kept.master(key))
 
-            pipeline.clock.advance(Maintenance.ARCHIVED_FOR)
-            pipeline.maintenance().settleArchive()
+            pipeline.clock.advance(ArchivedPreviews.ARCHIVED_FOR)
+            pipeline.archived().settle()
 
             assertNull(pipeline.kept.master(key))
             val tile =
@@ -47,7 +47,7 @@ class ArchiveCleanupTest {
             assertTrue(pipeline.files.thumbnail(key, tile.thumb_tier!!, tile.thumb_version!!).isFile)
             assertEquals(
                 setOf(fingerprintOf("a.jpg")),
-                pipeline.choices.marked(setOf(fingerprintOf("a.jpg")), Mark.Archived),
+                pipeline.choices.marks.marked(setOf(fingerprintOf("a.jpg")), Mark.Archived),
             )
             assertNotNull(pipeline.kept.master(pipeline.contentKey("b.jpg")))
         }
@@ -61,8 +61,8 @@ class ArchiveCleanupTest {
             pipeline.fetchPreviews()
             pipeline.deriveThumbnails()
             archive("a.jpg")
-            pipeline.clock.advance(Maintenance.ARCHIVED_FOR.plusDays(1))
-            pipeline.maintenance().settleArchive()
+            pipeline.clock.advance(ArchivedPreviews.ARCHIVED_FOR.plusDays(1))
+            pipeline.archived().settle()
 
             val rebuilt = pipeline.rebuilt()
             rebuilt.list()
@@ -77,13 +77,13 @@ class ArchiveCleanupTest {
             pipeline.indexed("a.jpg")
             val key = pipeline.contentKey("a.jpg")
             archive("a.jpg")
-            pipeline.clock.advance(Maintenance.ARCHIVED_FOR.plusDays(1))
-            pipeline.maintenance().settleArchive()
-            assertFalse(pipeline.maintenance().anyUnarchived())
+            pipeline.clock.advance(ArchivedPreviews.ARCHIVED_FOR.plusDays(1))
+            pipeline.archived().settle()
+            assertFalse(pipeline.archived().anyUnarchived())
 
             archive("a.jpg", on = false)
-            assertTrue(pipeline.maintenance().anyUnarchived())
-            pipeline.maintenance().settleArchive()
+            assertTrue(pipeline.archived().anyUnarchived())
+            pipeline.archived().settle()
             // Outside any preview window: only a fetch asked for brings it.
             pipeline.fetchPreviews(since = Long.MAX_VALUE)
 
@@ -102,9 +102,9 @@ class ArchiveCleanupTest {
             archive("a.jpg")
             pipeline.source.put("copy/a.jpg", bytes)
             pipeline.list()
-            pipeline.clock.advance(Maintenance.ARCHIVED_FOR.plusDays(1))
+            pipeline.clock.advance(ArchivedPreviews.ARCHIVED_FOR.plusDays(1))
 
-            pipeline.maintenance().settleArchive()
+            pipeline.archived().settle()
 
             assertNotNull(pipeline.kept.master(pipeline.contentKey("a.jpg")))
         }
@@ -115,10 +115,10 @@ class ArchiveCleanupTest {
             pipeline.indexed("a.jpg")
             val key = pipeline.contentKey("a.jpg")
             archive("a.jpg")
-            pipeline.clock.advance(Maintenance.ARCHIVED_FOR.plusDays(1))
-            pipeline.maintenance().settleArchive()
+            pipeline.clock.advance(ArchivedPreviews.ARCHIVED_FOR.plusDays(1))
+            pipeline.archived().settle()
 
-            pipeline.maintenance().run(
+            pipeline.repairs().repair(
                 setOf(pipeline.catalog.assetAt("a.jpg")!!.id),
                 setOf(RepairKind.Rederive),
             )
@@ -137,11 +137,11 @@ class ArchiveCleanupTest {
             pipeline.indexed("a.jpg")
             val key = pipeline.contentKey("a.jpg")
             archive("a.jpg")
-            pipeline.clock.advance(Maintenance.ARCHIVED_FOR.plusDays(1))
+            pipeline.clock.advance(ArchivedPreviews.ARCHIVED_FOR.plusDays(1))
             pipeline.catalog.db.previewQueries
                 .cleanArchived(listOf(key))
 
-            pipeline.maintenance().settleArchive()
+            pipeline.archived().settle()
 
             assertNull(pipeline.kept.master(key))
             assertFalse(pipeline.files.master(key).exists())

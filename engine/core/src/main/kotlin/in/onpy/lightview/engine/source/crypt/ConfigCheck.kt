@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.source.crypt
+import `in`.onpy.lightview.engine.common.hmac
 import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import java.nio.ByteBuffer
 import java.security.MessageDigest
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 sealed interface ConfigCheck {
     data object Opens : ConfigCheck
@@ -53,8 +52,7 @@ sealed interface ConfigCheck {
          * secret: testing passwords against it costs rclone's scrypt per guess, as the folder's own files do.
          */
         fun value(config: CryptConfig, keys: CryptKeys, folderId: String): String {
-            val mac = Mac.getInstance("HmacSHA256")
-            mac.init(SecretKeySpec(keys.dataKey + keys.nameKey + keys.nameTweak, "HmacSHA256"))
+            val key = keys.dataKey + keys.nameKey + keys.nameTweak
             val input =
                 listOf(
                     "lightview-crypt-check",
@@ -64,7 +62,7 @@ sealed interface ConfigCheck {
                     config.directoryNames.toString(),
                     config.suffix,
                 ).joinToString("\u0000")
-            return mac.doFinal(input.toByteArray()).copyOf(CHECK_BYTES).toHexString()
+            return hmac(key, input.toByteArray()).copyOf(CHECK_BYTES).toHexString()
         }
 
         fun fits(config: CryptConfig, keys: CryptKeys, folderId: String, check: String): Boolean =

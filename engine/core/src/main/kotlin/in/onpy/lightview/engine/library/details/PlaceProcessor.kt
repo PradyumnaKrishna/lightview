@@ -11,7 +11,7 @@ import `in`.onpy.lightview.engine.media.places.Places
 import `in`.onpy.lightview.engine.catalog.db.Place as PlaceRow
 
 /** Reads no files, so it needs no budget; the table is loaded only when something needs naming. */
-class PlaceProcessor(
+internal class PlaceProcessor(
     private val catalog: CatalogDatabase,
     private val loadPlaces: () -> Places,
     private val batchSize: Long = 500,

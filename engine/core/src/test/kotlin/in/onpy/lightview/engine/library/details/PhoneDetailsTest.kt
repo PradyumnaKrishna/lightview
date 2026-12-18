@@ -29,7 +29,7 @@ class PhoneDetailsTest {
             val media = FakePhoneMedia()
             val id = media.add("DCIM/Camera", "a.jpg", photo)
             Scanner(phone.db, sweepGuard = SweepGuard.PROBES_ONLY).scan(phone.sourceId, PhoneSource(media))
-            MetadataProcessor(phone.db, kept, phone.userData(), noZones, keeps = false)
+            MetadataProcessor(phone.db, kept, phone.choices().marks, noZones, keeps = false)
                 .process(phone.sourceId, PhoneSource(media), budget = null)
 
             val drive = PipelineHarness()
@@ -57,11 +57,11 @@ class PhoneDetailsTest {
             val media = FakePhoneMedia()
             val id = media.add("DCIM/Camera", "a.jpg", testJpeg("2024:07:14 10:00:00"))
             Scanner(phone.db, sweepGuard = SweepGuard.PROBES_ONLY).scan(phone.sourceId, PhoneSource(media))
-            val user = phone.userData()
-            MetadataProcessor(phone.db, testKept(), user, noZones, keeps = false)
+            val user = phone.choices()
+            MetadataProcessor(phone.db, testKept(), user.marks, noZones, keeps = false)
                 .process(phone.sourceId, PhoneSource(media), budget = null)
 
-            val change = user.setMark(listOf(phone.assetAt(id.toString())!!.id), Mark.Archived, on = true)
+            val change = user.marks.setMark(listOf(phone.assetAt(id.toString())!!.id), Mark.Archived, on = true)
 
             assertTrue(change.changed.isEmpty() && change.notReady.isEmpty())
         }

@@ -6,11 +6,11 @@ Neither backups nor sync carry the catalog, which a walk rebuilds, or any creden
 
 ## The choice log
 
-`UserData` is the only writer of `user.db`. Every choice (a favourite, a library folder, a person's name) is an operation appended to a log and stamped by a hybrid logical clock. For each key the newest operation wins, so merging a log from a backup or another device is idempotent: reading a file twice or out of order changes nothing. Removals are operations too, so a missing file never means anything was deleted.
+`ChoiceLog` is the only writer of `user.db`'s log. Every choice (a favourite, a library folder, a person's name) is an operation appended to a log and stamped by a hybrid logical clock. For each key the newest operation wins, so merging a log from a backup or another device is idempotent: reading a file twice or out of order changes nothing. Removals are operations too, so a missing file never means anything was deleted.
 
 ## Backup files
 
-`LibraryBackup` writes a ZIP at one of three `BackupLevel`s: `data` (choices and folders), `details` (plus each content's tag dump and thumbnail) or `complete` (plus each master preview). The higher levels let a new phone skip downloading originals. Android's `Backups` saves the file to the phone's Downloads folder.
+`BackupWriter` writes a ZIP at one of three `BackupLevel`s: `data` (choices and folders), `details` (plus each content's tag dump and thumbnail) or `complete` (plus each master preview). The higher levels let a new phone skip downloading originals. `BackupFile` is the engine's one entry to the file: the passphrase, writing, inspecting and restoring; `BackupMerger` restores, and `SyncItems` gives sync the same items. Android's `Backups` saves the file to the phone's Downloads folder.
 
 A backup is encrypted by default with `BackupCipher`, a streaming AES-256-GCM format, so a backup of gigabytes needs one segment of memory, and a truncated or altered file reads as damaged rather than as a shorter backup. The passphrase is drawn by the app, never chosen by the user, so its strength is known. `BackupKeys` keeps two things apart: the derived key, readable in the background so scheduled work needs no prompt, and the passphrase itself, readable only shortly after the user unlocks the phone.
 
@@ -18,7 +18,7 @@ A restore merges; it never replaces. Each content's data is kept under the file 
 
 ## Sync
 
-Sync keeps one library's devices in step through the storage service's hidden app folder (Drive's `appDataFolder`). It is the only code that writes outside the phone, through `DriveAppData` with a token limited to that folder. Everything is sealed with the library's data key before upload, and file names are keyed hashes, so a listing reveals nothing. `LibrarySync` composes the stages:
+Sync keeps one library's devices in step through the storage service's hidden app folder (Drive's `appDataFolder`). It is the only code that writes outside the phone, through `DriveAppData` with a token limited to that folder. Everything is sealed with the library's data key before upload, and file names are keyed hashes, so a listing reveals nothing. `Sync` composes the stages:
 
 | Stage | Does |
 |---|---|

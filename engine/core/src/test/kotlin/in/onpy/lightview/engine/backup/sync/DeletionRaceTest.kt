@@ -5,7 +5,7 @@ import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
-import `in`.onpy.lightview.engine.backup.file.LibraryBackup
+import `in`.onpy.lightview.engine.backup.file.syncItems
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
 import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
 import `in`.onpy.lightview.engine.backup.sync.space.AppData
@@ -32,12 +32,11 @@ class DeletionRaceTest {
     fun `packs, a copy and the entry written after the library was deleted don't stay`() =
         runTest {
             val library = PipelineHarness(source = FakeMediaSource(), clock = clock)
-            val user = library.catalog.userData(library.user)
+            val user = library.catalog.choices(library.user)
             val store = SyncStore(library.user)
             val key = DataKey.random()
             val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, Today(clock))
-            val backup =
-                LibraryBackup(library.catalog.db, library.kept, user, library.files, clock, library.store::forget)
+            val backup = syncItems(library, user)
             val device = DeviceInfo("tablet", "tablet", "test")
             library.indexed("a.jpg")
             ChoiceSync(drive, key, user, store, device, clock).run()
@@ -66,7 +65,7 @@ class DeletionRaceTest {
                         Deletion.deleteAll(drive) { true }
                     }
             }
-        tablet.user.mark(setOf(Fingerprint("a".repeat(64))), Mark.Favorite, on = true)
+        tablet.user.marks.mark(setOf(Fingerprint("a".repeat(64))), Mark.Favorite, on = true)
         clock.advance(Duration.ofDays(2))
 
         val m = tablet.membership!!

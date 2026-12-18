@@ -1,34 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.sync.state
 
-import `in`.onpy.lightview.engine.backup.file.BackupKey
-import `in`.onpy.lightview.engine.backup.file.Passphrase
+import `in`.onpy.lightview.engine.backup.keys.NewPassphrase
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
 import `in`.onpy.lightview.engine.backup.sync.crypto.DeviceKeys
-import `in`.onpy.lightview.engine.backup.sync.crypto.b64
-import `in`.onpy.lightview.engine.backup.sync.crypto.unb64
+import `in`.onpy.lightview.engine.common.b64
 import `in`.onpy.lightview.engine.common.objects
 import `in`.onpy.lightview.engine.common.optText
 import `in`.onpy.lightview.engine.common.strings
+import `in`.onpy.lightview.engine.common.unb64
 import `in`.onpy.lightview.engine.data.choices.ClockTime
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
-
-class NewPassphrase(val key: BackupKey, val passphrase: Passphrase?) {
-    fun toJson(): JSONObject =
-        JSONObject()
-            .put("passphraseKey", b64(key.encode()))
-            .apply { passphrase?.let { put("passphrase", it.text) } }
-
-    companion object {
-        fun fromJson(o: JSONObject): NewPassphrase =
-            NewPassphrase(
-                BackupKey.decode(unb64(o.getString("passphraseKey"))),
-                o.optText("passphrase")?.let(Passphrase::parse),
-            )
-    }
-}
 
 /**
  * Kept until it has stood in the head's chain for the grace period: one that lost a fork is

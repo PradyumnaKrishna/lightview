@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.android
 
 import android.content.Context
-import android.content.Intent
 import android.content.IntentSender
 import android.content.pm.ApplicationInfo
 import android.os.storage.StorageManager
@@ -32,7 +31,6 @@ import `in`.onpy.lightview.engine.android.media.SourceDescriptors
 import `in`.onpy.lightview.engine.android.media.VideoFrames
 import `in`.onpy.lightview.engine.android.notices.AccessAlerts
 import `in`.onpy.lightview.engine.android.notices.Milestones
-import `in`.onpy.lightview.engine.android.phone.PhoneAccess
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
 import `in`.onpy.lightview.engine.android.phone.PhoneWatch
 import `in`.onpy.lightview.engine.android.platform.AndroidBuild
@@ -49,9 +47,8 @@ import `in`.onpy.lightview.engine.android.smart.androidSmart
 import `in`.onpy.lightview.engine.android.work.ProcessPresence
 import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.android.work.WorkNotification
-import `in`.onpy.lightview.engine.backup.sync.LibrarySync
+import `in`.onpy.lightview.engine.backup.sync.Sync
 import `in`.onpy.lightview.engine.backup.sync.SyncStatus
-import `in`.onpy.lightview.engine.backup.sync.space.DriveSpace
 import `in`.onpy.lightview.engine.browse.search.PhotoStatus
 import `in`.onpy.lightview.engine.browse.search.SearchAnswer
 import `in`.onpy.lightview.engine.browse.search.SearchRequest
@@ -64,15 +61,13 @@ import `in`.onpy.lightview.engine.data.choices.ItemsChange
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.db.Databases
 import `in`.onpy.lightview.engine.library.LibraryPorts
-import `in`.onpy.lightview.engine.library.connections.SignInResult
+import `in`.onpy.lightview.engine.library.connections.Account
 import `in`.onpy.lightview.engine.library.folders.AddFolderResult
-import `in`.onpy.lightview.engine.library.folders.Encryption
 import `in`.onpy.lightview.engine.library.folders.Folders
 import `in`.onpy.lightview.engine.library.folders.RemoveFolderResult
-import `in`.onpy.lightview.engine.library.folders.ShowFolderResult
+import `in`.onpy.lightview.engine.library.previews.PreviewEstimate
 import `in`.onpy.lightview.engine.library.tidy.GoneDeletion
-import `in`.onpy.lightview.engine.library.tidy.Maintenance
-import `in`.onpy.lightview.engine.library.tidy.RepairKind
+import `in`.onpy.lightview.engine.library.tidy.Repairs
 import `in`.onpy.lightview.engine.media.MediaPorts
 import `in`.onpy.lightview.engine.smart.SmartFeaturesOnPhone
 import `in`.onpy.lightview.engine.source.ReadPattern
@@ -82,7 +77,6 @@ import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.system.health.Health
 import `in`.onpy.lightview.engine.system.health.Issues
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
-import `in`.onpy.lightview.engine.system.settings.PreviewEstimate
 import `in`.onpy.lightview.engine.system.settings.StorageUse
 import `in`.onpy.lightview.engine.system.status.EngineStatus
 import `in`.onpy.lightview.engine.system.status.FolderStatus
@@ -111,7 +105,7 @@ import java.time.Clock
  *
  * @example
  *   val engine = LightViewEngine.create(context, appScope) // off the main thread: opens databases
- *   engine.addDriveFolder(folderId, name, Encryption.RcloneCrypt) // listed once, then indexed
+ *   engine.folders.addDrive(folderId, name, Encryption.RcloneCrypt) // listed once, then indexed
  *   engine.status().collect { render(it) }
  */
 class LightViewEngine internal constructor(
@@ -155,15 +149,9 @@ class LightViewEngine internal constructor(
                 basics = androidBasics(clock),
                 system = system,
                 work = WorkPorts(signals.now, ProcessPresence, schedule) { WorkNotification.clearLeftOver(context) },
-                library =
-                    LibraryPorts(
-                        drive,
-                        secrets.cryptConfig,
-                        phoneMedia,
-                        AndroidPreviewCodec(descriptors, VideoFrames(context)),
-                        AccessAlerts(context, clock),
-                    ),
-                media = MediaPorts(places = { context.bundledPlaces() }),
+                library = LibraryPorts(drive, secrets.cryptConfig, phoneMedia, AccessAlerts(context, clock)),
+                media =
+                    MediaPorts({ context.bundledPlaces() }, AndroidPreviewCodec(descriptors, VideoFrames(context))),
                 smart = androidSmart(context, phoneMedia, system.files, schedule, smart),
                 backup = androidBackup(context, secrets, milestones, build),
             ),
@@ -198,31 +186,23 @@ class LightViewEngine internal constructor(
             gate = engine.ownerReads,
         )
 
-    val sync: LibrarySync = engine.sync
+    val sync: Sync = engine.sync
 
     val smartFeatures: SmartFeaturesOnPhone = engine.smartFeatures
 
-    val backups =
-        Backups(
-            engine.libraryBackup,
-            engine.backupKeys,
-            resolver,
-            clock,
-            build.versionName,
-            milestones,
-            sync::keyChanged,
-            sync::keyShown,
-        )
+    val backups = Backups(engine.backup, resolver, clock, build.versionName, milestones)
 
     val library: Library = engine.library
 
     val issues: Issues = engine.issues
 
-    val maintenance: Maintenance = engine.maintenance
+    val repairs: Repairs = engine.repairs
 
     val health: Health = engine.health
 
     val folders: Folders = engine.folders
+
+    val account: Account = engine.account
 
     val lanes: Lanes = engine.lanes
 
@@ -230,12 +210,11 @@ class LightViewEngine internal constructor(
 
     internal val phoneWatch =
         PhoneWatch(
-            context,
-            engine.phoneIndex,
+            context = context,
+            index = engine.phoneIndex,
             started = ::start,
-            hasPhone = folders::hasPhone,
-            ownerIdle = engine.ownerReads::awaitIdle,
-            updated = engine::checkAccess,
+            gate = engine.ownerReads,
+            updated = account::checkAccess,
         )
 
     internal val playback =
@@ -288,9 +267,7 @@ class LightViewEngine internal constructor(
 
     suspend fun facesShown(itemId: String): List<FaceInItem>? = engine.facesShown(itemId)
 
-    suspend fun repair(assetIds: Set<String>, kinds: Set<RepairKind>): Int = engine.repair(assetIds, kinds)
-
-    suspend fun deleteGone(ids: Set<Long>): GoneDeletion = engine.deleteGone(ids)
+    fun deleteGone(ids: Set<Long>): GoneDeletion = engine.deleteGone(ids)
 
     suspend fun ignoreCheck(kind: CheckKind, ignored: Boolean) = engine.ignoreCheck(kind, ignored)
 
@@ -302,10 +279,8 @@ class LightViewEngine internal constructor(
     }
 
     /** Removing the phone's own photos also ends their watch. */
-    suspend fun removeFolder(sourceId: Long, fromLibrary: Boolean): RemoveFolderResult =
-        engine.removeFolder(sourceId, fromLibrary).also { phoneChanged() }
-
-    fun phoneAccess(): PhoneAccess = phoneMedia.access()
+    fun removeFolder(sourceId: Long, fromLibrary: Boolean): RemoveFolderResult =
+        folders.remove(sourceId, fromLibrary).also { phoneChanged() }
 
     suspend fun phoneThumbnail(assetId: String, side: Int): ByteArray? = engine.phoneThumbnail(assetId, side)
 
@@ -316,25 +291,7 @@ class LightViewEngine internal constructor(
     suspend fun trashed(): List<TimelineItem> = engine.trashed()
 
     /** Lists what Android lets the app read, at once and again whenever it changes. */
-    suspend fun addPhone(): AddFolderResult = engine.addPhone().also { phoneChanged() }
-
-    suspend fun signIn(consent: suspend (IntentSender) -> Intent?): SignInResult =
-        engine.signIn { drive.signIn(consent) }
-
-    suspend fun addDriveFolder(folderId: String, name: String, encryption: Encryption): AddFolderResult =
-        engine.addDriveFolder(folderId, name, encryption)
-
-    suspend fun reconnectFolder(sourceId: Long, folderId: String, encryption: Encryption): AddFolderResult =
-        engine.reconnectFolder(sourceId, folderId, encryption)
-
-    internal suspend fun addFolder(kind: String, root: String, name: String): AddFolderResult =
-        engine.addFolder(kind, root, name)
-
-    suspend fun resolveHeldSweep(sourceId: Long, hide: Boolean): Long = engine.resolveHeldSweep(sourceId, hide)
-
-    suspend fun showFolder(key: String): ShowFolderResult = engine.showFolder(key)
-
-    suspend fun driveSpace(): DriveSpace? = engine.driveSpace()
+    suspend fun addPhone(): AddFolderResult = folders.addPhone().also { phoneChanged() }
 
     suspend fun indexNow(onMobileData: Boolean = false): Start = engine.indexNow(onMobileData)
 

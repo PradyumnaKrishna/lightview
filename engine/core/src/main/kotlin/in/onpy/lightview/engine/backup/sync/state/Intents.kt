@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.sync.state
 
-import `in`.onpy.lightview.engine.backup.file.Passphrase
+import `in`.onpy.lightview.engine.backup.keys.NewPassphrase
+import `in`.onpy.lightview.engine.backup.keys.Passphrase
 import `in`.onpy.lightview.engine.backup.sync.SyncProblem
 import `in`.onpy.lightview.engine.backup.sync.TurnOn
 import `in`.onpy.lightview.engine.common.parsedOrNull
@@ -217,4 +218,37 @@ class Intents(db: UserDatabase, private val secrets: IntentSecrets, private val 
 
         private const val RETRY_DOUBLINGS = 10
     }
+}
+
+/** Decided on the phone when the user acts, published to Drive later, and done once Drive shows it done. */
+sealed interface KeyIntent {
+    val id: Long
+
+    /** A null [passphrase] joins with this device's own key. */
+    data class TurnOn(override val id: Long, val passphrase: Passphrase?) : KeyIntent
+
+    /** [at] is the user's tap: of two recovery keys asked on two devices, the newer is the library's. */
+    data class Remove(
+        override val id: Long,
+        val stream: String,
+        val newRecoveryKey: NewPassphrase,
+        val at: ClockTime,
+    ) : KeyIntent
+
+    data class ChangeKey(override val id: Long, val newRecoveryKey: NewPassphrase, val at: ClockTime) : KeyIntent
+
+    /** [libraryId] is kept here as the membership is gone by then; null when there was none. */
+    data class DeleteAll(override val id: Long, val libraryId: String?) : KeyIntent
+}
+
+interface KeyIntents {
+    fun pending(): List<KeyIntent>
+
+    fun satisfied(id: Long)
+
+    /**
+     * A problem that passes (Drive unreachable or full) is tried again after a backoff; any other
+     * fails it for good.
+     */
+    fun failed(id: Long, problem: SyncProblem)
 }

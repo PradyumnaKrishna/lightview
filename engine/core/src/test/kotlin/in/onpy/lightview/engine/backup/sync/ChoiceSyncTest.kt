@@ -12,10 +12,11 @@ import `in`.onpy.lightview.engine.backup.sync.space.AppDataChanges
 import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
 import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
-import `in`.onpy.lightview.engine.data.choices.DisplayName
+import `in`.onpy.lightview.engine.data.choices.ChoiceLog
 import `in`.onpy.lightview.engine.data.choices.Mark
-import `in`.onpy.lightview.engine.data.choices.UserData
 import `in`.onpy.lightview.engine.data.choices.logOldAlbum
+import `in`.onpy.lightview.engine.data.choices.testChoices
+import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
@@ -40,13 +41,13 @@ class ChoiceSyncTest {
     private val key = DataKey.random()
     private val a = Fingerprint("a".repeat(64))
 
-    private inner class Device(name: String, data: AppData = drive) {
+    private inner class Device(name: String, data: AppData = drive, clock: MutableClock = this.clock) {
         val db = testUser()
-        val choices = UserData(db, TestCatalog().db, clock).also { it.syncMirror() }
+        val choices = testChoices(db, TestCatalog().db, clock).also { it.syncMirror() }
         val store = SyncStore(db)
         val sync = ChoiceSync(data, key, choices, store, DeviceInfo(name, name, "test"), clock)
 
-        fun favorites() = choices.marked(setOf(a), Mark.Favorite)
+        fun favorites() = choices.marks.marked(setOf(a), Mark.Favorite)
     }
 
     @Test
@@ -54,13 +55,13 @@ class ChoiceSyncTest {
         val phone = Device("phone")
         val tablet = Device("tablet")
 
-        phone.choices.mark(setOf(a), Mark.Favorite, on = true)
+        phone.choices.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.sync.run()
         tablet.sync.run()
         assertEquals(setOf(a), tablet.favorites())
 
         clock.advance(Duration.ofMinutes(1))
-        tablet.choices.mark(setOf(a), Mark.Favorite, on = false)
+        tablet.choices.marks.mark(setOf(a), Mark.Favorite, on = false)
         tablet.sync.run()
         phone.sync.run()
         assertEquals(emptySet(), phone.favorites())
@@ -70,14 +71,15 @@ class ChoiceSyncTest {
     fun `album operations from a device on an older build are ignored, its other choices kept`() {
         val old = Device("old")
         val phone = Device("phone")
-        old.choices.mark(setOf(a), Mark.Favorite, on = true)
+        old.choices.marks.mark(setOf(a), Mark.Favorite, on = true)
         old.db.logOldAlbum(a, clock.millis())
 
         old.sync.run()
         phone.sync.run()
 
         assertEquals(setOf(a), phone.favorites())
-        assertTrue(phone.choices.log().none { it.field in UserData.RETIRED })
+        val ops = phone.choices.log.ops()
+        assertTrue(ops.none { it.field in ChoiceLog.RETIRED })
     }
 
     @Test
@@ -139,12 +141,28 @@ class ChoiceSyncTest {
     fun `choices received from another device are not published again`() {
         val phone = Device("phone")
         val tablet = Device("tablet")
-        phone.choices.mark(setOf(a), Mark.Favorite, on = true)
+        phone.choices.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.sync.run()
 
         val report = tablet.sync.run()
 
         assertEquals(1, report.merged)
+        assertEquals(0, report.published)
+    }
+
+    @Test
+    fun `a choice received through sync and held as dated ahead is not published once released`() {
+        val phone = Device("phone", clock = MutableClock(clock.now.plus(Duration.ofDays(2))))
+        val tablet = Device("tablet")
+        phone.choices.marks.mark(setOf(a), Mark.Favorite, on = true)
+        phone.sync.run()
+        tablet.sync.run()
+        assertEquals(emptySet(), tablet.favorites())
+
+        clock.advance(Duration.ofDays(2))
+        val report = tablet.sync.run()
+
+        assertEquals(setOf(a), tablet.favorites())
         assertEquals(0, report.published)
     }
 
@@ -168,9 +186,9 @@ class ChoiceSyncTest {
     fun `a cancelled sync publishes nothing, and the next one brings in what it didn't read`() {
         val phone = Device("phone")
         val tablet = Device("tablet")
-        phone.choices.mark(setOf(a), Mark.Favorite, on = true)
+        phone.choices.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.sync.run()
-        tablet.choices.mark(setOf(Fingerprint("b".repeat(64))), Mark.Hidden, on = true)
+        tablet.choices.marks.mark(setOf(Fingerprint("b".repeat(64))), Mark.Hidden, on = true)
 
         val cancelled = tablet.sync.run(keepGoing = { false })
         assertTrue(cancelled.stopped)
@@ -187,7 +205,7 @@ class ChoiceSyncTest {
         tablet.sync.run()
         val items = (0 until 250).map { Fingerprint("%064x".format(it)) }.toSet()
         items.forEach {
-            phone.choices.mark(setOf(it), Mark.Favorite, on = true)
+            phone.choices.marks.mark(setOf(it), Mark.Favorite, on = true)
             phone.sync.run()
         }
 
@@ -197,7 +215,7 @@ class ChoiceSyncTest {
             val slice = tablet.sync.run(keepGoing = { drive.reads.values.sum() - before < 40 })
         } while (slice.stopped && ++slices < 20)
 
-        assertEquals(items, tablet.choices.marked(items, Mark.Favorite))
+        assertEquals(items, tablet.choices.marks.marked(items, Mark.Favorite))
         val batches = drive.list().filter { key.kindOf(it) == FileKind.Ops }.map { it.id }
         assertEquals(batches.size, batches.sumOf { drive.reads[it] ?: 0 })
     }
@@ -206,7 +224,7 @@ class ChoiceSyncTest {
     fun `a first run says what it read, by kind`() {
         val phone = Device("phone")
         repeat(3) {
-            phone.choices.mark(setOf(Fingerprint("%064x".format(it))), Mark.Favorite, on = true)
+            phone.choices.marks.mark(setOf(Fingerprint("%064x".format(it))), Mark.Favorite, on = true)
             phone.sync.run()
         }
 
@@ -219,7 +237,7 @@ class ChoiceSyncTest {
     @Test
     fun `a file deleted between listing and reading counts as removed, not as a failure`() {
         val phone = Device("phone")
-        phone.choices.mark(setOf(a), Mark.Favorite, on = true)
+        phone.choices.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.sync.run()
         val batch = drive.list().single { key.kindOf(it) == FileKind.Ops }
         // Its writer deletes it (a copy covers it) right after this device listed it.
@@ -250,24 +268,24 @@ class ChoiceSyncTest {
         val phone = Device("phone").also { it.store.restartStream("copied") }
         val copy = Device("copy", blind).also { it.store.restartStream("copied") }
         val tablet = Device("tablet")
-        phone.choices.mark(setOf(a), Mark.Favorite, on = true)
+        phone.choices.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.sync.run()
         tablet.sync.run()
 
-        copy.choices.mark(setOf(b), Mark.Favorite, on = true)
+        copy.choices.marks.mark(setOf(b), Mark.Favorite, on = true)
         copy.sync.run()
         tablet.sync.run()
 
-        assertEquals(setOf(a, b), tablet.choices.marked(setOf(a, b), Mark.Favorite))
+        assertEquals(setOf(a, b), tablet.choices.marks.marked(setOf(a, b), Mark.Favorite))
     }
 
     @Test
     fun `a file swapped for another is refused, not merged`() {
         val phone = Device("phone")
-        phone.choices.mark(setOf(a), Mark.Favorite, on = true)
+        phone.choices.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.sync.run()
         clock.advance(Duration.ofMinutes(1))
-        phone.choices.mark(setOf(a), Mark.Hidden, on = true)
+        phone.choices.marks.mark(setOf(a), Mark.Hidden, on = true)
         phone.sync.run()
         val batches = drive.list().filter { key.kindOf(it) == FileKind.Ops }.map { it.id }
         drive.swap(batches[0], batches[1])

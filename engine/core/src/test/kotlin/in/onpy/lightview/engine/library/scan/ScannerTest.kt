@@ -238,12 +238,12 @@ class ScannerTest {
             source.put("trip/day 1/d.jpg")
             scan()
 
-            scanner.skipFolder(catalog.sourceId, "trip", skipped = true)
+            catalog.db.skipFolder(catalog.sourceId, "trip", skipped = true)
             // Gone from the source while hidden: a hidden folder's files are never marked missing.
             source.remove("trip/b.jpg")
             val walked = scan()
             val whileHidden = catalog.visibleAssets()
-            scanner.skipFolder(catalog.sourceId, "trip", skipped = false)
+            catalog.db.skipFolder(catalog.sourceId, "trip", skipped = false)
 
             assertEquals(ScanStatus.Complete to 0L, walked.status to walked.missing)
             assertEquals(2, whileHidden, "trip/day 1 keeps its own tick")
@@ -258,7 +258,7 @@ class ScannerTest {
             source.put("trip/day 1/morning/c.jpg")
             scan()
 
-            scanner.skipFolder(catalog.sourceId, "trip/day 1", skipped = true)
+            catalog.db.skipFolder(catalog.sourceId, "trip/day 1", skipped = true)
 
             assertEquals(2, catalog.visibleAssets())
         }
@@ -375,7 +375,7 @@ class ScannerTest {
             repeat(90) { source.remove("p$it.jpg") }
             val held = guarded.scan(catalog.sourceId, source)
             val visibleWhileHeld = catalog.visibleAssets()
-            guarded.resolveHeldSweep(catalog.sourceId, hide = true)
+            Sweep(catalog.db).resolveHeld(catalog.sourceId, hide = true)
 
             assertEquals(90L to 100L, held.heldMissing to visibleWhileHeld)
             assertEquals(10, catalog.visibleAssets())
@@ -389,14 +389,14 @@ class ScannerTest {
             source.put("trip/t.jpg")
             val guarded = Scanner(catalog.db)
             guarded.scan(catalog.sourceId, source)
-            guarded.skipFolder(catalog.sourceId, "trip", skipped = true)
+            catalog.db.skipFolder(catalog.sourceId, "trip", skipped = true)
             repeat(90) { source.remove("home/p$it.jpg") }
             source.remove("trip/t.jpg")
             assertNotNull(guarded.scan(catalog.sourceId, source).heldMissing)
 
-            guarded.skipFolder(catalog.sourceId, "trip", skipped = false)
+            catalog.db.skipFolder(catalog.sourceId, "trip", skipped = false)
 
-            assertEquals(0L, guarded.resolveHeldSweep(catalog.sourceId, hide = true))
+            assertEquals(0L, Sweep(catalog.db).resolveHeld(catalog.sourceId, hide = true))
             assertEquals(101, catalog.visibleAssets())
         }
 

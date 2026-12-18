@@ -1,8 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.source
-import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.SourceException
-import `in`.onpy.lightview.engine.source.SourceFile
 import java.nio.ByteBuffer
 
 /**
@@ -70,8 +67,21 @@ class BlockFile(
     }
 
     companion object {
-        const val BLOCK = CRYPT_BLOCK_SIZE
+        private const val BLOCK = CRYPT_BLOCK_SIZE
 
         const val MAX_RUN = 16L
     }
+}
+
+internal class InMemoryFile(private val bytes: ByteArray) : SourceFile {
+    override val size: Long get() = bytes.size.toLong()
+
+    override fun read(position: Long, dst: ByteBuffer): Int {
+        if (position >= size) return -1
+        val n = minOf(dst.remaining(), bytes.size - position.toInt())
+        dst.put(bytes, position.toInt(), n)
+        return n
+    }
+
+    override fun close() = Unit
 }
