@@ -31,7 +31,19 @@ interface PhoneMedia {
     fun find(id: Long): PhoneFile?
 
     fun open(id: Long): SourceFile
+
+    /** A file's tile as JPEG, with [side] as its short side, in Android's trash too; null when there is none. */
+    fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray?
+
+    /** The files in Android's trash; empty once access is gone, as there is nothing to show then. */
+    fun trashedIds(): List<Long>
 }
+
+/** Which way the user moves phone files: into Android's trash, or back out of it. */
+enum class TrashMove { ToTrash, Restore }
+
+/** A phone file as the platform's trash request names it. */
+data class PhoneItem(val id: Long, val kind: MediaKind)
 
 data class Volume(val version: String, val generation: Long)
 

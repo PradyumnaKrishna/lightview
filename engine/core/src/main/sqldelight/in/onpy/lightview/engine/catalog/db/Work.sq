@@ -1,5 +1,4 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
-import in.onpy.lightview.engine.work.WorkAttempts;
 
 -- Rebuildable: dropping it only forgets failed attempts, so set-aside files are tried again.
 
@@ -64,7 +63,7 @@ WHERE (p.master IS NULL OR d.content_key IN (SELECT content_key FROM master_agai
 -- An attempt counts when it starts, so content that kills the process still uses up its
 -- attempts; running still set when the engine opens means the attempt died with the process.
 CREATE TABLE work_attempt (
-    stage TEXT AS WorkAttempts.Stage NOT NULL,
+    stage TEXT NOT NULL,
     content_key TEXT NOT NULL,
     asset_id TEXT NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
     attempts INTEGER NOT NULL,

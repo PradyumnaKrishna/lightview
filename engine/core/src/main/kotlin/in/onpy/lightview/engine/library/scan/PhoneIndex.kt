@@ -3,10 +3,10 @@ package `in`.onpy.lightview.engine.library.scan
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.library.details.MetadataProcessor
-import `in`.onpy.lightview.engine.library.details.StopReason
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.StopReason
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow

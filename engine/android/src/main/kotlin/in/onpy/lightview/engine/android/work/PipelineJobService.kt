@@ -4,10 +4,10 @@ package `in`.onpy.lightview.engine.android.work
 import android.app.job.JobParameters
 import android.app.job.JobService
 import android.os.Build
+import `in`.onpy.lightview.engine.android.appScope
 import `in`.onpy.lightview.engine.android.diagnostics.Reliability
 import `in`.onpy.lightview.engine.android.diagnostics.RunTrigger
 import `in`.onpy.lightview.engine.android.platform.EngineLog
-import `in`.onpy.lightview.engine.android.processScope
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.work.LaneOutcomes
 import `in`.onpy.lightview.engine.work.Pipeline
@@ -71,9 +71,9 @@ abstract class PipelineJobService(
                 var reschedule = false
                 try {
                     val engine = applicationContext.startedEngine()
-                    val log = engine.reliability.begin(Reliability.Work.Pipeline, trigger, foreground)
+                    val log = engine.reliability.begin(trigger, foreground)
                     execution.run.set(log)
-                    outcomes = engine.work.runInBackground(Instant.now().plus(pass), log, shown, turn, systemJob)
+                    outcomes = engine.work.runLogged(Instant.now().plus(pass), log, shown, turn, systemJob)
                     execution.run.set(null)
                     // A system job's next start follows its own stage (jobDelay): another stage's
                     // retry, a walk while offline, would otherwise back it off for hours.
@@ -122,7 +122,7 @@ abstract class PipelineJobService(
         execution.run.getAndSet(null)?.let { log ->
             val reason = Reliability.stopReason(params.stopReason)
             // Not in [scope]: onDestroy may cancel it before the write runs.
-            processScope.launch { log.finish(Reliability.Outcome.Stopped, reason) }
+            applicationContext.appScope.launch { log.finish(Reliability.Outcome.Stopped, reason) }
         }
         return true
     }

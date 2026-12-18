@@ -11,7 +11,7 @@ import `in`.onpy.lightview.engine.android.startedEngine
 class ResumeWorker(context: Context, params: WorkerParameters, private val engine: () -> LightViewEngine) :
     CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        startedEngine(engine).updateSettings { it.copy(downloadsPaused = false, pausedUntil = null) }
+        startedEngine(engine).resumeDownloads()
         return Result.success()
     }
 }

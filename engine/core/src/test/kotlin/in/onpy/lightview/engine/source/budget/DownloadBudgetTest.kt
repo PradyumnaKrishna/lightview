@@ -129,4 +129,12 @@ class DownloadBudgetTest {
 
         assertEquals(3_000, budget.usedToday())
     }
+
+    @Test
+    fun `the limit resets at the next midnight in the zone of the day`() {
+        // 22:00 UTC is 03:30 the next day in Kolkata.
+        val budget = budgetAt("2025-03-01T22:00:00Z")
+
+        assertEquals(Instant.parse("2025-03-02T18:30:00Z"), budget.resetsAt())
+    }
 }

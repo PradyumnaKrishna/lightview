@@ -68,7 +68,7 @@ internal class Playback(
         synchronized(this) { open[assetId]?.let { return use(assetId, it) } }
         // Opening reaches the provider and may be slow; do it outside the lock, which
         // release() on the descriptors' threads also takes.
-        val work = activity.start(Activity.Stage.Opening, assetId, original.name, totalBytes = original.size)
+        val work = activity.startRead(assetId, original.name, totalBytes = original.size)
         val fresh =
             try {
                 Entry(

@@ -47,6 +47,8 @@ All packages live under `in.onpy.lightview.engine`.
 
 **`work`**: `WorkAttempts` counts an attempt before any read, so content that kills the process still uses up its attempts. `Derivations` records which version made each derived row.
 
+**`WorkLoop`** runs the lanes while the app is open, one loop each and no job quota, and all at once for workers in the background. **`NowActions`** handles "index now" and the like: it asks for mobile-data consent where needed and starts a user-initiated job, which Android allows only from the visible app.
+
 ### Browsing and status
 
 **`search`**: `Search` runs a search: clauses set by hand and typed words, which `Reader` reads against the library's `Vocabulary` (people, places, cameras, types, dates in words) into clauses of their own. `SearchIndex` holds the search SQL: one candidates query over the lean `shown_asset` view, narrowed as far as SQL can tell by the clauses and the words left, flagging the photos the words name, and a set per clause over its rows. When the words find none of the clauses' photos, the scan runs again without them. `SearchDocs` keeps an FTS4 document per item: triggers mark changed items, and `refresh` rewrites those whose words changed before a search and after the place pass. `Search` builds the tiers and their order from those sets; only the words left go to names and Photo search's scores.
@@ -63,13 +65,11 @@ All packages live under `in.onpy.lightview.engine`.
 
 ## `engine/ml`
 
-`OnnxRuntime` implements `ModelRuntime` for the face roles (`ScrfdDetector`, `ArcFaceEmbedder`) and the text encoder (`OnnxTextEncoder`), and `LiteRtRuntime` for the image encoder (`LiteRtImageEncoder`); the composition root joins them with `+`, each role going to the runtime that has it. Only `engine/ml` names either runtime (`RuntimeArchitectureTest`). Inputs are shaped to each model's fixed contract, so a load or run failure is the model's, not a photo's. Native crashes are left to end the process, so `WorkAttempts` counts them.
+`OnnxRuntime` implements `ModelRuntime` for the face roles (`ScrfdDetector`, `ArcFaceEmbedder`) and the text encoder (`OnnxTextEncoder`), and `LiteRtRuntime` for the image encoder (`LiteRtImageEncoder`); `Engine` joins them with `+`, each role going to the runtime that has it. Only `engine/ml` names either runtime (`RuntimeArchitectureTest`). Inputs are shaped to each model's fixed contract, so a load or run failure is the model's, not a photo's. Native crashes are left to end the process, so `WorkAttempts` counts them.
 
 ## `engine/android`
 
-**`LightViewEngine`** is the composition root, owned by the app's `Application` through `EngineHost`. `create` opens the databases off the main thread and wires every core object; `start` loads saved settings before any work runs; `recover` closes anything a dead process left open.
-
-**`WorkLoop`** runs the lanes while the app is open, one loop each and no job quota, and all at once for workers in the background. **`NowActions`** handles "index now" and the like: it asks for mobile-data consent where needed and starts a user-initiated job, which Android allows only from the visible app.
+**`LightViewEngine`** is owned by the app's `Application` through `EngineHost`. `create` opens the databases off the main thread and gives the core's **`Engine`** Android as its `Platform`, the ports it needs from the phone, in one group per part of the engine (basics, system, work, library, media, smart, backup), each declared in that part's package and gathered in `Platform.kt`. `LightViewEngine` builds the groups, the larger ones through a builder in the Android package of the same area. `Engine` wires every core object; its `start` loads saved settings before any work runs and closes anything a dead process left open. `LightViewEngine` follows the app's lifecycle and keeps what is Android's own: the viewer's reads and playback, backups, the phone watch and the run log.
 
 **`work/`** owns WorkManager and JobScheduler. `PipelineWorker` runs the lanes under WorkManager; `PipelineJobService`, `TransferJobs` and `AnalysisJobs` run them as scheduler jobs, and `PhoneJobService` indexes the phone's photos when its media store changes. `ModelDownloadJobService` and `ModelDownloadWorker` run model downloads. The engine starts no foreground service.
 

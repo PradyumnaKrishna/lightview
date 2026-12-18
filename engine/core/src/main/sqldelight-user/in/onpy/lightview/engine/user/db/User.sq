@@ -124,8 +124,8 @@ CREATE TABLE folder_skipped (
     PRIMARY KEY (folder, path)
 );
 
--- Never synced either. Keyed by content, so a changed file is a new problem. stage is text, not
--- a WorkAttempts.Stage: a backup restores whatever stages it names, a newer app's included.
+-- Never synced either. Keyed by content, so a changed file is a new problem. stage is plain
+-- text: a backup restores whatever stages it names, a newer app's included.
 CREATE TABLE problem_ignored (
     stage TEXT NOT NULL,
     content_key TEXT NOT NULL,

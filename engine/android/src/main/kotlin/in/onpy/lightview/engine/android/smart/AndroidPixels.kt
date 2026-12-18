@@ -4,7 +4,6 @@ package `in`.onpy.lightview.engine.android.smart
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.android.media.sampleSize
 import `in`.onpy.lightview.engine.android.media.toPixels
 import `in`.onpy.lightview.engine.models.PixelDecoder

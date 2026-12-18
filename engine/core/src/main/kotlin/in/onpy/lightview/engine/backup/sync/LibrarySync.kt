@@ -11,7 +11,6 @@ import `in`.onpy.lightview.engine.backup.sync.crypto.Roster
 import `in`.onpy.lightview.engine.backup.sync.crypto.TurnOnRefusal
 import `in`.onpy.lightview.engine.backup.sync.epochs.Keys
 import `in`.onpy.lightview.engine.backup.sync.epochs.LocalKeys
-import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
 import `in`.onpy.lightview.engine.backup.sync.format.ItemKind
 import `in`.onpy.lightview.engine.backup.sync.format.read
 import `in`.onpy.lightview.engine.backup.sync.space.AppData
@@ -36,9 +35,9 @@ import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.PipelineRequests
-import `in`.onpy.lightview.engine.work.PipelineStatus
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.Wait
+import `in`.onpy.lightview.engine.work.WorkRequests
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,30 +66,26 @@ class LibrarySync(
     private val appData: AppData,
     private val user: UserData,
     private val known: SyncStore,
-    private val device: () -> DeviceInfo,
+    private val device: DeviceInfoSource,
     private val keys: BackupKeys,
     private val store: SecretStore,
     private val clock: Clock,
     private val settings: () -> EngineSettings,
     private val backup: LibraryBackup,
     /** The daily limit, which packs share with reads of originals. */
-    private val budget: () -> DownloadBudget,
+    private val budget: DownloadBudget,
     /** The earliest capture time in the preview scope; [Long.MAX_VALUE] for none. */
     private val previewsSince: () -> Long,
     private val requests: PipelineRequests,
     /** Each user action writes an intent and asks for the stage that publishes it; none talks to Drive. */
     private val intents: Intents,
-    private val ask: (StageId) -> Unit,
-    /** Choices are asked later so a burst of changes goes in one batch. */
-    private val askLater: (StageId, Duration) -> Unit,
-    private val pipeline: () -> StateFlow<PipelineStatus>,
-    private val dailyLimit: () -> Wait.DailyLimit,
+    private val work: WorkRequests,
     private val notices: SyncNotices,
     private val walkedInFull: () -> Boolean,
     private val log: Logger = Logger.None,
 ) {
     /** Not counted against the daily limit, but recorded in today's use. */
-    private val recorded = RecordedAppData(appData) { budget().record(it) }
+    private val recorded = RecordedAppData(appData) { budget.record(it) }
 
     /** One sync slice, turn-on or delete at a time. */
     private val running = Mutex()
@@ -203,13 +198,13 @@ class LibrarySync(
         turnOnWait.value = null
         turningOn.request()
         showTurningOn()
-        ask(StageId.Keys)
+        work.ask(StageId.Keys)
         return TurnOn.Started
     }
 
     suspend fun turnOnOutcome(): TurnOn =
         withTimeoutOrNull(OUTCOME_WAIT.toMillis()) {
-            combine(turningOn.state, pipeline(), turnOnWait) { asked, pipeline, unreached ->
+            combine(turningOn.state, work.status, turnOnWait) { asked, pipeline, unreached ->
                 when (asked) {
                     null -> {
                         TurnOn.Failed(SourceError.Unknown)
@@ -313,7 +308,7 @@ class LibrarySync(
                     keysProblem = report.problem
                     // The change the Choices stage stopped for is taken: it goes on. Still due
                     // (the head can't be taken), it isn't asked, or each stage would ask the other.
-                    if (changed && !known.keysDue) ask(StageId.Choices)
+                    if (changed && !known.keysDue) work.ask(StageId.Choices)
                     if (report.keyReplaced) {
                         keys.markReplaced(true)
                         state.update { it.copy(keyReplaced = true) }
@@ -364,7 +359,7 @@ class LibrarySync(
 
     fun cancelIntent(id: Long): Boolean {
         if (!intents.cancel(id)) return false
-        ask(StageId.Keys)
+        work.ask(StageId.Keys)
         return true
     }
 
@@ -372,7 +367,7 @@ class LibrarySync(
         state.update { it.copy(keyReplaced = false) }
         if (joining() == null) return
         intents.changeKey(new, user.clockNow())
-        ask(StageId.Keys)
+        work.ask(StageId.Keys)
     }
 
     fun keyShown() {
@@ -402,7 +397,7 @@ class LibrarySync(
                 intents.deleteAll(joining()?.key?.libraryId)
                 switchOff(clearLastSynced = true)
                 deleteLeft = null
-                ask(StageId.Keys)
+                work.ask(StageId.Keys)
             }
         }
 
@@ -444,7 +439,8 @@ class LibrarySync(
 
     private fun askChoices(after: Duration) {
         requests.update { it.copy(choicesAt = clock.instant().plus(after)) }
-        if (after.isZero) ask(StageId.Choices) else askLater(StageId.Choices, after)
+        // Later, so a burst of changes goes in one batch.
+        work.askLater(StageId.Choices, after)
     }
 
     /** Slices started after this aren't affected. */
@@ -492,7 +488,7 @@ class LibrarySync(
                                 joining.key,
                                 user,
                                 known,
-                                device(),
+                                device.info(),
                                 clock,
                                 joining.signer,
                                 roster(joining),
@@ -503,7 +499,7 @@ class LibrarySync(
                                     it.stop
                                         ?: keysProblem
                                         ?: it.rolledBack?.let(SyncProblem::Rollback)
-                                        ?: SyncProblem.NeedsUpdate(device().name).takeIf { _ -> it.newerApp }
+                                        ?: SyncProblem.NeedsUpdate(device.info().name).takeIf { _ -> it.newerApp }
                                         ?: problemOf(it.otherKey, it.damaged)
                                 }
                         } catch (e: SourceException) {
@@ -521,7 +517,7 @@ class LibrarySync(
                             }} in $took ms, merged ${it.merged}",
                         )
                     }
-                    if (ran?.keysDue == true) ask(StageId.Keys)
+                    if (ran?.keysDue == true) work.ask(StageId.Keys)
                     // Stopped, or for the Keys stage: it didn't finish.
                     val stopped = ran?.stopped == true || ran?.keysDue == true
                     val on = joining() != null
@@ -599,7 +595,7 @@ class LibrarySync(
                     contents.fetch(previewsSince(), kinds = kinds, keepGoing = keepCopying).also {
                         fetchEnded(library, contents, fetched = wanted > 0)
                         // Details kept make previews fetchable: first, before Previews downloads their originals.
-                        if (stage == StageId.FetchDetails && it.received > 0) ask(StageId.FetchPreviews)
+                        if (stage == StageId.FetchDetails && it.received > 0) work.ask(StageId.FetchPreviews)
                     }
                 }
         }
@@ -667,7 +663,7 @@ class LibrarySync(
             joining.key,
             known,
             backup,
-            budget(),
+            budget,
             clock,
             view = packView,
             signer = joining.signer,
@@ -682,8 +678,8 @@ class LibrarySync(
             user,
             known,
             backup,
-            budget(),
-            device(),
+            budget,
+            device.info(),
             clock,
             signer = joining.signer,
             roster = roster(joining),
@@ -719,7 +715,7 @@ class LibrarySync(
                                 }
 
                                 CopySync.Outcome.BudgetSpent -> {
-                                    return@soon Pipeline.Slice.Waiting(dailyLimit())
+                                    return@soon Pipeline.Slice.Waiting(Wait.DailyLimit(budget.resetsAt()))
                                 }
 
                                 CopySync.Outcome.Damaged -> {
@@ -781,7 +777,7 @@ class LibrarySync(
             val copied = report
             when {
                 copied?.stopped == true -> if (cancelledUpTo >= run) Pipeline.Slice.Done else Pipeline.Slice.More
-                copied?.budgetSpent == true -> Pipeline.Slice.Waiting(dailyLimit())
+                copied?.budgetSpent == true -> Pipeline.Slice.Waiting(Wait.DailyLimit(budget.resetsAt()))
                 else -> sliceOf(problem)
             }
         }
@@ -831,7 +827,7 @@ class LibrarySync(
             // Shown now, kept in the intent; this phone takes it as its own only once the Keys
             // stage publishes it, so a removal cancelled after failing changes nothing.
             val key = intents.remove(stream, drawn, user.clockNow())
-            ask(StageId.Keys)
+            work.ask(StageId.Keys)
             RemoveDevice.Removed(key.passphrase)
         }
 

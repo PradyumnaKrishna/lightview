@@ -6,7 +6,6 @@ import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.library.details.MetadataProcessor
-import `in`.onpy.lightview.engine.library.details.StopReason
 import `in`.onpy.lightview.engine.library.previews.FakeCodec
 import `in`.onpy.lightview.engine.library.previews.OpenedMaster
 import `in`.onpy.lightview.engine.library.previews.PreviewCodec
@@ -40,6 +39,7 @@ import `in`.onpy.lightview.engine.system.health.Issues
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
+import `in`.onpy.lightview.engine.work.StopReason
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import java.io.File
 import java.nio.file.Files
@@ -70,7 +70,7 @@ class PipelineHarness(
         val parallel: Int? = null,
         val maxPrefetchBytes: Int = 16 shl 20,
         val prefetchMemoryBytes: Int = 48 shl 20,
-        val activity: Activity = Activity(),
+        val activity: Activity = Activity(Clock.systemUTC()),
     )
 
     data class PassResult(

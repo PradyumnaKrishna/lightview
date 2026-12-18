@@ -8,23 +8,15 @@ import androidx.work.ListenableWorker
 import androidx.work.WorkManager
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
-import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import `in`.onpy.lightview.engine.EngineConfig
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.android.EngineWorkerFactory
 import `in`.onpy.lightview.engine.android.LightViewEngine
-import `in`.onpy.lightview.engine.android.engine
+import `in`.onpy.lightview.engine.android.inMemoryDatabases
 import `in`.onpy.lightview.engine.android.platform.SettingsStore
 import `in`.onpy.lightview.engine.android.work.PipelineWorker
 import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
-import `in`.onpy.lightview.engine.data.db.CatalogSchema
-import `in`.onpy.lightview.engine.data.db.DerivedSchema
-import `in`.onpy.lightview.engine.data.db.KeptSchema
-import `in`.onpy.lightview.engine.data.db.UserSchema
-import `in`.onpy.lightview.engine.data.db.openCatalog
-import `in`.onpy.lightview.engine.data.db.openDerived
-import `in`.onpy.lightview.engine.data.db.openKept
-import `in`.onpy.lightview.engine.data.db.openUser
 import `in`.onpy.lightview.engine.library.folders.AddFolderResult
 import `in`.onpy.lightview.engine.source.SourceError
 import kotlinx.coroutines.CoroutineScope
@@ -51,10 +43,7 @@ class PipelineWorkTest {
         engine =
             LightViewEngine(
                 context = context,
-                database = openCatalog(AndroidSqliteDriver(CatalogSchema, context, name = null)),
-                kept = openKept(AndroidSqliteDriver(KeptSchema, context, name = null)),
-                user = openUser(AndroidSqliteDriver(UserSchema, context, name = null)),
-                derived = openDerived(AndroidSqliteDriver(DerivedSchema, context, name = null)),
+                databases = inMemoryDatabases(context),
                 settingsStore =
                     SettingsStore(
                         PreferenceDataStoreFactory.create(
@@ -63,7 +52,7 @@ class PipelineWorkTest {
                         ),
                     ),
                 schedule = Schedule(context, WorkManager.getInstance(context), userJobs = { _, _ -> false }),
-                sources = { _, _ -> source },
+                config = EngineConfig(sources = { _, _ -> source }),
             )
         runBlocking { engine.start() }
     }

@@ -21,6 +21,7 @@ import `in`.onpy.lightview.engine.work.MobileData
 import `in`.onpy.lightview.engine.work.Next
 import `in`.onpy.lightview.engine.work.RETRY_AFTER
 import `in`.onpy.lightview.engine.work.RunOutcome
+import `in`.onpy.lightview.engine.work.Scheduler
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.time.Duration
@@ -30,16 +31,16 @@ import java.util.concurrent.TimeUnit
 /**
  * One-time runs share a unique name per set of constraints, so a run never waits in a chain behind
  * one with stricter constraints. The charger's periodic run catches Android lifting job quotas,
- * usually overnight. Every call but [nextPeriodicRun] blocks; call on an IO thread.
+ * usually overnight.
  */
 class Schedule(
     private val context: Context,
     private val workManager: WorkManager = WorkManager.getInstance(context),
     private val userJobs: UserJobs = UserJobs { unmetered, bytes -> TransferJobs.schedule(context, unmetered, bytes) },
-) {
+) : Scheduler {
     // The charger's run uses mobile data only when the switches allow it, never for a one-off grant,
     // which ends long before a periodic run.
-    fun followSettings(onMobile: Set<MobileData>) {
+    override fun followSettings(onMobile: Set<MobileData>) {
         val periodic =
             PeriodicWorkRequestBuilder<PipelineWorker>(EVERY.toHours(), TimeUnit.HOURS, FLEX.toHours(), TimeUnit.HOURS)
                 .addTag(trigger(RunTrigger.Periodic))
@@ -65,7 +66,7 @@ class Schedule(
         workManager.enqueueUniquePeriodicWork(CHARGING, ExistingPeriodicWorkPolicy.UPDATE, charging)
     }
 
-    fun nextPeriodicRun(): Flow<Instant?> =
+    override fun nextPeriodicRun(): Flow<Instant?> =
         workManager
             .getWorkInfosFlow(WorkQuery.fromUniqueWorkNames(PERIODIC, CHARGING))
             .map { work ->
@@ -76,13 +77,13 @@ class Schedule(
                     ?.let(Instant::ofEpochMilli)
             }
 
-    fun runNow(delay: Duration = Duration.ZERO) {
+    override fun runNow(delay: Duration) {
         once(RunTrigger.Asked, FollowNetwork.Connected, charging = false, batteryNotLow = false) {
             if (!delay.isZero) setInitialDelay(delay.toMillis(), TimeUnit.MILLISECONDS)
         }
     }
 
-    fun ownerJob(unmetered: Boolean, estimatedBytes: Long) {
+    override fun ownerJob(unmetered: Boolean, estimatedBytes: Long) {
         if (userJobs.schedule(unmetered, estimatedBytes)) return
         once(RunTrigger.Now, FollowNetwork.Connected, charging = false, batteryNotLow = false) {
             setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -99,8 +100,7 @@ class Schedule(
         workManager.enqueueUniqueWork(MODELS, ExistingWorkPolicy.REPLACE, request)
     }
 
-    // A busy run's safety net must not push back the run queued as the app left.
-    fun after(next: Next, replaceWaiting: Boolean = true) {
+    override fun after(next: Next, replaceWaiting: Boolean) {
         if (next !is Next.FollowUps) {
             EngineLog.debug("no follow-up")
             return
@@ -113,7 +113,7 @@ class Schedule(
         }
     }
 
-    fun resumeAfter(after: Duration) {
+    override fun resumeAfter(after: Duration) {
         val request =
             OneTimeWorkRequestBuilder<ResumeWorker>()
                 .setInitialDelay(after.coerceAtLeast(Duration.ZERO))
@@ -121,14 +121,14 @@ class Schedule(
         workManager.enqueueUniqueWork(RESUME, ExistingWorkPolicy.REPLACE, request)
     }
 
-    fun cancelResume() {
+    override fun cancelResume() {
         workManager.cancelUniqueWork(RESUME)
     }
 
-    fun analysisAfter(outcome: RunOutcome, charging: Boolean, now: Instant, finishing: Int? = null) =
-        AnalysisJobs.after(context, outcome, charging, now, finishing)
+    override fun analysisAfter(outcome: RunOutcome, chargingOnly: Boolean, now: Instant, finishing: Int?) =
+        AnalysisJobs.after(context, outcome, chargingOnly, now, finishing)
 
-    fun analysisChargingChanged(charging: Boolean) = AnalysisJobs.chargingChanged(context, charging)
+    override fun analysisChargingChanged(chargingOnly: Boolean) = AnalysisJobs.chargingChanged(context, chargingOnly)
 
     // Appended after the run going there now, as replacing it would cancel it, maybe the caller. A
     // run already waiting behind it has the same constraints, so it finds whatever this one would.

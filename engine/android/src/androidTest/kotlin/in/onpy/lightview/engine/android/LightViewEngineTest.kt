@@ -6,19 +6,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
-import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import `in`.onpy.lightview.engine.EngineConfig
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.android.platform.SettingsStore
 import `in`.onpy.lightview.engine.android.platform.bundledPlaces
 import `in`.onpy.lightview.engine.android.work.Schedule
-import `in`.onpy.lightview.engine.data.db.CatalogSchema
-import `in`.onpy.lightview.engine.data.db.DerivedSchema
-import `in`.onpy.lightview.engine.data.db.KeptSchema
-import `in`.onpy.lightview.engine.data.db.UserSchema
-import `in`.onpy.lightview.engine.data.db.openCatalog
-import `in`.onpy.lightview.engine.data.db.openDerived
-import `in`.onpy.lightview.engine.data.db.openKept
-import `in`.onpy.lightview.engine.data.db.openUser
 import `in`.onpy.lightview.engine.library.scan.ScanStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -46,10 +38,7 @@ class LightViewEngineTest {
         val settingsFile = File(context.cacheDir, "settings-${System.nanoTime()}.preferences_pb")
         engine =
             LightViewEngine(
-                database = openCatalog(AndroidSqliteDriver(CatalogSchema, context, name = null)),
-                kept = openKept(AndroidSqliteDriver(KeptSchema, context, name = null)),
-                user = openUser(AndroidSqliteDriver(UserSchema, context, name = null)),
-                derived = openDerived(AndroidSqliteDriver(DerivedSchema, context, name = null)),
+                databases = inMemoryDatabases(context),
                 context = context,
                 settingsStore =
                     SettingsStore(
@@ -59,7 +48,7 @@ class LightViewEngineTest {
                         ),
                     ),
                 schedule = Schedule(context, WorkManager.getInstance(context), userJobs = { _, _ -> false }),
-                sources = { _, _ -> source },
+                config = EngineConfig(sources = { _, _ -> source }),
             )
         runBlocking { engine.start() }
     }

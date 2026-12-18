@@ -10,8 +10,10 @@ import `in`.onpy.lightview.engine.android.diagnostics.RunTrigger
 import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.data.db.LocalStorage
+import `in`.onpy.lightview.engine.work.LaneOutcomes
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.RunOutcome
+import `in`.onpy.lightview.engine.work.WorkLoop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -34,17 +36,17 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
             if (engine.work.inFront && engine.lanes.busy) {
                 withContext(Dispatchers.IO) {
                     engine.reliability
-                        .begin(Reliability.Work.Pipeline, triggerOf(tags), foreground = false)
+                        .begin(triggerOf(tags), foreground = false)
                         .finish(Reliability.Outcome.Done, "joined the run under way")
                 }
                 return Result.success()
             }
             run =
                 withContext(Dispatchers.IO) {
-                    engine.reliability.begin(Reliability.Work.Pipeline, triggerOf(tags), foreground = false)
+                    engine.reliability.begin(triggerOf(tags), foreground = false)
                 }
             val outcomes =
-                engine.work.runInBackground(
+                engine.work.runLogged(
                     Instant.now().plus(JOB_PASS),
                     run,
                     notification,
@@ -73,6 +75,27 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
         run.finish(if (paused) Reliability.Outcome.Paused else Reliability.Outcome.Stopped, reason)
     }
 }
+
+/** A background run of every lane, shown in [notification] and logged in [log]. */
+internal suspend fun WorkLoop.runLogged(
+    deadline: Instant,
+    log: Reliability.Run,
+    notification: WorkNotification,
+    turn: Pipeline.Turn,
+    systemJob: Boolean,
+): LaneOutcomes =
+    runInBackground(deadline, turn, systemJob, notification::show) { outcomes, notes ->
+        val all = outcomes.values
+        log.finish(
+            when {
+                all.any { it is RunOutcome.Paused } -> Reliability.Outcome.Paused
+                all.any { it is RunOutcome.More } -> Reliability.Outcome.More
+                all.any { it is RunOutcome.Retry } -> Reliability.Outcome.Waiting
+                else -> Reliability.Outcome.Done
+            },
+            notes,
+        )
+    }
 
 internal fun failed(run: Reliability.Run?, e: Exception) {
     val full = LocalStorage.fullIn(e)

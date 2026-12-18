@@ -11,6 +11,7 @@ import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
 import `in`.onpy.lightview.engine.backup.sync.space.AppData
 import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
+import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
@@ -34,7 +35,7 @@ class DeletionRaceTest {
             val user = library.catalog.userData(library.user)
             val store = SyncStore(library.user)
             val key = DataKey.random()
-            val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, clock)
+            val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, Today(clock))
             val backup =
                 LibraryBackup(library.catalog.db, library.kept, user, library.files, clock, library.store::forget)
             val device = DeviceInfo("tablet", "tablet", "test")

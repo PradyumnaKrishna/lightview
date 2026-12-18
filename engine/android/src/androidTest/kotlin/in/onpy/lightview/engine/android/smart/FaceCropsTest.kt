@@ -6,7 +6,6 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
 import org.junit.Test
@@ -23,17 +22,17 @@ class FaceCropsTest {
     private val root = Files.createTempDirectory(context.cacheDir.toPath(), "crops").toFile()
     private val files = PreviewFiles(File(root, "masters").apply { mkdirs() }, File(root, "thumbnails"))
     private val dir = File(root, "faces")
-    private val crops = FaceCrops(dir, files)
+    private val crops = FaceCrops(dir, files) { _, _ -> null }
     private val face = assertNotNull(FaceKey.parse("${"a".repeat(64)}:250,250,750,750"))
     private val other = assertNotNull(FaceKey.parse("${"b".repeat(64)}:250,250,750,750"))
 
     @Test
     fun aCropFollowsAPreviewMadeAgain() {
         master(Color.RED, modified = 1_000_000)
-        crops.crop(face, CONTENT)
+        crops.crop(face, CONTENT, phoneId = null)
 
         master(Color.BLUE, modified = 2_000_000)
-        val crop = assertNotNull(crops.crop(face, CONTENT))
+        val crop = assertNotNull(crops.crop(face, CONTENT, phoneId = null))
 
         val pixel = BitmapFactory.decodeFile(crop.path).run { getPixel(width / 2, height / 2) }
         assertTrue(Color.blue(pixel) > 200 && Color.red(pixel) < 50, "not blue: ${Integer.toHexString(pixel)}")
@@ -42,14 +41,23 @@ class FaceCropsTest {
     @Test
     fun pruningKeepsOnlyTheNewestCropOfFacesStillFound() {
         master(Color.RED, modified = 1_000_000)
-        crops.crop(face, CONTENT)
-        crops.crop(other, CONTENT)
+        crops.crop(face, CONTENT, phoneId = null)
+        crops.crop(other, CONTENT, phoneId = null)
         master(Color.BLUE, modified = 2_000_000)
-        val newest = assertNotNull(crops.crop(face, CONTENT))
+        val newest = assertNotNull(crops.crop(face, CONTENT, phoneId = null))
 
-        crops.prune { listOf(face.toString()) }
+        crops.prune(listOf(face.toString()))
 
         assertEquals(listOf(newest.name), dir.list()?.toList())
+    }
+
+    @Test
+    fun aPhonePhotosCropStaysOnceThePhotoIsGone() {
+        val fromPhone =
+            FaceCrops(dir, files) { _, side -> Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888) }
+        val made = assertNotNull(fromPhone.crop(face, CONTENT, phoneId = 1))
+
+        assertEquals(made, crops.cached(face, CONTENT))
     }
 
     private fun master(colour: Int, modified: Long) {

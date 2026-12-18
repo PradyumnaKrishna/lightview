@@ -1,42 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android.smart
+package `in`.onpy.lightview.engine.smart
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.os.StatFs
-import android.os.SystemClock
 import app.cash.sqldelight.coroutines.asFlow
-import `in`.onpy.lightview.engine.android.START_GRACE
-import `in`.onpy.lightview.engine.android.engine
-import `in`.onpy.lightview.engine.android.media.toPixels
-import `in`.onpy.lightview.engine.android.phone.capable
-import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.common.ElapsedTime
+import `in`.onpy.lightview.engine.common.Logger
+import `in`.onpy.lightview.engine.common.START_GRACE
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
+import `in`.onpy.lightview.engine.data.db.FreeSpace
+import `in`.onpy.lightview.engine.data.db.LocalFiles
+import `in`.onpy.lightview.engine.data.db.phoneIdOf
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
 import `in`.onpy.lightview.engine.models.Component
-import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.ModelDownloads
 import `in`.onpy.lightview.engine.models.ModelFetcher
 import `in`.onpy.lightview.engine.models.ModelJobs
 import `in`.onpy.lightview.engine.models.ModelRuntime
+import `in`.onpy.lightview.engine.models.ModelSource
 import `in`.onpy.lightview.engine.models.ModelWants
 import `in`.onpy.lightview.engine.models.Models
+import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PixelDecoder
-import `in`.onpy.lightview.engine.smart.SmartFeatures
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.PassCount
 import `in`.onpy.lightview.engine.smart.analysis.PassId
+import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
 import `in`.onpy.lightview.engine.smart.analysis.Towers
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.engine.smart.photosearch.PhotoSearch
-import `in`.onpy.lightview.engine.system.settings.EngineSettings
-import `in`.onpy.lightview.engine.system.settings.MODELS
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import `in`.onpy.lightview.engine.work.WorkRequests
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -50,6 +48,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Clock
@@ -59,57 +58,77 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
-class SmartFeaturesOnPhone internal constructor(
-    private val context: Context,
+/** Whether the phone has enough memory for the smart features. */
+fun interface Capable {
+    fun capable(): Boolean
+}
+
+/**
+ * The smart features as the phone runs them: models and their downloads, analysis, People and Photo
+ * search, and regrouping people as faces come.
+ *
+ * @param licencesAccepted the components whose model licence the user accepted on this phone.
+ * @param recordLicence records the user's acceptance of a component's model licence.
+ * @param elapsed for pacing regroups.
+ */
+class SmartFeaturesOnPhone(
     private val database: CatalogDatabase,
     private val derivedStore: DerivedStore,
     personChoices: PersonChoices,
     private val peopleChanges: Flow<Long>,
+    local: LocalFiles,
     files: PreviewFiles,
-    catalog: ModelCatalog,
-    hosts: Set<String>,
-    schemes: Set<String>,
+    private val crops: FaceImages,
+    modelSource: ModelSource,
     runtime: ModelRuntime,
     pixels: PixelDecoder,
-    phoneUpright: (locator: String, longSide: Int) -> Bitmap?,
+    phoneOriginals: PhoneOriginals,
     phone: PhoneLoad,
-    capable: () -> Boolean,
+    capable: Capable,
+    freeSpace: FreeSpace,
     attempts: WorkAttempts,
     activity: Activity,
     clock: Clock,
-    settings: () -> EngineSettings,
-    private val updateSettings: suspend ((EngineSettings) -> EngineSettings) -> EngineSettings,
-    askAnalysis: () -> Unit,
+    private val elapsed: ElapsedTime,
+    licencesAccepted: () -> Set<String>,
+    private val recordLicence: suspend (String) -> Unit,
+    peopleMode: () -> PeopleMode,
+    setPeopleMode: suspend (PeopleMode) -> Unit,
+    private val work: WorkRequests,
     peopleChanged: () -> Unit,
-    private val inFront: () -> Boolean,
     online: () -> Flow<Boolean>,
     modelJobs: ModelJobs,
     private val scope: CoroutineScope,
-) {
-    private val models = Models(File(context.noBackupFilesDir, MODELS), catalog)
+    private val log: Logger,
+) : AutoCloseable {
+    private val analysisThread = backgroundThread("lightview-analysis")
 
-    private val wants = ModelWants(File(context.noBackupFilesDir, WANTED_MODELS))
+    private val regroupThread = backgroundThread("lightview-regroup")
+
+    private val models = Models(local.models, modelSource.catalog)
+
+    private val wants = ModelWants(local.modelWants)
 
     val features =
         SmartFeatures(
-            catalog,
+            modelSource.catalog,
             models,
             ModelFetcher(
                 models,
-                freeBytes = { StatFs(context.noBackupFilesDir.path).availableBytes },
-                hosts = hosts,
-                schemes = schemes,
+                freeBytes = freeSpace::availableBytes,
+                hosts = modelSource.hosts,
+                schemes = modelSource.schemes,
             ),
             derivedStore,
-            consented = { it.id in settings().licencesAccepted },
-            changed = askAnalysis,
-            mode = { settings().peopleMode },
-            commit = { mode -> updateSettings { it.copy(peopleMode = mode) } },
+            consented = { it.id in licencesAccepted() },
+            changed = { work.ask(StageId.Analysis) },
+            mode = peopleMode,
+            commit = setPeopleMode,
             capable = capable,
             wanted = wants::all,
         )
 
-    val downloads = ModelDownloads(features, wants, modelJobs, online, EngineLog)
+    val downloads = ModelDownloads(features, wants, modelJobs, online, log)
 
     private val modelsRecovered = AtomicBoolean()
 
@@ -119,17 +138,9 @@ class SmartFeaturesOnPhone internal constructor(
             database,
             personChoices,
             changed = peopleChanged,
-            log = EngineLog,
-            models = catalog,
+            log = log,
+            models = modelSource.catalog,
         )
-
-    private val crops =
-        FaceCrops(File(context.cacheDir, "faces"), files) { key, longSide ->
-            database.previewQueries
-                .phoneLocatorOf(key)
-                .executeAsOneOrNull()
-                ?.let { phoneUpright(it, longSide) }
-        }
 
     private val towers = Towers(capable, phone)
 
@@ -137,7 +148,7 @@ class SmartFeaturesOnPhone internal constructor(
         Analysis(
             database,
             derivedStore,
-            catalog,
+            modelSource.catalog,
             models,
             runtime,
             pixels,
@@ -147,24 +158,16 @@ class SmartFeaturesOnPhone internal constructor(
             clock,
             unloadable = features::unloadable,
             phone = phone,
-            log = EngineLog,
-            mode = { settings().peopleMode },
-            work = backgroundThread("lightview-analysis"),
+            log = log,
+            mode = peopleMode,
+            work = analysisThread,
             towers = towers,
-            originals = { locator, longSide ->
-                phoneUpright(locator, longSide)?.let { bitmap ->
-                    try {
-                        bitmap.toPixels()
-                    } finally {
-                        bitmap.recycle()
-                    }
-                }
-            },
+            originals = phoneOriginals,
         )
 
     val search =
         PhotoSearch(
-            catalog,
+            modelSource.catalog,
             models,
             runtime,
             features,
@@ -173,7 +176,7 @@ class SmartFeaturesOnPhone internal constructor(
             towers = towers,
             releaseImage = stage::release,
             scope = scope,
-            log = EngineLog,
+            log = log,
         )
 
     val counts: Flow<Map<PassId, PassCount>> get() = stage.countChanges()
@@ -204,14 +207,26 @@ class SmartFeaturesOnPhone internal constructor(
         withContext(Dispatchers.IO) { features.remove(component).also { if (it) downloads.cancel(component) } }
 
     suspend fun acceptLicence(component: Component) {
-        updateSettings { it.copy(licencesAccepted = it.licencesAccepted + component.id) }
+        recordLicence(component.id)
     }
 
     val peopleOn: Boolean
         get() = features.features.value.any { it.component == Component.People && it.state == SmartFeatures.State.On }
 
     suspend fun faceImage(face: FaceKey): File? =
-        withContext(Dispatchers.IO) { people.contentOf(face.toString())?.let { crops.crop(face, it) } }
+        withContext(Dispatchers.IO) {
+            people.contentOf(face.toString())?.let { content ->
+                crops.cached(face, content) ?: crops.crop(face, content, database.previewQueries.phoneIdOf(content))
+            }
+        }
+
+    /** Closes the models loaded and the threads analysis and regrouping run on; the scope is its owner's. */
+    override fun close() {
+        stage.release()
+        runBlocking { search.release() }
+        analysisThread.close()
+        regroupThread.close()
+    }
 
     @OptIn(FlowPreview::class)
     internal suspend fun recover(stoppedByUser: Boolean) {
@@ -233,7 +248,7 @@ class SmartFeaturesOnPhone internal constructor(
         fun notBefore() =
             lastStarted.get() +
                 maxOf(
-                    (if (inFront()) REGROUP_EVERY else REGROUP_AWAY).inWholeMilliseconds,
+                    (if (work.inFront) REGROUP_EVERY else REGROUP_AWAY).inWholeMilliseconds,
                     REGROUP_SHARE * lastTook.get(),
                 )
         scope.launch { peopleChanges.debounce(CHOICES_SETTLE).collect { regroup.send(Unit) } }
@@ -244,12 +259,12 @@ class SmartFeaturesOnPhone internal constructor(
                 changes.drop(1).conflate().collect {
                     // Re-read the deadline: a regroup under way moves it, and so does the app coming back.
                     while (true) {
-                        val wait = notBefore() - SystemClock.elapsedRealtime()
+                        val wait = notBefore() - elapsed.millis()
                         if (wait <= 0) break
                         delay(minOf(wait, REGROUP_EVERY.inWholeMilliseconds))
                     }
                     // Counted from the ask: changes landing before the regroup starts would find the old start.
-                    lastStarted.set(SystemClock.elapsedRealtime())
+                    lastStarted.set(elapsed.millis())
                     regroup.send(Unit)
                 }
             }
@@ -263,25 +278,24 @@ class SmartFeaturesOnPhone internal constructor(
                 .distinctUntilChanged()
                 .collect { regroup.send(Unit) }
         }
-        scope.launch(backgroundThread("lightview-regroup")) {
+        scope.launch(regroupThread) {
             delay(START_GRACE)
             for (ask in regroup) {
                 try {
-                    val started = SystemClock.elapsedRealtime()
+                    val started = elapsed.millis()
                     // Until it ends, the last one's duration counts, so one under way holds the deadline back.
                     lastStarted.set(started)
                     val regrouped = people.refresh()
-                    lastTook.set(SystemClock.elapsedRealtime() - started)
-                    if (regrouped) crops.prune(people::faceKeys)
+                    lastTook.set(elapsed.millis() - started)
+                    if (regrouped) crops.prune(people.faceKeys())
                 } catch (e: Exception) {
-                    EngineLog.error("people refresh failed", e)
+                    log.error("people refresh failed", e)
                 }
             }
         }
     }
 
     private companion object {
-        const val WANTED_MODELS = "model-downloads"
         val CHOICES_SETTLE = 2.seconds
         val REGROUP_EVERY = 1.minutes
         val REGROUP_AWAY = 5.minutes
@@ -299,3 +313,18 @@ private fun backgroundThread(name: String) =
                 isDaemon = true
             }
         }.asCoroutineDispatcher()
+
+/** Faces cut from their photos, kept as files the app shows. */
+interface FaceImages {
+    /** The crop already made from the kept preview, or from the phone's photo when none is kept. */
+    fun cached(face: FaceKey, contentKey: String): File?
+
+    /**
+     * Cut from the kept preview, or from the phone's own photo [phoneId] when there is none.
+     * Null when the photo is neither kept nor readable on the phone.
+     */
+    fun crop(face: FaceKey, contentKey: String, phoneId: Long?): File?
+
+    /** Keeps the newest crop of each face among [faces] and drops the rest. */
+    fun prune(faces: Collection<String>)
+}

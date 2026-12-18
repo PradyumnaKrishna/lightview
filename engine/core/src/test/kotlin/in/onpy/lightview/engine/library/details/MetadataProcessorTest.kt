@@ -21,6 +21,7 @@ import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.work.Derivations
+import `in`.onpy.lightview.engine.work.StopReason
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

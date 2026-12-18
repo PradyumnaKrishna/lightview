@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.android.platform
 
 import android.content.Context
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.media.places.Places
 
 // Not named `.gz`: the asset packager would unpack it and drop the extension.

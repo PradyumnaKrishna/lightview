@@ -20,7 +20,7 @@ class PhoneStorage(private val root: File, private val originals: OriginalCache)
                     .sumOf { it.length() }
             val kept = database("kept.db")
             val catalog = database("catalog.db")
-            val models = sizeOf(File(root, MODELS))
+            val models = sizeOf(LocalFiles(root).models)
             val analysis = database("derived.db")
             StorageUse(
                 previewBytes = previews,
@@ -58,6 +58,7 @@ interface OriginalCache {
     fun cachedBytes(): Long
 
     fun clear()
-}
 
-const val MODELS = "models"
+    /** Files past [bytes] go, oldest first, at the next file kept; none go until the engine gives a limit. */
+    fun limit(bytes: Long)
+}

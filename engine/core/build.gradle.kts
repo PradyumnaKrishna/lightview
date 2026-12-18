@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import io.gitlab.arturbosch.detekt.Detekt
+import io.gitlab.arturbosch.detekt.DetektCreateBaselineTask
+
 // Platform-independent engine: source contract, catalog, scanner, download budget.
 // Plain JVM so it is tested on the development machine; Android-specific pieces
 // (WorkManager, decoders, the Keystore) live in a separate module that depends on it.
@@ -8,6 +11,25 @@ plugins {
     // Fakes, fixture media and the pipeline harness, shared by this module's tests and,
     // through testFixtures(project(":engine:core")), by the Android engine's.
     `java-test-fixtures`
+    alias(libs.plugins.detekt)
+}
+
+// The core alone is plain JVM, so only its analysis can resolve types, which InjectDispatcher needs.
+detekt {
+    buildUponDefaultConfig = false
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    baseline = rootProject.file("config/detekt/core-baseline.xml")
+    source.setFrom("src/main/kotlin")
+}
+
+tasks.withType<Detekt>().configureEach {
+    classpath.setFrom(sourceSets.main.map { it.compileClasspath + it.output.classesDirs })
+    jvmTarget = "17"
+}
+
+tasks.withType<DetektCreateBaselineTask>().configureEach {
+    classpath.setFrom(sourceSets.main.map { it.compileClasspath + it.output.classesDirs })
+    jvmTarget = "17"
 }
 
 kotlin {
@@ -77,6 +99,7 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.sqldelight.sqlite.driver)
     testImplementation(libs.org.json)
+    testImplementation(libs.konsist)
     testRuntimeOnly(libs.junit.launcher)
 }
 

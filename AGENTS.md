@@ -27,15 +27,16 @@ Only **bug fixes** and **performance improvements** are accepted for now. Don't 
 - **Put behaviour with the owner of the invariant.** No service layers or `.call()` objects without a clear responsibility.
 - **Comments say why.** Only for a cause, a workaround, a non-obvious invariant or genuinely complex logic. KDoc or dartdoc only where a public contract isn't clear from the signature. Never restate a name or narrate what the code does.
 - **Wording lives in `app/lib/l10n/app_en.arb`,** read through the generated `AppLocalizations` (`context.l10n`). Keys are lowerCamel with the area first (`people…`, `backup…`, `common…`), with an `@description` where the meaning isn't obvious. Counts are ICU plurals, variants ICU selects, with placeholders instead of concatenation. No string constants in Dart. `flutter pub get` regenerates the localisation classes; they are not committed.
+- **Design limits.** detekt holds functions and constructors, data classes aside, to at most 7 parameters, along with class length, interface size and injected dispatchers (`config/detekt/`); the architecture tests (`*ArchitectureTest`, through Konsist) hold the layers, the facades' public members, at most 10 functions per class and at most 2 function-typed constructor parameters per class. What already breaks a limit is listed in a baseline or in the test, and those lists only shrink: a fixed finding must leave its baseline, which must not outgrow its limit in `build.gradle.kts`.
 - **Test behaviour, not structure.** One focused test per rule, asserting the smallest outcome that proves it. Tests must survive valid refactors.
 
 ## Components
 
 | Path | Role | Depends on |
 |---|---|---|
-| `engine/core` | Plain Kotlin on the JVM: the source contract, Drive client, the phone's media source, rclone crypt, catalog (SQLDelight), scanner, download budget, metadata extraction (`TagReader`, `IsoBoxes`) and rules (`MediaRules`), kept stores, browsing (`Library`), folders, the pipeline's stages, sync (`LibrarySync`), settings, status and model downloads; Android sits behind small ports | nothing Android |
+| `engine/core` | Plain Kotlin on the JVM: the source contract, Drive client, the phone's media source, rclone crypt, catalog (SQLDelight), scanner, download budget, metadata extraction (`TagReader`, `IsoBoxes`) and rules (`MediaRules`), kept stores, browsing (`Library`), folders, the pipeline's stages, sync (`LibrarySync`), settings, status and model downloads, and `Engine`, which builds them all from the ports of a `Platform`; Android sits behind those ports | nothing Android |
 | `engine/ml` | Inference with ONNX Runtime (People, Photo search's text tower) and LiteRT (Photo search's image tower) behind the core's model ports; the only native code in the engine | `engine/core` |
-| `engine/android` | `LightViewEngine` (composition), Android databases, the media store, the Keystore, background work (`work/` owns WorkManager and JobScheduler), notifications, settings storage | `engine/core`, `engine/ml` |
+| `engine/android` | `LightViewEngine` (the Android platform and the app's lifecycle), Android databases, the media store, the Keystore, background work (`work/` owns WorkManager and JobScheduler), notifications, settings storage | `engine/core`, `engine/ml` |
 | `app/android` | Hosts Flutter and the Pigeon hosts (`host/`); the application owns the engine for background work | `engine/android` |
 | `app/lib` | The Flutter UI: `domain`, `infrastructure` (the Pigeon engine client, and a fake engine for tests and `--dart-define=ENGINE=fake`), `providers` (per-area notifiers that own state and commands), `presentation`, `ui` (design system), `routing` | the engine client |
 | `tools/` | `check.sh`, fixtures with ExifTool ground truth, rclone crypt fixtures, a fake Drive server, the GeoNames place table | — |
@@ -67,6 +68,7 @@ tools/check.sh                                            # every check that nee
 ANDROID_SERIAL=emulator-5554 tools/check.sh --device      # also the instrumented engine tests, on an emulator
 ./gradlew :engine:core:test                               # fast; GroundTruthTest needs the fixtures
 ./gradlew spotlessApply                                   # format Kotlin
+./gradlew detektBaseline                                  # rewrite detekt's baselines, e.g. after a rename in a listed class
 tools/fixtures/build.sh                                   # public samples, generated fixtures and ExifTool ground truth
 tools/size.sh                                             # the release APK by component against tools/size-baseline.tsv
 ```

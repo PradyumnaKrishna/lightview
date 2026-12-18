@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import androidx.core.app.NotificationManagerCompat
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.android.work.NotificationTap
 
 internal object Notifications {

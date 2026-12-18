@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.smart.analysis.Memory
 import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
 

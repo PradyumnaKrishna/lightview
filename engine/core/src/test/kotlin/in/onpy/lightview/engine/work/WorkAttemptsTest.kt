@@ -34,16 +34,40 @@ class WorkAttemptsTest {
             source.put("a.jpg")
             Scanner(catalog.db).scan(catalog.sourceId, source)
             val asset = catalog.assetAt("a.jpg")!!.id
-            attempts.begin(WorkAttempts.Stage.Metadata, contentKey(), asset)
-            attempts.fail(WorkAttempts.Stage.Metadata, contentKey(), SourceError.ReadFailed, "Connection reset")
+            attempts.begin(StageId.Details, contentKey(), asset)
+            attempts.fail(StageId.Details, contentKey(), SourceError.ReadFailed, "Connection reset")
             assertEquals(1, problems())
 
             source.put("a.jpg", size = 2_000, modifiedAt = Instant.parse("2025-01-01T00:00:00Z"))
             Scanner(catalog.db).scan(catalog.sourceId, source)
-            attempts.begin(WorkAttempts.Stage.Metadata, contentKey(), asset)
-            attempts.finish(WorkAttempts.Stage.Metadata, contentKey(), asset)
+            attempts.begin(StageId.Details, contentKey(), asset)
+            attempts.finish(StageId.Details, contentKey(), asset)
 
             assertEquals(0, problems())
+        }
+
+    @Test
+    fun `attempts are kept under their stages' stored names`() =
+        runTest {
+            source.put("a.jpg")
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            val asset = catalog.assetAt("a.jpg")!!.id
+            val stored =
+                mapOf(
+                    StageId.Details to "metadata",
+                    StageId.Previews to "master",
+                    StageId.Analysis to "analysis",
+                )
+            stored.forEach { (stage, name) ->
+                attempts.begin(stage, contentKey(), asset)
+                assertEquals(
+                    1L,
+                    catalog.db.workQueries
+                        .attemptOf(name, contentKey())
+                        .executeAsOneOrNull(),
+                    name,
+                )
+            }
         }
 
     @Test
@@ -51,8 +75,8 @@ class WorkAttemptsTest {
         runTest {
             source.put("a.jpg")
             Scanner(catalog.db).scan(catalog.sourceId, source)
-            attempts.begin(WorkAttempts.Stage.Master, contentKey(), catalog.assetAt("a.jpg")!!.id)
-            attempts.fail(WorkAttempts.Stage.Master, contentKey(), SourceError.ReadFailed, "Connection reset")
+            attempts.begin(StageId.Previews, contentKey(), catalog.assetAt("a.jpg")!!.id)
+            attempts.fail(StageId.Previews, contentKey(), SourceError.ReadFailed, "Connection reset")
 
             // A master kept before (a restore, or the same content under another file).
             catalog.db.previewQueries.setMaster(contentKey(), "kept")
@@ -67,8 +91,8 @@ class WorkAttemptsTest {
             source.put("b.jpg")
             Scanner(catalog.db).scan(catalog.sourceId, source)
             repeat(attempts.maxAttempts) {
-                attempts.begin(WorkAttempts.Stage.Metadata, contentKey(), catalog.assetAt("a.jpg")!!.id)
-                attempts.fail(WorkAttempts.Stage.Metadata, contentKey(), SourceError.ReadFailed, "Connection reset")
+                attempts.begin(StageId.Details, contentKey(), catalog.assetAt("a.jpg")!!.id)
+                attempts.fail(StageId.Details, contentKey(), SourceError.ReadFailed, "Connection reset")
             }
 
             assertEquals(
@@ -88,8 +112,8 @@ class WorkAttemptsTest {
             Scanner(catalog.db).scan(catalog.sourceId, source)
             val now = Instant.parse("2026-11-13T08:00:00Z")
             val attempts = WorkAttempts(catalog.db, Clock.fixed(now, ZoneOffset.UTC))
-            attempts.begin(WorkAttempts.Stage.Metadata, contentKey(), catalog.assetAt("a.jpg")!!.id)
-            attempts.fail(WorkAttempts.Stage.Metadata, contentKey(), SourceError.ReadFailed, "Connection reset")
+            attempts.begin(StageId.Details, contentKey(), catalog.assetAt("a.jpg")!!.id)
+            attempts.fail(StageId.Details, contentKey(), SourceError.ReadFailed, "Connection reset")
 
             fun counts(at: Long) =
                 catalog.db.workQueries

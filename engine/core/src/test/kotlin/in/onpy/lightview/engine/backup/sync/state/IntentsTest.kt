@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.sync.state
 
+import `in`.onpy.lightview.engine.MemoryIntentSecrets
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.backup.file.BackupKey
 import `in`.onpy.lightview.engine.backup.file.Passphrase
@@ -14,24 +15,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class IntentsTest {
-    private class Memory : IntentSecrets {
-        val kept = mutableMapOf<String, String>()
-
-        override fun load(name: String) = kept[name]
-
-        override fun save(name: String, text: String) {
-            kept[name] = text
-        }
-
-        override fun delete(name: String) {
-            kept -= name
-        }
-
-        override fun names() = kept.keys.toSet()
-    }
-
     private val clock = MutableClock()
-    private val secrets = Memory()
+    private val secrets = MemoryIntentSecrets()
     private val intents = Intents(testUser(), secrets, clock)
 
     private fun newKey() = Passphrase.random().let { NewPassphrase(BackupKey.derive(it, logN = 4), it) }
@@ -66,7 +51,7 @@ class IntentsTest {
         val kept = newKey()
         intents.remove("phone", kept, ClockTime(2, 0))
 
-        secrets.kept[secrets.kept.keys.first()] = "not a secret"
+        secrets.texts[secrets.texts.keys.first()] = "not a secret"
 
         val pending = intents.pending().single() as KeyIntent.Remove
         assertEquals("phone" to kept.passphrase, pending.stream to pending.newRecoveryKey?.passphrase)

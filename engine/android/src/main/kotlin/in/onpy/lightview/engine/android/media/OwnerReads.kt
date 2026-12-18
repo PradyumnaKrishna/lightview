@@ -3,8 +3,6 @@ package `in`.onpy.lightview.engine.android.media
 
 import android.content.Context
 import android.webkit.MimeTypeMap
-import `in`.onpy.lightview.engine.android.backup.read
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.android.media.MediaContentProvider
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
 import `in`.onpy.lightview.engine.catalog.db.Asset_content
@@ -17,14 +15,11 @@ import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.work.OwnerReadGate
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
-import java.time.Duration
 import kotlin.math.roundToInt
 
 class OwnerReads internal constructor(
@@ -40,27 +35,11 @@ class OwnerReads internal constructor(
     private val onPhone: (sourceId: Long) -> Boolean,
     private val openedOnMobile: () -> Boolean,
     private val isMetered: () -> Boolean,
+    private val gate: OwnerReadGate,
 ) {
-    // Background work yields to reads the user waits for before each next file: every read shares
-    // one Drive rate limit, so a photo opened mid-backfill would otherwise wait in line.
-    private val waiting = MutableStateFlow(0)
-
-    private suspend fun <T> ownerRead(read: suspend () -> T): T {
-        waiting.update { it + 1 }
-        try {
-            return read()
-        } finally {
-            waiting.update { it - 1 }
-        }
-    }
-
-    suspend fun awaitIdle() {
-        withTimeoutOrNull(OWNER_YIELD) { waiting.first { it == 0 } }
-    }
-
     // Without fetch nothing is read, so background work doesn't wait for photos the viewer readies.
     suspend fun open(assetId: String, fetch: Boolean = true): OpenResult =
-        if (fetch) ownerRead { openNow(assetId, fetch = true) } else openNow(assetId, fetch = false)
+        if (fetch) gate.reading { openNow(assetId, fetch = true) } else openNow(assetId, fetch = false)
 
     private suspend fun openNow(assetId: String, fetch: Boolean): OpenResult =
         withContext(Dispatchers.IO) {
@@ -169,7 +148,7 @@ class OwnerReads internal constructor(
             }
         }
 
-    suspend fun viewOriginal(assetId: String): OriginalResult = ownerRead { viewOriginalNow(assetId) }
+    suspend fun viewOriginal(assetId: String): OriginalResult = gate.reading { viewOriginalNow(assetId) }
 
     private suspend fun viewOriginalNow(assetId: String): OriginalResult =
         withContext(Dispatchers.IO) {
@@ -201,7 +180,7 @@ class OwnerReads internal constructor(
         }
 
     suspend fun saveOriginals(assetIds: List<String>): ExportRun =
-        ownerRead {
+        gate.reading {
             withContext(Dispatchers.IO) {
                 val items = exportable(assetIds)
                 if (noMobileData() && items.any { it is Exportable.Found }) {
@@ -258,7 +237,7 @@ class OwnerReads internal constructor(
         }
 
     suspend fun shareOriginals(assetIds: List<String>): ExportRun =
-        ownerRead {
+        gate.reading {
             withContext(Dispatchers.IO) {
                 val items = exportable(assetIds)
                 if (noMobileData() && items.any { it is Exportable.Found }) {
@@ -352,8 +331,6 @@ class OwnerReads internal constructor(
     private fun noMobileData() = !openedOnMobile() && isMetered()
 
     private companion object {
-        val OWNER_YIELD = Duration.ofMinutes(1).toMillis()
-
         /** A phone's original can be 50 MP; at this long side five fit the viewer's image cache. */
         const val PHONE_VIEW_SIDE = 3072
 

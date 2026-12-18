@@ -4,7 +4,6 @@ package `in`.onpy.lightview.engine.android.platform
 import android.content.Intent
 import android.os.BatteryManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import `in`.onpy.lightview.engine.android.engine
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.test.assertTrue

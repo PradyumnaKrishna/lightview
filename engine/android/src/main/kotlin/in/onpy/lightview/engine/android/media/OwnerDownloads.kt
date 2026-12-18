@@ -207,6 +207,6 @@ class StopDownloadReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(OwnerDownloads.EXTRA_ID, -1)
         if (id < 0) return
-        runAsync { context.engine.downloads.stop(id) }
+        runAsync(context) { context.engine.downloads.stop(id) }
     }
 }

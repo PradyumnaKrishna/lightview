@@ -8,24 +8,17 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
-import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import `in`.onpy.lightview.engine.EngineConfig
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.android.LightViewEngine
-import `in`.onpy.lightview.engine.android.engine
+import `in`.onpy.lightview.engine.android.inMemoryDatabases
+import `in`.onpy.lightview.engine.android.newAppScope
 import `in`.onpy.lightview.engine.android.platform.SettingsStore
-import `in`.onpy.lightview.engine.android.processScope
 import `in`.onpy.lightview.engine.android.work.Schedule
-import `in`.onpy.lightview.engine.data.db.CatalogSchema
-import `in`.onpy.lightview.engine.data.db.DerivedSchema
-import `in`.onpy.lightview.engine.data.db.KeptSchema
-import `in`.onpy.lightview.engine.data.db.UserSchema
-import `in`.onpy.lightview.engine.data.db.openCatalog
-import `in`.onpy.lightview.engine.data.db.openDerived
-import `in`.onpy.lightview.engine.data.db.openKept
-import `in`.onpy.lightview.engine.data.db.openUser
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.FakeRuntime
 import `in`.onpy.lightview.engine.models.ModelDownloads
+import `in`.onpy.lightview.engine.models.ModelSource
 import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.fakeModelBytes
 import `in`.onpy.lightview.engine.smart.SmartFeatures
@@ -35,6 +28,7 @@ import `in`.onpy.lightview.engine.work.Wait
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -83,15 +77,14 @@ class SmartFeaturesTest {
         }
     }
 
+    private val jobScope = newAppScope()
+
     private val engine: LightViewEngine =
         run {
             WorkManagerTestInitHelper.initializeTestWorkManager(context)
             val noBackup = Files.createTempDirectory(context.cacheDir.toPath(), "engine").toFile()
             LightViewEngine(
-                database = openCatalog(AndroidSqliteDriver(CatalogSchema, context, name = null)),
-                kept = openKept(AndroidSqliteDriver(KeptSchema, context, name = null)),
-                user = openUser(AndroidSqliteDriver(UserSchema, context, name = null)),
-                derived = openDerived(AndroidSqliteDriver(DerivedSchema, context, name = null)),
+                databases = inMemoryDatabases(context),
                 context = context,
                 settingsStore =
                     SettingsStore(
@@ -101,20 +94,24 @@ class SmartFeaturesTest {
                         ),
                     ),
                 schedule = Schedule(context, WorkManager.getInstance(context), userJobs = { _, _ -> false }),
-                sources = { _, _ -> source },
-                modelCatalog = catalog,
-                modelHosts = setOf("127.0.0.1"),
-                modelSchemes = setOf("http"),
-                modelRuntime = runtime,
-                phone = PhoneLoad.Idle,
-                // In this process: the test's application hosts no engine for a job to reach.
-                modelJobs = {
-                    processScope.launch {
-                        this@SmartFeaturesTest
-                            .engine.smartFeatures.downloads
-                            .run()
-                    }
-                },
+                config =
+                    EngineConfig(
+                        models = ModelSource(catalog, hosts = setOf("127.0.0.1"), schemes = setOf("http")),
+                        sources = { _, _ -> source },
+                    ),
+                smart =
+                    SmartOverrides(
+                        runtimes = { runtime },
+                        load = PhoneLoad.Idle,
+                        // In this process: the test's application hosts no engine for a job to reach.
+                        jobs = {
+                            jobScope.launch {
+                                this@SmartFeaturesTest
+                                    .engine.smartFeatures.downloads
+                                    .run()
+                            }
+                        },
+                    ),
             )
         }
 
@@ -128,6 +125,7 @@ class SmartFeaturesTest {
 
     @After
     fun stop() {
+        jobScope.cancel()
         server.close()
         shell("dumpsys battery reset")
     }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.work
 import `in`.onpy.lightview.engine.data.db.LocalStorage
-import `in`.onpy.lightview.engine.library.details.StopReason
+import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
@@ -11,8 +11,7 @@ import `in`.onpy.lightview.engine.source.budget.Reservation
 import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.source.counting
-import `in`.onpy.lightview.engine.work.Activity
-import `in`.onpy.lightview.engine.work.WorkAttempts
+import `in`.onpy.lightview.engine.work.FileStage.Fetched
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -22,10 +21,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 
-interface Stage<I, R> {
-    val attempts: WorkAttempts.Stage
-
-    val activity: Activity.Stage
+interface FileStage<I, R> {
+    /** One of [WorkAttempts.KEPT]. */
+    val id: StageId
 
     fun about(item: I): About
 
@@ -83,13 +81,14 @@ class StageRunner(
      * @param onSettled null for an item's own failure.
      */
     suspend fun <I, R> run(
-        stage: Stage<I, R>,
+        stage: FileStage<I, R>,
         due: (skipped: Set<String>) -> List<I>,
         sourceOf: (I) -> MediaSource,
         budget: DownloadBudget?,
         keepGoing: suspend () -> Boolean = { true },
         onSettled: (R?) -> Unit = {},
     ): StageReport<R> {
+        require(stage.id in WorkAttempts.KEPT) { "${stage.id} keeps no attempts" }
         val results = mutableListOf<R>()
         var failed = 0
         val skipped = mutableSetOf<String>()
@@ -116,8 +115,8 @@ class StageRunner(
                                     flight.reservation?.settle()
                                     when {
                                         flight.reservation?.refused == true -> Outcome.OverBudget
-                                        read is Stage.Fetched.Failed -> Outcome.SourceFailed(read.error, read.detail)
-                                        else -> Outcome.Done((read as Stage.Fetched.Got<R>).keep())
+                                        read is Fetched.Failed -> Outcome.SourceFailed(read.error, read.detail)
+                                        else -> Outcome.Done((read as Fetched.Got<R>).keep())
                                     }
                                 }
                             }
@@ -150,7 +149,7 @@ class StageRunner(
                         }
 
                         Outcome.OverBudget -> {
-                            this@StageRunner.attempts.refund(stage.attempts, about.contentKey)
+                            this@StageRunner.attempts.refund(stage.id, about.contentKey)
                             stop = stop ?: StopReason.BudgetSpent
                         }
 
@@ -159,7 +158,7 @@ class StageRunner(
                             val sourceDown =
                                 if (stop == null) blame(stage, about, outcome, sourceOf(flight.item)) else outcome.error
                             if (sourceDown != null) {
-                                this@StageRunner.attempts.refund(stage.attempts, about.contentKey)
+                                this@StageRunner.attempts.refund(stage.id, about.contentKey)
                                 stop = stop ?: StopReason.SourceUnavailable(sourceDown)
                             } else {
                                 failed++
@@ -172,7 +171,7 @@ class StageRunner(
                 // The reads in flight say nothing about their files.
                 fun refundInFlight() =
                     inFlight.filter { it.read != null }.forEach {
-                        this@StageRunner.attempts.refund(stage.attempts, stage.about(it.item).contentKey)
+                        this@StageRunner.attempts.refund(stage.id, stage.about(it.item).contentKey)
                         it.work?.finish(Activity.Outcome.Stopped)
                     }
 
@@ -239,7 +238,7 @@ class StageRunner(
             } catch (e: Exception) {
                 val full = LocalStorage.fullIn(e) ?: throw e
                 // Their kept data is written; the next pass records them from it.
-                settled.forEach { (item, _) -> attempts.refund(stage.attempts, stage.about(item).contentKey) }
+                settled.forEach { (item, _) -> attempts.refund(stage.id, stage.about(item).contentKey) }
                 results.subList(results.size - settled.size, results.size).clear()
                 stop = stop.takeIf { it is StopReason.LocalResource } ?: StopReason.LocalResource(full)
             }
@@ -249,20 +248,20 @@ class StageRunner(
 
     /** Null when the read doesn't fit in today's budget. */
     private fun <I, R> kotlinx.coroutines.CoroutineScope.start(
-        stage: Stage<I, R>,
+        stage: FileStage<I, R>,
         item: I,
         sourceOf: (I) -> MediaSource,
         budget: DownloadBudget?,
     ): Flight<I, R>? {
         val read =
             when (val plan = stage.plan(item)) {
-                is Stage.Plan.Ready -> return Flight(item, ready = plan.result)
-                is Stage.Plan.Read -> plan
+                is FileStage.Plan.Ready -> return Flight(item, ready = plan.result)
+                is FileStage.Plan.Read -> plan
             }
         val reservation = budget?.let { it.reserve(read.bytes.coerceAtLeast(0)) ?: return null }
         val about = stage.about(item)
         try {
-            if (!attempts.begin(stage.attempts, about.contentKey, about.assetId)) {
+            if (!attempts.begin(stage.id, about.contentKey, about.assetId)) {
                 reservation?.settle()
                 return Flight(item, gone = true)
             }
@@ -271,7 +270,7 @@ class StageRunner(
             reservation?.settle()
             throw e
         }
-        val work = activity.start(stage.activity, about.assetId, about.name)
+        val work = activity.start(stage.id, about.assetId, about.name)
         val source = sourceOf(item)
         return Flight(
             item,
@@ -286,11 +285,11 @@ class StageRunner(
 
     /** The one way any read is made, the user's own included. Runs on the caller's thread. */
     fun <R> read(
-        plan: Stage.Plan.Read<R>,
+        plan: FileStage.Plan.Read<R>,
         source: MediaSource,
         work: Activity.Work,
         reservation: Reservation? = null,
-    ): Stage.Fetched<R> {
+    ): Fetched<R> {
         val metered =
             object : MediaSource by source {
                 override fun open(locator: String, pattern: ReadPattern) =
@@ -299,20 +298,20 @@ class StageRunner(
         return try {
             plan.read(metered, work)
         } catch (e: SourceException) {
-            Stage.Fetched.Failed(e.error, e.message)
+            Fetched.Failed(e.error, e.message)
         }
     }
 
     /** The source's error when the source is at fault; null when the failure was recorded against the file. */
     private suspend fun blame(
-        stage: Stage<*, *>,
-        about: Stage.About,
+        stage: FileStage<*, *>,
+        about: FileStage.About,
         failure: Outcome.SourceFailed,
         source: MediaSource,
     ): SourceError? {
         if (!failure.error.perFile) return failure.error
         withContext(readDispatcher) { source.check() }?.let { return it }
-        attempts.fail(stage.attempts, about.contentKey, failure.error, failure.detail)
+        attempts.fail(stage.id, about.contentKey, failure.error, failure.detail)
         return null
     }
 
@@ -321,13 +320,13 @@ class StageRunner(
         val ready: R? = null,
         val work: Activity.Work? = null,
         val reservation: Reservation? = null,
-        val read: Deferred<Stage.Fetched<R>>? = null,
+        val read: Deferred<Fetched<R>>? = null,
         val gone: Boolean = false,
     ) {
         private var released = false
 
         /** Once only: a second call could give back another run's claim. */
-        fun release(stage: Stage<I, R>) {
+        fun release(stage: FileStage<I, R>) {
             if (released) return
             released = true
             stage.release(item)
@@ -345,3 +344,16 @@ class StageRunner(
 }
 
 data class StageReport<R>(val results: List<R>, val failed: Int, val stop: StopReason)
+
+sealed interface StopReason {
+    data object Done : StopReason
+
+    data object BudgetSpent : StopReason
+
+    data object TimeUp : StopReason
+
+    data class SourceUnavailable(val error: SourceError) : StopReason
+
+    /** No item was charged for it. */
+    data class LocalResource(val cause: StorageFull) : StopReason
+}

@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.library.previews
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.PipelineHarness.Tuning
-import `in`.onpy.lightview.engine.library.details.StopReason
 import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.source.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.source.MediaSource
@@ -13,6 +12,7 @@ import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.source.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
+import `in`.onpy.lightview.engine.work.StopReason
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import java.nio.ByteBuffer
@@ -178,7 +178,7 @@ class PreviewProcessorTest {
         runTest {
             source.put("2024/p.jpg", size = 200_000)
             listAndReadDetails()
-            val activity = Activity()
+            val activity = Activity(pipeline.clock)
 
             pipeline.fetchPreviews(tuning = Tuning(activity = activity))
 

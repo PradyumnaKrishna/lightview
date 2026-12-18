@@ -1,9 +1,77 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import io.gitlab.arturbosch.detekt.Detekt
+import io.gitlab.arturbosch.detekt.DetektCreateBaselineTask
+import io.gitlab.arturbosch.detekt.extensions.DetektExtension
+
 plugins {
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.sqldelight) apply false
     alias(libs.plugins.spotless)
+    alias(libs.plugins.detekt)
+}
+
+// Design limits only (parameter counts, class and interface size, injected dispatchers): the rest of
+// the style is ktlint's, through Spotless. The core runs its own analysis, with types resolved.
+detekt {
+    buildUponDefaultConfig = false
+    config.setFrom("config/detekt/detekt.yml")
+    baseline = file("config/detekt/baseline.xml")
+    source.setFrom(
+        "engine/ml/src/main/kotlin",
+        "engine/android/src/main/kotlin",
+        "app/android/app/src/main/kotlin",
+    )
+}
+
+// detekt skips baseline entries that no longer match, so a fixed finding could come back unseen
+// and the baseline could only grow. Each baseline must still match every entry, and stay within
+// its count here, which only goes down.
+val detektBaselineLimits = mapOf(":" to 3, ":engine:core" to 42)
+
+allprojects {
+    pluginManager.withPlugin("io.gitlab.arturbosch.detekt") {
+        tasks.withType<Detekt>().configureEach { exclude("**/*.g.kt") }
+        tasks.withType<DetektCreateBaselineTask>().configureEach { exclude("**/*.g.kt") }
+        // Read late: a module's own script sets its baseline after this block runs.
+        val committed = provider { extensions.getByType<DetektExtension>().baseline!! }
+        val limit = detektBaselineLimits.getValue(path)
+        val fresh = layout.buildDirectory.file("detekt/current-findings.xml")
+        val findings =
+            tasks.register<DetektCreateBaselineTask>("detektCurrentFindings") {
+                val detekt = tasks.named<Detekt>("detekt").get()
+                setSource(detekt.source)
+                config.setFrom(detekt.config)
+                buildUponDefaultConfig.set(false)
+                baseline.set(fresh)
+                // An existing file would be merged into, not replaced.
+                doFirst { fresh.get().asFile.delete() }
+            }
+        val guard =
+            tasks.register("detektBaselineCheck") {
+                dependsOn(findings)
+                inputs.files(committed, fresh)
+                doLast {
+                    fun ids(file: File) =
+                        Regex("<ID>(.*?)</ID>").findAll(file.readText()).map { it.groupValues[1] }.toSet()
+                    val baseline = committed.get()
+                    val kept = ids(baseline)
+                    val stale = kept - ids(fresh.get().asFile)
+                    if (stale.isNotEmpty()) {
+                        throw GradleException(
+                            "${baseline.name} has entries that no longer match a finding, so run " +
+                                "./gradlew detektBaseline and lower its limit:\n" + stale.joinToString("\n"),
+                        )
+                    }
+                    if (kept.size > limit) {
+                        throw GradleException(
+                            "${baseline.name} has ${kept.size} entries, more than its limit of $limit",
+                        )
+                    }
+                }
+            }
+        tasks.named("detekt") { finalizedBy(guard) }
+    }
 }
 
 spotless {

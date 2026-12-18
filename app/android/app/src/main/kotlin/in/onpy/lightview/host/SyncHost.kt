@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
-import `in`.onpy.lightview.engine.android.auth.google.SignInResult
 import `in`.onpy.lightview.engine.backup.sync.Devices
 import `in`.onpy.lightview.engine.backup.sync.DriveData
 import `in`.onpy.lightview.engine.backup.sync.RemoveDevice
@@ -12,6 +11,7 @@ import `in`.onpy.lightview.engine.backup.sync.Unlock
 import `in`.onpy.lightview.engine.backup.sync.crypto.TurnOnRefusal
 import `in`.onpy.lightview.engine.backup.sync.state.IntentKind
 import `in`.onpy.lightview.engine.backup.sync.state.IntentState
+import `in`.onpy.lightview.engine.library.connections.SignInResult
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.host.sync.DeleteDriveDataCancelledMessage
 import `in`.onpy.lightview.host.sync.DeleteDriveDataFailedMessage

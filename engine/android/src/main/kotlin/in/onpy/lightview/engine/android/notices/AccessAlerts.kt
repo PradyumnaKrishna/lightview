@@ -5,34 +5,16 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import `in`.onpy.lightview.engine.android.R
-import `in`.onpy.lightview.engine.android.auth.google.DriveAccess
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.android.work.NotificationTap
-import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.system.health.AccessAlert
+import `in`.onpy.lightview.engine.library.connections.AccessAlert
+import `in`.onpy.lightview.engine.library.connections.AccessNotices
 import java.time.Clock
 import java.time.Duration
 
-internal class AccessAlerts(
-    private val context: Context,
-    private val db: CatalogDatabase,
-    private val drive: DriveAccess,
-    private val clock: Clock,
-) {
+internal class AccessAlerts(private val context: Context, private val clock: Clock) : AccessNotices {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
-    fun check() {
-        val alert =
-            AccessAlert.of(
-                signedIn = drive.account.value != null,
-                walks =
-                    db.runLogQueries
-                        .lastCompleteWalks()
-                        .executeAsList()
-                        .map { it.display_name to it.finished_at },
-                lost = db.scanRunQueries.accessLost().executeAsList(),
-                now = clock.instant(),
-            )
+    override fun show(alert: AccessAlert?) {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (alert == null) {
             manager.cancel(Notifications.ACCESS_ALERT)

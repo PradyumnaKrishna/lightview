@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.PipelineHarness.Tuning
 import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import `in`.onpy.lightview.engine.work.StopReason
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.test.runTest
 import java.time.Duration

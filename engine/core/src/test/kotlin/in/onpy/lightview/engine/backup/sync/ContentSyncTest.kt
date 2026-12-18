@@ -12,6 +12,7 @@ import `in`.onpy.lightview.engine.backup.sync.format.read
 import `in`.onpy.lightview.engine.backup.sync.space.AppData
 import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
+import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
@@ -37,7 +38,7 @@ class ContentSyncTest {
     ) {
         val library = PipelineHarness(source = source)
         var limit = Long.MAX_VALUE
-        val budget = DownloadBudget(library.catalog.db, { limit }, library.clock)
+        val budget = DownloadBudget(library.catalog.db, { limit }, Today(library.clock))
         val user = library.catalog.userData(library.user)
         val store = SyncStore(library.user)
         val key = libraryKey

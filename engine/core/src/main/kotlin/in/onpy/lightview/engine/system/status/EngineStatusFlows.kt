@@ -3,8 +3,10 @@ package `in`.onpy.lightview.engine.system.status
 
 import `in`.onpy.lightview.engine.browse.timeline.Library
 import `in`.onpy.lightview.engine.data.choices.KIND_PHONE
+import `in`.onpy.lightview.engine.library.connections.DriveAccount
 import `in`.onpy.lightview.engine.system.health.Health
 import `in`.onpy.lightview.engine.system.health.Severity
+import `in`.onpy.lightview.engine.work.NetworkClass
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -24,7 +26,7 @@ import java.time.Instant
 class EngineStatusFlows(
     statusFeed: Flow<EngineStatus>,
     private val library: Library,
-    private val account: Flow<String?>,
+    private val account: Flow<DriveAccount?>,
     private val health: Health,
     private val network: Flow<NetworkClass>,
     scope: CoroutineScope,

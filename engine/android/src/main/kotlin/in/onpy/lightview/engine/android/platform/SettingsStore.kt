@@ -13,17 +13,16 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.source.budget.DailyLimit
 import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
+import `in`.onpy.lightview.engine.system.settings.PrefsStore
 import `in`.onpy.lightview.engine.system.settings.PreviewScope
 import `in`.onpy.lightview.engine.work.MobileData
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
 import java.time.Instant
 
 // A damaged file would fail every start, so it falls back to the defaults instead.
@@ -36,14 +35,12 @@ private val Context.settingsDataStore by preferencesDataStore(
         },
 )
 
-internal class SettingsStore(private val store: DataStore<Preferences>) {
+internal class SettingsStore(private val store: DataStore<Preferences>) : PrefsStore {
     constructor(context: Context) : this(context.settingsDataStore)
 
-    val settings: Flow<EngineSettings> = store.data.map(::fromPreferences)
+    override fun load(): EngineSettings = runBlocking { fromPreferences(store.data.first()) }
 
-    suspend fun current(): EngineSettings = settings.first()
-
-    suspend fun update(transform: (EngineSettings) -> EngineSettings): EngineSettings {
+    override suspend fun update(transform: (EngineSettings) -> EngineSettings): EngineSettings {
         lateinit var updated: EngineSettings
         store.edit { prefs ->
             updated = transform(fromPreferences(prefs))

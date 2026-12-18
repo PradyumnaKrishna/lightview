@@ -63,6 +63,10 @@ class FakePhoneMedia : PhoneMedia {
 
     override fun find(id: Long) = visible().firstOrNull { it.file.id == id }?.file
 
+    override fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray? = null
+
+    override fun trashedIds(): List<Long> = emptyList()
+
     override fun open(id: Long): SourceFile {
         val bytes =
             visible().firstOrNull { it.file.id == id }?.bytes ?: throw SourceException(SourceError.NotFound, "gone")

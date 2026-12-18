@@ -22,7 +22,8 @@ import kotlinx.coroutines.withContext
  *
  * @example
  *   class App : Application(), EngineHost, Configuration.Provider {
- *       override val engine by lazy { LightViewEngine.create(this) }
+ *       override val appScope = newAppScope()
+ *       override val engine by lazy { LightViewEngine.create(this, appScope) }
  *       override val workManagerConfiguration
  *           get() = Configuration.Builder().setWorkerFactory(EngineWorkerFactory { engine }).build()
  *   }
@@ -30,9 +31,14 @@ import kotlinx.coroutines.withContext
 interface EngineHost {
     /** The first access opens the databases, so make it off the main thread. */
     val engine: LightViewEngine
+
+    /** Work that must outlive the component that started it: a job's stop, a broadcast, the app's own start. */
+    val appScope: CoroutineScope
 }
 
 internal val Context.engine: LightViewEngine get() = (applicationContext as EngineHost).engine
+
+internal val Context.appScope: CoroutineScope get() = (applicationContext as EngineHost).appScope
 
 /** @param engine called on a worker thread when a pass starts; may open the databases. */
 class EngineWorkerFactory(private val engine: () -> LightViewEngine) : WorkerFactory() {
@@ -54,17 +60,19 @@ internal suspend fun startedEngine(engine: () -> LightViewEngine): LightViewEngi
 
 internal suspend fun Context.startedEngine(): LightViewEngine = startedEngine { engine }
 
-// A failure ends that work alone, never the process, which a failed engine start would otherwise
-// take down from a notification's button.
-internal val processScope =
+/**
+ * An [EngineHost] keeps one for the process. A failure is logged and ends that work alone, never the process,
+ * which a failed engine start would otherwise take down from a notification's button.
+ */
+fun newAppScope(): CoroutineScope =
     CoroutineScope(
         SupervisorJob() + Dispatchers.IO +
             CoroutineExceptionHandler { _, e -> EngineLog.error("process task failed", e) },
     )
 
-internal fun BroadcastReceiver.runAsync(work: suspend () -> Unit) {
+internal fun BroadcastReceiver.runAsync(context: Context, work: suspend () -> Unit) {
     val pending = goAsync()
-    processScope.launch {
+    context.appScope.launch {
         try {
             work()
         } finally {

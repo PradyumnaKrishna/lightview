@@ -179,7 +179,7 @@ void main() {
 
   test('the search enums the host maps by position are declared in the engine\'s order', () {
     const engine = '../engine/core/src/main/kotlin/in/onpy/lightview/engine';
-    final query = File('$engine/search/Query.kt').readAsStringSync();
+    final query = File('$engine/browse/search/Query.kt').readAsStringSync();
     // An enum's entries after [after] in [source], without comments, singular and in lower case.
     List<String> kotlin(String source, String name, {String after = ''}) {
       final from = source.indexOf('enum class $name {', source.indexOf(after));

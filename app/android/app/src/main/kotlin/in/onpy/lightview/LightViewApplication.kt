@@ -8,9 +8,8 @@ import androidx.work.ExperimentalConfigurationApi
 import `in`.onpy.lightview.engine.android.EngineHost
 import `in`.onpy.lightview.engine.android.EngineWorkerFactory
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.newAppScope
 import `in`.onpy.lightview.engine.system.diagnostics.LogFile
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** WorkManager's default initializer is removed in the manifest, so it initialises on first use with this. */
@@ -18,15 +17,17 @@ class LightViewApplication :
     Application(),
     EngineHost,
     Configuration.Provider {
+    override val appScope = newAppScope()
+
     /** Opens the databases on first access, so callers must be off the main thread. */
-    private val opened = lazy { LightViewEngine.create(this) }
+    private val opened = lazy { LightViewEngine.create(this, appScope) }
     override val engine: LightViewEngine by opened
 
     override fun onCreate() {
         super.onCreate()
         // Opened early so the app's first calls find it ready. A failure is the next caller's to retry and report:
         // it must not crash a process started only to run a worker.
-        CoroutineScope(Dispatchers.IO).launch {
+        appScope.launch {
             try {
                 engine.start()
             } catch (e: Exception) {

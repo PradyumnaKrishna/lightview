@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.source.budget
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.data.db.LocalStorage
 import `in`.onpy.lightview.engine.data.db.writing
 import `in`.onpy.lightview.engine.source.Listing
@@ -15,7 +16,7 @@ import java.io.FilterInputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.time.Clock
-import java.time.LocalDate
+import java.time.Instant
 import java.time.ZoneId
 
 /**
@@ -30,11 +31,10 @@ import java.time.ZoneId
  *
  * @param limit bytes, or null for none; read at each reservation, so a settings change applies at once.
  */
-class DownloadBudget(
+class DownloadBudget internal constructor(
     private val db: CatalogDatabase,
     private val limit: () -> Long?,
-    private val clock: Clock = Clock.systemDefaultZone(),
-    private val zone: () -> ZoneId = { clock.zone },
+    private val today: Today,
     private val flushBytes: Long = 8L shl 20,
 ) {
     constructor(
@@ -43,25 +43,25 @@ class DownloadBudget(
         clock: Clock = Clock.systemDefaultZone(),
         zone: ZoneId = clock.zone,
     ) :
-        this(db, { dailyLimitBytes }, clock, { zone })
+        this(db, { dailyLimitBytes }, Today(clock) { zone })
 
     private val reserved = mutableMapOf<String, Long>()
     private val unsaved = mutableMapOf<String, Long>()
 
     @Synchronized
-    fun usedToday(): Long = usedOn(today())
+    fun usedToday(): Long = usedOn(dayKey())
 
     @Synchronized
-    fun reservedToday(): Long = reserved[today()] ?: 0
+    fun reservedToday(): Long = reserved[dayKey()] ?: 0
 
     @Synchronized
-    fun roomToday(): Long = roomOn(today())
+    fun roomToday(): Long = roomOn(dayKey())
 
     /** @return null when [bytes] do not fit today; otherwise the caller must [settle][Reservation.settle] it. */
     @Synchronized
     fun reserve(bytes: Long): Reservation? {
         require(bytes >= 0) { "Negative reservation: $bytes" }
-        val day = today()
+        val day = dayKey()
         if (bytes > roomOn(day)) return null
         reserved.merge(day, bytes, Long::plus)
         return Reservation(this, day, bytes)
@@ -79,7 +79,7 @@ class DownloadBudget(
 
     @Synchronized
     fun record(bytes: Long) {
-        if (bytes > 0) count(today(), bytes)
+        if (bytes > 0) count(dayKey(), bytes)
     }
 
     @Synchronized
@@ -119,7 +119,10 @@ class DownloadBudget(
         return (limit - usedOn(day) - (reserved[day] ?: 0)).coerceAtLeast(0)
     }
 
-    private fun today(): String = LocalDate.now(clock.withZone(zone())).toString()
+    /** When today's limit is lifted: the next local midnight. */
+    fun resetsAt(): Instant = today.nextMidnight()
+
+    private fun dayKey(): String = today.date().toString()
 }
 
 /** Thread-safe: the read runs on an IO thread while the pass that made it settles it. */

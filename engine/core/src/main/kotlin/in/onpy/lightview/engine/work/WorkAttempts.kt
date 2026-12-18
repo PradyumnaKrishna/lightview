@@ -26,45 +26,39 @@ class WorkAttempts(
     private val firstBackoff: Duration = Duration.ofMinutes(15),
     private val maxBackoff: Duration = Duration.ofHours(24),
 ) {
-    enum class Stage(val dbValue: String) {
-        Metadata("metadata"),
-        Master("master"),
-        Analysis("analysis"),
-    }
-
     /** False, counting nothing, when [assetId] is gone (its folder was removed since it was found due). */
-    fun begin(stage: Stage, contentKey: String, assetId: String): Boolean {
+    fun begin(stage: StageId, contentKey: String, assetId: String): Boolean {
         val now = clock.millis()
         return db.writing {
             if (!db.workQueries.assetExists(assetId).executeAsOne()) return@writing false
-            val attempts = (db.workQueries.attemptOf(stage, contentKey).executeAsOneOrNull() ?: 0) + 1
-            db.workQueries.beginAttempt(stage, contentKey, assetId, attempts, now, now + backoff(attempts))
+            val attempts = (db.workQueries.attemptOf(stage.dbValue, contentKey).executeAsOneOrNull() ?: 0) + 1
+            db.workQueries.beginAttempt(stage.dbValue, contentKey, assetId, attempts, now, now + backoff(attempts))
             true
         }
     }
 
-    fun finish(stage: Stage, contentKey: String, assetId: String) {
-        db.workQueries.finishAttempt(stage, contentKey, assetId)
+    fun finish(stage: StageId, contentKey: String, assetId: String) {
+        db.workQueries.finishAttempt(stage.dbValue, contentKey, assetId)
     }
 
-    fun fail(stage: Stage, contentKey: String, error: SourceError, detail: String?) {
+    fun fail(stage: StageId, contentKey: String, error: SourceError, detail: String?) {
         db.writing<Unit> {
             val attempts =
-                db.workQueries.attemptOf(stage, contentKey).executeAsOneOrNull() ?: return@writing
+                db.workQueries.attemptOf(stage.dbValue, contentKey).executeAsOneOrNull() ?: return@writing
             db.workQueries.failAttempt(
                 error = error.name,
                 detail = detail?.take(MAX_DETAIL),
                 parked = if (attempts >= maxAttempts) 1 else 0,
-                stage = stage,
+                stage = stage.dbValue,
                 contentKey = contentKey,
             )
         }
     }
 
-    fun refund(stage: Stage, contentKey: String) {
+    fun refund(stage: StageId, contentKey: String) {
         db.writing {
-            db.workQueries.refundAttempt(clock.millis(), stage, contentKey)
-            db.workQueries.dropSpentAttempt(stage, contentKey)
+            db.workQueries.refundAttempt(clock.millis(), stage.dbValue, contentKey)
+            db.workQueries.dropSpentAttempt(stage.dbValue, contentKey)
         }
     }
 
@@ -83,6 +77,17 @@ class WorkAttempts(
 
     companion object {
         const val INTERRUPTED = "Interrupted"
+
+        internal fun stageFromDb(value: String): StageId =
+            DB_VALUES.entries.firstOrNull { it.value == value }?.key ?: error("unknown attempt stage '$value'")
+
+        // The names these stages had before StageId, frozen in work_attempt, problem_ignored and the choice log.
+        private val DB_VALUES =
+            mapOf(StageId.Details to "metadata", StageId.Previews to "master", StageId.Analysis to "analysis")
+
+        internal val KEPT: Set<StageId> = DB_VALUES.keys
+
+        private val StageId.dbValue: String get() = requireNotNull(DB_VALUES[this]) { "$this keeps no attempts" }
 
         private const val MAX_DETAIL = 500
     }

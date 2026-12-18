@@ -23,7 +23,7 @@ class PhoneIndexTest {
             { PhoneSource(media) },
             { MetadataProcessor(catalog.db, testKept(), catalog.userData(), noZones, keeps = false) },
             Clock.systemUTC(),
-            Activity(),
+            Activity(Clock.systemUTC()),
             changed = changed,
             storageFull = {},
         )

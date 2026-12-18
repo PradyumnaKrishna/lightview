@@ -31,6 +31,7 @@ import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.engine.system.health.IssueKind
 import `in`.onpy.lightview.engine.system.health.ProblemGroup
 import `in`.onpy.lightview.engine.work.Conditions
+import `in`.onpy.lightview.engine.work.LaneState
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.Power
 import `in`.onpy.lightview.engine.work.Rules
@@ -214,7 +215,7 @@ class AnalysisTest {
 
             assertNull(h.analysis(runtime).pending())
             val problem = h.issues().list(ProblemGroup.SetAside).single()
-            assertEquals(WorkAttempts.Stage.Analysis, problem.stage)
+            assertEquals(StageId.Analysis, problem.stage)
             assertEquals(IssueKind.SetAside, problem.kind)
         }
 
@@ -812,7 +813,8 @@ class AnalysisTest {
                     budgetLeft = 0,
                     budgetResetsAt = h.clock.instant(),
                 )
-            val pipeline = Pipeline(listOf(analysis), { rules }, { conditions }, h.clock)
+            val pipeline =
+                Pipeline(listOf(analysis), LaneState(StageId.Analysis.lane), { rules }, { conditions }, h.clock)
 
             pipeline.run(Instant.MAX, systemJob = true)
             pipeline.run(Instant.MAX, appRun = true)

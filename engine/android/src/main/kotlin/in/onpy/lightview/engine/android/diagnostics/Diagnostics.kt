@@ -4,7 +4,6 @@ package `in`.onpy.lightview.engine.android.diagnostics
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.system.diagnostics.DiagnosticsReport

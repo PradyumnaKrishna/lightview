@@ -12,9 +12,9 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.R
+import `in`.onpy.lightview.engine.android.appScope
 import `in`.onpy.lightview.engine.android.notices.Notifications
 import `in`.onpy.lightview.engine.android.platform.EngineLog
-import `in`.onpy.lightview.engine.android.processScope
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.models.ModelDownloads
 import kotlinx.coroutines.CancellationException
@@ -73,7 +73,7 @@ class ModelDownloadJobService : JobService() {
     override fun onStopJob(params: JobParameters): Boolean {
         running.remove(params.jobId)?.cancel()
         if (params.stopReason != JobParameters.STOP_REASON_USER) return true
-        processScope.launch {
+        applicationContext.appScope.launch {
             applicationContext
                 .startedEngine()
                 .smartFeatures.downloads

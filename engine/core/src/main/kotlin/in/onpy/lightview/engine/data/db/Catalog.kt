@@ -6,17 +6,20 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
 import `in`.onpy.lightview.engine.catalog.db.Asset
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.db.PreviewQueries
 import `in`.onpy.lightview.engine.catalog.db.Scan_run
 import `in`.onpy.lightview.engine.catalog.db.Source_object
-import `in`.onpy.lightview.engine.catalog.db.Work_attempt
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.library.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.user.db.UserDatabase
-import `in`.onpy.lightview.engine.work.WorkAttempts
 import java.time.LocalDate
 import java.time.ZoneOffset
+
+/** The phone's own photo holding [contentKey], by its media store id; null when it is not on the phone. */
+internal fun PreviewQueries.phoneIdOf(contentKey: String): Long? =
+    phoneLocatorOf(contentKey).executeAsOneOrNull()?.toLong()
 
 /** Well under SQLite's limit on bound parameters. */
 const val IN_CHUNK = 500
@@ -33,7 +36,6 @@ fun openCatalog(driver: SqlDriver): CatalogDatabase {
         assetAdapter = Asset.Adapter(kind),
         scan_runAdapter = Scan_run.Adapter(TextColumn(ScanStatus.entries, ScanStatus::dbValue)),
         source_objectAdapter = Source_object.Adapter(kind),
-        work_attemptAdapter = Work_attempt.Adapter(TextColumn(WorkAttempts.Stage.entries, WorkAttempts.Stage::dbValue)),
     ).also { ensureSchema(driver, CatalogSchema) }
 }
 

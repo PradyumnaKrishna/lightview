@@ -2,11 +2,11 @@
 package `in`.onpy.lightview.engine.android.media
 
 import android.content.ContentResolver
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import `in`.onpy.lightview.engine.android.backup.read
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.android.media.AndroidPreviewCodec
 import `in`.onpy.lightview.engine.browse.viewer.ShareFolder
 import `in`.onpy.lightview.engine.common.toHex
@@ -42,8 +42,12 @@ class Originals internal constructor(
     private val shareDir: File,
     private val resolver: ContentResolver,
     private val activity: Activity,
-    private val limitBytes: suspend () -> Long,
 ) : OriginalCache {
+    internal constructor(context: Context, activity: Activity) :
+        this(File(context.cacheDir, "originals"), File(context.cacheDir, "shared"), context.contentResolver, activity)
+
+    @Volatile private var limit = Long.MAX_VALUE
+
     private val shares = ShareFolder(shareDir)
 
     // Striped by key, so memory stays bounded.
@@ -150,6 +154,10 @@ class Originals internal constructor(
 
     override fun cachedBytes(): Long = (dir.listFiles()?.sumOf { it.length() } ?: 0) + shares.bytes()
 
+    override fun limit(bytes: Long) {
+        limit = bytes
+    }
+
     // A download in progress keeps its `.tmp` file, so it still lands.
     override fun clear() {
         dir.listFiles()?.filterNot { it.name.endsWith(".tmp") }?.forEach { it.delete() }
@@ -207,7 +215,7 @@ class Originals internal constructor(
         tracker: OwnerDownloads.Tracker? = null,
         stillWanted: () -> Unit = {},
     ) {
-        val work = activity.start(Activity.Stage.Opening, file.assetId, file.name)
+        val work = activity.startRead(file.assetId, file.name)
         try {
             file.source.open(file.locator, ReadPattern.Sequential).use { original ->
                 val total = until ?: original.size
@@ -247,12 +255,12 @@ class Originals internal constructor(
         }
     }
 
-    private suspend fun evict(keep: Set<File>) {
-        val limit = limitBytes()
+    private fun evict(keep: Set<File>) {
+        val max = limit
         val files = dir.listFiles()?.filter { it.isFile && it !in keep }?.sortedBy { it.lastModified() } ?: return
         var total = files.sumOf { it.length() } + keep.sumOf { it.length() }
         for (file in files) {
-            if (total <= limit) break
+            if (total <= max) break
             total -= file.length()
             file.delete()
         }

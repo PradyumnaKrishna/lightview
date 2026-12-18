@@ -49,8 +49,8 @@ stop_daemons() { ./gradlew -q --stop >/dev/null 2>&1 || true; }
 if [[ $mode != changed ]]; then
   trap stop_daemons EXIT
 
-  step "Kotlin: format, engine tests, migrations, lint"
-  nice -n 10 ./gradlew -q spotlessCheck :engine:core:check :engine:ml:testDebugUnitTest \
+  step "Kotlin: format, design limits, engine tests, migrations, lint"
+  nice -n 10 ./gradlew -q spotlessCheck detekt :engine:core:check :engine:ml:testDebugUnitTest \
     :engine:ml:lintDebug :engine:android:lintDebug
 
   if [[ $mode == device ]]; then
@@ -95,7 +95,7 @@ core=engine/core/src
 pkg_root=kotlin/in/onpy/lightview/engine
 tasks=()
 packages=()
-kotlin=false core_main=false all_core_tests=false host=false ort=false
+kotlin=false core_main=false all_core_tests=false architecture=false host=false ort=false
 dart=()
 dart_tests=()
 shells=()
@@ -130,9 +130,13 @@ for file in "${changed[@]}"; do
       esac
       ;;
     engine/core/*) all_core_tests=true ;;
-    engine/ml/*) tasks+=(:engine:ml:testDebugUnitTest) ;;
-    engine/android/*) tasks+=(:engine:android:compileDebugKotlin) ;;
-    app/pigeons/* | app/android/*) host=true ;;
+    # The architecture tests also hold the ML and Android engines' and the host's classes, and the
+    # Android engine's public surface.
+    engine/ml/*) tasks+=(:engine:ml:testDebugUnitTest); architecture=true ;;
+    engine/android/*) tasks+=(:engine:android:compileDebugKotlin); architecture=true ;;
+    config/detekt/*) tasks+=(detekt) ;;
+    app/pigeons/*) host=true ;;
+    app/android/*) host=true; architecture=true ;;
     app/lib/*.dart | app/test/*.dart) dart+=("${file#app/}") ;;
     app/lib/l10n/*.arb | app/pubspec.*) dart+=(lib/main.dart) ;;
     tools/*.sh) shells+=("$file") ;;
@@ -146,17 +150,18 @@ if $core_main; then
 fi
 if $all_core_tests; then
   tasks+=(:engine:core:test)
-elif ((${#packages[@]})); then
+elif ((${#packages[@]})) || $architecture; then
   # The architecture tests are cheap and guard the read-only rule.
   tests=(--tests 'in.onpy.lightview.engine.*ArchitectureTest')
-  for p in $(printf '%s\n' "${packages[@]}" | sort -u); do
+  for p in $(printf '%s\n' ${packages[@]+"${packages[@]}"} | sort -u); do
     tests+=(--tests "in.onpy.lightview.engine.$p.*")
   done
   tasks+=(:engine:core:test "${tests[@]}")
 fi
 
+if $kotlin; then tasks+=(detekt); fi
 if $kotlin || ((${#tasks[@]})); then
-  step "Kotlin: format, compile and the tests of what changed"
+  step "Kotlin: format, design limits, compile and the tests of what changed"
   # bash 3.2, macOS's own, calls an empty array unbound.
   nice -n 10 ./gradlew -q spotlessCheck ${tasks[@]+"${tasks[@]}"}
 fi

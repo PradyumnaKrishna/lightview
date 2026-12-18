@@ -14,7 +14,9 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Tasks
-import `in`.onpy.lightview.engine.android.engine
+import `in`.onpy.lightview.engine.library.connections.Auth
+import `in`.onpy.lightview.engine.library.connections.DriveAccount
+import `in`.onpy.lightview.engine.library.connections.SignInResult
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.drive.DriveSource
 import `in`.onpy.lightview.engine.source.drive.Token
@@ -31,37 +33,16 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
-interface DriveAccess : TokenProvider {
-    /** "" when Drive didn't give an email; null when signed out. */
-    val account: StateFlow<String?>
-
-    /** Kept after signing out: the library's folders are its. */
-    val lastAccount: String?
-
+/** Signing in needs Android's consent screens, which the core's [Auth] leaves out. */
+interface DriveAccess : Auth {
     /** [consent] gives back the consent screen's result, or null when the user closed it. */
     suspend fun signIn(consent: suspend (IntentSender) -> Intent?): SignInResult
-
-    suspend fun signOut()
-
-    /** A grant of its own, so the media tokens stay read-only. */
-    val appData: TokenProvider
 
     suspend fun allowAppData(consent: suspend (IntentSender) -> Intent?): SignInResult
 }
 
-sealed interface SignInResult {
-    data class SignedIn(val email: String) : SignInResult
-
-    data object Cancelled : SignInResult
-
-    /** Another account's files would read as gone. */
-    data class OtherAccount(val expected: String) : SignInResult
-
-    data class Failed(val error: SourceError) : SignInResult
-}
-
 internal object SignedOut : DriveAccess {
-    override val account: StateFlow<String?> = MutableStateFlow(null)
+    override val account: StateFlow<DriveAccount?> = MutableStateFlow(null)
     override val lastAccount: String? = null
 
     override fun token() = Token.SignInNeeded
@@ -80,7 +61,7 @@ internal object SignedOut : DriveAccess {
 }
 
 internal object FakeDriveAccess : DriveAccess {
-    override val account: StateFlow<String?> = MutableStateFlow("user@example.com")
+    override val account: StateFlow<DriveAccount?> = MutableStateFlow(DriveAccount("user@example.com"))
     override val lastAccount: String = "user@example.com"
 
     override fun token() = Token.Granted("token")
@@ -104,8 +85,10 @@ class DriveAuth internal constructor(
     private val clock: Clock = Clock.systemUTC(),
 ) : DriveAccess {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-    private val signedIn = MutableStateFlow(prefs.getString(ACCOUNT, null))
-    override val account: StateFlow<String?> = signedIn.asStateFlow()
+
+    // Stored as "" when Drive gave no email.
+    private val signedIn = MutableStateFlow(prefs.getString(ACCOUNT, null)?.let { DriveAccount(it.ifEmpty { null }) })
+    override val account: StateFlow<DriveAccount?> = signedIn.asStateFlow()
     override val lastAccount: String? get() = prefs.getString(LAST_ACCOUNT, null)
 
     private inner class ScopedTokens(private val scope: Scope, private val withdrawn: () -> Unit) : TokenProvider {
@@ -113,7 +96,7 @@ class DriveAuth internal constructor(
 
         /** Blocks on Play services; never call on the main thread. */
         override fun token(): Token {
-            val email = signedIn.value ?: return Token.SignInNeeded
+            val email = (signedIn.value ?: return Token.SignInNeeded).email
             cached?.let { (token, at) ->
                 if (Duration.between(at, clock.instant()) <
                     TOKEN_LIFE
@@ -155,7 +138,7 @@ class DriveAuth internal constructor(
     override val appData: TokenProvider = ScopedTokens(DRIVE_APPDATA) {}
 
     override suspend fun allowAppData(consent: suspend (IntentSender) -> Intent?): SignInResult {
-        val email = signedIn.value ?: return SignInResult.Failed(SourceError.AuthExpired)
+        val email = (signedIn.value ?: return SignInResult.Failed(SourceError.AuthExpired)).email
         when (val authorized = withContext(Dispatchers.IO) { authorize(email, DRIVE_APPDATA) }) {
             is Authorized.Granted -> {
                 return SignInResult.SignedIn(email)
@@ -217,14 +200,14 @@ class DriveAuth internal constructor(
                     } ?: return SignInResult.Failed(SourceError.Unknown)
                 }
             }
-        val email = withContext(Dispatchers.IO) { DriveSource("root", fixed(token)).accountEmail().orEmpty() }
+        val email = withContext(Dispatchers.IO) { DriveSource("root", fixed(token)).accountEmail() }?.ifEmpty { null }
         media.cached = token to clock.instant()
         prefs
             .edit()
-            .putString(ACCOUNT, email)
-            .apply { if (email.isNotEmpty()) putString(LAST_ACCOUNT, email) }
+            .putString(ACCOUNT, email.orEmpty())
+            .apply { if (email != null) putString(LAST_ACCOUNT, email) }
             .apply()
-        signedIn.value = email
+        signedIn.value = DriveAccount(email)
         return SignInResult.SignedIn(email)
     }
 

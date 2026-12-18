@@ -37,7 +37,7 @@ class SmartFeatures(
     private val changed: () -> Unit,
     private val mode: () -> PeopleMode,
     private val commit: suspend (PeopleMode) -> Unit,
-    private val capable: () -> Boolean,
+    private val capable: Capable,
     private val wanted: () -> Collection<ModelWant<*>> = { emptyList() },
 ) {
     /** [missing] are kept add-ons not usable now: the component works without them. */
@@ -213,7 +213,7 @@ class SmartFeatures(
     fun modeRefusal(to: PeopleMode): ModeChange? {
         val packs = catalog.packsFor(Component.People, to)
         return when {
-            to == PeopleMode.MostAccurate && !capable() -> ModeChange.NotOffered
+            to == PeopleMode.MostAccurate && !capable.capable() -> ModeChange.NotOffered
             packs.any { it.licence.needsConsent } && !consented(Component.People) -> ModeChange.NeedsConsent
             Component.People in busy -> ModeChange.Busy
             to == PeopleMode.MostAccurate && !usable(packs.first()) -> ModeChange.NotOn
@@ -272,7 +272,7 @@ class SmartFeatures(
 
     /** A phone whose memory reads lower now must not be left in a mode it can't leave. */
     suspend fun leaveUnofferedMode() {
-        if (mode() == PeopleMode.MostAccurate && !capable()) setMode(PeopleMode.Standard)
+        if (mode() == PeopleMode.MostAccurate && !capable.capable()) setMode(PeopleMode.Standard)
     }
 
     /** Call when the engine opens, after [Models.cleanUp]. */
@@ -341,7 +341,7 @@ class SmartFeatures(
                 failures[component],
                 kept.drop(1).filterNot(::usable),
                 mode().takeIf { component == Component.People },
-                component == Component.People && capable(),
+                component == Component.People && capable.capable(),
                 if (component == Component.People) accurateOnly().sumOf { it.downloadBytes } else 0,
                 if (component == Component.People) changing(packs) else null,
             )

@@ -13,14 +13,14 @@ import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
+private val SHOWN: Set<StageId> = setOf(StageId.Walk, StageId.Details, StageId.Previews, StageId.Analysis)
+
 /**
  * Safe to use from any thread.
  *
  * @param keepRecent kept per stage, so a long run of one stage (hours of analysis) never pushes the others out.
  */
-class Activity(private val clock: Clock = Clock.systemUTC(), private val keepRecent: Int = 30) {
-    enum class Stage { Listing, Details, Preview, Opening, Analysis }
-
+class Activity(private val clock: Clock, private val keepRecent: Int = 30) {
     enum class Outcome { Done, Failed, Stopped }
 
     sealed interface Why {
@@ -34,7 +34,8 @@ class Activity(private val clock: Clock = Clock.systemUTC(), private val keepRec
     }
 
     inner class Work internal constructor(
-        val stage: Stage,
+        /** Null for a [startRead]. */
+        val stage: StageId?,
         /** Null while listing a folder. */
         val assetId: String?,
         val name: String,
@@ -86,8 +87,17 @@ class Activity(private val clock: Clock = Clock.systemUTC(), private val keepRec
 
     private fun changed() = version.update { it + 1 }
 
-    /** The caller must [Work.finish] it. */
-    fun start(stage: Stage, assetId: String?, name: String, totalBytes: Long? = null): Work =
+    /** The caller must [Work.finish] it; a stage the app has no words for throws here, in its own test. */
+    fun start(stage: StageId, assetId: String?, name: String, totalBytes: Long? = null): Work {
+        require(stage in SHOWN) { "no words for $stage" }
+        return begun(stage, assetId, name, totalBytes)
+    }
+
+    /** A read the user asked for: an original opened, a video played, a preview fetched to view. */
+    fun startRead(assetId: String, name: String, totalBytes: Long? = null): Work =
+        begun(null, assetId, name, totalBytes)
+
+    private fun begun(stage: StageId?, assetId: String?, name: String, totalBytes: Long?): Work =
         Work(stage, assetId, name, totalBytes).also {
             inFlight[it] = Unit
             changed()

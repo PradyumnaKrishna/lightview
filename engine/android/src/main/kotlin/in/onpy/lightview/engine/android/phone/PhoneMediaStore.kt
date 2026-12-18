@@ -16,15 +16,18 @@ import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
 import android.util.Size
 import `in`.onpy.lightview.engine.android.backup.read
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.android.media.refusal
+import `in`.onpy.lightview.engine.android.media.toPixels
 import `in`.onpy.lightview.engine.android.smart.decodeUpright
+import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.PhoneFile
+import `in`.onpy.lightview.engine.source.PhoneItem
 import `in`.onpy.lightview.engine.source.PhoneMedia
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
+import `in`.onpy.lightview.engine.source.TrashMove
 import `in`.onpy.lightview.engine.source.Volume
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -120,9 +123,23 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
         return DescriptorFile(descriptor)
     }
 
+    /** Read for analysis where no preview is kept. */
+    val originals =
+        PhoneOriginals { phoneId, longSide ->
+            upright(phoneId, longSide)?.let { bitmap ->
+                try {
+                    bitmap.toPixels()
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
+
     /** The one write the app asks for: Android shows its dialog, and only the user's yes moves anything. */
-    fun trashRequest(items: Collection<Pair<Long, MediaKind>>, trashed: Boolean): IntentSender =
-        MediaStore.createTrashRequest(resolver, items.map { (id, kind) -> mediaUri(id, kind) }, trashed).intentSender
+    fun trashRequest(items: Collection<PhoneItem>, move: TrashMove): IntentSender {
+        val uris = items.map { mediaUri(it.id, it.kind) }
+        return MediaStore.createTrashRequest(resolver, uris, move == TrashMove.ToTrash).intentSender
+    }
 
     // Android takes only its photo and video collections' addresses in a request.
     private fun mediaUri(id: Long, kind: MediaKind): Uri =
@@ -132,17 +149,20 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
         }
 
     /** What is in Android's trash now; it empties itself 30 days after each item went in. */
-    fun trashedIds(): List<Long> =
-        refusal {
-            val query =
-                Bundle().apply {
-                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, MEDIA)
-                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
-                }
+    override fun trashedIds(): List<Long> {
+        val query =
+            Bundle().apply {
+                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, MEDIA)
+                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
+            }
+        return try {
             resolver.query(ALL, arrayOf(FileColumns._ID), query, null)?.use { cursor ->
                 buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) }
-            } ?: throw SourceException(SourceError.Unavailable, "The media store did not answer")
+            } ?: emptyList()
+        } catch (_: SecurityException) {
+            emptyList()
         }
+    }
 
     /** The store's own address for it, which the viewer, the player and other apps read through. */
     fun uri(id: Long): Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL, id)
@@ -153,7 +173,7 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
      * from its cache. Null when there is
      * none to give. Android shrinks only by whole steps, so what it gives can be twice the size asked for.
      */
-    fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean = false): ByteArray? {
+    override fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray? {
         // Pixel Camera, saving selfies as previewed, mirrors the photo but not the thumbnail it embeds.
         if (orientation in MIRRORED || frontCamera) {
             // Not found among present files when in Android's trash; its thumbnail is better than no tile.

@@ -2,9 +2,9 @@
 package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.system.status.LibraryStatus
-import `in`.onpy.lightview.engine.system.status.NetworkClass
 import `in`.onpy.lightview.engine.system.status.SyncState
 import `in`.onpy.lightview.engine.system.status.WaitReason
+import `in`.onpy.lightview.engine.work.NetworkClass
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.Wait
 import `in`.onpy.lightview.host.status.NetworkMessage

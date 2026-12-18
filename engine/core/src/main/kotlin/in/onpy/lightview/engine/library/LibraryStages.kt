@@ -13,7 +13,6 @@ import `in`.onpy.lightview.engine.data.db.TableChanges
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.library.details.MetadataProcessor
 import `in`.onpy.lightview.engine.library.details.PlaceProcessor
-import `in`.onpy.lightview.engine.library.details.StopReason
 import `in`.onpy.lightview.engine.library.previews.PreviewProcessor
 import `in`.onpy.lightview.engine.library.scan.FeedReport
 import `in`.onpy.lightview.engine.library.scan.ScanStatus
@@ -28,8 +27,10 @@ import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.PipelineRequests
 import `in`.onpy.lightview.engine.work.StageId
+import `in`.onpy.lightview.engine.work.StopReason
 import `in`.onpy.lightview.engine.work.Wait
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import `in`.onpy.lightview.engine.work.WorkRequests
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -44,17 +45,16 @@ class LibraryStages(
     private val previewProcessor: PreviewProcessor,
     private val maintenance: Maintenance,
     private val backup: LibraryBackup,
-    private val budget: () -> DownloadBudget,
+    private val budget: DownloadBudget,
     private val ownerIdle: suspend () -> Unit,
     private val attempts: WorkAttempts,
     private val activity: Activity,
     private val storage: LocalStorage,
     private val clock: Clock,
     private val requests: PipelineRequests,
-    private val appRun: () -> Boolean,
+    private val work: WorkRequests,
     private val places: PlaceTable,
     private val previewsSince: () -> Long,
-    private val dailyLimit: () -> Wait.DailyLimit,
     private val covered: () -> Set<String>,
     private val freshen: suspend () -> Unit,
     private val storagePaused: (StorageFull) -> Unit,
@@ -122,7 +122,7 @@ class LibraryStages(
         object : Pipeline.Stage {
             override val id = StageId.Walk
 
-            private fun due(background: Boolean = !appRun()): List<Long> {
+            private fun due(background: Boolean = !work.appRun(id)): List<Long> {
                 val since = requests.get().walkSince?.toEpochMilli()
                 val scanner = Scanner(database, clock)
                 return remote().map { it.id }.filter { scanner.needsWalk(it, since, background) }
@@ -138,8 +138,10 @@ class LibraryStages(
                 return if (walks.isNotEmpty() || feeds(walks).isNotEmpty()) Pipeline.Pending(walks.size) else null
             }
 
-            override suspend fun later(): Instant? =
-                if (appRun() && due(background = true).size > due(background = false).size) clock.instant() else null
+            override suspend fun later(): Instant? {
+                val held = work.appRun(id) && due(background = true).size > due(background = false).size
+                return if (held) clock.instant() else null
+            }
 
             override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
                 val asked = requests.get().walkSince
@@ -224,7 +226,7 @@ class LibraryStages(
                 try {
                     for (source in remote()) {
                         val report =
-                            processor.process(source.id, sourceOf(source.id), budget(), leave) {
+                            processor.process(source.id, sourceOf(source.id), budget, leave) {
                                 ownerIdle()
                                 keepGoing()
                             }
@@ -238,7 +240,7 @@ class LibraryStages(
                             }
 
                             StopReason.BudgetSpent -> {
-                                return Pipeline.Slice.Waiting(dailyLimit())
+                                return Pipeline.Slice.Waiting(Wait.DailyLimit(budget.resetsAt()))
                             }
 
                             is StopReason.LocalResource -> {
@@ -329,7 +331,7 @@ class LibraryStages(
                         previewProcessor.fetchMasters(
                             source.id,
                             sourceOf(source.id),
-                            budget(),
+                            budget,
                             since = since,
                             // A narrower scope stops the slice at once; the next takes the new one.
                             keepGoing = {
@@ -345,7 +347,7 @@ class LibraryStages(
                         }
 
                         StopReason.BudgetSpent -> {
-                            return Pipeline.Slice.Waiting(dailyLimit())
+                            return Pipeline.Slice.Waiting(Wait.DailyLimit(budget.resetsAt()))
                         }
 
                         is StopReason.LocalResource -> {

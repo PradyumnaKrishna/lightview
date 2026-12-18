@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import `in`.onpy.lightview.engine.android.R
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.android.work.NotificationTap
 import `in`.onpy.lightview.engine.backup.sync.SyncNotices
 import `in`.onpy.lightview.engine.backup.sync.SyncProblem

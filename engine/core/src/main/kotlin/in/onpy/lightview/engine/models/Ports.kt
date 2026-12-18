@@ -208,6 +208,11 @@ interface TextEncoder : ModelPort {
     fun encode(ids: IntArray): Inferred<FloatArray>
 }
 
+/** Opens the phone's model runtimes, with the acceleration the engine decided on. */
+fun interface ModelRuntimes {
+    fun open(acceleration: Acceleration): ModelRuntime
+}
+
 interface ModelRuntime {
     /** A component is analysed only when all its roles are here. */
     val roles: Set<Role>
@@ -245,7 +250,7 @@ interface ModelRuntime {
  * gone or unreadable.
  */
 fun interface PhoneOriginals {
-    fun decode(locator: String, longSide: Int): Pixels?
+    fun decode(phoneId: Long, longSide: Int): Pixels?
 
     companion object {
         val NONE = PhoneOriginals { _, _ -> null }

@@ -41,6 +41,9 @@ class PipelineTest {
 
     private val events = mutableListOf<String>()
 
+    // Its lane goes unused: each test's pipeline holds its own lock.
+    private val state = LaneState(Lane.Sync)
+
     private open inner class Items(
         override val id: StageId,
         var items: Int,
@@ -86,7 +89,7 @@ class PipelineTest {
         }
 
     private fun pipeline(vararg stages: Pipeline.Stage) =
-        Pipeline(stages.toList(), { rules }, { conditions }, Clock.systemUTC())
+        Pipeline(stages.toList(), state, { rules }, { conditions }, Clock.systemUTC())
 
     private val forever = Instant.MAX
 
@@ -113,7 +116,7 @@ class PipelineTest {
         runBlocking<Unit> {
             lateinit var pipeline: Pipeline
             val seen = mutableListOf<Boolean>()
-            val walk = Items(StageId.Walk, 1) { seen += pipeline.appRun }
+            val walk = Items(StageId.Walk, 1) { seen += state.appRun }
             pipeline = pipeline(walk)
 
             pipeline.run(forever, appRun = true)
@@ -173,7 +176,7 @@ class PipelineTest {
                 Items(StageId.Details, 3) {
                     seen += pipeline.status.value.let { it.running to it.runningLeft }
                     // Asking for an earlier stage ends the slice: the next starts with 2 left.
-                    if (it == 2) pipeline.request(StageId.Choices)
+                    if (it == 2) state.request(StageId.Choices)
                 }
             pipeline = pipeline(Items(StageId.Choices, 0), details)
 
@@ -194,7 +197,7 @@ class PipelineTest {
                 Heard(StageId.Details, 3) {
                     if (it == 2) {
                         choices.items = 1
-                        pipeline.request(StageId.Choices)
+                        state.request(StageId.Choices)
                     }
                 }
             pipeline = pipeline(choices, details)
@@ -235,7 +238,7 @@ class PipelineTest {
                 Items(StageId.Previews, 4) { left ->
                     if (left == 2) {
                         choices.items = 1
-                        pipeline.request(StageId.Choices)
+                        state.request(StageId.Choices)
                     }
                 }
             pipeline = pipeline(choices, previews)
@@ -257,7 +260,7 @@ class PipelineTest {
                     override suspend fun pending(): Pipeline.Pending? {
                         if (choices.items == 0) {
                             choices.items = 1
-                            pipeline.request(StageId.Choices)
+                            state.request(StageId.Choices)
                         }
                         return null
                     }
@@ -326,6 +329,7 @@ class PipelineTest {
             val pipeline =
                 Pipeline(
                     listOf(uncountable),
+                    state,
                     { rules },
                     { conditions },
                     Clock.systemUTC(),
@@ -408,6 +412,7 @@ class PipelineTest {
             val pipeline =
                 Pipeline(
                     listOf(details),
+                    state,
                     { rules },
                     { conditions },
                     Clock.systemUTC(),
@@ -450,7 +455,7 @@ class PipelineTest {
                     clock.advance(Duration.ofMinutes(1))
                     if (left == 8) dueAt = clock.instant().plus(Duration.ofMinutes(3))
                 }
-            val pipeline = Pipeline(listOf(choices, previews), { rules }, { conditions }, clock)
+            val pipeline = Pipeline(listOf(choices, previews), state, { rules }, { conditions }, clock)
 
             pipeline.run(forever)
 

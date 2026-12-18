@@ -55,7 +55,12 @@ class PhoneAnalysisTest {
             .executeAsOne()
 
     private fun analysis(runtime: ModelRuntime = FakeRuntime()) =
-        h.analysis(runtime, originals = { locator, side -> FakePixelDecoder().decode(File(originals, locator), side) })
+        h.analysis(runtime, originals = {
+            phoneId,
+            side,
+            ->
+            FakePixelDecoder().decode(File(originals, phoneId.toString()), side)
+        })
 
     @Test
     fun `a photo on the phone gets faces and an image vector from its original, with no preview kept`() =

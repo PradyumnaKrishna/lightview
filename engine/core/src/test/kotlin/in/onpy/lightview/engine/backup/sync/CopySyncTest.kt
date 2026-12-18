@@ -17,6 +17,7 @@ import `in`.onpy.lightview.engine.backup.sync.format.createSealed
 import `in`.onpy.lightview.engine.backup.sync.format.read
 import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
+import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.choices.UserData
 import `in`.onpy.lightview.engine.data.choices.logOldAlbum
@@ -42,7 +43,7 @@ class CopySyncTest {
         val store = SyncStore(library.user)
         val key = libraryKey
         private val device = DeviceInfo(name, name, "test")
-        private val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, clock)
+        private val budget = DownloadBudget(library.catalog.db, { Long.MAX_VALUE }, Today(clock))
         private val backup =
             LibraryBackup(library.catalog.db, library.kept, user, library.files, clock, library.store::forget)
         val contents = ContentSync(drive, key, store, backup, budget, clock)

@@ -1,0 +1,18 @@
+complexity:
+  active: true
+  LongParameterList:
+    active: true
+    functionThreshold: 8
+    constructorThreshold: 8
+  LargeClass:
+    active: true
+  ComplexInterface:
+    active: true
+    threshold: 10
+
+coroutines:
+  active: true
+  InjectDispatcher:
+    active: true
+  GlobalCoroutineUsage:
+    active: true

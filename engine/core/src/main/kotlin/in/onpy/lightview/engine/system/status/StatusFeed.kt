@@ -1,64 +1,62 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.android.status
+package `in`.onpy.lightview.engine.system.status
 
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import app.cash.sqldelight.coroutines.mapToOne
-import `in`.onpy.lightview.engine.android.engine
-import `in`.onpy.lightview.engine.android.platform.SettingsStore
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.FolderProgress
+import `in`.onpy.lightview.engine.common.Basics
+import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
-import `in`.onpy.lightview.engine.system.status.EngineStatus
-import `in`.onpy.lightview.engine.system.status.FolderStatus
-import `in`.onpy.lightview.engine.system.status.ScanSummary
 import `in`.onpy.lightview.engine.work.PipelineStatus
 import `in`.onpy.lightview.engine.work.StageId
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import java.time.Instant
-import java.time.LocalDate
 import `in`.onpy.lightview.engine.catalog.db.FolderStatus as FolderStatusRow
 
 internal class StatusFeed(
     private val database: CatalogDatabase,
     private val kept: KeptStore,
-    private val settingsStore: SettingsStore,
-    private val nextPeriodicRun: () -> Flow<Instant?>,
+    private val settings: Flow<EngineSettings>,
+    private val nextPeriodicRun: Flow<Instant?>,
     private val pipeline: StateFlow<PipelineStatus>,
     private val phoneIndexing: StateFlow<Boolean>,
     private val previewsSince: (EngineSettings) -> Long,
     private val storagePaused: Flow<Boolean>,
+    private val basics: Basics,
 ) {
+    private val today = Today(basics.clock, basics.zone)
+
     fun flow(): Flow<EngineStatus> =
         combine(
             indexing(),
-            settingsStore.settings.flatMapLatest { settings ->
+            settings.flatMapLatest { settings ->
                 database.workQueries
                     .folderProgress(previewsSince(settings))
                     .asFlow()
-                    .mapToList(Dispatchers.IO)
+                    .mapToList(basics.io)
             },
             kept
                 .masterBytes()
                 .asFlow()
-                .mapToOne(Dispatchers.IO),
+                .mapToOne(basics.io),
             pipeline,
             combine(
                 database.workQueries
                     .problemCount()
                     .asFlow()
-                    .mapToOne(Dispatchers.IO),
+                    .mapToOne(basics.io),
                 database.walkQueries
                     .unlistedCount()
                     .asFlow()
-                    .mapToOne(Dispatchers.IO),
+                    .mapToOne(basics.io),
                 ::Pair,
             ),
         ) { status, progress, masterBytes, pipeline, (problems, unlisted) ->
@@ -80,7 +78,7 @@ internal class StatusFeed(
     suspend fun folders(): List<FolderStatus> {
         val progress =
             database.workQueries
-                .folderProgress(previewsSince(settingsStore.settings.first()))
+                .folderProgress(previewsSince(settings.first()))
                 .executeAsList()
                 .associateBy { it.source_id }
         return database.librarySourceQueries.folderStatus().executeAsList().map {
@@ -95,16 +93,15 @@ internal class StatusFeed(
             database.librarySourceQueries
                 .folderStatus()
                 .asFlow()
-                .mapToList(Dispatchers.IO),
+                .mapToList(basics.io),
             database.downloadUsageQueries
                 .recent()
                 .asFlow()
-                .mapToList(Dispatchers.IO),
-            settingsStore.settings,
-            nextPeriodicRun(),
+                .mapToList(basics.io),
+            settings,
+            nextPeriodicRun,
         ) { folders, usage, settings, nextRun ->
-            // Read the zone now, not once per process, so "today" follows a zone change.
-            val today = LocalDate.now().toString()
+            val today = today.date().toString()
             EngineStatus(
                 folders = folders.map { it.toFolderStatus() },
                 nextDailyRunAt = nextRun,

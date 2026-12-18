@@ -4,6 +4,7 @@ package `in`.onpy.lightview.host
 import `in`.onpy.lightview.engine.browse.timeline.DayBucket
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
 import `in`.onpy.lightview.engine.browse.timeline.TimelineItem
+import `in`.onpy.lightview.engine.source.TrashMove
 import `in`.onpy.lightview.host.library.ArchivedQueryMessage
 import `in`.onpy.lightview.host.library.DayMessage
 import `in`.onpy.lightview.host.library.FavoritesQueryMessage
@@ -20,7 +21,7 @@ import java.time.ZoneOffset
 
 internal class LibraryHost(private val engine: EngineCalls, private val requests: ActivityRequests) : LibraryApi {
     override suspend fun moveToTrash(itemIds: List<String>, trashed: Boolean): Long =
-        engine { trash(itemIds, trashed, requests::answered) }.toLong()
+        engine { trash(itemIds, if (trashed) TrashMove.ToTrash else TrashMove.Restore, requests::answered) }.toLong()
 
     override suspend fun trashed(): List<ItemMessage> = engine { trashed() }.map { it.toMessage() }
 

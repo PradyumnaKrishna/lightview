@@ -27,6 +27,7 @@ import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Pipeline
+import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -196,7 +197,7 @@ class ComparerSwitchTest {
                     lib.decoder,
                     h.files,
                     WorkAttempts(h.catalog.db, h.clock),
-                    Activity(),
+                    Activity(h.clock),
                     h.clock,
                     { _, _ -> },
                     mode = { mode },
@@ -222,7 +223,7 @@ class ComparerSwitchTest {
             val attempts = WorkAttempts(lib.h.catalog.db, lib.h.clock)
             val asset = checkNotNull(lib.h.catalog.assetAt("a3.jpg")).id
             repeat(attempts.maxAttempts) {
-                attempts.begin(WorkAttempts.Stage.Analysis, lib.h.contentKey("a3.jpg"), asset)
+                attempts.begin(StageId.Analysis, lib.h.contentKey("a3.jpg"), asset)
                 attempts.closeInterrupted()
             }
 

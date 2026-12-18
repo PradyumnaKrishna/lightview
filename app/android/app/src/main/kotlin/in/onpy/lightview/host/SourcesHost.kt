@@ -6,13 +6,12 @@ import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
 import android.os.Build
-import `in`.onpy.lightview.engine.android.auth.google.SignInResult
 import `in`.onpy.lightview.engine.android.phone.PhoneAccess
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
-import `in`.onpy.lightview.engine.android.work.Start
 import `in`.onpy.lightview.engine.common.readBytesUpTo
 import `in`.onpy.lightview.engine.data.choices.DisplayName
 import `in`.onpy.lightview.engine.data.choices.KIND_PHONE
+import `in`.onpy.lightview.engine.library.connections.SignInResult
 import `in`.onpy.lightview.engine.library.folders.AddFolderResult
 import `in`.onpy.lightview.engine.library.folders.Encryption
 import `in`.onpy.lightview.engine.library.folders.Folders
@@ -26,6 +25,7 @@ import `in`.onpy.lightview.engine.source.crypt.CryptConfig
 import `in`.onpy.lightview.engine.source.crypt.CryptProblem
 import `in`.onpy.lightview.engine.source.drive.Browse
 import `in`.onpy.lightview.engine.system.status.FolderStatus
+import `in`.onpy.lightview.engine.work.Start
 import `in`.onpy.lightview.host.sources.AddFolderMessage
 import `in`.onpy.lightview.host.sources.BrowseAtMessage
 import `in`.onpy.lightview.host.sources.BrowseFailedMessage
@@ -75,11 +75,11 @@ internal class SourcesHost(
 ) : SourcesApi {
     private val prefs get() = activity.getPreferences(Context.MODE_PRIVATE)
 
-    override suspend fun account(): String? = engine { drive.account.value }
+    override suspend fun account(): String? = engine { drive.account.value?.let { it.email.orEmpty() } }
 
     override suspend fun signIn(): SignInMessage =
         when (val result = engine { signIn(requests::consent) }) {
-            is SignInResult.SignedIn -> SignedInMessage(result.email)
+            is SignInResult.SignedIn -> SignedInMessage(result.email.orEmpty())
             SignInResult.Cancelled -> SignInCancelledMessage()
             is SignInResult.OtherAccount -> SignInOtherAccountMessage(result.expected)
             is SignInResult.Failed -> SignInFailedMessage(result.error.cause.toMessage())

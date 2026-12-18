@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.android.phone
 
 import android.content.Context
 import android.database.ContentObserver
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.android.work.PhoneJobService
 import `in`.onpy.lightview.engine.library.scan.PhoneIndex
@@ -28,7 +27,6 @@ internal class PhoneWatch(
     private val hasPhone: () -> Boolean,
     private val ownerIdle: suspend () -> Unit,
     private val updated: suspend () -> Unit,
-    private val scope: CoroutineScope,
 ) {
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
@@ -45,8 +43,8 @@ internal class PhoneWatch(
         wake.trySend(Unit)
     }
 
-    /** Once per process. */
-    fun start() {
+    /** Once per process, in the app's [scope], as the watch lasts as long as the process. */
+    fun start(scope: CoroutineScope) {
         // Photos and videos only: the files collection also notifies for every document and song.
         for (uri in PhoneJobService.WATCHED) context.contentResolver.registerContentObserver(uri, true, observer)
         scope.launch {

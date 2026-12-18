@@ -62,7 +62,7 @@ class DiagnosticsReport(title: String, generatedAt: Instant) {
                 .groupBy {
                     listOfNotNull(
                         it.problem,
-                        it.stage,
+                        it.stage.replaceFirstChar(Char::uppercase),
                         it.kind,
                         it.error,
                         extensionOf(it.name),

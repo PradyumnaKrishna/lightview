@@ -458,3 +458,10 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
         val RELEASE = release()
     }
 }
+
+/** Which models to offer and where they may be downloaded from: [hosts] and [schemes] bound every fetch. */
+class ModelSource(val catalog: ModelCatalog, val hosts: Set<String>, val schemes: Set<String>) {
+    companion object {
+        val RELEASE = ModelSource(ModelCatalog.RELEASE, ModelCatalog.HOSTS, setOf("https"))
+    }
+}

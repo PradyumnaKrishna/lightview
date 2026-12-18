@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.common.Logger
 import `in`.onpy.lightview.engine.models.Acceleration
 import `in`.onpy.lightview.engine.models.Accelerator
 import `in`.onpy.lightview.engine.models.Model
+import `in`.onpy.lightview.engine.smart.Capable
 import java.io.File
 import java.io.IOException
 
@@ -13,14 +14,14 @@ import java.io.IOException
  * keeps ending the processes they ran in. Each of their sessions leaves a marker from open to close
  * saying how it runs (a GPU model's says GPU only during a GPU call), so the next process can tell
  * what the last one died with. Memory exits count for this app [version] only, so an update releases a hold; GPU refusals
- * count for this OS [build] only, as GPU drivers come with OS updates.
+ * count for this OS [fingerprint] only, as GPU drivers come with OS updates.
  */
 class Device(
     private val markers: File,
     private val phone: PhoneLoad,
     private val version: Long,
-    private val build: String,
-    private val capable: () -> Boolean,
+    private val fingerprint: String,
+    private val capable: Capable,
     private val log: Logger = Logger.None,
 ) : PhoneLoad by phone,
     Acceleration {
@@ -40,8 +41,8 @@ class Device(
             val key = open.name.removeSuffix(OPEN)
             val how = read(open)
             when {
-                how == State.Xnnpack.text && (memory || exit == Exit.NativeCrash) -> write(cpu(key), build)
-                how == State.Gpu.text && exit == Exit.NativeCrash -> write(cpu(key), build)
+                how == State.Xnnpack.text && (memory || exit == Exit.NativeCrash) -> write(cpu(key), fingerprint)
+                how == State.Gpu.text && exit == Exit.NativeCrash -> write(cpu(key), fingerprint)
                 memory -> write(held(key), Stamped(memoryExits(key) + 1, "$version").text)
             }
             open.delete()
@@ -62,7 +63,7 @@ class Device(
 
     private fun gpu(model: Model): Boolean {
         val key = model.key.value
-        val sentToCpu = read(cpu(key)) == build
+        val sentToCpu = read(cpu(key)) == fingerprint
         val gpu = write(open(key), State.Idle.text) && !sentToCpu
         log.debug("analysis: ${model.name} opens on ${if (gpu) "the GPU" else "the CPU"}: sent to CPU $sentToCpu")
         return gpu
@@ -71,7 +72,7 @@ class Device(
     private fun xnnpack(model: Model): Boolean {
         val key = model.key.value
         val headroom = phone.memory().headroomBytes
-        val capable = capable()
+        val capable = capable.capable()
         val memoryExits = memoryExits(key)
         val sentToCpu = cpu(key).exists()
         val xnnpack =
@@ -97,17 +98,21 @@ class Device(
         }
     }
 
-    /** The encoder's GPU goes for good at its [STRIKES]th refusal under this [build]; XNNPACK at its first. */
+    /** The encoder's GPU goes for good at its [STRIKES]th refusal under this [fingerprint]; XNNPACK at its first. */
     override fun refused(model: Model, why: String) {
         val key = model.key.value
         if (model.accelerator == Accelerator.Gpu) {
-            val count = Stamped.count(read(strikes(key)), build) + 1
+            val count = Stamped.count(read(strikes(key)), fingerprint) + 1
             log.warn("analysis: the GPU refused ${model.name} ($count of $STRIKES): $why")
-            if (count >= STRIKES) write(cpu(key), build) else write(strikes(key), Stamped(count, build).text)
+            if (count >= STRIKES) {
+                write(cpu(key), fingerprint)
+            } else {
+                write(strikes(key), Stamped(count, fingerprint).text)
+            }
             return
         }
         log.warn("analysis: XNNPACK refused ${model.name}, which runs on the CPU from now on: $why")
-        write(cpu(key), build)
+        write(cpu(key), fingerprint)
         write(open(key), State.Cpu.text)
     }
 
@@ -152,7 +157,7 @@ class Device(
         Cpu("cpu"),
     }
 
-    /** A count that holds only under [stamp]: an app version or an OS build. */
+    /** A count that holds only under [stamp]: an app version or an OS fingerprint. */
     private class Stamped(val count: Int, val stamp: String) {
         val text get() = "$count $stamp"
 

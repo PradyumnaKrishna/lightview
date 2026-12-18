@@ -9,6 +9,11 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
+/** What the phone reports now about how it treats background work. */
+fun interface PhoneFacts {
+    fun facts(): DeviceFacts
+}
+
 /** @property samsung Samsung puts unused apps to sleep, which no API reveals. */
 data class DeviceFacts(
     val batteryExempt: Boolean,
@@ -92,7 +97,7 @@ data class HealthReport(
 class Health(
     private val db: CatalogDatabase,
     private val issues: Issues,
-    private val device: () -> DeviceFacts,
+    private val phone: PhoneFacts,
     private val budgetSpent: suspend () -> Boolean,
     private val storagePaused: () -> StorageFull?,
     private val ignored: suspend () -> Set<CheckKind>,
@@ -115,7 +120,7 @@ class Health(
     suspend fun checks(): List<Check> =
         // The device's facts cross binder and the budget reads the catalog: never on Main.
         withContext(Dispatchers.IO) {
-            val facts = device()
+            val facts = phone.facts()
             val silenced = ignored()
             val paused = storagePaused()
             val now = clock.instant()

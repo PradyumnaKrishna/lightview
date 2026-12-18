@@ -10,12 +10,10 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.PowerManager
-import `in`.onpy.lightview.engine.android.engine
-import `in`.onpy.lightview.engine.system.status.NetworkClass
+import `in`.onpy.lightview.engine.work.PhoneState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 /**
  * Not [BatteryManager.isCharging], which is false once a plugged-in battery is full, so a phone
@@ -33,25 +31,22 @@ private fun isBatteryLow(batteryChanged: Intent?): Boolean =
 
 // Kept current by Android's callbacks, so the gate before each file reads a field.
 internal class PhoneSignals(context: Context) {
-    data class State(
+    // Each signal arrives on its own: a broadcast for the battery, another for Battery Saver, a callback for the network.
+    private data class Signals(
         val online: Boolean,
         val metered: Boolean,
         val onCharger: Boolean,
         val batteryLow: Boolean,
         val batterySaver: Boolean,
     ) {
-        val network: NetworkClass
-            get() =
-                when {
-                    !online -> NetworkClass.Offline
-                    metered -> NetworkClass.Metered
-                    else -> NetworkClass.Unmetered
-                }
+        fun state() = PhoneState.of(online, metered, onCharger, batteryLow, batterySaver)
     }
 
-    private val state: MutableStateFlow<State>
+    private var signals: Signals
 
-    val now: StateFlow<State>
+    private val state: MutableStateFlow<PhoneState>
+
+    val now: StateFlow<PhoneState>
 
     init {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
@@ -59,21 +54,20 @@ internal class PhoneSignals(context: Context) {
         val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
         val current = context.registerReceiver(null, filter)
         val network = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
-        state =
-            MutableStateFlow(
-                State(
-                    online = network?.validated() == true,
-                    metered = network?.metered() ?: true,
-                    onCharger = isOnPower(current),
-                    batteryLow = isBatteryLow(current),
-                    batterySaver = power.isPowerSaveMode,
-                ),
+        signals =
+            Signals(
+                online = network?.validated() == true,
+                metered = network?.metered() ?: true,
+                onCharger = isOnPower(current),
+                batteryLow = isBatteryLow(current),
+                batterySaver = power.isPowerSaveMode,
             )
+        state = MutableStateFlow(signals.state())
         now = state.asStateFlow()
         context.registerReceiver(
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    state.update { it.copy(onCharger = isOnPower(intent), batteryLow = isBatteryLow(intent)) }
+                    update { it.copy(onCharger = isOnPower(intent), batteryLow = isBatteryLow(intent)) }
                 }
             },
             filter,
@@ -81,7 +75,7 @@ internal class PhoneSignals(context: Context) {
         context.registerReceiver(
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    state.update { it.copy(batterySaver = power.isPowerSaveMode) }
+                    update { it.copy(batterySaver = power.isPowerSaveMode) }
                 }
             },
             IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
@@ -89,14 +83,20 @@ internal class PhoneSignals(context: Context) {
         connectivity.registerDefaultNetworkCallback(
             object : ConnectivityManager.NetworkCallback() {
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                    state.update { it.copy(online = capabilities.validated(), metered = capabilities.metered()) }
+                    update { it.copy(online = capabilities.validated(), metered = capabilities.metered()) }
                 }
 
                 override fun onLost(network: Network) {
-                    state.update { it.copy(online = false) }
+                    update { it.copy(online = false) }
                 }
             },
         )
+    }
+
+    @Synchronized
+    private fun update(change: (Signals) -> Signals) {
+        signals = change(signals)
+        state.value = signals.state()
     }
 }
 

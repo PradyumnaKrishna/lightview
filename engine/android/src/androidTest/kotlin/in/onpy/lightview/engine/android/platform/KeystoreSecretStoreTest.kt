@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.android.platform
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import `in`.onpy.lightview.engine.android.engine
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File

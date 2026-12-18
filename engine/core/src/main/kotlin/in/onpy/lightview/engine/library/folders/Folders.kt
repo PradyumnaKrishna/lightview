@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.data.choices.KIND_PHONE
 import `in`.onpy.lightview.engine.data.choices.LibraryFolder
 import `in`.onpy.lightview.engine.data.choices.UserData
 import `in`.onpy.lightview.engine.data.choices.folderKey
+import `in`.onpy.lightview.engine.library.connections.AccessAlert
 import `in`.onpy.lightview.engine.library.scan.Scanner
 import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.MediaSource
@@ -30,6 +31,7 @@ import `in`.onpy.lightview.engine.source.drive.DriveLocation
 import `in`.onpy.lightview.engine.source.drive.DriveSource
 import `in`.onpy.lightview.engine.source.drive.Nesting
 import `in`.onpy.lightview.engine.source.drive.TokenProvider
+import java.time.Instant
 
 /**
  * The folder list is synced with the user's choices; which folders this phone shows, and what it
@@ -44,6 +46,19 @@ class Folders(
     private val sources: (kind: String, root: String) -> MediaSource? = { _, _ -> null },
     private val driveApi: String = DRIVE_API,
 ) {
+    /** The alert the folders' Drive access calls for: from the run log's complete walks and the scans that lost it. */
+    fun accessAlert(signedIn: Boolean, now: Instant): AccessAlert? =
+        AccessAlert.of(
+            signedIn = signedIn,
+            walks =
+                database.runLogQueries
+                    .lastCompleteWalks()
+                    .executeAsList()
+                    .map { it.display_name to it.finished_at?.let(Instant::ofEpochMilli) },
+            lost = database.scanRunQueries.accessLost().executeAsList(),
+            now = now,
+        )
+
     /** Keys for the kept config, derived once: scrypt is deliberately slow. */
     private var crypt: Pair<CryptConfig, CryptKeys>? = null
 

@@ -1,0 +1,9 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>LongParameterList:Backups.kt$Backups$( private val backup: LibraryBackup, private val keys: BackupKeys, private val resolver: ContentResolver, private val clock: Clock, private val appVersion: String, private val finished: Milestones, private val passphraseChanged: (NewPassphrase) -&gt; Unit = {}, private val passphraseShown: () -&gt; Unit = {}, )</ID>
+    <ID>LongParameterList:Diagnostics.kt$( context: Context, db: CatalogDatabase, reliability: Reliability, health: Health, settings: EngineSettings, storage: StorageUse, previewsSince: Long, syncStore: SyncStore, now: Instant, )</ID>
+    <ID>LongParameterList:OwnerReads.kt$OwnerReads$( private val context: Context, private val database: CatalogDatabase, private val kept: KeptStore, private val files: PreviewFiles, private val previews: PreviewProcessor, private val originals: Originals, private val downloads: OwnerDownloads, private val source: (sourceId: Long) -&gt; MediaSource, private val phone: PhoneMediaStore, private val onPhone: (sourceId: Long) -&gt; Boolean, private val openedOnMobile: () -&gt; Boolean, private val isMetered: () -&gt; Boolean, private val gate: OwnerReadGate, )</ID>
+  </CurrentIssues>
+</SmellBaseline>

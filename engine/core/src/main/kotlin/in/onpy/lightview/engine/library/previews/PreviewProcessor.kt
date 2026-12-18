@@ -10,7 +10,6 @@ import `in`.onpy.lightview.engine.data.db.writing
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
 import `in`.onpy.lightview.engine.kept.db.Master
-import `in`.onpy.lightview.engine.library.details.StopReason
 import `in`.onpy.lightview.engine.media.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.media.preview.LargePreview
 import `in`.onpy.lightview.engine.media.tags.RawTags
@@ -28,8 +27,10 @@ import `in`.onpy.lightview.engine.source.counting
 import `in`.onpy.lightview.engine.source.readUpTo
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
-import `in`.onpy.lightview.engine.work.Stage
+import `in`.onpy.lightview.engine.work.FileStage
+import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.StageRunner
+import `in`.onpy.lightview.engine.work.StopReason
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -162,15 +163,15 @@ class PreviewProcessor(
                 continue
             }
             try {
-                val plan = planOf(item) as? Stage.Plan.Read ?: return null
-                val work = activity.start(Activity.Stage.Opening, item.assetId, item.name)
+                val plan = planOf(item) as? FileStage.Plan.Read ?: return null
+                val work = activity.startRead(item.assetId, item.name)
                 return when (val fetched = runner.read(plan, source, work)) {
-                    is Stage.Fetched.Failed -> {
+                    is FileStage.Fetched.Failed -> {
                         work.finish(Activity.Outcome.Failed, Activity.Why.Source(fetched.error.cause))
                         fetched.error
                     }
 
-                    is Stage.Fetched.Got -> {
+                    is FileStage.Fetched.Got -> {
                         val (shown, detail) = stage.shown(fetched.keep())
                         work.finish(shown, detail)
                         null
@@ -224,11 +225,10 @@ class PreviewProcessor(
     private val runner = StageRunner(attempts, activity, storage, parallelFetches, readDispatcher)
 
     private val stage =
-        object : Stage<MasterItem, Fetched> {
-            override val attempts = WorkAttempts.Stage.Master
-            override val activity = Activity.Stage.Preview
+        object : FileStage<MasterItem, Fetched> {
+            override val id = StageId.Previews
 
-            override fun about(item: MasterItem) = Stage.About(item.contentKey, item.assetId, item.name)
+            override fun about(item: MasterItem) = FileStage.About(item.contentKey, item.assetId, item.name)
 
             override fun plan(item: MasterItem) = planOf(item)
 
@@ -292,7 +292,7 @@ class PreviewProcessor(
         return report.copy(stop = run.stop)
     }
 
-    private fun planOf(item: MasterItem): Stage.Plan<Fetched> {
+    private fun planOf(item: MasterItem): FileStage.Plan<Fetched> {
         val existing = kept.master(item.contentKey)
         // A kept row whose file is gone (app data partly cleared) is fetched again, and so
         // is one the user asked for again.
@@ -306,17 +306,17 @@ class PreviewProcessor(
             ) {
                 deriveThumbnail(item.contentKey, item.orientation)
             }
-            return Stage.Plan.Ready(Fetched.AlreadyKept)
+            return FileStage.Plan.Ready(Fetched.AlreadyKept)
         }
         val read = MasterRead(item, item.kind)
         // A photo is read whole; a video as far as its frame needs, usually within the cap,
         // and a read past it grows the reservation while today has room.
         val expected = if (read.kind == MediaKind.Video) minOf(item.size, VIDEO_RESERVATION_BYTES) else item.size
-        return Stage.Plan.Read(expected) { source, work -> download(read, source, work) }
+        return FileStage.Plan.Read(expected) { source, work -> download(read, source, work) }
     }
 
     /** Touches no database, so downloads can run side by side. */
-    private fun download(read: MasterRead, source: MediaSource, work: Activity.Work): Stage.Fetched<Fetched> {
+    private fun download(read: MasterRead, source: MediaSource, work: Activity.Work): FileStage.Fetched<Fetched> {
         val result =
             when (read.kind) {
                 MediaKind.Image -> photoMaster(read, source, work)
@@ -324,9 +324,9 @@ class PreviewProcessor(
             }
         val bytesRead = work.bytesRead
         return when (result) {
-            is MasterResult.SourceFailed -> Stage.Fetched.Failed(result.error, result.detail)
-            is MasterResult.Undecodable -> Stage.Fetched.Got { undecodable(read.item, result.reason, bytesRead) }
-            is MasterResult.Encoded -> Stage.Fetched.Got { keptMaster(read.item, result.image, bytesRead) }
+            is MasterResult.SourceFailed -> FileStage.Fetched.Failed(result.error, result.detail)
+            is MasterResult.Undecodable -> FileStage.Fetched.Got { undecodable(read.item, result.reason, bytesRead) }
+            is MasterResult.Encoded -> FileStage.Fetched.Got { keptMaster(read.item, result.image, bytesRead) }
         }
     }
 
@@ -369,13 +369,13 @@ class PreviewProcessor(
         files.write(files.master(item.contentKey), image.bytes)
         catalog.previewQueries.masterAgainDone(item.contentKey)
         keep(item.contentKey, image, bytesRead, failure = null)
-        attempts.finish(WorkAttempts.Stage.Master, item.contentKey, item.assetId)
+        attempts.finish(StageId.Previews, item.contentKey, item.assetId)
         deriveThumbnail(item.contentKey, item.orientation, masterWebp = image.bytes)
         return Fetched.Kept(bytesRead)
     }
 
     private fun undecodable(item: MasterItem, reason: String, bytesRead: Long): Fetched {
-        attempts.finish(WorkAttempts.Stage.Master, item.contentKey, item.assetId)
+        attempts.finish(StageId.Previews, item.contentKey, item.assetId)
         // Asked for again, but undecodable now: the master kept before stays (it cost a
         // download), and the catalog never stopped saying so.
         if (catalog.previewQueries.isMasterAgain(item.contentKey).executeAsOne()) {

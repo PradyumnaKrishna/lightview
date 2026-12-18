@@ -15,7 +15,11 @@ import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.backup.sync.state.IntentKind
 import `in`.onpy.lightview.engine.work.PipelineStatus
 import `in`.onpy.lightview.engine.work.StageId
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import java.text.NumberFormat
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Its bar has no end, as a slice's own count would restart at every slice. Each run holds its own
@@ -147,6 +151,26 @@ internal class WorkNotification(private val context: Context) {
 
         @Volatile private var intents: Pair<PendingIntent?, PendingIntent>? = null
 
+        // One for every lane, kept a moment between runs so back-to-back runs don't flicker.
+        suspend fun whileOpen(context: Context, status: Flow<PipelineStatus>) {
+            var shown: WorkNotification? = null
+            try {
+                status.collectLatest { status ->
+                    if (status.running != null) {
+                        (shown ?: WorkNotification(context).also { shown = it }).show(status)
+                    } else {
+                        delay(DISMISS_AFTER)
+                        shown?.dismiss()
+                        shown = null
+                    }
+                }
+            } finally {
+                shown?.dismiss()
+            }
+        }
+
+        private val DISMISS_AFTER = 1.seconds
+
         // Left by a process that died mid-run; nothing else would remove it until a later run ends.
         fun clearLeftOver(context: Context) {
             synchronized(open) {
@@ -197,8 +221,8 @@ object NotificationTap {
 // Off the main thread: building the engine opens the databases.
 class PauseDownloadsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        runAsync {
-            context.startedEngine().updateSettings { it.copy(downloadsPaused = true, pausedUntil = null) }
+        runAsync(context) {
+            context.startedEngine().pauseDownloads()
         }
     }
 }

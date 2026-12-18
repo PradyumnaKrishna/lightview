@@ -9,6 +9,7 @@ import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.user.db.Problem_ignored
+import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,7 +45,7 @@ class Issues(
                 Issue(
                     assetId = row.asset_id,
                     kind = kind,
-                    stage = row.stage,
+                    stage = WorkAttempts.stageFromDb(row.stage),
                     name = row.name,
                     folder = row.parent_path,
                     size = row.size,
@@ -161,7 +162,7 @@ class Issues(
 data class Issue(
     val assetId: String,
     val kind: IssueKind,
-    val stage: WorkAttempts.Stage,
+    val stage: StageId,
     val name: String,
     val folder: String,
     val size: Long,

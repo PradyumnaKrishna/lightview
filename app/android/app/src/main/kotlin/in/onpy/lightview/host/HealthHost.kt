@@ -3,7 +3,6 @@ package `in`.onpy.lightview.host
 
 import android.content.Intent
 import android.provider.Settings
-import `in`.onpy.lightview.engine.android.work.Start
 import `in`.onpy.lightview.engine.library.tidy.GoneDeletion
 import `in`.onpy.lightview.engine.library.tidy.RepairKind
 import `in`.onpy.lightview.engine.library.tidy.RepairOffer
@@ -19,7 +18,8 @@ import `in`.onpy.lightview.engine.system.health.IssueKind
 import `in`.onpy.lightview.engine.system.health.ProblemGroup
 import `in`.onpy.lightview.engine.system.health.Severity
 import `in`.onpy.lightview.engine.system.health.StandbyBucket
-import `in`.onpy.lightview.engine.work.WorkAttempts
+import `in`.onpy.lightview.engine.work.StageId
+import `in`.onpy.lightview.engine.work.Start
 import `in`.onpy.lightview.host.health.CauseMessage
 import `in`.onpy.lightview.host.health.CheckActionMessage
 import `in`.onpy.lightview.host.health.CheckFactsMessage
@@ -208,9 +208,10 @@ internal class HealthHost(
                 },
             stage =
                 when (stage) {
-                    WorkAttempts.Stage.Metadata -> ProblemStageMessage.DETAILS
-                    WorkAttempts.Stage.Master -> ProblemStageMessage.PREVIEW
-                    WorkAttempts.Stage.Analysis -> ProblemStageMessage.ANALYSIS
+                    StageId.Details -> ProblemStageMessage.DETAILS
+                    StageId.Previews -> ProblemStageMessage.PREVIEW
+                    StageId.Analysis -> ProblemStageMessage.ANALYSIS
+                    else -> error("$stage keeps no attempts")
                 },
             failure =
                 when (cause) {

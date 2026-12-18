@@ -3,6 +3,7 @@ package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.host.device.ActivityMessage
 import `in`.onpy.lightview.host.device.ActivityStreamHandler
 import `in`.onpy.lightview.host.device.PigeonEventSink
@@ -78,11 +79,12 @@ private fun Activity.Why.toMessage() =
         }
     }
 
-private fun Activity.Stage.toMessage() =
+private fun StageId?.toMessage() =
     when (this) {
-        Activity.Stage.Listing -> WorkStageMessage.LISTING
-        Activity.Stage.Details -> WorkStageMessage.READING_DETAILS
-        Activity.Stage.Preview -> WorkStageMessage.DOWNLOADING_PREVIEW
-        Activity.Stage.Opening -> WorkStageMessage.OPENING
-        Activity.Stage.Analysis -> WorkStageMessage.ANALYSING
+        null -> WorkStageMessage.OPENING
+        StageId.Walk -> WorkStageMessage.LISTING
+        StageId.Details -> WorkStageMessage.READING_DETAILS
+        StageId.Previews -> WorkStageMessage.DOWNLOADING_PREVIEW
+        StageId.Analysis -> WorkStageMessage.ANALYSING
+        else -> error("no words for $this")
     }

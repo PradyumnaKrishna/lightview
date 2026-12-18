@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.work
+import `in`.onpy.lightview.engine.IdleScheduler
 import `in`.onpy.lightview.engine.MutableClock
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -61,10 +62,10 @@ class LanesTest {
                 val lanes =
                     Lanes(
                         listOf(previews, OneAtATime(StageId.Derive, 1)),
+                        LaneAsks(IdleScheduler(), { false }, this),
                         { rules },
                         { conditions },
                         Clock.systemUTC(),
-                        this,
                     )
                 val media = async { lanes.pipelines.getValue(Lane.Media).run(Instant.MAX) }
                 previewing.await()
@@ -87,6 +88,7 @@ class LanesTest {
             val media =
                 Pipeline(
                     listOf(OneAtATime(StageId.Previews, 1)),
+                    LaneState(StageId.Previews.lane),
                     { rules.copy(onMobile = emptySet()) },
                     { conditions },
                     Clock.systemUTC(),

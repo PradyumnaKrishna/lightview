@@ -50,15 +50,20 @@ private const val NEARBY_MAX_KM = 25.0
 private const val MIN_AREA_KM = 2.0
 private const val MAX_AREA_KM = 30.0
 
+/** Where the place table comes from: the platform bundles it. */
+fun interface PlaceSource {
+    fun load(): Places
+}
+
 /**
  * The table every reader shares: loading it takes seconds on a phone and tens of MB, so it is
  * loaded once for all of them, and again only after memory was short.
  */
-class PlaceTable(private val load: () -> Places) : () -> Places {
+class PlaceTable(private val source: PlaceSource) : () -> Places {
     private var kept = SoftReference<Places>(null)
 
     @Synchronized
-    override fun invoke(): Places = kept.get() ?: load().also { kept = SoftReference(it) }
+    override fun invoke(): Places = kept.get() ?: source.load().also { kept = SoftReference(it) }
 }
 
 /** A city whose area or nearby ring holds a position. */

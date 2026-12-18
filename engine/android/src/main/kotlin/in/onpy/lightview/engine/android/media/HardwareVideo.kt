@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.android.media
 
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
-import `in`.onpy.lightview.engine.android.engine
 
 /**
  * Whether this phone's hardware decodes a video's size. Software decoders also accept 4K, but on a phone

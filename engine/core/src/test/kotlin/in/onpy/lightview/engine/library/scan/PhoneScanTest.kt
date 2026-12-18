@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.library.scan
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.source.FakePhoneMedia
 import `in`.onpy.lightview.engine.source.PhoneSource
+import `in`.onpy.lightview.engine.source.TrashMove
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -78,10 +79,10 @@ class PhoneScanTest {
             walk()
             val id = file(photo)!!.id
 
-            scanner.trashed(listOf(id), trashed = true)
+            scanner.trashed(listOf(id), TrashMove.ToTrash)
             assertEquals(0, catalog.visibleAssets())
 
-            scanner.trashed(listOf(id), trashed = false)
+            scanner.trashed(listOf(id), TrashMove.Restore)
             assertEquals(1, catalog.visibleAssets())
         }
 

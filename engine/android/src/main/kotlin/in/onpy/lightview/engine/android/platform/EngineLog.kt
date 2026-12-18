@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.android.platform
 
 import android.util.Log
 import `in`.onpy.lightview.engine.android.TAG
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.common.Logger
 import `in`.onpy.lightview.engine.system.diagnostics.LogFile
 

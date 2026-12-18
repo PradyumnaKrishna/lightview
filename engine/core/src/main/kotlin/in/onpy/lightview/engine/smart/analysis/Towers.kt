@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.analysis
+import `in`.onpy.lightview.engine.smart.Capable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.atomic.AtomicBoolean
@@ -11,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * @param roomForBoth whether this phone may hold both towers at once, before headroom is checked
  */
-class Towers(private val roomForBoth: () -> Boolean = { true }, private val phone: PhoneLoad = PhoneLoad.Idle) {
+class Towers(private val roomForBoth: Capable = Capable { true }, private val phone: PhoneLoad = PhoneLoad.Idle) {
     private val leases = MutableStateFlow(0)
 
     @Volatile
@@ -32,7 +33,7 @@ class Towers(private val roomForBoth: () -> Boolean = { true }, private val phon
      * closing the hold lets the image pass open again.
      */
     suspend fun holdIfShort(bytes: Long, release: () -> Unit): AutoCloseable? {
-        if (roomForBoth() && phone.memory().headroomBytes >= bytes + Analysis.MEMORY_MARGIN) return null
+        if (roomForBoth.capable() && phone.memory().headroomBytes >= bytes + Analysis.MEMORY_MARGIN) return null
         synchronized(this) { textHolds = true }
         val hold = once { synchronized(this) { textHolds = false } }
         try {

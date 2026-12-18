@@ -10,10 +10,9 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
-import `in`.onpy.lightview.engine.android.engine
-import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.data.choices.keepIgnoredProblems
 import `in`.onpy.lightview.engine.data.db.CatalogSchema
+import `in`.onpy.lightview.engine.data.db.Databases
 import `in`.onpy.lightview.engine.data.db.DerivedSchema
 import `in`.onpy.lightview.engine.data.db.KeptSchema
 import `in`.onpy.lightview.engine.data.db.SquashedSchema
@@ -22,8 +21,6 @@ import `in`.onpy.lightview.engine.data.db.openCatalog
 import `in`.onpy.lightview.engine.data.db.openDerived
 import `in`.onpy.lightview.engine.data.db.openKept
 import `in`.onpy.lightview.engine.data.db.openUser
-import `in`.onpy.lightview.engine.data.kept.KeptStore
-import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.io.File
 
@@ -34,14 +31,7 @@ import java.io.File
  * rebuild.
  */
 internal object EngineDatabases {
-    class Opened(
-        val catalog: CatalogDatabase,
-        val kept: KeptStore,
-        val user: UserDatabase,
-        val derived: DerivedDatabase,
-    )
-
-    fun open(context: Context): Opened {
+    fun open(context: Context): Databases {
         val user = openUser(driver(context, UserSchema, "user.db", foreignKeys = false, replaceOlder = true))
         val catalog =
             driver(context, CatalogSchema, "catalog.db", foreignKeys = true, replaceOlder = true) { old, version ->
@@ -49,7 +39,7 @@ internal object EngineDatabases {
             }
         val kept = driver(context, KeptSchema, "kept.db", foreignKeys = false, replaceOlder = false)
         val derived = driver(context, DerivedSchema, "derived.db", foreignKeys = false, replaceOlder = true)
-        return Opened(openCatalog(catalog), openKept(kept), user, openDerived(derived))
+        return Databases(openCatalog(catalog), openKept(kept), user, openDerived(derived))
     }
 
     /** Opened as the version it is, so nothing migrates it. One that can't be read has nothing to give. */

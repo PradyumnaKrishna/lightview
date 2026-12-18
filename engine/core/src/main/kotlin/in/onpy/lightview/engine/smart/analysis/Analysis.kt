@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.catalog.db.AnalysisCountsByPass
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.DueForPass
 import `in`.onpy.lightview.engine.common.Logger
+import `in`.onpy.lightview.engine.data.db.phoneIdOf
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
 import `in`.onpy.lightview.engine.models.AnalysisKind
 import `in`.onpy.lightview.engine.models.Component
@@ -312,11 +313,11 @@ class Analysis(
                 }
                 // One row per content, grouped from files that all have both.
                 val assetId = checkNotNull(item.asset_id)
-                if (!attempts.begin(WorkAttempts.Stage.Analysis, item.content_key, assetId)) {
+                if (!attempts.begin(StageId.Analysis, item.content_key, assetId)) {
                     gone++
                     continue
                 }
-                work = activity.start(Activity.Stage.Analysis, assetId, item.name.orEmpty())
+                work = activity.start(StageId.Analysis, assetId, item.name.orEmpty())
                 val result =
                     when (val outcome = analyse(target.pass, item.content_key, ports, report)) {
                         is PassResult.Kept -> {
@@ -335,7 +336,7 @@ class Analysis(
 
                         is PassResult.Unloadable -> {
                             holdBack(target, outcome)
-                            attempts.finish(WorkAttempts.Stage.Analysis, item.content_key, assetId)
+                            attempts.finish(StageId.Analysis, item.content_key, assetId)
                             report.stop = PassReport.Stop.Unloadable
                             return Batch.Held
                         }
@@ -344,7 +345,7 @@ class Analysis(
                 // The models are done with it: its attempt is closed now, not with the batch,
                 // so a crash on a later photo counts against that photo alone. Results not
                 // kept yet are only due again.
-                attempts.finish(WorkAttempts.Stage.Analysis, item.content_key, assetId)
+                attempts.finish(StageId.Analysis, item.content_key, assetId)
                 work.finish(
                     if (result is DerivedStore.Result.Failed) Activity.Outcome.Failed else Activity.Outcome.Done,
                 )
@@ -394,10 +395,7 @@ class Analysis(
                 if (master.isFile) {
                     decoder.decode(master, side)
                 } else {
-                    catalog.previewQueries
-                        .phoneLocatorOf(contentKey)
-                        .executeAsOneOrNull()
-                        ?.let { originals.decode(it, side) }
+                    catalog.previewQueries.phoneIdOf(contentKey)?.let { originals.decode(it, side) }
                 }
             } ?: return PassResult.PhotoFailed(UNDECODABLE)
         return PassRunner.run(pass, ports, pixels, report) { store.points(contentKey) }

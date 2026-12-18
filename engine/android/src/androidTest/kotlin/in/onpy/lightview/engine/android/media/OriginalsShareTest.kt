@@ -5,13 +5,13 @@ import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.onpy.lightview.engine.FakeMediaSource
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.work.Activity
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.time.Clock
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -23,7 +23,14 @@ class OriginalsShareTest {
     private val root = File(context.cacheDir, "share-test-${System.nanoTime()}")
     private val source = FakeMediaSource()
     private val originals =
-        Originals(File(root, "originals"), File(root, "shared"), context.contentResolver, Activity()) { 0L }
+        Originals(
+            File(root, "originals"),
+            File(root, "shared"),
+            context.contentResolver,
+            Activity(Clock.systemUTC()),
+        ).apply {
+            limit(0)
+        }
 
     @Test
     fun sharedOriginalsAreWholeFilesUnderTheirOwnNames() =

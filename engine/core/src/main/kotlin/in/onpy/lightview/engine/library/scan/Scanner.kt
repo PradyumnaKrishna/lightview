@@ -15,9 +15,11 @@ import `in`.onpy.lightview.engine.source.Presence
 import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceEntry
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.TrashMove
 import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.StageId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -183,7 +185,7 @@ class Scanner(
                 continue
             }
             val dir = SourceDir(next.dir_id, next.path)
-            val work = activity.start(Activity.Stage.Listing, assetId = null, name = dir.path)
+            val work = activity.start(StageId.Walk, assetId = null, name = dir.path)
             val listing =
                 try {
                     withContext(Dispatchers.IO) { source.list(dir) }
@@ -565,19 +567,15 @@ class Scanner(
     }
 
     /**
-     * The phone's files the user moved to Android's trash ([trashed]) or back. The store's feed would notice only
-     * at the next walk, so the catalog follows at once: a trashed file is the user's own deletion, hidden as gone.
+     * The phone's files the user moved into Android's trash or back out ([move]). The store's feed would notice
+     * only at the next walk, so the catalog follows at once: a trashed file is the user's own deletion, hidden as gone.
      */
-    fun trashed(objectIds: Collection<Long>, trashed: Boolean) {
+    fun trashed(objectIds: Collection<Long>, move: TrashMove) {
         db.transaction {
             objectIds.chunked(IN_CHUNK).forEach {
-                if (trashed) {
-                    db.sourceObjectQueries.markTrashed(
-                        clock.millis(),
-                        it,
-                    )
-                } else {
-                    db.sourceObjectQueries.markRestored(it)
+                when (move) {
+                    TrashMove.ToTrash -> db.sourceObjectQueries.markTrashed(clock.millis(), it)
+                    TrashMove.Restore -> db.sourceObjectQueries.markRestored(it)
                 }
             }
         }

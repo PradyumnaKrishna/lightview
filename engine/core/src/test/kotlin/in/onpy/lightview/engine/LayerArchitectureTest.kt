@@ -1,46 +1,107 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine
 
-import java.io.File
+import com.lemonappdev.konsist.api.Konsist
+import com.lemonappdev.konsist.api.provider.KoNameProvider
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The core's groups depend downward only: a package imports from its own group or a lower one.
+ * The core's groups depend downward only: a package imports from its own group or a lower one. The
+ * root package, which builds the engine, sits above them all.
  * The imports that still point up are listed in [KNOWN]; the list may only shrink, so a new one
  * fails and so does one that is gone but still listed.
  */
 class LayerArchitectureTest {
-    private val main = File("../..").canonicalFile.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine")
+    private val core = Konsist.scopeFromProduction("engine/core")
+
+    // Each constructor parameter, function parameter and property, as (package, owner.name, type).
+    private val typed by lazy {
+        core.classes(includeNested = true).flatMap { cls ->
+            cls.primaryConstructor?.parameters.orEmpty().map {
+                Triple(cls.packagee?.name, "${cls.name}.${it.name}", it.type.text)
+            }
+        } +
+            core.functions(includeNested = true, includeLocal = true).flatMap { fn ->
+                fn.parameters.map { Triple(fn.packagee?.name, "${fn.name}.${it.name}", it.type.text) }
+            } +
+            core.properties(includeNested = true).map {
+                Triple(
+                    it.packagee?.name,
+                    "${(it.containingDeclaration as? KoNameProvider)?.name}.${it.name}",
+                    it.type?.text,
+                )
+            }
+    }
 
     @Test
     fun `groups import only from their own or a lower group`() {
-        val prefix = "`in`.onpy.lightview.engine."
-        val packageLine = Regex("""^package ${Regex.escape(prefix)}([\w.]+)""", RegexOption.MULTILINE)
-        val importLine =
-            Regex("""^import ${Regex.escape(prefix)}([a-z]\w*(?:\.[a-z]\w*)*)\.[A-Z]""", RegexOption.MULTILINE)
-        val files = main.walk().filter { it.isFile && it.extension == "kt" }.toList()
+        val files = core.files.filter { inEngine(it.packagee!!.name) }
         val up =
             files
                 .flatMap { file ->
-                    val text = file.readText()
-                    val from = packageLine.find(text)!!.groupValues[1]
-                    importLine.findAll(text).map { from to it.groupValues[1] }.toList()
+                    val from = group(file.packagee!!.name)
+                    file.imports
+                        .map { it.name }
+                        .filter(::inEngine)
+                        .map { from to group(packageOf(it)) }
                 }.filter { (from, to) -> rank(to) > rank(from) }
-                .map { (from, to) -> "$from -> $to" }
+                .map { (from, to) -> "$from -> ${to.ifEmpty { "(root)" }}" }
                 .toSortedSet()
 
         assertTrue(files.size >= 150, "scanned only ${files.size} files")
         assertEquals(KNOWN, up)
     }
 
+    @Test
+    fun `only the platform's ports take the whole scheduler`() {
+        assertEquals(setOf("WorkPorts.scheduler"), takers(Regex("""\bScheduler\b""")))
+    }
+
+    // Components ask for work through WorkRequests; the lanes and the scheduler's roles stay with work.
+    @Test
+    fun `only work and the root take the lanes' machinery or the scheduler's roles, and the settings what they set`() {
+        val machinery =
+            Regex("""\b(LaneAsks|LaneState|Lanes|WorkLoop|NowActions|LaneRuns|ScheduleFollowing|Pipeline(?!\.))\b""")
+        val allowed = mapOf("$ROOT.system.settings" to setOf("LaneAsks", "ScheduleFollowing"))
+
+        assertEquals(
+            emptySet(),
+            takers(machinery) { pkg, name -> pkg == ROOT || pkg == "$ROOT.work" || name in allowed[pkg].orEmpty() },
+        )
+    }
+
+    private fun takers(type: Regex, allowed: (pkg: String, name: String) -> Boolean = { _, _ -> false }) =
+        typed
+            .filter { (pkg, _, text) ->
+                type.findAll(text.orEmpty()).any { !allowed(pkg.orEmpty().unquoted(), it.value) }
+            }.map { it.second }
+            .toSet()
+
+    private fun inEngine(name: String) = name.unquoted().let { it == ROOT || it.startsWith("$ROOT.") }
+
+    // The group is empty for the root package.
+    private fun group(pkg: String) = pkg.unquoted().removePrefix(ROOT).removePrefix(".")
+
+    // An import names a class, something inside one, or a top-level function or property.
+    private fun packageOf(import: String): String {
+        val parts = import.split('.')
+        val type = parts.indexOfFirst { it.first().isUpperCase() }
+        return parts.take(if (type < 0) parts.size - 1 else type).joinToString(".")
+    }
+
+    private fun String.unquoted() = replace("`", "")
+
     private fun rank(pkg: String): Int {
+        if (pkg.isEmpty()) return ORDER.size
         val group = pkg.substringBefore('.')
         return ORDER.indexOf(GENERATED[group] ?: group).also { check(it >= 0) { "no layer for $pkg" } }
     }
 
     private companion object {
+        const val ROOT = "in.onpy.lightview.engine"
+
         val ORDER =
             listOf(
                 "common",
@@ -64,7 +125,6 @@ class LayerArchitectureTest {
                 "backup.sync -> system.settings",
                 "data.choices -> backup.file",
                 "data.db -> library.scan",
-                "data.db -> work",
                 "library -> backup.file",
                 "library -> browse.search",
                 "media.preview -> library.previews",
@@ -76,7 +136,6 @@ class LayerArchitectureTest {
                 "source.budget -> catalog.db",
                 "source.budget -> data.db",
                 "work -> backup.sync.state",
-                "work -> library.details",
                 "work -> library.previews",
                 "work -> system.settings",
             )

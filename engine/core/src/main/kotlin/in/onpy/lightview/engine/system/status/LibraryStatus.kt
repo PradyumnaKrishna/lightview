@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.system.status
+import `in`.onpy.lightview.engine.work.NetworkClass
 import `in`.onpy.lightview.engine.work.PipelineStatus
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.StageState
@@ -10,15 +11,6 @@ import java.time.Instant
 enum class SyncState { SignedOut, Paused, StorageLow, Checking, ReadingDetails, DownloadingPreviews, Waiting, UpToDate }
 
 enum class WaitReason { Charger, Wifi, DailyLimit }
-
-enum class NetworkClass {
-    Unmetered,
-
-    /** Includes hotspots and metered Wi-Fi. */
-    Metered,
-
-    Offline,
-}
 
 data class StatusFacts(
     val signedIn: Boolean,

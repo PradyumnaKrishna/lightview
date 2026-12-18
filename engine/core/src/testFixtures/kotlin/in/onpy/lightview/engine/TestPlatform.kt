@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine
+
+import `in`.onpy.lightview.engine.backup.BackupPorts
+import `in`.onpy.lightview.engine.backup.sync.SyncNotices
+import `in`.onpy.lightview.engine.backup.sync.SyncProblem
+import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
+import `in`.onpy.lightview.engine.backup.sync.state.IntentSecrets
+import `in`.onpy.lightview.engine.backup.sync.state.Milestone
+import `in`.onpy.lightview.engine.common.Basics
+import `in`.onpy.lightview.engine.common.Logger
+import `in`.onpy.lightview.engine.common.SecretStore
+import `in`.onpy.lightview.engine.common.UnlockedSecretStore
+import `in`.onpy.lightview.engine.data.db.Databases
+import `in`.onpy.lightview.engine.data.db.FreeSpace
+import `in`.onpy.lightview.engine.data.db.LocalFiles
+import `in`.onpy.lightview.engine.data.db.openCatalog
+import `in`.onpy.lightview.engine.data.identity.FaceKey
+import `in`.onpy.lightview.engine.library.LibraryPorts
+import `in`.onpy.lightview.engine.library.connections.Auth
+import `in`.onpy.lightview.engine.library.connections.FakeAuth
+import `in`.onpy.lightview.engine.library.previews.FakeCodec
+import `in`.onpy.lightview.engine.media.MediaPorts
+import `in`.onpy.lightview.engine.media.places.Places
+import `in`.onpy.lightview.engine.models.FakeRuntime
+import `in`.onpy.lightview.engine.models.PhoneOriginals
+import `in`.onpy.lightview.engine.models.PixelDecoder
+import `in`.onpy.lightview.engine.models.testDerived
+import `in`.onpy.lightview.engine.smart.FaceImages
+import `in`.onpy.lightview.engine.smart.SmartPorts
+import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
+import `in`.onpy.lightview.engine.source.FakePhoneMedia
+import `in`.onpy.lightview.engine.system.SystemPorts
+import `in`.onpy.lightview.engine.system.diagnostics.BuildInfo
+import `in`.onpy.lightview.engine.system.health.DeviceFacts
+import `in`.onpy.lightview.engine.system.health.StandbyBucket
+import `in`.onpy.lightview.engine.system.settings.FakePrefsStore
+import `in`.onpy.lightview.engine.system.settings.OriginalCache
+import `in`.onpy.lightview.engine.system.settings.PrefsStore
+import `in`.onpy.lightview.engine.work.MobileData
+import `in`.onpy.lightview.engine.work.Next
+import `in`.onpy.lightview.engine.work.PhoneState
+import `in`.onpy.lightview.engine.work.Power
+import `in`.onpy.lightview.engine.work.RunOutcome
+import `in`.onpy.lightview.engine.work.Scheduler
+import `in`.onpy.lightview.engine.work.WorkNotices
+import `in`.onpy.lightview.engine.work.WorkPorts
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import java.io.File
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
+
+/**
+ * A platform for the [Engine] on the JVM: the phone online on Wi-Fi and charging, the app out of sight,
+ * no background jobs, nothing shown, secrets in memory and no phone media. A test replaces a group by
+ * name, such as `system = testSystem(root, prefs = store)`.
+ */
+fun testPlatform(
+    root: File,
+    clock: Clock,
+    auth: Auth = FakeAuth("token"),
+    basics: Basics = testBasics(clock),
+    system: SystemPorts = testSystem(root),
+    work: WorkPorts = testWork(),
+    library: LibraryPorts = LibraryPorts(auth, MemorySecret(), FakePhoneMedia(), FakeCodec()) {},
+    media: MediaPorts =
+        MediaPorts(places = { File(System.getProperty("lightview.places")).inputStream().use(Places::load) }),
+    smart: SmartPorts = testSmart(),
+    backup: BackupPorts =
+        BackupPorts(MemorySecret(), MemoryUnlockedSecret(), MemorySecret(), MemoryIntentSecrets(), SilentNotices) {
+            DeviceInfo("Test phone", "Test", "test")
+        },
+): Platform = Platform(basics, system, work, library, media, smart, backup)
+
+/** Elapsed time follows [clock], so a test that moves the clock moves it too. */
+fun testBasics(clock: Clock, io: CoroutineDispatcher = Dispatchers.IO): Basics =
+    Basics(clock, { ZoneOffset.UTC }, clock::millis, Logger.None, io)
+
+fun testDatabases(): Databases = Databases(openCatalog(TestSqliteDriver()), testKept(), testUser(), testDerived())
+
+fun testSystem(root: File, prefs: PrefsStore = FakePrefsStore(), originals: OriginalCache = NoOriginals): SystemPorts =
+    SystemPorts(LocalFiles(root), FreeSpace { Long.MAX_VALUE }, prefs, TestBuild, { FACTS }, { emptyList() }, originals)
+
+fun testWork(
+    phone: PhoneState = PhoneState(online = true, metered = false, power = Power.Charging, saver = false),
+    scheduler: Scheduler = IdleScheduler(),
+): WorkPorts = WorkPorts(MutableStateFlow(phone), { false }, scheduler, SilentNotices)
+
+fun testSmart(faceImages: FaceImages = NoFaceImages): SmartPorts =
+    SmartPorts(
+        runtimes = { FakeRuntime() },
+        pixels = PixelDecoder { _, _ -> null },
+        phoneLoad = PhoneLoad.Idle,
+        phoneOriginals = PhoneOriginals.NONE,
+        faceImages = faceImages,
+        capable = { true },
+        jobs = {},
+    )
+
+/** Schedules nothing; a test overrides what it watches. */
+open class IdleScheduler : Scheduler {
+    override fun followSettings(onMobile: Set<MobileData>) = Unit
+
+    override fun nextPeriodicRun(): Flow<Instant?> = flowOf(null)
+
+    override fun runNow(delay: Duration) = Unit
+
+    override fun ownerJob(unmetered: Boolean, estimatedBytes: Long) = Unit
+
+    override fun after(next: Next, replaceWaiting: Boolean) = Unit
+
+    override fun resumeAfter(after: Duration) = Unit
+
+    override fun cancelResume() = Unit
+
+    override fun analysisAfter(outcome: RunOutcome, chargingOnly: Boolean, now: Instant, finishing: Int?) = Unit
+
+    override fun analysisChargingChanged(chargingOnly: Boolean) = Unit
+}
+
+private object SilentNotices : WorkNotices, SyncNotices {
+    override fun clearLeftOverWork() = Unit
+
+    override fun problem(problem: SyncProblem?) = Unit
+
+    override fun reached(milestone: Milestone) = Unit
+
+    override fun deletedFromDrive() = Unit
+}
+
+private class MemorySecret : SecretStore {
+    private var text: String? = null
+
+    override fun save(text: String) {
+        this.text = text
+    }
+
+    override fun load(): String? = text
+
+    override fun delete() {
+        text = null
+    }
+}
+
+private class MemoryUnlockedSecret : UnlockedSecretStore {
+    private var text: String? = null
+
+    override fun save(text: String): Boolean {
+        this.text = text
+        return true
+    }
+
+    override fun load(): UnlockedSecretStore.Read =
+        text?.let { UnlockedSecretStore.Read.Value(it) } ?: UnlockedSecretStore.Read.None
+}
+
+class MemoryIntentSecrets : IntentSecrets {
+    val texts = mutableMapOf<String, String>()
+
+    override fun load(name: String): String? = texts[name]
+
+    override fun save(name: String, text: String) {
+        texts[name] = text
+    }
+
+    override fun delete(name: String) {
+        texts.remove(name)
+    }
+
+    override fun names(): Set<String> = texts.keys.toSet()
+}
+
+private object NoFaceImages : FaceImages {
+    override fun cached(face: FaceKey, contentKey: String): File? = null
+
+    override fun crop(face: FaceKey, contentKey: String, phoneId: Long?): File? = null
+
+    override fun prune(faces: Collection<String>) = Unit
+}
+
+private object NoOriginals : OriginalCache {
+    override fun cachedBytes(): Long = 0
+
+    override fun clear() = Unit
+
+    override fun limit(bytes: Long) = Unit
+}
+
+private object TestBuild : BuildInfo {
+    override val versionCode: Long = 1
+
+    override val fingerprint: String = "test"
+}
+
+private val FACTS =
+    DeviceFacts(
+        batteryExempt = true,
+        rationed = false,
+        bucket = StandbyBucket.Active,
+        powerSave = false,
+        backgroundRestricted = false,
+        samsung = false,
+        freeBytes = Long.MAX_VALUE,
+    )

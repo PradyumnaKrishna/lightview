@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.android.media
 
 import android.graphics.Bitmap
-import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.models.Pixels
 
 internal fun sampleSize(size: Int, target: Int): Int {

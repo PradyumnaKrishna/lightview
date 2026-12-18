@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.backup.file.BackupKey
 import `in`.onpy.lightview.engine.backup.file.Passphrase
 import `in`.onpy.lightview.engine.backup.sync.Deletion
 import `in`.onpy.lightview.engine.backup.sync.DeviceEntries
+import `in`.onpy.lightview.engine.backup.sync.DeviceInfoSource
 import `in`.onpy.lightview.engine.backup.sync.SyncProblem
 import `in`.onpy.lightview.engine.backup.sync.Unlock
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
@@ -16,7 +17,6 @@ import `in`.onpy.lightview.engine.backup.sync.crypto.Member
 import `in`.onpy.lightview.engine.backup.sync.crypto.Roster
 import `in`.onpy.lightview.engine.backup.sync.crypto.TurnOnRefusal
 import `in`.onpy.lightview.engine.backup.sync.crypto.b64
-import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
 import `in`.onpy.lightview.engine.backup.sync.format.FileKind
 import `in`.onpy.lightview.engine.backup.sync.format.Logical
 import `in`.onpy.lightview.engine.backup.sync.format.read
@@ -82,7 +82,7 @@ interface LocalKeys {
 class Keys(
     private val data: AppData,
     private val store: SyncStore,
-    private val device: () -> DeviceInfo,
+    private val device: DeviceInfoSource,
     private val clock: Clock,
     private val local: LocalKeys,
     private val intents: KeyIntents,
@@ -181,7 +181,7 @@ class Keys(
                 data.read(file.id, Epoch.MOST)?.let { Epoch.parse(file.name, it) }?.library
             }
         (setOfNotNull(intent.libraryId) + listed - marked).forEach {
-            Deletion.write(data, it, device().name, clock.instant())
+            Deletion.write(data, it, device.info().name, clock.instant())
         }
         return Deletion.deleteAll(data, keepGoing).also { if (it == 0) store.restartStream("") }
     }
@@ -478,7 +478,7 @@ class Keys(
             }
         }
         if (store.ownEntry().kept != null) {
-            DeviceEntries(data, key, store, device(), clock, signer, head).write(force = true)
+            DeviceEntries(data, key, store, device.info(), clock, signer, head).write(force = true)
         }
     }
 
@@ -613,7 +613,7 @@ class Keys(
 
     private fun tidy(m: Membership, stream: String) {
         if (stream == store.stream()) return
-        DeviceEntries(data, m.key, store, device(), clock, m.signer, m.head).remove(stream)
+        DeviceEntries(data, m.key, store, device.info(), clock, m.signer, m.head).remove(stream)
     }
 
     /**

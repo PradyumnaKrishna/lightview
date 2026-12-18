@@ -12,14 +12,19 @@ import java.sql.SQLException
  */
 data class StorageFull(val freeBytes: Long?, val detail: String)
 
+/** Free bytes where the engine keeps its data. */
+fun interface FreeSpace {
+    fun availableBytes(): Long
+}
+
 /**
  * Background work pauses while fewer than [floorBytes] are free instead of filling the phone.
  * Nothing kept is ever deleted to make room: it cost bandwidth.
  */
-class LocalStorage(private val freeBytes: () -> Long, val floorBytes: Long = FLOOR_BYTES) {
+class LocalStorage(private val freeSpace: FreeSpace, val floorBytes: Long = FLOOR_BYTES) {
     /** Null while at least [floorBytes] are free. */
     fun check(): StorageFull? {
-        val free = freeBytes()
+        val free = freeSpace.availableBytes()
         return if (free >= floorBytes) null else StorageFull(free, "$free bytes free, below $floorBytes")
     }
 
