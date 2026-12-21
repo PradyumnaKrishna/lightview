@@ -128,7 +128,7 @@ class DriveSource(
                     complete = false
                     continue
                 }
-                files += SourceEntry(id, id, name, dir.path, size, modified, mime.ifEmpty { null })
+                files += SourceEntry(id, name, dir.path, size, modified, mime.ifEmpty { null })
             }
             page = json.optText("nextPageToken")
         } while (page != null)

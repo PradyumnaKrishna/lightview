@@ -11,8 +11,9 @@ plugins {
     alias(libs.plugins.detekt)
 }
 
-// Design limits only (parameter counts, class and interface size, injected dispatchers): the rest of
-// the style is ktlint's, through Spotless. The core runs its own analysis, with types resolved.
+// Design limits (parameter counts, class and interface size, injected dispatchers) and unused
+// declarations: the rest of the style is ktlint's, through Spotless. The core runs its own analysis,
+// with types resolved.
 detekt {
     buildUponDefaultConfig = false
     config.setFrom("config/detekt/detekt.yml")

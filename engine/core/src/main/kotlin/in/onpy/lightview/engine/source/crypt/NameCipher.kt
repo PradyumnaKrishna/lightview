@@ -45,8 +45,17 @@ class NameCipher(private val keys: CryptKeys, private val config: CryptConfig) {
 
     private fun decode(name: String): ByteArray? =
         when (config.encoding) {
-            NameEncoding.Base32 -> base32hex(name)
-            NameEncoding.Base64 -> runCatching { Base64.getUrlDecoder().decode(name) }.getOrNull()
+            NameEncoding.Base32 -> {
+                base32hex(name)
+            }
+
+            NameEncoding.Base64 -> {
+                try {
+                    Base64.getUrlDecoder().decode(name)
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+            }
         }
 
     private fun base32hex(text: String): ByteArray? {

@@ -311,6 +311,18 @@ class ModelDownloadsTest {
         }
 
     @Test
+    fun `a pack that can't be moved into place ends failed, and its want goes`() =
+        runBlocking<Unit> {
+            val (_, downloads) = downloads()
+            // A file where the pack's folder goes: no rename can put a folder there.
+            File(h.models.staged(comparer).parentFile, "${comparer.id}-v${comparer.version}").writeText("")
+
+            assertIs<ModelDownloads.Outcome.Failed>(downloads.setMode(PeopleMode.MostAccurate))
+            assertEquals(emptySet(), ModelWants(wantsFile).all())
+            assertEquals(PeopleMode.Standard, mode)
+        }
+
+    @Test
     fun `a second download of a component is refused while the first is wanted`() =
         runBlocking<Unit> {
             ModelWants(wantsFile).add(ModelWant.Turn(Component.People))

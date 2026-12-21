@@ -70,7 +70,7 @@ internal class PlaceProcessor(
     }
 
     private fun HashMap<String, PlaceRow>.add(place: Place) {
-        add(place.id, place.level, place.name, place.otherNames.ifEmpty { null }, place.population, place.area)
+        addRow(place.id, place.level, place.name, place.otherNames.ifEmpty { null }, place.population, place.area)
     }
 
     /** Its district, region and country: only for a photo's own place, as only those count. */
@@ -82,11 +82,11 @@ internal class PlaceProcessor(
                 place.district to PlaceLevel.District,
             )
         for ((area, level) in areas) {
-            area?.name?.let { add(area.code.id, level, it, area.otherNames.ifEmpty { null }, 0, area.code) }
+            area?.name?.let { addRow(area.code.id, level, it, area.otherNames.ifEmpty { null }, 0, area.code) }
         }
     }
 
-    private fun HashMap<String, PlaceRow>.add(
+    private fun HashMap<String, PlaceRow>.addRow(
         id: String,
         level: PlaceLevel,
         name: String,

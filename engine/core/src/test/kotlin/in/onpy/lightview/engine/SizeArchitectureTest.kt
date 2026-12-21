@@ -71,7 +71,7 @@ class SizeArchitectureTest {
                 "engine.source.budget.DownloadBudget" to 14,
                 "engine.source.crypt.NameCipher" to 12,
                 "engine.source.drive.DriveSource" to 14,
-                "engine.system.health.Issues" to 12,
+                "engine.system.health.Issues" to 11,
                 "host.BackupHost" to 13,
                 "host.HealthHost" to 20,
                 "host.PeopleHost" to 24,

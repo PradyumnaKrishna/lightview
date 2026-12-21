@@ -19,6 +19,7 @@ import `in`.onpy.lightview.engine.work.WorkRequests
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
@@ -184,7 +185,7 @@ class People internal constructor(
         }
         scope.launch(on) {
             delay(START_GRACE)
-            for (ask in regroup) {
+            regroup.consumeEach {
                 try {
                     val started = time.markNow()
                     // Until it ends, the last one's duration counts, so one under way holds the deadline back.

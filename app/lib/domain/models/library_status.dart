@@ -50,9 +50,6 @@ class LibraryStatus {
 
   int? leftOf(Stage stage) => stages.where((s) => s.stage == stage).firstOrNull?.left;
 
-  /// As counted when its slice began; null when nothing runs or its work isn't counted.
-  int? get runningLeft => stages.where((s) => s.stage == running).firstOrNull?.left;
-
   /// In the order they run.
   final List<StageStatus> stages;
 

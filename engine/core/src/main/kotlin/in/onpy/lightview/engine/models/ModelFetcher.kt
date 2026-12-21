@@ -146,9 +146,13 @@ class ModelFetcher internal constructor(
             }
             var installed: Models.Install = Models.Install.Missing("")
             gate.enter(final = false) { installed = models.install(pack, staged) }
-            return when (installed) {
+            return when (val outcome = installed) {
                 Models.Install.Installed -> Outcome.Installed
+
                 is Models.Install.HashMismatch, is Models.Install.Missing -> Outcome.HashMismatch
+
+                // The packs' own volume refused a rename: a bug, which drops the want.
+                is Models.Install.NotMoved -> error("Cannot move ${outcome.file} into place")
             }
         } catch (e: CancellationException) {
             throw e

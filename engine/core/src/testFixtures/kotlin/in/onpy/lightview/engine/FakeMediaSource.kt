@@ -100,7 +100,7 @@ class FakeMediaSource(private val ids: String = "") : MediaSource {
                 dirs += prefix + rest.substringBefore('/')
             } else {
                 entries +=
-                    SourceEntry(ids + locator, null, rest, dir.path, file.bytes.size.toLong(), file.modifiedAt, null)
+                    SourceEntry(ids + locator, rest, dir.path, file.bytes.size.toLong(), file.modifiedAt, null)
             }
         }
         return Listing.Listed(entries, dirs.map { SourceDir(it, it) })

@@ -129,10 +129,6 @@ class Issues internal constructor(
 
     suspend fun retry(group: ProblemGroup): Int = retry(assetsIn(group))
 
-    suspend fun retryAll() {
-        retry(withContext(Dispatchers.IO) { db.workQueries.problemAssets().executeAsList() })
-    }
-
     suspend fun ignore(assetIds: List<String>) {
         if (assetIds.isEmpty()) return
         withContext(Dispatchers.IO) {

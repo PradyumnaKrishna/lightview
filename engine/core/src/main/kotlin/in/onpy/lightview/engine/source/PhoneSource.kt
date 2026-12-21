@@ -146,7 +146,7 @@ class PhoneSource(private val media: PhoneMedia) :
             null
         }
 
-    private fun PhoneFile.entry() = locatorOf(id).let { SourceEntry(it, it, name, folder, size, modifiedAt, mimeType) }
+    private fun PhoneFile.entry() = locatorOf(id).let { SourceEntry(it, name, folder, size, modifiedAt, mimeType) }
 
     private inline fun <T> answer(failed: (SourceError) -> T, read: () -> T): T =
         try {

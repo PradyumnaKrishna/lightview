@@ -295,7 +295,7 @@ internal object IsoBoxes {
             val baseOffsetSize = (sizes shr 4) and 0xf
             val indexSize = if (version >= 1) sizes and 0xf else 0
             val count = if (version < 2) u16().toLong() else u32()
-            for (i in 0 until count) {
+            (0 until count).forEach {
                 val item = if (version < 2) u16().toLong() else u32()
                 val method = if (version >= 1) u16() and 0xf else 0
                 u16() // data reference index

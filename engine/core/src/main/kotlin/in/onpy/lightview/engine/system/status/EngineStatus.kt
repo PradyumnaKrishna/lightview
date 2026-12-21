@@ -43,8 +43,6 @@ data class FolderStatus(
     val heldMissing: Long,
     val lastScan: ScanSummary?,
 ) {
-    val needsRepick: Boolean get() = lastScan?.cause == SourceError.PermissionRevoked
-
     val encryption: Encryption get() = FolderKind.of(kind)?.encryption ?: Encryption.None
 }
 

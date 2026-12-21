@@ -479,7 +479,6 @@ class Feed internal constructor(
                 val entry =
                     SourceEntry(
                         change.locator,
-                        change.locator,
                         change.name,
                         parent,
                         change.size,

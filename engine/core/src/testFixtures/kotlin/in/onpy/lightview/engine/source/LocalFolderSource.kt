@@ -36,7 +36,6 @@ class LocalFolderSource(private val folder: Path) : MediaSource {
                 files +=
                     SourceEntry(
                         locator = locator,
-                        remoteId = null,
                         name = path.fileName.toString(),
                         parentPath = dir.path,
                         size = attributes.size(),

@@ -26,6 +26,9 @@ internal class Models(private val root: File, val catalog: ModelCatalog) {
         data class Missing(val file: String) : Install
 
         data class HashMismatch(val file: String) : Install
+
+        /** A rename on the packs' own volume failed: the component is as it was. */
+        data class NotMoved(val file: File) : Install
     }
 
     fun state(component: Component): State = state(catalog.packFor(component))
@@ -81,10 +84,10 @@ internal class Models(private val root: File, val catalog: ModelCatalog) {
         // install leaves the component as it was.
         val target = folderOf(pack)
         val previous = File(root, "$STAGING${pack.id}-previous").apply { deleteRecursively() }
-        if (target.isDirectory) check(target.renameTo(previous)) { "Cannot set $target aside" }
+        if (target.isDirectory && !target.renameTo(previous)) return Install.NotMoved(target)
         if (!staged.renameTo(target)) {
             previous.renameTo(target)
-            error("Cannot move $staged into place")
+            return Install.NotMoved(staged)
         }
         previous.deleteRecursively()
         removeFolders(setOf(pack.id), except = setOf(target))

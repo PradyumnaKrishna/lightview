@@ -51,20 +51,11 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
     override suspend fun acceptLicence(component: ComponentMessage) =
         engine { smartFeatures.acceptLicence(component.toEngine()) }
 
-    // A fetch shows how it went in the stream (the feature on, or its last failure); a download
-    // that never started has no place there, so the call fails with why.
+    // The stream shows how a download goes: the consent it waits for, one under way, the feature on or
+    // its last failure. Only a failure the engine calls a bug is thrown.
     override suspend fun download(component: ComponentMessage) {
         val outcome = engine { smartFeatures.downloads.download(component.toEngine()) }
-        when ((outcome as? ModelDownloads.Outcome.Ended)?.value) {
-            SmartFeatures.Download.NeedsConsent -> throw FlutterError(
-                "needsConsent",
-                "The licence isn't accepted on this phone",
-            )
-
-            SmartFeatures.Download.Busy -> throw FlutterError("busy", "A download or removal is under way")
-
-            else -> if (outcome is ModelDownloads.Outcome.Failed) throw FlutterError("failed", "The download failed")
-        }
+        if (outcome is ModelDownloads.Outcome.Failed) throw FlutterError("failed", "The download failed")
     }
 
     override fun cancelDownload(component: ComponentMessage) {

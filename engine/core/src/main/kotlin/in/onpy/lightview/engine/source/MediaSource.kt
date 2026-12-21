@@ -46,8 +46,6 @@ data class SourceDir(val id: String, val path: String) {
 
 data class SourceEntry(
     val locator: String,
-    /** Survives renames; null when the source has none. */
-    val remoteId: String?,
     val name: String,
     val parentPath: String,
     val size: Long,

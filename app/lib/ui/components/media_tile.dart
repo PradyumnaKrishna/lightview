@@ -21,7 +21,6 @@ class MediaTile extends StatelessWidget {
     this.selected = false,
     this.heroTag,
     this.onTap,
-    this.onLongPress,
   });
 
   final String label;
@@ -42,7 +41,6 @@ class MediaTile extends StatelessWidget {
 
   final Object? heroTag;
   final VoidCallback? onTap;
-  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -103,7 +101,6 @@ class MediaTile extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        onLongPress: onLongPress,
         child: Stack(
           fit: StackFit.expand,
           children: [

@@ -193,9 +193,6 @@ SELECT content_key FROM problem_ignored WHERE stage = 'master' AND content_key I
 ignoredAssets:
 SELECT DISTINCT asset_id FROM problem WHERE ignored = 1 AND asset_id IN ?;
 
-problemAssets:
-SELECT DISTINCT asset_id FROM problem WHERE ignored = 0;
-
 -- The problems of these files there are to ignore: failed attempts, unreadable headers, undecodable masters.
 ignorable:
 SELECT CAST(stage AS TEXT) AS stage, content_key FROM work_attempt WHERE asset_id IN :assetIds
