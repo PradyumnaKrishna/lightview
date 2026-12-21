@@ -426,7 +426,7 @@ class Engine(
     private val placeProcessor = PlaceProcessor(database, places)
 
     private val derive =
-        DeriveStage(libraryWork, placeProcessor, archived, thumbnails, database, clock, searchIndex::refreshDocs)
+        DeriveStage(libraryWork, placeProcessor, archived, thumbnails, clock, searchIndex::refreshDocs)
 
     private val tidy = TidyStage(retention, archived, kept, platform.library.phoneMedia, clock)
 
@@ -467,13 +467,20 @@ class Engine(
             platform.work.phone,
             workPrefs,
             budget = budget,
-            estimate = { stages ->
-                val details = if (StageId.Details in stages) withContext(io) { database.detailsDownloadBytes() } else 0L
-                val scope = settings.value.previewScope
-                val previews = if (StageId.Previews in stages) previewEstimates.downloadBytes(scope) else 0L
-                details + previews
-            },
-            signedOut = { withContext(io) { account.needsSignIn() } },
+            remote =
+                object : NowActions.Remote {
+                    override suspend fun present() = withContext(io) { libraryWork.remote().isNotEmpty() }
+
+                    override suspend fun signedOut() = withContext(io) { account.needsSignIn() }
+
+                    override suspend fun estimate(stages: Set<StageId>): Long {
+                        val details =
+                            if (StageId.Details in stages) withContext(io) { database.detailsDownloadBytes() } else 0L
+                        val scope = settings.value.previewScope
+                        val previews = if (StageId.Previews in stages) previewEstimates.downloadBytes(scope) else 0L
+                        return details + previews
+                    }
+                },
             basics = platform.basics,
         )
 

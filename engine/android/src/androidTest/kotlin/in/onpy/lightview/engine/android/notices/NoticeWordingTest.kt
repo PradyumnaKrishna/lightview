@@ -337,6 +337,38 @@ class NoticeWordingTest {
                 Words("Deleting Light View data in Drive", "3 left", pause),
                 shown(StageId.Keys, IntentState(1, IntentKind.DeleteAll, null, null, failed = false, left = 3)),
             )
+            assertEquals(
+                Words("Making thumbnails", null, pause),
+                words(
+                    notice.notification(
+                        PipelineStatus(StageId.Derive, listOf(StageState(StageId.Derive, left = 0, waiting = null))),
+                        null,
+                    ),
+                ),
+            )
+        } finally {
+            notice.dismiss()
+        }
+    }
+
+    @Test
+    fun workNotificationHidesRoutineLocalWork() {
+        val notice = WorkNotification(context)
+
+        fun status(stage: StageId, left: Int?) = PipelineStatus(stage, listOf(StageState(stage, left, waiting = null)))
+
+        try {
+            notice.show(status(StageId.Derive, left = 0))
+            assertNull(posted(Notifications.WORK))
+
+            notice.show(status(StageId.Tidy, left = null))
+            assertNull(posted(Notifications.WORK))
+
+            notice.show(status(StageId.Derive, left = 3))
+            assertEquals(Words("Making thumbnails", "3 left", listOf("Pause")), posted(Notifications.WORK))
+
+            notice.show(status(StageId.Derive, left = 0))
+            assertNull(posted(Notifications.WORK))
         } finally {
             notice.dismiss()
         }

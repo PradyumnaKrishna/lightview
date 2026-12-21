@@ -62,6 +62,15 @@ class HealthTest {
         }
 
     @Test
+    fun `the phone's own photos never count as details waiting for Drive`() =
+        runBlocking {
+            pipeline.catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            listedThenLater(Duration.ofHours(25))
+
+            assertEquals(Severity.Fine, check(CheckKind.Details).severity)
+        }
+
+    @Test
     fun `details waiting a day because today's budget is spent are handled, not the user's to fix`() =
         runBlocking {
             listedThenLater(Duration.ofHours(25))

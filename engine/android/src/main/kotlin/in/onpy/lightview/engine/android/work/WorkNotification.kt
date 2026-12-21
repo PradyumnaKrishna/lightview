@@ -25,8 +25,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Its bar has no end, as a slice's own count would restart at every slice. Each run holds its own
- * handle; the notification goes when the last is dismissed. Analysis shows none: it is routine
- * work the user didn't start.
+ * handle; the notification goes when the last is dismissed. Analysis, tidy, and derive with no
+ * thumbnails to make show none: they are routine local work the user didn't start.
  */
 internal class WorkNotification(private val context: Context) {
     val id = ID
@@ -41,17 +41,21 @@ internal class WorkNotification(private val context: Context) {
 
     fun show(status: PipelineStatus) {
         val running = status.running ?: return
-        val (changed, hidden) =
+        val (force, hidden, wasPosted) =
             synchronized(open) {
                 if (this !in open) return
-                (shown?.running != running).also { shown = status } to
-                    (running == StageId.Analysis && open.none { it.required })
+                val changed = shown?.running != running
+                shown = status
+                val hide = silent(status) && open.none { it.required }
+                val prev = posted
+                posted = !hide
+                Triple(changed || !prev, hide, prev)
             }
         if (hidden) {
-            if (changed) manager().cancel(ID)
+            if (wasPosted) manager().cancel(ID)
             return
         }
-        post(force = changed)
+        post(force = force)
     }
 
     fun build(): Notification {
@@ -72,7 +76,9 @@ internal class WorkNotification(private val context: Context) {
             synchronized(open) {
                 if (!open.remove(this)) return
                 if (open.isEmpty()) shown = null
-                open.isEmpty() || (shown?.running == StageId.Analysis && open.none { it.required })
+                val hide = open.isEmpty() || (shown?.let(::silent) == true && open.none { it.required })
+                if (hide) posted = false
+                hide
             }
         if (gone) manager().cancel(ID)
     }
@@ -144,7 +150,7 @@ internal class WorkNotification(private val context: Context) {
         val left =
             when {
                 deleting != null -> deleting.left
-                else -> status?.runningLeft?.takeIf { status.running != StageId.Analysis }
+                else -> status?.runningLeft?.takeIf { it > 0 && status.running != StageId.Analysis }
             }
         val builder = builder(context).setContentTitle(context.getString(heading)).setProgress(0, 0, true)
         left?.let { builder.setContentText(context.plural(R.plurals.lv_work_left, it)) }
@@ -158,6 +164,14 @@ internal class WorkNotification(private val context: Context) {
         private var lastShown = 0L
 
         private var shown: PipelineStatus? = null
+        private var posted = false
+
+        internal fun silent(status: PipelineStatus): Boolean =
+            when (status.running) {
+                StageId.Analysis, StageId.Tidy -> true
+                StageId.Derive -> (status.runningLeft ?: 0) == 0
+                else -> false
+            }
 
         @Volatile private var intents: Pair<PendingIntent?, PendingIntent>? = null
 
@@ -184,7 +198,10 @@ internal class WorkNotification(private val context: Context) {
         // Left by a process that died mid-run; nothing else would remove it until a later run ends.
         fun clearLeftOver(context: Context) {
             synchronized(open) {
-                if (open.isEmpty()) context.getSystemService(NotificationManager::class.java).cancel(ID)
+                if (open.isEmpty()) {
+                    posted = false
+                    context.getSystemService(NotificationManager::class.java).cancel(ID)
+                }
             }
         }
 

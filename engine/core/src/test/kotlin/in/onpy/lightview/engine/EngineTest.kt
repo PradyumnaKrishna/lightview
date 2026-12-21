@@ -238,7 +238,12 @@ class EngineTest {
         runBlocking {
             val metered = PhoneState(online = true, metered = true, power = Power.Charging, saver = false)
             val noMobile = FakePrefsStore(EngineSettings(WorkPreferences(onMobile = emptySet())))
-            withEngine(system = { testSystem(it, noMobile) }, work = testWork(phone = metered)) { engine ->
+            withDriveEngine(
+                mapOf("notes.txt" to NOT_MEDIA),
+                system = { testSystem(it, noMobile) },
+                work = testWork(phone = metered),
+            ) { engine, photosId ->
+                engine.folders.addDrive(photosId, "Photos", Encryption.None)
                 engine.now.check(onMobileData = true)
                 assertEquals(emptySet(), engine.now.mobileConsentNeeded(NowAction.Check))
 
@@ -293,7 +298,8 @@ class EngineTest {
     @Test
     fun `pausing again ends what a now action let through, keeping a timed pause's end`() =
         runBlocking {
-            withDriveEngine(mapOf("notes.txt" to NOT_MEDIA)) { engine, _ ->
+            withDriveEngine(mapOf("notes.txt" to NOT_MEDIA)) { engine, photosId ->
+                engine.folders.addDrive(photosId, "Photos", Encryption.None)
                 val until = clock.instant().plus(Duration.ofHours(1))
                 engine.settings.pause(until)
                 engine.now.check(onMobileData = false)
@@ -385,6 +391,32 @@ class EngineTest {
                 engine.now.check(onMobileData = false)
 
                 withTimeout(RUN_WAIT) { engine.work.phoneAsked.first() }
+            }
+        }
+
+    @Test
+    fun `Check now on a phone-only library asks neither mobile data nor a network job`() =
+        runBlocking {
+            var ownerJobs = 0
+            val scheduler =
+                object : IdleScheduler() {
+                    override fun ownerJob(unmetered: Boolean, estimatedBytes: Long) {
+                        ownerJobs++
+                    }
+                }
+            val metered = PhoneState(online = true, metered = true, power = Power.Charging, saver = false)
+            val noMobile = FakePrefsStore(EngineSettings(WorkPreferences(onMobile = emptySet())))
+            withEngine(
+                system = { testSystem(it, noMobile) },
+                work = testWork(phone = metered, scheduler = scheduler),
+            ) { engine ->
+                engine.folders.addPhone()
+
+                assertEquals(emptySet(), engine.now.mobileConsentNeeded(NowAction.Check))
+
+                engine.now.check(onMobileData = false)
+                withTimeout(RUN_WAIT) { engine.work.phoneAsked.first() }
+                assertEquals(0, ownerJobs)
             }
         }
 

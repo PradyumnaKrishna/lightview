@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.tidy
 
-import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.library.LibraryWork
 import `in`.onpy.lightview.engine.library.details.PlaceProcessor
@@ -18,7 +17,6 @@ internal class DeriveStage(
     private val places: PlaceProcessor,
     private val archived: ArchivedPreviews,
     private val thumbnails: Thumbnails,
-    private val database: CatalogDatabase,
     clock: Clock,
     private val refreshSearchWords: () -> Unit,
 ) : Pipeline.Stage {
@@ -53,8 +51,8 @@ internal class DeriveStage(
             deriveDue = true
             return Pipeline.Slice.More
         }
-        for (source in database.librarySourceQueries.all().executeAsList()) {
-            val report = thumbnails.deriveThumbnails(source.id, keepGoing)
+        for (sourceId in library.remote()) {
+            val report = thumbnails.deriveThumbnails(sourceId, keepGoing)
             report.storageFull?.let { return library.storageFull(it) }
             if (!report.finished) return Pipeline.Slice.More
         }

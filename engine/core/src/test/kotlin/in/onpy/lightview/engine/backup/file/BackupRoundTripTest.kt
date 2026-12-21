@@ -215,6 +215,25 @@ class BackupRoundTripTest {
         }
 
     @Test
+    fun `an unwalked phone folder does not hold back dropping unmatched restored data`() =
+        runTest {
+            val old = PipelineHarness()
+            old.indexed("a.jpg", "b.jpg")
+            val file = old.write(BackupLevel.Details)
+            old.source.remove("b.jpg")
+
+            val new = PipelineHarness(source = old.source)
+            new.catalog.db.librarySourceQueries
+                .insert("phone", "", "phone", 1)
+            new.restore(file)
+            new.list()
+            new.readDetails()
+
+            assertEquals(1, new.retention().dropUnmatched())
+            assertEquals(1, new.keptCount())
+        }
+
+    @Test
     fun `an unencrypted backup leaves out folders' crypt checks, an encrypted one keeps them`() {
         val phone = PipelineHarness()
         val check = "0123456789abcdef".repeat(2)

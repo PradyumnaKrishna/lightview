@@ -10,9 +10,6 @@ import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Work the user asks for now, from the visible app.
- *
- * @param estimate the bytes the given stages may download.
- * @param signedOut true when Drive folders wait for a sign-in.
  */
 class NowActions internal constructor(
     private val stages: List<Pipeline.Stage>,
@@ -22,34 +19,57 @@ class NowActions internal constructor(
     private val phone: StateFlow<PhoneState>,
     private val prefs: Preference<WorkPreferences>,
     private val budget: DownloadBudget,
-    private val estimate: suspend (Set<StageId>) -> Long,
-    private val signedOut: suspend () -> Boolean,
+    private val remote: Remote,
     private val basics: Basics,
 ) {
+    /** Cloud folders the user's own jobs talk to. */
+    internal interface Remote {
+        suspend fun present(): Boolean
+
+        suspend fun signedOut(): Boolean
+
+        /** The bytes the given stages may download. */
+        suspend fun estimate(stages: Set<StageId>): Long
+    }
+
     private val clock = basics.clock
 
     /**
      * Call from the visible app: Android schedules a user-initiated job only then. The phone's photos are
-     * looked at too, first, so a signed-out Drive doesn't hold them.
+     * looked at too, first, so a signed-out Drive doesn't hold them. With no cloud folders, only the phone's
+     * index runs — no network job or mobile-data prompt.
      */
     suspend fun check(onMobileData: Boolean): Start {
         work.askPhone()
+        if (!remote.present()) {
+            if (prefs.value.downloadsPaused) {
+                withContext(basics.io) {
+                    requests.update { it.lettingThrough(setOf(StageId.Derive), clock.instant()) }
+                }
+                work.wakeUp()
+            }
+            return Start.Started
+        }
         return startOwnerJob(NowAction.Check, onMobileData) { it.copy(walkSince = clock.instant()) }
     }
 
     suspend fun readDetails(onMobileData: Boolean): Start {
         work.askPhone()
+        if (!remote.present()) return Start.Started
         return startOwnerJob(NowAction.ReadDetails, onMobileData) { it }
     }
 
-    suspend fun downloadPreviews(onMobileData: Boolean): Start =
-        startOwnerJob(NowAction.DownloadPreviews, onMobileData) {
+    suspend fun downloadPreviews(onMobileData: Boolean): Start {
+        if (!remote.present()) return Start.Started
+        return startOwnerJob(NowAction.DownloadPreviews, onMobileData) {
             it.copy(previewsNow = true)
         }
+    }
 
     /** A network that is metered but offline asks nothing. */
     suspend fun mobileConsentNeeded(action: NowAction): Set<MobileData> =
         withContext(basics.io) {
+            if (action != NowAction.Sync && !remote.present()) return@withContext emptySet()
             val phone = phone.value
             val onMobile = Rules.of(prefs.value, requests.get(), clock.instant()).onMobile
             action.consentNeeded(phone.online && phone.metered, onMobile) { id ->
@@ -94,7 +114,7 @@ class NowActions internal constructor(
     }
 
     private suspend fun startOwnerJob(action: NowAction, onMobileData: Boolean, asks: (Asks) -> Asks): Start {
-        if (signedOut()) return Start.SignedOut
+        if (remote.signedOut()) return Start.SignedOut
         val allowing = if (onMobileData) allowOnce(action) else { it -> it }
         withContext(basics.io) {
             // Asked for before the grant is written, as a step between them would see the grant without
@@ -105,7 +125,7 @@ class NowActions internal constructor(
             val onMobile = Rules.of(prefs.value, requests.get(), clock.instant()).onMobile
             // While paused, only what the action lets through the pause runs.
             val running = if (prefs.value.downloadsPaused) action.unpaused else StageId.entries.toSet()
-            runs.ownerJob(action.kinds.none { it in onMobile }, minOf(estimate(running), budget.roomToday()))
+            runs.ownerJob(action.kinds.none { it in onMobile }, minOf(remote.estimate(running), budget.roomToday()))
         }
         return Start.Started
     }

@@ -24,15 +24,17 @@ keysInUse:
 SELECT DISTINCT content_key FROM asset_content WHERE content_key IN ?;
 
 -- Unread files in skipped folders don't hold this back: restored data they may take is kept by
--- size instead (unreadSkippedSizes).
+-- size instead (unreadSkippedSizes). The phone's own files keep nothing, so only cloud folders settle it.
 settledSince:
-SELECT EXISTS (SELECT 1 FROM library_source)
+SELECT EXISTS (SELECT 1 FROM library_source WHERE on_phone = 0)
    AND NOT EXISTS (SELECT 1 FROM library_source s
-                   WHERE NOT EXISTS (SELECT 1 FROM scan_run r
+                   WHERE s.on_phone = 0
+                     AND NOT EXISTS (SELECT 1 FROM scan_run r
                                      WHERE r.source_id = s.id AND r.status = 'complete' AND r.finished_at >= :since))
    AND NOT EXISTS (SELECT 1 FROM metadata_due d
                    LEFT JOIN work_attempt w ON w.stage = 'metadata' AND w.content_key = d.content_key
-                   WHERE w.content_key IS NULL OR w.parked = 0);
+                   WHERE d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone)
+                     AND (w.content_key IS NULL OR w.parked = 0));
 
 -- Any of these may be restored content of the same size, moved there.
 unreadSkippedSizes:

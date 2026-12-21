@@ -77,7 +77,7 @@ setMaster:
 INSERT INTO preview_state(content_key, master) VALUES (:contentKey, :master)
 ON CONFLICT(content_key) DO UPDATE SET master = excluded.master;
 
--- A photo is read whole; a video only for one frame. Archived items get no preview.
+-- A photo is read whole; a video only for one frame. Archived items and the phone's own get no preview.
 masterEstimate:
 SELECT CAST(count(*) AS INTEGER) AS items,
        CAST(coalesce(sum(CASE WHEN ac.kind = 'image' THEN ac.size ELSE 0 END), 0) AS INTEGER) AS photo_bytes,
@@ -86,6 +86,7 @@ FROM asset_content ac
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
 LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
 WHERE p.master IS NULL AND ac.local_date_time >= :since
+  AND ac.source_id NOT IN (SELECT id FROM library_source WHERE on_phone)
   AND NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived');
 
 forgetMasters:

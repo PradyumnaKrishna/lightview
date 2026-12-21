@@ -324,9 +324,15 @@ internal class DetailsStage(
     }
 }
 
-internal fun CatalogDatabase.detailsDownloadBytes(): Long =
-    // `pending` doesn't read `since`.
-    workQueries.folderProgress(Long.MAX_VALUE).executeAsList().sumOf { it.pending } * TYPICAL_HEADER_BYTES
+internal fun CatalogDatabase.detailsDownloadBytes(): Long {
+    // `pending` doesn't read `since`. Phone files are read locally and download nothing.
+    val onPhone = librarySourceQueries.onPhone().executeAsList().toSet()
+    return workQueries
+        .folderProgress(Long.MAX_VALUE)
+        .executeAsList()
+        .filterNot { it.source_id in onPhone }
+        .sumOf { it.pending } * TYPICAL_HEADER_BYTES
+}
 
 /** Measured about 130 KB per file on the fixtures. */
 private const val TYPICAL_HEADER_BYTES = 150_000L

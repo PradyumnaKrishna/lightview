@@ -65,4 +65,16 @@ class PhoneDetailsTest {
 
             assertTrue(change.changed.isEmpty() && change.notReady.isEmpty())
         }
+
+    @Test
+    fun `pending phone photos add no download bytes to the details estimate`() =
+        runTest {
+            val phone = TestCatalog()
+            phone.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            val media = FakePhoneMedia()
+            media.add("DCIM/Camera", "a.jpg", testJpeg("2024:07:14 10:00:00"))
+            Scanner(phone.db, sweepGuard = SweepGuard.PROBES_ONLY).scan(phone.sourceId, PhoneSource(media))
+
+            assertEquals(0L, phone.db.detailsDownloadBytes())
+        }
 }
