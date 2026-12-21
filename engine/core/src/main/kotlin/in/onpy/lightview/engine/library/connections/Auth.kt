@@ -2,12 +2,14 @@
 package `in`.onpy.lightview.engine.library.connections
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.common.Preference
+import `in`.onpy.lightview.engine.library.scan.folderWalks
 import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.drive.TokenProvider
+import `in`.onpy.lightview.engine.work.WorkPreferences
 import kotlinx.coroutines.flow.StateFlow
 import java.time.Clock
-import java.time.Instant
 
 /** A signed-in account; [email] is null when Drive didn't give one. */
 data class DriveAccount(val email: String?)
@@ -32,6 +34,7 @@ class Account internal constructor(
     private val notices: AccessNotices,
     private val database: CatalogDatabase,
     private val clock: Clock,
+    private val work: Preference<WorkPreferences>,
     private val walkNow: suspend () -> Unit,
 ) {
     /** Refuses another account than the library's: its folder IDs would read every file as gone. */
@@ -55,13 +58,10 @@ class Account internal constructor(
         notices.show(
             AccessAlert.of(
                 signedIn = auth.account.value != null,
-                walks =
-                    database.runLogQueries
-                        .lastCompleteWalks()
-                        .executeAsList()
-                        .map { it.display_name to it.finished_at?.let(Instant::ofEpochMilli) },
+                walks = database.runLogQueries.folderWalks(),
                 lost = database.scanRunQueries.accessLost().executeAsList(),
                 now = clock.instant(),
+                paused = work.value.downloadsPaused,
             ),
         )
     }

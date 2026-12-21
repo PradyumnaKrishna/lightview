@@ -12,7 +12,10 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * @param roomForBoth whether this phone may hold both towers at once, before headroom is checked
  */
-class Towers(private val roomForBoth: Capable = Capable { true }, private val phone: PhoneLoad = PhoneLoad.Idle) {
+internal class Towers(
+    private val roomForBoth: Capable = Capable { true },
+    private val phone: PhoneLoad = PhoneLoad.Idle,
+) {
     private val leases = MutableStateFlow(0)
 
     @Volatile

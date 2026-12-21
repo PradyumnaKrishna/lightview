@@ -19,6 +19,8 @@ internal object Notifications {
 
     const val MODEL_DOWNLOAD = 5
 
+    const val PHONE_ACCESS = 8
+
     const val FIRST_MILESTONE = 10
 
     const val FIRST_DOWNLOAD = 100

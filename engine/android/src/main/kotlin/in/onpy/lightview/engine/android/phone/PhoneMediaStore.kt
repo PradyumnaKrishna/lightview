@@ -20,7 +20,9 @@ import `in`.onpy.lightview.engine.android.media.refusal
 import `in`.onpy.lightview.engine.android.media.toPixels
 import `in`.onpy.lightview.engine.android.smart.decodeUpright
 import `in`.onpy.lightview.engine.models.PhoneOriginals
+import `in`.onpy.lightview.engine.models.PhoneOriginals.Original
 import `in`.onpy.lightview.engine.source.MediaKind
+import `in`.onpy.lightview.engine.source.PhoneAccess
 import `in`.onpy.lightview.engine.source.PhoneFile
 import `in`.onpy.lightview.engine.source.PhoneItem
 import `in`.onpy.lightview.engine.source.PhoneMedia
@@ -38,8 +40,6 @@ import java.nio.ByteBuffer
 import java.time.Instant
 import kotlin.math.roundToInt
 
-enum class PhoneAccess { Full, Partial, None }
-
 /**
  * Android's media store, read-only but for [trashRequest]: only queries and files opened in mode `"r"`, and
  * Android's own request to move the user's chosen items to its trash, which asks the user first.
@@ -47,9 +47,7 @@ enum class PhoneAccess { Full, Partial, None }
 class PhoneMediaStore(private val context: Context) : PhoneMedia {
     private val resolver = context.contentResolver
 
-    override val partial: Boolean get() = access() == PhoneAccess.Partial
-
-    fun access(): PhoneAccess {
+    override val access: PhoneAccess get() {
         fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
         return when {
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> {
@@ -125,14 +123,27 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
 
     /** Read for analysis where no preview is kept. */
     val originals =
-        PhoneOriginals { phoneId, longSide ->
-            upright(phoneId, longSide)?.let { bitmap ->
-                try {
-                    bitmap.toPixels()
-                } finally {
-                    bitmap.recycle()
+        object : PhoneOriginals {
+            override val readable get() = access != PhoneAccess.None
+
+            override fun decode(phoneId: Long, longSide: Int) =
+                when (val upright = upright(phoneId, longSide)) {
+                    is Upright.Decoded -> {
+                        try {
+                            Original.Decoded(upright.bitmap.toPixels())
+                        } finally {
+                            upright.bitmap.recycle()
+                        }
+                    }
+
+                    Upright.Undecodable -> {
+                        Original.Undecodable
+                    }
+
+                    Upright.Unavailable -> {
+                        Original.Unavailable
+                    }
                 }
-            }
         }
 
     /** The one write the app asks for: Android shows its dialog, and only the user's yes moves anything. */
@@ -149,7 +160,7 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
         }
 
     /** What is in Android's trash now; it empties itself 30 days after each item went in. */
-    override fun trashedIds(): List<Long> {
+    override fun trashedIds(): List<Long>? {
         val query =
             Bundle().apply {
                 putString(ContentResolver.QUERY_ARG_SQL_SELECTION, MEDIA)
@@ -158,9 +169,9 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
         return try {
             resolver.query(ALL, arrayOf(FileColumns._ID), query, null)?.use { cursor ->
                 buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) }
-            } ?: emptyList()
+            }
         } catch (_: SecurityException) {
-            emptyList()
+            null
         }
     }
 
@@ -220,22 +231,31 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
 
     data class Shown(val path: String, val width: Int, val height: Int, val video: Boolean)
 
-    /**
-     * Upright and subsampled to about [longSide]: a photo decoded from its file, a video as the frame Android
-     * gives for it. Null when gone or unreadable.
-     */
-    fun upright(id: Long, longSide: Int): Bitmap? {
+    /** Upright and subsampled to about [longSide]: a photo decoded from its file, a video as the frame Android gives. */
+    internal fun upright(id: Long, longSide: Int): Upright {
         val shown =
             try {
                 shown(id)
             } catch (_: SourceException) {
                 null
-            } ?: return null
-        if (!shown.video) return decodeUpright(File(shown.path), longSide)
+            } ?: return Upright.Unavailable
+        if (!shown.video) {
+            val file = File(shown.path)
+            val bitmap = decodeUpright(file, longSide)
+            return when {
+                bitmap != null -> Upright.Decoded(bitmap)
+                file.canRead() -> Upright.Undecodable
+                else -> Upright.Unavailable
+            }
+        }
         return try {
-            resolver.loadThumbnail(uri(id), Size(longSide, longSide), null)
+            Upright.Decoded(resolver.loadThumbnail(uri(id), Size(longSide, longSide), null))
+        } catch (_: FileNotFoundException) {
+            Upright.Unavailable
+        } catch (_: SecurityException) {
+            Upright.Unavailable
         } catch (_: IOException) {
-            null
+            Upright.Undecodable
         }
     }
 
@@ -353,3 +373,11 @@ private fun tile(given: Bitmap, side: Int): ByteArray {
 }
 
 private const val THUMBNAIL_QUALITY = 85
+
+internal sealed interface Upright {
+    class Decoded(val bitmap: Bitmap) : Upright
+
+    data object Undecodable : Upright
+
+    data object Unavailable : Upright
+}

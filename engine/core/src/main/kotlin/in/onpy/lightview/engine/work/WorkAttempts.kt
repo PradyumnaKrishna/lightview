@@ -13,9 +13,10 @@ import java.time.Duration
  *
  * - [begin] counts the attempt before any read, so content that kills the process (a decoder
  *   crash, the low-memory killer) still uses up its attempts.
- * - Exactly one of [finish], [fail] or [refund] follows a [begin] that returns true: [fail]
- *   when the content failed while the source works, [refund] when the attempt says nothing
- *   about the content (the source went down, the pass stopped).
+ * - Exactly one of [finish], [fail], [refund] or [defer] follows a [begin] that returns true:
+ *   [fail] when the content failed while the source works, [refund] when the attempt says
+ *   nothing about the content (the source went down, the pass stopped), [defer] when the
+ *   content can't be read now.
  *
  * @param firstBackoff doubles with each attempt, up to [maxBackoff].
  */
@@ -60,6 +61,14 @@ class WorkAttempts(
             db.workQueries.refundAttempt(clock.millis(), stage.dbValue, contentKey)
             db.workQueries.dropSpentAttempt(stage.dbValue, contentKey)
         }
+    }
+
+    /**
+     * The content couldn't be read now, which says nothing of it: the attempt keeps its count, so its backoff
+     * grows, but records no error, so it never parks and never shows as a problem.
+     */
+    fun defer(stage: StageId, contentKey: String) {
+        db.workQueries.deferAttempt(stage.dbValue, contentKey)
     }
 
     /** Call only when the engine opens: attempts still open then died with their process. */

@@ -6,7 +6,6 @@ import android.app.Activity
 import android.content.ContentResolver
 import android.content.Context
 import android.os.Build
-import `in`.onpy.lightview.engine.android.phone.PhoneAccess
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
 import `in`.onpy.lightview.engine.common.readBytesUpTo
 import `in`.onpy.lightview.engine.data.identity.DisplayName
@@ -18,6 +17,7 @@ import `in`.onpy.lightview.engine.library.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.Encryption
 import `in`.onpy.lightview.engine.source.FolderKind
+import `in`.onpy.lightview.engine.source.PhoneAccess
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.source.crypt.CryptConfig
@@ -176,11 +176,11 @@ internal class SourcesHost(
         engine { folders.reconnect(sourceId, id, encryption.toEngine()) }.toMessage()
 
     override suspend fun libraryFolders(): List<LibraryFolderMessage> =
-        engine { libraryFolders() }.map { it.toMessage() }
+        engine { status.folders() }.map { it.toMessage() }
 
     /** As for contacts: once Android has explained and stops explaining, it no longer asks. */
     override fun phoneAccess(): PhoneAccessMessage {
-        val access = PhoneMediaStore(activity).access()
+        val access = PhoneMediaStore(activity).access
         val explains = activity.shouldShowRequestPermissionRationale(PHOTOS.first())
         return when {
             access == PhoneAccess.Full -> PhoneAccessMessage.FULL
@@ -269,7 +269,7 @@ internal class SourcesHost(
         }
 
     override suspend fun indexNow(onMobileData: Boolean): CauseMessage? =
-        when (engine { indexNow(onMobileData) }) {
+        when (engine { now.indexNow(onMobileData) }) {
             Start.Started -> null
             Start.SignedOut -> CauseMessage.SIGNED_OUT
         }

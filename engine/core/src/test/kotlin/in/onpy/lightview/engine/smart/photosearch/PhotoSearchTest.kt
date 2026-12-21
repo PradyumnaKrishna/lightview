@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.browse.search.MediaType
 import `in`.onpy.lightview.engine.browse.search.Search
 import `in`.onpy.lightview.engine.browse.search.SearchIndex
 import `in`.onpy.lightview.engine.browse.search.SearchRequest
+import `in`.onpy.lightview.engine.common.MemoryPreference
 import `in`.onpy.lightview.engine.library.details.PlaceProcessor
 import `in`.onpy.lightview.engine.media.places.placeLine
 import `in`.onpy.lightview.engine.media.places.placesTable
@@ -17,15 +18,17 @@ import `in`.onpy.lightview.engine.models.ModelFetcher
 import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.installFake
-import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.models.textPack
+import `in`.onpy.lightview.engine.smart.ModelWants
 import `in`.onpy.lightview.engine.smart.SmartFeatures
+import `in`.onpy.lightview.engine.smart.SmartPreferences
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.Pass
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.Towers
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.derived.UnitVector
+import `in`.onpy.lightview.engine.work.FakeWorkRequests
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.Wait
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +40,8 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import java.io.File
+import java.nio.file.Files
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -93,17 +98,15 @@ class PhotoSearchTest {
         models,
         runtime,
         SmartFeatures(
-            plans,
             models,
-            ModelFetcher(models, { Long.MAX_VALUE }, OkHttpClient()),
+            ModelFetcher(models, { Long.MAX_VALUE }, OkHttpClient(), floorBytes = 0),
             store,
+            MemoryPreference(SmartPreferences(setOf(Component.PhotoSearch.id))),
+            FakeWorkRequests(),
             { true },
-            {},
-            { PeopleMode.Standard },
-            {},
-            { true },
+            ModelWants(File(Files.createTempDirectory("wants").toFile(), "model-downloads")),
         ),
-        store,
+        store.images,
         { 0 },
         towers,
         analysis::release,
@@ -204,11 +207,11 @@ class PhotoSearchTest {
             val h = searchable().apply { encoded() }
             val search = h.search()
             search.scores("dog")
-            val read = h.store.imageVectors(pass.set)
+            val read = h.store.images.vectors(pass.set)
 
             search.release()
 
-            assertNotSame(read, h.store.imageVectors(pass.set))
+            assertNotSame(read, h.store.images.vectors(pass.set))
         }
 
     @Test

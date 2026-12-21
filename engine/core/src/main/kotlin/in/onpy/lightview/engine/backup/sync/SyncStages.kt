@@ -81,6 +81,12 @@ internal class SyncShared(
 ) {
     val lock = SyncLock()
 
+    /** Asks [stage] for a command the user gave; Keys and Choices run through the pause this once. */
+    fun askForUser(stage: StageId) {
+        requests.update { it.lettingThrough(setOf(StageId.Keys, StageId.Choices), clock.instant()) }
+        work.ask(stage)
+    }
+
     fun askChoices(after: Duration) {
         requests.update { it.copy(choicesAt = clock.instant().plus(after)) }
         // Later, so a burst of changes goes in one batch.

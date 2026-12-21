@@ -44,8 +44,9 @@ class CheckMessage {
 sealed class CheckFactsMessage {}
 
 class ListingFactsMessage extends CheckFactsMessage {
-  ListingFactsMessage({required this.folders});
+  ListingFactsMessage({required this.folders, required this.paused});
   List<FolderListingMessage> folders;
+  bool paused;
 }
 
 /// [finishedAt] null when never listed completely.
@@ -57,9 +58,10 @@ class FolderListingMessage {
 
 /// [oldestWaiting] null when none waits; [budgetSpent] when today's data limit holds it.
 class DetailsFactsMessage extends CheckFactsMessage {
-  DetailsFactsMessage({required this.budgetSpent});
+  DetailsFactsMessage({required this.budgetSpent, required this.paused});
   int? oldestWaiting;
   bool budgetSpent;
+  bool paused;
 }
 
 /// [at] null when none has.

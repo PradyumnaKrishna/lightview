@@ -368,6 +368,14 @@ class Scanner internal constructor(
         }
         return moved
     }
+
+    internal companion object {
+        /** The open app walks a folder this late even though a walk due by age waits for a background run. */
+        internal val OVERDUE_AFTER: Duration = Duration.ofDays(3)
+
+        /** About one daily walk missed: a periodic run lands on a due walk within a day of [FRESH_AFTER]. */
+        internal val LATE_AFTER: Duration = Duration.ofHours(48)
+    }
 }
 
 /**
@@ -762,7 +770,6 @@ private val MAX_WALK_AGE: Duration = Duration.ofDays(7)
 // Under a day, so a periodic run lands on a due walk daily; each walk lists every folder.
 private val FRESH_AFTER: Duration = Duration.ofHours(20)
 private val RETRY_INCOMPLETE_AFTER: Duration = Duration.ofHours(6)
-private val OVERDUE_AFTER: Duration = Duration.ofDays(3)
 private val FEED_EVERY: Duration = Duration.ofMinutes(15)
 
 sealed interface FeedReport {

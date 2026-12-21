@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.people
 
-import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.models.mbfProfile
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality.Tier
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces

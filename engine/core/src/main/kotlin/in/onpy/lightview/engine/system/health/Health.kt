@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.system.health
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.common.Basics
+import `in`.onpy.lightview.engine.common.Preference
 import `in`.onpy.lightview.engine.data.db.LocalStorage
 import `in`.onpy.lightview.engine.data.db.StorageFull
-import kotlinx.coroutines.Dispatchers
+import `in`.onpy.lightview.engine.library.scan.Scanner
+import `in`.onpy.lightview.engine.library.scan.folderWalks
+import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
-import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
@@ -70,9 +74,10 @@ data class Check(
 )
 
 sealed interface CheckFacts {
-    data class Listing(val folders: List<FolderListing>) : CheckFacts
+    /** [paused]: late only because background activity is paused, which resuming ends. */
+    data class Listing(val folders: List<FolderListing>, val paused: Boolean = false) : CheckFacts
 
-    data class Details(val oldestWaiting: Instant?, val budgetSpent: Boolean) : CheckFacts
+    data class Details(val oldestWaiting: Instant?, val budgetSpent: Boolean, val paused: Boolean = false) : CheckFacts
 
     data class LastRun(val at: Instant?) : CheckFacts
 
@@ -94,20 +99,23 @@ data class HealthReport(
     val gone: GroupCount,
 )
 
-class Health(
+internal data class HealthSettings(val ignored: Set<CheckKind>, val paused: Boolean)
+
+class Health internal constructor(
     private val db: CatalogDatabase,
     private val issues: Issues,
     private val phone: PhoneFacts,
-    private val budgetSpent: suspend () -> Boolean,
-    private val storagePaused: () -> StorageFull?,
-    private val ignored: suspend () -> Set<CheckKind>,
-    private val clock: Clock,
+    private val budget: DownloadBudget,
+    private val storagePaused: StateFlow<StorageFull?>,
+    /** Its ignored checks, written by [ignore], and the pause, read. */
+    private val prefs: Preference<HealthSettings>,
+    private val basics: Basics,
 ) {
     suspend fun report(): HealthReport =
         HealthReport(
             checks = checks(),
             heldSweeps =
-                withContext(Dispatchers.IO) {
+                withContext(basics.io) {
                     db.librarySourceQueries.folderStatus().executeAsList().mapNotNull { f ->
                         f.held_missing?.let { HeldSweep(f.id, f.display_name, it) }
                     }
@@ -119,35 +127,31 @@ class Health(
 
     suspend fun checks(): List<Check> =
         // The device's facts cross binder and the budget reads the catalog: never on Main.
-        withContext(Dispatchers.IO) {
+        withContext(basics.io) {
             val facts = phone.facts()
-            val silenced = ignored()
-            val paused = storagePaused()
-            val now = clock.instant()
+            val settings = prefs.value
+            val storageFull = storagePaused.value
+            val now = basics.clock.instant()
 
             fun check(kind: CheckKind, severity: Severity, facts: CheckFacts? = null, action: CheckAction? = null) =
-                Check(kind, severity, kind in silenced, facts, action)
+                Check(kind, severity, kind in settings.ignored, facts, action)
 
             fun flag(kind: CheckKind, bad: Boolean, facts: CheckFacts? = null, action: CheckAction? = null) =
                 check(kind, if (bad) Severity.NeedsYou else Severity.Fine, facts, action.takeIf { bad })
+
+            // Late only for the pause: handled, keeping the action, which runs through it.
+            fun late(kind: CheckKind, facts: CheckFacts, action: CheckAction) =
+                check(kind, if (settings.paused) Severity.Handled else Severity.NeedsYou, facts, action)
             buildList {
-                val walks = db.runLogQueries.lastCompleteWalks().executeAsList()
+                val walks = db.runLogQueries.folderWalks()
                 if (walks.isNotEmpty()) {
-                    val due = now.minus(LISTING_DUE).toEpochMilli()
+                    val listing = CheckFacts.Listing(walks.map { FolderListing(it.folder, it.finished) })
                     add(
-                        flag(
-                            CheckKind.Listing,
-                            walks.any { (it.finished_at ?: 0) < due },
-                            CheckFacts.Listing(
-                                walks.map {
-                                    FolderListing(
-                                        it.display_name,
-                                        it.finished_at?.let(Instant::ofEpochMilli),
-                                    )
-                                },
-                            ),
-                            CheckAction.IndexNow,
-                        ),
+                        if (walks.any { it.late(now, Scanner.LATE_AFTER) }) {
+                            late(CheckKind.Listing, listing.copy(paused = settings.paused), CheckAction.IndexNow)
+                        } else {
+                            check(CheckKind.Listing, Severity.Fine, listing)
+                        },
                     )
                 }
                 val oldest =
@@ -162,15 +166,14 @@ class Health(
                             check(CheckKind.Details, Severity.Fine, CheckFacts.Details(oldest, budgetSpent = false))
                         }
 
-                        budgetSpent() -> {
+                        budget.roomToday() == 0L -> {
                             check(CheckKind.Details, Severity.Handled, CheckFacts.Details(oldest, budgetSpent = true))
                         }
 
                         else -> {
-                            check(
+                            late(
                                 CheckKind.Details,
-                                Severity.NeedsYou,
-                                CheckFacts.Details(oldest, budgetSpent = false),
+                                CheckFacts.Details(oldest, budgetSpent = false, paused = settings.paused),
                                 CheckAction.ReadNow,
                             )
                         }
@@ -208,16 +211,20 @@ class Health(
                 add(
                     flag(
                         CheckKind.Storage,
-                        facts.freeBytes < MIN_FREE_BYTES || paused != null,
-                        CheckFacts.Storage(facts.freeBytes, LocalStorage.FLOOR_BYTES, paused = paused != null),
+                        facts.freeBytes < MIN_FREE_BYTES || storageFull != null,
+                        CheckFacts.Storage(facts.freeBytes, LocalStorage.FLOOR_BYTES, paused = storageFull != null),
                     ),
                 )
             }
         }
 
+    /** Per phone: kept in the settings, never in choices, sync or backups. */
+    suspend fun ignore(kind: CheckKind, ignored: Boolean) {
+        prefs.update { it.copy(ignored = if (ignored) it.ignored + kind else it.ignored - kind) }
+    }
+
     companion object {
         private const val MIN_FREE_BYTES = 1_000_000_000L
-        private val LISTING_DUE = Duration.ofHours(48)
         private val DETAILS_DUE = Duration.ofHours(24)
         private val RUN_DUE = Duration.ofHours(36)
     }

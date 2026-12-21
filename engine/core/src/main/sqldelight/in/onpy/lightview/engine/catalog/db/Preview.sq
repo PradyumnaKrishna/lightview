@@ -95,7 +95,9 @@ contentKeysOf:
 SELECT content_key FROM asset_content WHERE asset_id IN ?;
 
 repairTargets:
-SELECT DISTINCT ac.content_key, ac.kind, ac.size FROM asset_content ac WHERE ac.asset_id IN ?;
+SELECT DISTINCT ac.content_key, ac.kind, ac.size,
+       ac.source_id IN (SELECT id FROM library_source WHERE on_phone) AS on_phone
+FROM asset_content ac WHERE ac.asset_id IN ?;
 
 -- The kept dump of the current extractor is reused, so nothing is read unless an older one kept it.
 rederiveDetails:

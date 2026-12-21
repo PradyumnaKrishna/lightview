@@ -1,0 +1,7 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Phone originals Android refused were recorded failed for good. This database can't tell phone
+-- content from Drive's, so every failure is noted here and the store's open step, which can ask the
+-- catalog, forgets the phone's.
+CREATE TABLE retry_once (content_key TEXT NOT NULL PRIMARY KEY);
+
+INSERT INTO retry_once SELECT DISTINCT content_key FROM analysis WHERE outcome = 'failed';

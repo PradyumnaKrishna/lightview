@@ -10,7 +10,6 @@ import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.models.fakeFace
-import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import java.io.File
 import kotlin.math.sqrt

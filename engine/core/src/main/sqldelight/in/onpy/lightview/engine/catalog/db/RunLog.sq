@@ -38,13 +38,17 @@ DELETE FROM run_log WHERE work = :work AND id NOT IN (SELECT id FROM run_log WHE
 recent:
 SELECT * FROM run_log ORDER BY started_at DESC LIMIT :limit;
 
--- Syncs run on other terms (small, on open), so they say nothing about background work.
+-- Syncs run on other terms (small, on open), so they say nothing about background work. A run that found
+-- everything paused still shows Android runs the app's jobs.
 lastFinishedRun:
-SELECT max(finished_at) AS at FROM run_log WHERE work IN ('pipeline', 'index', 'previews') AND outcome IN ('done', 'more');
+SELECT max(finished_at) AS at FROM run_log WHERE work IN ('pipeline', 'index', 'previews') AND outcome IN ('done', 'more', 'paused');
 
--- The phone is listed as it changes, so only cloud folders can fall behind.
+-- The phone is listed as it changes, so only cloud folders can fall behind. walking_since: when the latest walk,
+-- still running, started.
 lastCompleteWalks:
-SELECT s.id, s.display_name, (SELECT max(finished_at) FROM scan_run r WHERE r.source_id = s.id AND r.status = 'complete') AS finished_at
+SELECT s.id, s.display_name, (SELECT max(finished_at) FROM scan_run r WHERE r.source_id = s.id AND r.status = 'complete') AS finished_at,
+(SELECT max(r.started_at) FROM scan_run r WHERE r.source_id = s.id AND r.status = 'running'
+  AND r.id = (SELECT max(id) FROM scan_run WHERE source_id = s.id)) AS walking_since
 FROM library_source s
 WHERE s.on_phone = 0;
 

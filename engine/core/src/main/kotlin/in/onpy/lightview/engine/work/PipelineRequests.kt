@@ -19,7 +19,14 @@ data class Asks(
     val choicesAt: Instant? = null,
     val previewsNow: Boolean = false,
     val mobileOnce: MobileGrant? = null,
-)
+    val pauseOnce: PauseGrant? = null,
+) {
+    /**
+     * [stages] through the pause from [now]. Apply it in the same update as the work it is given for, so the step
+     * that ends the grant sees that work. Unpaused, the gate ignores it; a look with nothing left, or a pause, ends it.
+     */
+    fun lettingThrough(stages: Set<StageId>, now: Instant) = copy(pauseOnce = PauseGrant.given(pauseOnce, stages, now))
+}
 
 /** Read on first use, so call it on an IO thread. */
 class PipelineRequests(file: File) {
@@ -49,7 +56,8 @@ class PipelineRequests(file: File) {
                 walkSince = json.optLong("walkSince", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
                 choicesAt = json.optLong("choicesAt", -1).takeIf { it >= 0 }?.let(Instant::ofEpochMilli),
                 previewsNow = json.optBoolean("previewsNow"),
-                mobileOnce = grantOf(json),
+                mobileOnce = json.grant("mobileOnce", MobileData::stored, ::MobileGrant),
+                pauseOnce = json.grant("pauseOnce", { name -> StageId.entries.find { it.name == name } }, ::PauseGrant),
             )
         } catch (_: IOException) {
             Asks() // none kept yet
@@ -57,18 +65,13 @@ class PipelineRequests(file: File) {
             Asks() // damaged: asking again is harmless
         }
 
-    /** None when any part is missing, as in a grant kept before grants had an end. */
-    private fun grantOf(json: JSONObject): MobileGrant? {
-        val kinds =
-            json
-                .optJSONArray("mobileOnce")
-                ?.let { list -> List(list.length(), list::getString) }
-                .orEmpty()
-                .mapNotNullTo(mutableSetOf(), MobileData::stored)
-        val at = json.optLong("mobileOnceAt", -1).takeIf { it >= 0 } ?: return null
-        val until = json.optLong("mobileOnceUntil", -1).takeIf { it >= 0 } ?: return null
-        if (kinds.isEmpty()) return null
-        return MobileGrant(kinds, Instant.ofEpochMilli(at), Instant.ofEpochMilli(until))
+    /** None when any part is missing, as in a grant kept before grants had an end; unknown items are dropped. */
+    private fun <T, G> JSONObject.grant(key: String, item: (String) -> T?, make: (Set<T>, Instant, Instant) -> G): G? {
+        val names = optJSONArray(key)?.let { list -> List(list.length(), list::getString) }.orEmpty()
+        val items = names.mapNotNullTo(mutableSetOf(), item).ifEmpty { return null }
+        val at = optLong("${key}At", -1).takeIf { it >= 0 } ?: return null
+        val until = optLong("${key}Until", -1).takeIf { it >= 0 } ?: return null
+        return make(items, Instant.ofEpochMilli(at), Instant.ofEpochMilli(until))
     }
 
     private fun save(asks: Asks) {
@@ -80,6 +83,9 @@ class PipelineRequests(file: File) {
                 .putOpt("mobileOnce", asks.mobileOnce?.let { g -> JSONArray(g.kinds.map { it.key }) })
                 .putOpt("mobileOnceAt", asks.mobileOnce?.at?.toEpochMilli())
                 .putOpt("mobileOnceUntil", asks.mobileOnce?.until?.toEpochMilli())
+                .putOpt("pauseOnce", asks.pauseOnce?.let { g -> JSONArray(g.stages.map { it.name }) })
+                .putOpt("pauseOnceAt", asks.pauseOnce?.at?.toEpochMilli())
+                .putOpt("pauseOnceUntil", asks.pauseOnce?.until?.toEpochMilli())
         file.write(json.toString().toByteArray())
     }
 }

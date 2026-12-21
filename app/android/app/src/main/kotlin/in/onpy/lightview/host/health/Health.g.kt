@@ -414,18 +414,21 @@ data class CheckMessage (
 sealed class CheckFactsMessage 
 /** Generated class from Pigeon that represents data sent in messages. */
 data class ListingFactsMessage (
-  val folders: List<FolderListingMessage>
+  val folders: List<FolderListingMessage>,
+  val paused: Boolean
 ) : CheckFactsMessage()
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): ListingFactsMessage {
       val folders = pigeonVar_list[0] as List<FolderListingMessage>
-      return ListingFactsMessage(folders)
+      val paused = pigeonVar_list[1] as Boolean
+      return ListingFactsMessage(folders, paused)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       folders,
+      paused,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -436,16 +439,17 @@ data class ListingFactsMessage (
       return true
     }
     val other = other as ListingFactsMessage
-    return HealthPigeonUtils.deepEquals(this.folders, other.folders)
+    return HealthPigeonUtils.deepEquals(this.folders, other.folders) && HealthPigeonUtils.deepEquals(this.paused, other.paused)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + HealthPigeonUtils.deepHash(this.folders)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.paused)
     return result
   }
   override fun toString(): String {
-    return "ListingFactsMessage(folders=$folders)"
+    return "ListingFactsMessage(folders=$folders, paused=$paused)"
   }
 }
 
@@ -501,20 +505,23 @@ data class FolderListingMessage (
  */
 data class DetailsFactsMessage (
   val oldestWaiting: Long? = null,
-  val budgetSpent: Boolean
+  val budgetSpent: Boolean,
+  val paused: Boolean
 ) : CheckFactsMessage()
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): DetailsFactsMessage {
       val oldestWaiting = pigeonVar_list[0] as Long?
       val budgetSpent = pigeonVar_list[1] as Boolean
-      return DetailsFactsMessage(oldestWaiting, budgetSpent)
+      val paused = pigeonVar_list[2] as Boolean
+      return DetailsFactsMessage(oldestWaiting, budgetSpent, paused)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       oldestWaiting,
       budgetSpent,
+      paused,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -525,17 +532,18 @@ data class DetailsFactsMessage (
       return true
     }
     val other = other as DetailsFactsMessage
-    return HealthPigeonUtils.deepEquals(this.oldestWaiting, other.oldestWaiting) && HealthPigeonUtils.deepEquals(this.budgetSpent, other.budgetSpent)
+    return HealthPigeonUtils.deepEquals(this.oldestWaiting, other.oldestWaiting) && HealthPigeonUtils.deepEquals(this.budgetSpent, other.budgetSpent) && HealthPigeonUtils.deepEquals(this.paused, other.paused)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + HealthPigeonUtils.deepHash(this.oldestWaiting)
     result = 31 * result + HealthPigeonUtils.deepHash(this.budgetSpent)
+    result = 31 * result + HealthPigeonUtils.deepHash(this.paused)
     return result
   }
   override fun toString(): String {
-    return "DetailsFactsMessage(oldestWaiting=$oldestWaiting, budgetSpent=$budgetSpent)"
+    return "DetailsFactsMessage(oldestWaiting=$oldestWaiting, budgetSpent=$budgetSpent, paused=$paused)"
   }
 }
 

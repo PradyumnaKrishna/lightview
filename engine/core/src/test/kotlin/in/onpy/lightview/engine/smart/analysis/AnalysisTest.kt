@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
+import `in`.onpy.lightview.engine.facesOf
 import `in`.onpy.lightview.engine.imageVector
 import `in`.onpy.lightview.engine.library.tidy.RepairKind
 import `in`.onpy.lightview.engine.media.tags.testJpeg
@@ -25,7 +26,6 @@ import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.fakeFace
 import `in`.onpy.lightview.engine.models.finderAddOn
 import `in`.onpy.lightview.engine.models.installFake
-import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.engine.system.health.IssueKind
@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
@@ -73,7 +74,7 @@ class AnalysisTest {
 
             assertEquals(Pipeline.Slice.Done, h.analysis().slice { true })
 
-            assertTrue(h.keys().all { h.store.faces(it).size == 1 && h.imageVector(it) != null })
+            assertTrue(h.keys().all { h.facesOf(it).size == 1 && h.imageVector(it) != null })
             assertNull(h.analysis().pending())
         }
 
@@ -92,7 +93,7 @@ class AnalysisTest {
 
             h.analysis().slice { true }
 
-            assertTrue(h.store.faces(h.contentKey("a.jpg")).isEmpty())
+            assertTrue(h.facesOf(h.contentKey("a.jpg")).isEmpty())
             assertNull(h.analysis().pending())
         }
 
@@ -130,12 +131,12 @@ class AnalysisTest {
             var asked = 0
             h.analysis(even, plans = bumped).slice { asked++ < 1 }
 
-            assertEquals(imagePass().set, h.store.activeImageSet())
+            assertEquals(imagePass().set, h.store.images.activeSet())
             assertEquals(0, evens())
 
             h.analysis(even, plans = bumped).slice { true }
 
-            assertEquals(imagePass(bumped).set, h.store.activeImageSet())
+            assertEquals(imagePass(bumped).set, h.store.images.activeSet())
             assertEquals(photos.size, evens())
         }
 
@@ -164,7 +165,7 @@ class AnalysisTest {
         runTest {
             val h = library()
             h.analysis().slice { true }
-            h.people.refresh()
+            h.regrouped()
             val keys =
                 h.catalog.db.peopleQueries
                     .allFaces()
@@ -179,7 +180,7 @@ class AnalysisTest {
             val bumped = fakeCatalog(facesVersion = Analysis.FACES_VERSION + 1)
 
             h.analysis(FakeRuntime(), plans = bumped).slice { true }
-            h.people.refresh()
+            h.regrouped()
 
             assertEquals(
                 before,
@@ -228,7 +229,7 @@ class AnalysisTest {
 
             analysis.slice { true }
 
-            assertTrue(h.keys().all { h.imageVector(it) != null && h.store.faces(it).isEmpty() })
+            assertTrue(h.keys().all { h.imageVector(it) != null && h.facesOf(it).isEmpty() })
             assertNull(analysis.pending())
         }
 
@@ -277,7 +278,7 @@ class AnalysisTest {
                     .toSet(),
             )
 
-            assertEquals(emptyList(), h.store.faces(key))
+            assertEquals(emptyList(), h.facesOf(key))
             assertNull(h.imageVector(key))
         }
 
@@ -316,6 +317,61 @@ class AnalysisTest {
             h.fetchPreviews()
 
             assertEquals(mapOf(PassId.Faces to 1, PassId.Image to 1), h.analysis().left())
+        }
+
+    @Test
+    fun `a master file the kept store doesn't hold is never read`() =
+        runTest {
+            val h = library()
+            val key = h.contentKey("a.jpg")
+            // The kept row goes and the file stays.
+            h.kept.forget(listOf(key)) { File(h.files.master(it).path + ".gone") }
+            val read = CopyOnWriteArrayList<File>()
+            var photos = 0
+
+            h
+                .analysis(decoder = { master, side -> FakePixelDecoder().decode(master.also(read::add), side) })
+                .slice { photos++ < 100 }
+
+            assertTrue(h.files.master(key) !in read)
+            assertTrue(h.files.master(h.contentKey("b.jpg")) in read)
+        }
+
+    @Test
+    fun `a kept preview whose file went missing is fetched again, then analysed`() =
+        runTest {
+            val h = library()
+            val key = h.contentKey("a.jpg")
+            h.files.master(key).delete()
+            // Bounded, so a batch that comes back to a missing photo fails instead of hanging.
+            var photos = 0
+
+            h.analysis().slice { photos++ < 100 }
+            assertTrue(photos < 100, "came back to it: $photos")
+            h.fetchPreviews()
+            h.analysis().slice { photos++ < 200 }
+
+            assertEquals(1, h.facesOf(key).size)
+        }
+
+    @Test
+    fun `a kept preview that won't decode is recorded failed, not fetched again`() =
+        runTest {
+            val h = library()
+            val key = h.contentKey("a.jpg")
+            val broken = h.files.master(key)
+
+            h
+                .analysis(decoder = { file, side -> FakePixelDecoder().decode(file, side).takeIf { file != broken } })
+                .slice { true }
+
+            assertEquals(
+                false,
+                h.catalog.db.previewQueries
+                    .isMasterAgain(key)
+                    .executeAsOne(),
+            )
+            assertEquals(emptyMap(), h.analysis().left())
         }
 
     /** What [FakePixelDecoder] makes of [locator]'s kept preview: how a fake model tells photos apart. */
@@ -461,7 +517,7 @@ class AnalysisTest {
             assertEquals(Progress(photos.size, photos.size, true), progress(analysis))
         }
 
-    private fun progress(analysis: Analysis) = Analysis.progress(analysis.counts(), AnalysisKind.Faces)
+    private fun progress(analysis: Analysis) = Analysis.progress(analysis.counts.now(), AnalysisKind.Faces)
 
     @Test
     fun `a slice that keeps photos and then finds nothing left says it settled`() =
@@ -483,7 +539,7 @@ class AnalysisTest {
             val seen = CopyOnWriteArrayList<Map<PassId, PassCount>>()
             val watching =
                 launch(Dispatchers.Default) {
-                    analysis.countChanges(Duration.ofSeconds(2)).collect {
+                    analysis.counts.changes(Duration.ofSeconds(2)).collect {
                         seen +=
                             it
                     }
@@ -494,7 +550,7 @@ class AnalysisTest {
             delay(3_000)
             watching.cancel()
 
-            assertEquals(listOf(seen.first(), analysis.counts()), seen)
+            assertEquals(listOf(seen.first(), analysis.counts.now()), seen)
         }
 
     @Test
@@ -525,7 +581,7 @@ class AnalysisTest {
 
             h.analysis(runtime, h.named()).slice { true }
 
-            assertEquals(1, h.store.faces(h.contentKey("a.jpg")).size)
+            assertEquals(1, h.facesOf(h.contentKey("a.jpg")).size)
         }
 
     @Test
@@ -568,7 +624,7 @@ class AnalysisTest {
             h.analysis(runtime, h.named(), plans = bumped).slice { runtime.ran.size < photos.size }
 
             assertEquals(photos.size, runtime.ran.size)
-            assertEquals(2, h.store.faces(h.contentKey("a.jpg")).size)
+            assertEquals(2, h.facesOf(h.contentKey("a.jpg")).size)
         }
 
     @Test
@@ -598,7 +654,7 @@ class AnalysisTest {
             )
 
             assertEquals(listOf(fakeCatalog().finderAddOn.id), heard)
-            assertTrue(h.keys().all { h.store.faces(it).size == 1 })
+            assertTrue(h.keys().all { h.facesOf(it).size == 1 })
             assertIs<Models.State.On>(h.models.state(Component.People))
         }
 
@@ -618,12 +674,12 @@ class AnalysisTest {
             val bumped = fakeCatalog(facesVersion = Analysis.FACES_VERSION + 1)
 
             h.analysis(seeing(*script), h.named(), plans = bumped).slice { true }
-            assertEquals(1, h.store.faces(h.contentKey("a.jpg")).size)
+            assertEquals(1, h.facesOf(h.contentKey("a.jpg")).size)
             h.models.installFake(addOn)
             val back = seeing(*script)
             h.analysis(back, h.named(), plans = bumped).slice { true }
 
-            assertEquals(2, h.store.faces(h.contentKey("a.jpg")).size)
+            assertEquals(2, h.facesOf(h.contentKey("a.jpg")).size)
         }
 
     @Test
@@ -652,7 +708,7 @@ class AnalysisTest {
                     plans = bumped,
                 ).slice { true }
 
-            assertEquals(2, h.store.faces(h.contentKey("a.jpg")).size)
+            assertEquals(2, h.facesOf(h.contentKey("a.jpg")).size)
         }
 
     @Test
@@ -723,7 +779,7 @@ class AnalysisTest {
             val passes = fakeCatalog().plan(Component.People, PeopleMode.MostAccurate).passes
             val find = passes.filterIsInstance<Pass.Find>().first()
             val compare = passes.filterIsInstance<Pass.Compare>().single()
-            val face = h.store.faces(key).single()
+            val face = h.facesOf(key).single()
 
             fun vectors(points: Map<Long, List<Int>>) =
                 DerivedStore.Record(
@@ -897,8 +953,8 @@ class AnalysisTest {
                 }
 
             assertEquals(Pipeline.Slice.Done, h.analysis(phone = phone).slice { true })
-            assertTrue(photos.all { h.store.faces(h.contentKey(it)).size == 1 })
+            assertTrue(photos.all { h.facesOf(h.contentKey(it)).size == 1 })
         }
 }
 
-internal fun Analysis.left(): Map<PassId, Int> = counts().filterValues { it.left > 0 }.mapValues { it.value.left }
+internal fun Analysis.left(): Map<PassId, Int> = counts.now().filterValues { it.left > 0 }.mapValues { it.value.left }

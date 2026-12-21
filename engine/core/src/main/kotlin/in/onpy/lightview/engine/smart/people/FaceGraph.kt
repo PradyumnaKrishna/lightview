@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.people
 
+import `in`.onpy.lightview.engine.common.Placement
 import `in`.onpy.lightview.engine.smart.analysis.Pass
-import `in`.onpy.lightview.engine.system.diagnostics.Placement
+import `in`.onpy.lightview.engine.smart.derived.Int8Vector
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -63,20 +64,9 @@ object FaceGraph {
             for (d in b.indices) sum[d] += b[d] * s
         }
 
-        fun dot(i: Int, other: FloatArray): Float {
-            val b = bytes[i]
-            var sum = 0f
-            for (d in b.indices) sum += b[d] * other[d]
-            return sum * scales[i]
-        }
+        fun dot(i: Int, other: FloatArray): Float = Int8Vector.dot(bytes[i], other) * scales[i]
 
-        fun cosine(i: Int, j: Int): Float {
-            val a = bytes[i]
-            val b = bytes[j]
-            var sum = 0
-            for (d in a.indices) sum += a[d] * b[d]
-            return sum * scales[i] * scales[j]
-        }
+        fun cosine(i: Int, j: Int): Float = Int8Vector.dot(bytes[i], bytes[j]) * scales[i] * scales[j]
     }
 
     /** Returns the IDs whose list changed (to store) and the IDs whose list went. */
@@ -207,7 +197,7 @@ object FaceGraph {
                 for (r in from until to) {
                     val i = rows[r]
                     if (i == j) continue
-                    val dot = dot(own[r - from], col)
+                    val dot = Int8Vector.dot(own[r - from], col)
                     val swap = fresh[i] && fresh[j] && j < i
                     val s = dot * scales[if (swap) j else i] * scales[if (swap) i else j]
                     kept[r] = insert(ids[r], scores[r], kept[r], k, other, s)
@@ -240,12 +230,6 @@ object FaceGraph {
         val ids = near.ids.copyOf(K)
         val scores = near.scores.copyOf(K)
         var size = near.size
-    }
-
-    private fun dot(a: ByteArray, b: ByteArray): Int {
-        var sum = 0
-        for (d in a.indices) sum += a[d] * b[d]
-        return sum
     }
 
     /** Rows per block: their vectors (512 bytes each) stay in cache while every face passes them. */

@@ -136,7 +136,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
     }
 
     override suspend fun storage(): StorageMessage {
-        val use = engine { storage() }
+        val use = engine { storage.use() }
         return StorageMessage(
             previews = use.previewBytes,
             thumbnails = use.thumbnailBytes,
@@ -149,7 +149,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         )
     }
 
-    override suspend fun clearOriginalCache(): Long = engine { clearOriginalCache() }
+    override suspend fun clearOriginalCache(): Long = engine { storage.clearOriginalCache() }
 
     override suspend fun previewEstimates(): List<PreviewEstimateMessage> =
         engine { previewEstimates() }.map {
@@ -168,7 +168,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         }
 
     override suspend fun downloadPreviewsNow(onMobileData: Boolean): CauseMessage? =
-        when (engine { downloadPreviewsNow(onMobileData) }) {
+        when (engine { now.downloadPreviewsNow(onMobileData) }) {
             Start.Started -> null
             Start.SignedOut -> CauseMessage.SIGNED_OUT
         }

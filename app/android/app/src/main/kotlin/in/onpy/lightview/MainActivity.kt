@@ -80,7 +80,7 @@ class MainActivity : FlutterFragmentActivity() {
         val prefs = getPreferences(MODE_PRIVATE)
         if (prefs.getBoolean(ASKED_NOTIFICATIONS, false)) return
         // Built off the main thread: its first use registers with system services, which can stall.
-        val status = withContext(Dispatchers.IO) { (application as EngineHost).engine.status() }
+        val status = withContext(Dispatchers.IO) { (application as EngineHost).engine.status.flow }
         status.first { it.folders.isNotEmpty() }
         prefs.edit().putBoolean(ASKED_NOTIFICATIONS, true).apply()
         requests.permission(Manifest.permission.POST_NOTIFICATIONS)

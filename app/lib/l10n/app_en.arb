@@ -1600,7 +1600,9 @@
       }
     }
   },
+  "healthListingPaused": "Background activity is paused. Folders are checked again when it resumes.",
   "healthDetailsAllRead": "Every file's details are read",
+  "healthDetailsPaused": "Background activity is paused. Details are read again when it resumes.",
   "healthDetailsWaitingSince": "Waiting since {when}",
   "@healthDetailsWaitingSince": {
     "placeholders": {

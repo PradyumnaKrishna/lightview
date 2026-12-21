@@ -87,6 +87,9 @@ CREATE TABLE image_state (
     version INTEGER NOT NULL
 );
 
+-- Failures to look at once more as the store opens; see 2.sqm.
+CREATE TABLE retry_once (content_key TEXT NOT NULL PRIMARY KEY);
+
 putAnalysis:
 INSERT OR REPLACE INTO analysis(content_key, pass, derivation, outcome, analysed_at, best, found)
 VALUES (?, ?, ?, ?, ?, ?, ?);
@@ -292,3 +295,12 @@ DELETE FROM face WHERE content_key IN ?;
 
 forgetContentImageVector:
 DELETE FROM image_vector WHERE content_key IN ?;
+
+retryOnce:
+SELECT content_key FROM retry_once;
+
+forgetFailedOf:
+DELETE FROM analysis WHERE outcome = 'failed' AND content_key IN ?;
+
+retried:
+DELETE FROM retry_once;

@@ -7,7 +7,10 @@ import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.testBasics
 import `in`.onpy.lightview.engine.work.LaneAsks
 import `in`.onpy.lightview.engine.work.MobileData
+import `in`.onpy.lightview.engine.work.PipelineRequests
+import `in`.onpy.lightview.engine.work.WorkPreferences
 import kotlinx.coroutines.test.runTest
+import java.io.File
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
@@ -18,7 +21,7 @@ import kotlin.test.assertIs
 class SettingsTest {
     @Test
     fun `a read before the engine starts gets the saved settings, not the defaults`() {
-        val saved = EngineSettings(onMobile = setOf(MobileData.Indexing))
+        val saved = EngineSettings(WorkPreferences(onMobile = setOf(MobileData.Indexing)))
         val settings = Settings(FakePrefsStore(saved), Today(Clock.systemUTC()), Logger.None, NoEffects)
 
         assertEquals(saved, settings.value)
@@ -27,10 +30,10 @@ class SettingsTest {
     @Test
     fun `a timed pause whose end has passed ends when the settings are reconciled`() =
         runTest {
-            val over = EngineSettings(downloadsPaused = true, pausedUntil = Instant.now().minusSeconds(60))
+            val over = EngineSettings(WorkPreferences().paused(Instant.now().minusSeconds(60)))
             val settings = Settings(FakePrefsStore(over), Today(Clock.systemUTC()), Logger.None, NoEffects)
 
-            assertEquals(false, settings.reconcile().downloadsPaused)
+            assertEquals(false, settings.reconcile().work.downloadsPaused)
         }
 
     @Test
@@ -44,8 +47,13 @@ class SettingsTest {
                     }
                 }
             val effects =
-                WorkSettingsEffects(schedule, LaneAsks(schedule, { true }, this), testBasics(Clock.systemUTC()))
-            val over = EngineSettings(downloadsPaused = true, pausedUntil = Instant.now().minusSeconds(60))
+                WorkSettingsEffects(
+                    schedule,
+                    LaneAsks(schedule, { true }, this),
+                    PipelineRequests(File.createTempFile("asks", ".json").apply { deleteOnExit() }),
+                    testBasics(Clock.systemUTC()),
+                )
+            val over = EngineSettings(WorkPreferences().paused(Instant.now().minusSeconds(60)))
             Settings(FakePrefsStore(over), Today(Clock.systemUTC()), Logger.None, effects).reconcile()
 
             assertEquals(emptyList(), resumes)
@@ -70,7 +78,10 @@ class SettingsTest {
             val effects = Failing()
             val settings = Settings(FakePrefsStore(), Today(Clock.systemUTC()), Logger.None, effects)
 
-            val changed = settings.update { it.copy(analysisWhileChargingOnly = !it.analysisWhileChargingOnly) }
+            val changed =
+                settings.update {
+                    it.copy(work = it.work.copy(analysisWhileChargingOnly = !it.work.analysisWhileChargingOnly))
+                }
 
             assertEquals(listOf(changed), effects.reconciled)
         }

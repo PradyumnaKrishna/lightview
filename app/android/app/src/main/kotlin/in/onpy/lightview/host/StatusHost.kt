@@ -23,7 +23,7 @@ internal class StatusHost(scope: CoroutineScope, private val engine: EngineCalls
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<StatusMessage>) =
-        streaming.start({ engine { libraryStatus().map { it.toMessage() } } }, sink::success, sink::error)
+        streaming.start({ engine { status.library().map { it.toMessage() } } }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }

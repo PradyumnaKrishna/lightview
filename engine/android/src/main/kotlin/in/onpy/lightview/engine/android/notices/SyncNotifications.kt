@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.android.notices
 
 import android.app.Notification
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import `in`.onpy.lightview.engine.android.R
@@ -14,33 +13,22 @@ import `in`.onpy.lightview.engine.source.SourceError
 
 // Wording: "sync" only for collections, "backup" only for details and previews.
 internal class SyncNotifications(private val context: Context, private val finished: Milestones) : SyncNotices {
-    private val manager = context.getSystemService(NotificationManager::class.java)
-    private val prefs by lazy { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    private val posted = PostedOnce(context, "sync_notifications", Notifications.SYNC_PROBLEM)
 
     override fun problem(problem: SyncProblem?) {
-        val text = problem?.let(::words)
-        if (text == null) {
-            manager.cancel(Notifications.SYNC_PROBLEM)
-            prefs.edit().remove(POSTED).apply()
-            return
+        val text = problem?.let(::words) ?: return posted.clear()
+        // Keyed on the title, as it always was: a new key would post a problem already shown again.
+        posted.post(text.first) {
+            Notification
+                .Builder(context, Notifications.PROBLEMS_CHANNEL)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(text.first)
+                .setContentText(text.second)
+                .setStyle(Notification.BigTextStyle().bigText(text.second))
+                .setContentIntent(open())
+                .setAutoCancel(true)
+                .build()
         }
-        if (prefs.getString(POSTED, null) == text.first) return
-        // Remembered only once shown: while notifications are off, a later check tries again.
-        val posted =
-            Notifications.post(
-                context,
-                Notifications.SYNC_PROBLEM,
-                Notification
-                    .Builder(context, Notifications.PROBLEMS_CHANNEL)
-                    .setSmallIcon(R.drawable.ic_notification)
-                    .setContentTitle(text.first)
-                    .setContentText(text.second)
-                    .setStyle(Notification.BigTextStyle().bigText(text.second))
-                    .setContentIntent(open())
-                    .setAutoCancel(true)
-                    .build(),
-            )
-        if (posted) prefs.edit().putString(POSTED, text.first).apply()
     }
 
     override fun reached(milestone: Milestone) = finished.reached(milestone)
@@ -98,9 +86,4 @@ internal class SyncNotifications(private val context: Context, private val finis
         }
 
     private fun open(): PendingIntent? = Notifications.open(context, NotificationTap.BACKUP)
-
-    private companion object {
-        const val PREFS = "sync_notifications"
-        const val POSTED = "posted"
-    }
 }

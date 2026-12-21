@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.models
 
+import `in`.onpy.lightview.engine.common.diskFullIn
 import `in`.onpy.lightview.engine.common.toHex
-import `in`.onpy.lightview.engine.data.db.LocalStorage
-import `in`.onpy.lightview.engine.smart.analysis.Progress
 import `in`.onpy.lightview.engine.source.drive.DriveSource
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.awaitCancellation
@@ -32,6 +31,19 @@ import java.util.zip.Inflater
 import java.util.zip.ZipInputStream
 import kotlin.coroutines.cancellation.CancellationException
 
+/** Lets a fetched change take effect only while its download is still wanted. */
+internal fun interface CommitGate {
+    /**
+     * Runs [commit], or throws [CancellationException] when the download was cancelled first. Past a
+     * [final] commit, a cancel no longer stops the download: what it changed stays.
+     */
+    suspend fun enter(final: Boolean, commit: suspend () -> Unit)
+
+    companion object {
+        val Open = CommitGate { _, commit -> commit() }
+    }
+}
+
 /**
  * The one place Light View fetches model files.
  * - Pinned hosts only: every request and redirect must go to a host in [hosts] over [schemes], or it is
@@ -45,13 +57,13 @@ import kotlin.coroutines.cancellation.CancellationException
  * - Breaks resume from the bytes received; three fruitless in a row, or twenty in all, fail.
  * - Not counted against the daily limit: the user starts it, seeing its size.
  */
-class ModelFetcher(
+class ModelFetcher internal constructor(
     private val models: Models,
     private val freeBytes: () -> Long,
     client: OkHttpClient = DriveSource.SHARED,
     private val hosts: Set<String> = ModelCatalog.HOSTS,
     private val schemes: Set<String> = setOf("https"),
-    private val floorBytes: Long = LocalStorage.FLOOR_BYTES,
+    private val floorBytes: Long,
 ) {
     sealed interface Outcome {
         data object Installed : Outcome
@@ -89,7 +101,11 @@ class ModelFetcher(
         return chain.proceed(chain.request())
     }
 
-    suspend fun fetch(pack: ModelPack, gate: CommitGate = CommitGate.Open, progress: (Progress) -> Unit = {}): Outcome {
+    internal suspend fun fetch(
+        pack: ModelPack,
+        gate: CommitGate = CommitGate.Open,
+        progress: (Progress) -> Unit = {},
+    ): Outcome {
         val staged = models.staging(pack)
         // Staging holds each download whole (a zip entry's compressed bytes too) and the files taken from it.
         val needed =
@@ -147,7 +163,7 @@ class ModelFetcher(
         } catch (e: IOException) {
             // A call cancelled with the caller is the caller's cancellation, not the host's failure.
             currentCoroutineContext().ensureActive()
-            LocalStorage.fullIn(e)?.let { return Outcome.NoSpace(needed) }
+            diskFullIn(e)?.let { return Outcome.NoSpace(needed) }
             return Outcome.Unreachable(e.javaClass.simpleName, resumable = true)
         }
     }

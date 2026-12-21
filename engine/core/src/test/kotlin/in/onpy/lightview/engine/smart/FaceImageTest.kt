@@ -37,7 +37,7 @@ class FaceImageTest {
                     databases,
                     Activity(clock),
                 ).use {
-                    assertEquals(made, it.smartFeatures.faceImage(face))
+                    assertEquals(made, it.smartFeatures.people.faceImage(face))
                 }
             } finally {
                 root.deleteRecursively()

@@ -2,8 +2,7 @@
 package `in`.onpy.lightview.engine.data.db
 import app.cash.sqldelight.Transacter
 import app.cash.sqldelight.TransactionWithReturn
-import java.io.IOException
-import java.sql.SQLException
+import `in`.onpy.lightview.engine.common.diskFullIn
 
 /**
  * Says nothing about any item, so no attempt is counted against one.
@@ -33,25 +32,10 @@ class LocalStorage(private val freeSpace: FreeSpace, val floorBytes: Long = FLOO
 
         val Unchecked = LocalStorage({ Long.MAX_VALUE }, floorBytes = 0)
 
-        private const val SQLITE_FULL = 13
-
-        /**
-         * sqlite-jdbc carries `SQLITE_FULL` as an error code, Android's `SQLiteFullException` has no type
-         * the JVM engine can name, and Java reports a file write's `ENOSPC` only in its message.
-         */
         fun fullIn(e: Throwable): StorageFull? =
-            generateSequence(e) { it.cause }
-                .take(MAX_CAUSES)
-                .firstOrNull { it.isDiskFull() }
+            diskFullIn(e)
                 // The class only: a message may hold a path, and paths name files.
                 ?.let { StorageFull(freeBytes = null, detail = it.javaClass.simpleName) }
-
-        private fun Throwable.isDiskFull(): Boolean =
-            (this is SQLException && errorCode == SQLITE_FULL) ||
-                javaClass.simpleName == "SQLiteFullException" ||
-                (this is IOException && message.orEmpty().let { "ENOSPC" in it || "No space left" in it })
-
-        private const val MAX_CAUSES = 8
     }
 }
 

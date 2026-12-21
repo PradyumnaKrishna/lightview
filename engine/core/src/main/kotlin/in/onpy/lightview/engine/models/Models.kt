@@ -10,7 +10,7 @@ import java.security.MessageDigest
  * the process, so a download resumes from what it holds, until the pack installs, [discard] drops it, or
  * the pack is no longer offered. Not thread-safe: one install at a time.
  */
-class Models(private val root: File, private val catalog: ModelCatalog) {
+internal class Models(private val root: File, val catalog: ModelCatalog) {
     sealed interface State {
         data object Off : State
 

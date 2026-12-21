@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.system.diagnostics
+package `in`.onpy.lightview.engine.common
 import java.io.File
 import java.io.IOException
 

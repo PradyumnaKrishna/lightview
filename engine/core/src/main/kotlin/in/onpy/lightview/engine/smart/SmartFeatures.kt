@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart
 
+import `in`.onpy.lightview.engine.common.Preference
 import `in`.onpy.lightview.engine.models.AnalysisKind
 import `in`.onpy.lightview.engine.models.CommitGate
 import `in`.onpy.lightview.engine.models.Component
-import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.ModelFetcher
 import `in`.onpy.lightview.engine.models.ModelPack
-import `in`.onpy.lightview.engine.models.ModelWant
 import `in`.onpy.lightview.engine.models.Models
-import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.people.People
+import `in`.onpy.lightview.engine.work.StageId
+import `in`.onpy.lightview.engine.work.WorkRequests
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -26,20 +26,21 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * The one place a component changes, so what the user sees ([features]) and what analysis uses never disagree.
  *
- * @param wanted downloads the user asked for that have not ended: what they fetched is kept for them.
+ * @param wants downloads the user asked for that have not ended: what they fetched is kept for them.
  */
-class SmartFeatures(
-    private val catalog: ModelCatalog,
+class SmartFeatures internal constructor(
     private val models: Models,
     private val fetcher: ModelFetcher,
     private val store: DerivedStore,
-    private val consented: (Component) -> Boolean,
-    private val changed: () -> Unit,
-    private val mode: () -> PeopleMode,
-    private val commit: suspend (PeopleMode) -> Unit,
+    private val prefs: Preference<SmartPreferences>,
+    private val work: WorkRequests,
     private val capable: Capable,
-    private val wanted: () -> Collection<ModelWant<*>> = { emptyList() },
+    private val wants: ModelWants,
 ) {
+    private val catalog get() = models.catalog
+    private val mode get() = prefs.value.peopleMode
+    private val accepted get() = prefs.value.licencesAccepted
+
     /** [missing] are kept add-ons not usable now: the component works without them. */
     data class Feature(
         val component: Component,
@@ -108,7 +109,7 @@ class SmartFeatures(
          * Busy seconds from benches on a low-end tablet and a mid-range phone (background, r50 under
          * XNNPACK), scaled by what People's first pass found so far.
          */
-        fun accurateSeconds(photos: Int, photosDone: Int, gatedPhotos: Int?, facesFound: Int): Long {
+        internal fun accurateSeconds(photos: Int, photosDone: Int, gatedPhotos: Int?, facesFound: Int): Long {
             val scale = if (photosDone > 0) photos.toDouble() / photosDone else 0.0
             val gated = gatedPhotos?.takeIf { photosDone > 0 }?.let { it * scale } ?: (photos * GATED_SHARE)
             val faces = if (photosDone > 0) facesFound * scale else photos * FACES_PER_PHOTO
@@ -139,7 +140,7 @@ class SmartFeatures(
      * An add-on's trouble costs its pass, not the component, so only the base pack's shows as the
      * component's state.
      */
-    fun unloadable(pack: ModelPack, reason: String) {
+    internal fun unloadable(pack: ModelPack, reason: String) {
         if (!models.markBrokenIfDamaged(pack, reason)) unloadable[pack.id] = reason
         refresh()
     }
@@ -148,24 +149,24 @@ class SmartFeatures(
         catalog.packs.filter { it.component == component }.forEach { unloadable -= it.id }
 
     /** On, and not refused by the runtime in this process. */
-    fun usable(pack: ModelPack) = models.state(pack) is Models.State.On && !unloadable.containsKey(pack.id)
+    internal fun usable(pack: ModelPack) = models.state(pack) is Models.State.On && !unloadable.containsKey(pack.id)
 
-    fun refresh() = state.update { read() }
+    internal fun refresh() = state.update { read() }
 
     /** Standard's packs too, so going back to it fetches nothing. */
     private fun kept(component: Component): List<ModelPack> =
-        (catalog.packsFor(component) + catalog.packsFor(component, mode())).distinct()
+        (catalog.packsFor(component) + catalog.packsFor(component, mode)).distinct()
 
     /** Why [download] would not start now, if it wouldn't. */
-    fun downloadRefusal(component: Component): Download? =
+    internal fun downloadRefusal(component: Component): Download? =
         when {
-            kept(component).any { it.licence.needsConsent } && !consented(component) -> Download.NeedsConsent
+            kept(component).any { it.licence.needsConsent } && component.id !in accepted -> Download.NeedsConsent
             component in busy -> Download.Busy
             else -> null
         }
 
     /** Each pack installs only through [gate]. */
-    suspend fun download(component: Component, gate: CommitGate = CommitGate.Open): Download {
+    internal suspend fun download(component: Component, gate: CommitGate = CommitGate.Open): Download {
         val packs = kept(component)
         downloadRefusal(component)?.let { return it }
         if (!busy.add(component)) return Download.Busy
@@ -204,17 +205,17 @@ class SmartFeatures(
             if (outcome is ModelFetcher.Outcome.Failure) return outcome
             unloadable -= pack.id
             before += pack.downloadBytes
-            changed()
+            work.ask(StageId.Analysis)
         }
         return null
     }
 
     /** Why [setMode] would not start now, if it wouldn't. */
-    fun modeRefusal(to: PeopleMode): ModeChange? {
+    internal fun modeRefusal(to: PeopleMode): ModeChange? {
         val packs = catalog.packsFor(Component.People, to)
         return when {
             to == PeopleMode.MostAccurate && !capable.capable() -> ModeChange.NotOffered
-            packs.any { it.licence.needsConsent } && !consented(Component.People) -> ModeChange.NeedsConsent
+            packs.any { it.licence.needsConsent } && Component.People.id !in accepted -> ModeChange.NeedsConsent
             Component.People in busy -> ModeChange.Busy
             to == PeopleMode.MostAccurate && !usable(packs.first()) -> ModeChange.NotOn
             else -> null
@@ -222,11 +223,11 @@ class SmartFeatures(
     }
 
     /**
-     * In two steps: fetching the packs [to] lacks, which a later call resumes while it is [wanted], then
+     * In two steps: fetching the packs [to] lacks, which a later call resumes while it is wanted, then
      * committing it, through [gate], once every pack is on. A failed or cancelled fetch leaves the mode
      * as it was. Standard is committed at once: its comparer is one every face has.
      */
-    suspend fun setMode(to: PeopleMode, gate: CommitGate = CommitGate.Open): ModeChange {
+    internal suspend fun setMode(to: PeopleMode, gate: CommitGate = CommitGate.Open): ModeChange {
         val people = Component.People
         modeRefusal(to)?.let { return it }
         val packs = catalog.packsFor(people, to)
@@ -235,7 +236,7 @@ class SmartFeatures(
             // Again once busy: a removal may have ended in between.
             if (to == PeopleMode.MostAccurate && !usable(packs.first())) return ModeChange.NotOn
             modeFailure = null
-            val missing = if (to == PeopleMode.Standard || to == mode()) emptyList() else packs.filterNot(::usable)
+            val missing = if (to == PeopleMode.Standard || to == mode) emptyList() else packs.filterNot(::usable)
             val failure =
                 if (missing.isEmpty()) null else fetch(missing, gate) { modeDownload = Changing.Downloading(to, it) }
             modeDownload = null
@@ -243,7 +244,7 @@ class SmartFeatures(
                 modeFailure = Changing.Failed(to, failure)
                 return ModeChange.Failed(failure)
             }
-            if (to != mode()) {
+            if (to != mode) {
                 // The last hashes can't be interrupted, so a cancel that came during them ends it here.
                 currentCoroutineContext().ensureActive()
                 // Not cancellable: a cancel after the commit would leave the mode without its packs once
@@ -251,13 +252,13 @@ class SmartFeatures(
                 // the Analysis stage to switch and drop under the committed mode.
                 gate.enter(final = true) {
                     withContext(NonCancellable) {
-                        commit(to)
+                        prefs.update { it.copy(peopleMode = to) }
                         val plan = catalog.plan(people, to)
                         store.locked {
                             plan.comparer?.let { store.switchComparer(it.key) }
                             store.dropComparersBut(plan.comparers)
                         }
-                        changed()
+                        work.ask(StageId.Analysis)
                     }
                 }
             }
@@ -271,13 +272,13 @@ class SmartFeatures(
     }
 
     /** A phone whose memory reads lower now must not be left in a mode it can't leave. */
-    suspend fun leaveUnofferedMode() {
-        if (mode() == PeopleMode.MostAccurate && !capable.capable()) setMode(PeopleMode.Standard)
+    internal suspend fun leaveUnofferedMode() {
+        if (mode == PeopleMode.MostAccurate && !capable.capable()) setMode(PeopleMode.Standard)
     }
 
     /** Call when the engine opens, after [Models.cleanUp]. */
-    fun tidy() {
-        val used = (catalog.components.flatMap(::kept) + wanted().flatMap(::packs)).toSet()
+    internal fun tidy() {
+        val used = (catalog.components.flatMap(::kept) + wants.all().flatMap(::packs)).toSet()
         catalog.packs.filterNot { it in used }.forEach { pack ->
             models.remove(pack)
             unloadable -= pack.id
@@ -285,24 +286,24 @@ class SmartFeatures(
     }
 
     /** The packs [want] fetches, if they aren't on yet. */
-    fun packs(want: ModelWant<*>): List<ModelPack> =
+    internal fun packs(want: ModelWant<*>): List<ModelPack> =
         when (want) {
             is ModelWant.Turn -> kept(want.component)
             is ModelWant.Mode -> catalog.packsFor(Component.People, want.to) - kept(Component.People).toSet()
         }
 
     /** Call only while nothing fetches [want]. */
-    fun discardPartial(want: ModelWant<*>) = packs(want).forEach(models::discard)
+    internal fun discardPartial(want: ModelWant<*>) = packs(want).forEach(models::discard)
 
     /** @return false while a download or mode change of it is under way. */
-    suspend fun remove(component: Component): Boolean {
+    internal suspend fun remove(component: Component): Boolean {
         if (!busy.add(component)) return false
         try {
             // Before the files go: a process ending in between must not leave Most accurate
             // committed for a People turned off.
             if (component == Component.People) {
                 modeFailure = null
-                commit(PeopleMode.Standard)
+                prefs.update { it.copy(peopleMode = PeopleMode.Standard) }
             }
             // Under the store's lock, so the Analysis stage can't write the kind's target back
             // between the files going and its results going.
@@ -317,13 +318,13 @@ class SmartFeatures(
             busy -= component
             refresh()
         }
-        changed()
+        work.ask(StageId.Analysis)
         return true
     }
 
     private fun read(): List<Feature> =
         catalog.components.map { component ->
-            val packs = catalog.packsFor(component, mode())
+            val packs = catalog.packsFor(component, mode)
             val kept = kept(component)
             val state =
                 progress[component]?.let { State.Downloading(it) }
@@ -340,7 +341,7 @@ class SmartFeatures(
                 state,
                 failures[component],
                 kept.drop(1).filterNot(::usable),
-                mode().takeIf { component == Component.People },
+                mode.takeIf { component == Component.People },
                 component == Component.People && capable.capable(),
                 if (component == Component.People) accurateOnly().sumOf { it.downloadBytes } else 0,
                 if (component == Component.People) changing(packs) else null,
@@ -352,7 +353,7 @@ class SmartFeatures(
 
     private fun changing(packs: List<ModelPack>): Changing? {
         modeDownload?.let { return it }
-        val committed = mode()
+        val committed = mode
         val comparer = catalog.plan(Component.People, committed).comparer?.key
         val active = store.activeComparer()
         if (comparer != null && active != null && active != comparer && packs.all(::usable)) {

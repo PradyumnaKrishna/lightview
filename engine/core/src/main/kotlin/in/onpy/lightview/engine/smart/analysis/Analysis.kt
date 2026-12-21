@@ -2,13 +2,12 @@
 package `in`.onpy.lightview.engine.smart.analysis
 
 import app.cash.sqldelight.coroutines.asFlow
-import app.cash.sqldelight.coroutines.mapToList
 import `in`.onpy.lightview.engine.catalog.db.AnalysisCountsByPass
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.DueForPass
 import `in`.onpy.lightview.engine.common.Logger
 import `in`.onpy.lightview.engine.data.db.phoneIdOf
-import `in`.onpy.lightview.engine.data.kept.PreviewFiles
+import `in`.onpy.lightview.engine.library.previews.OpenedMaster
 import `in`.onpy.lightview.engine.models.AnalysisKind
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.Model
@@ -18,7 +17,7 @@ import `in`.onpy.lightview.engine.models.ModelRuntime
 import `in`.onpy.lightview.engine.models.Models
 import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PixelDecoder
-import `in`.onpy.lightview.engine.models.map
+import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Pipeline
@@ -26,6 +25,7 @@ import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.Wait
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +42,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.EmptyCoroutineContext
@@ -61,14 +62,13 @@ import kotlin.coroutines.EmptyCoroutineContext
  *   taking the memory from the image pass ([Towers]).
  * - A mode change ends a slice before its next photo, and its batch is not kept.
  */
-class Analysis(
+class Analysis internal constructor(
     private val catalog: CatalogDatabase,
     private val store: DerivedStore,
     private val plans: ModelCatalog,
     private val models: Models,
     private val runtime: ModelRuntime,
-    private val decoder: PixelDecoder,
-    private val files: PreviewFiles,
+    private val pixels: PhotoPixels,
     private val attempts: WorkAttempts,
     private val activity: Activity,
     private val clock: Clock,
@@ -79,9 +79,10 @@ class Analysis(
     private val mode: () -> PeopleMode,
     private val work: CoroutineContext = EmptyCoroutineContext,
     private val towers: Towers = Towers(),
-    private val originals: PhoneOriginals = PhoneOriginals.NONE,
 ) : Pipeline.Stage {
     override val id = StageId.Analysis
+
+    internal val counts = AnalysisCounts(catalog) { pixels.phoneReadable }
 
     private class Target(val pass: Pass, val files: Map<Model, File>, val installs: List<Long>)
 
@@ -105,12 +106,12 @@ class Analysis(
 
     private enum class Batch { Kept, Held, Stopped, Strained, Empty }
 
-    data class Saved(val batches: Long, val settled: Boolean)
+    internal data class Saved(val batches: Long, val settled: Boolean)
 
     private val savedNow = MutableStateFlow(Saved(0, settled = false))
 
-    /** Cheap to follow batch by batch, where [countChanges] runs a query over every photo. */
-    val saved: StateFlow<Saved> = savedNow.asStateFlow()
+    /** Cheap to follow batch by batch, where [AnalysisCounts.changes] runs a query over every photo. */
+    internal val saved: StateFlow<Saved> = savedNow.asStateFlow()
 
     /**
      * Counts photos waiting out a backoff only while one is due now: with every photo waiting a run could
@@ -122,43 +123,17 @@ class Analysis(
             switchSets()
             return null
         }
-        val counts = counts()
+        val counts = counts.now()
         val photos = AnalysisKind.entries.sumOf { progress(counts, it).left }
         if (photos > 0) return Pipeline.Pending(photos)
         switchSets()
         return null
     }
 
-    fun counts(): Map<PassId, PassCount> = byPass(catalog.analysisQueries.analysisCountsByPass().executeAsList())
-
-    /** [counts]' photos left, for one pass only. */
-    fun left(pass: PassId): Int =
-        catalog.analysisQueries
-            .analysisLeft(pass.value)
-            .executeAsOne()
-            .toInt()
-
-    /** Paced: the query reads every photo's due passes and attempts, so run on every change it kept a core busy. */
-    fun countChanges(every: Duration = COUNTS_EVERY): Flow<Map<PassId, PassCount>> =
-        catalog.analysisQueries
-            .analysisCountsByPass()
-            .asFlow()
-            // Paced before the query runs, so changes meanwhile cost one run, not one each.
-            .conflate()
-            .transform {
-                emit(it)
-                delay(every.toMillis())
-            }.mapToList(Dispatchers.IO)
-            .map(::byPass)
-            .distinctUntilChanged()
-
-    private fun byPass(rows: List<AnalysisCountsByPass>): Map<PassId, PassCount> =
-        rows.associate { passOf(it.pass) to PassCount(it.left_count.toInt(), it.done_count.toInt()) }
-
     override suspend fun later(): Instant? {
         val backoff =
             catalog.analysisQueries
-                .analysisNextAttempt(clock.millis())
+                .analysisNextAttempt(clock.millis(), pixels.phoneReadable)
                 .executeAsOneOrNull()
                 ?.next_at
                 ?.let(Instant::ofEpochMilli)
@@ -196,7 +171,7 @@ class Analysis(
                     while (again) {
                         val due =
                             catalog.analysisQueries
-                                .dueForPass(pass.value, clock.millis(), batch.toLong())
+                                .dueForPass(pass.value, clock.millis(), pixels.phoneReadable, batch.toLong())
                                 .executeAsList()
                         again =
                             when (batch(target, open.ports, due, started, keepGoing, report)) {
@@ -242,7 +217,7 @@ class Analysis(
     }
 
     /** Closing may delete marker files, so call it off the main thread. */
-    fun release() {
+    internal fun release() {
         released = true
         movedOn()
     }
@@ -258,7 +233,7 @@ class Analysis(
         plans.components
             .flatMap { plans.plan(it, mode()).passes }
             .filterIsInstance<Pass.Encode>()
-            .forEach { store.switchImageSet(it) }
+            .forEach { store.images.switch(it) }
     }
 
     private fun switchComparer() {
@@ -282,11 +257,9 @@ class Analysis(
 
     private fun lowestDue(): PassId? =
         catalog.analysisQueries
-            .lowestDuePass(clock.millis())
+            .lowestDuePass(clock.millis(), pixels.phoneReadable)
             .executeAsOneOrNull()
             ?.let(::passOf)
-
-    private fun passOf(value: String) = PassId.entries.first { it.value == value }
 
     private fun batch(
         target: Target,
@@ -340,6 +313,22 @@ class Analysis(
                             report.stop = PassReport.Stop.Unloadable
                             return Batch.Held
                         }
+
+                        PassResult.Missing -> {
+                            // master_again takes this kept master out of analysis_due, so the next batch won't get it.
+                            pixels.askAgain(item.content_key)
+                            attempts.finish(StageId.Analysis, item.content_key, assetId)
+                            work.finish(Activity.Outcome.Stopped)
+                            gone++
+                            continue
+                        }
+
+                        PassResult.Unavailable -> {
+                            attempts.defer(StageId.Analysis, item.content_key)
+                            work.finish(Activity.Outcome.Stopped)
+                            gone++
+                            continue
+                        }
                     }
                 records += DerivedStore.Record(item.content_key, target.pass.id, target.pass.derivation, result)
                 // The models are done with it: its attempt is closed now, not with the batch,
@@ -359,7 +348,7 @@ class Analysis(
             report.kept += kept
             if (kept > 0) savedNow.update { Saved(it.batches + 1, settled = false) }
         }
-        // Removed assets are no longer due, so the next batch holds the rest.
+        // Removed assets and masters asked again are no longer due, so the next batch holds the rest.
         if (kept > 0 || gone == due.size) return Batch.Kept
         report.stop = PassReport.Stop.NothingKept
         return Batch.Empty
@@ -389,16 +378,14 @@ class Analysis(
 
     private fun analyse(pass: Pass, contentKey: String, ports: PassPorts, report: PassReport): PassResult {
         val side = PassRunner.decodeSide(pass)
-        val master = files.master(contentKey)
-        val pixels =
-            report.time(Step.Decode) {
-                if (master.isFile) {
-                    decoder.decode(master, side)
-                } else {
-                    catalog.previewQueries.phoneIdOf(contentKey)?.let { originals.decode(it, side) }
-                }
-            } ?: return PassResult.PhotoFailed(UNDECODABLE)
-        return PassRunner.run(pass, ports, pixels, report) { store.points(contentKey) }
+        val decoded =
+            when (val photo = report.time(Step.Decode) { pixels.decode(contentKey, side) }) {
+                is PhotoPixels.Photo.Decoded -> photo.pixels
+                PhotoPixels.Photo.Missing -> return PassResult.Missing
+                PhotoPixels.Photo.Unavailable -> return PassResult.Unavailable
+                PhotoPixels.Photo.Unreadable -> return PassResult.PhotoFailed(UNDECODABLE)
+            }
+        return PassRunner.run(pass, ports, decoded, report) { store.points(contentKey) }
     }
 
     /** A pass whose derivation changed starts afresh: attempts a crash left under the old one say nothing. */
@@ -502,9 +489,6 @@ class Analysis(
 
         const val MEMORY_MARGIN = 64L shl 20
 
-        /** A batch moves a large library's bar only a fraction of a percent. */
-        val COUNTS_EVERY: Duration = Duration.ofSeconds(5)
-
         /**
          * The first pass alone while it has photos left, so photos moving on to a deeper pass don't lower
          * it; then the deeper passes together.
@@ -528,8 +512,95 @@ class Analysis(
     }
 }
 
+internal class AnalysisCounts(private val catalog: CatalogDatabase, private val phoneReadable: () -> Boolean) {
+    fun now(): Map<PassId, PassCount> =
+        byPass(catalog.analysisQueries.analysisCountsByPass(phoneReadable()).executeAsList())
+
+    fun left(pass: PassId): Int =
+        catalog.analysisQueries
+            .analysisLeft(pass.value)
+            .executeAsOne()
+            .toInt()
+
+    /** Paced: the query reads every photo's due passes and attempts, so run on every change it kept a core busy. */
+    fun changes(every: Duration = COUNTS_EVERY): Flow<Map<PassId, PassCount>> =
+        catalog.analysisQueries
+            .analysisCountsByPass(true)
+            .asFlow()
+            // Paced before the query runs, so changes meanwhile cost one run, not one each.
+            .conflate()
+            .transform {
+                emit(it)
+                delay(every.toMillis())
+            }
+            // Run afresh each time, as photo access may have changed since the flow began.
+            .map { withContext(Dispatchers.IO) { now() } }
+            .distinctUntilChanged()
+
+    private fun byPass(rows: List<AnalysisCountsByPass>): Map<PassId, PassCount> =
+        rows.associate { passOf(it.pass) to PassCount(it.left_count.toInt(), it.done_count.toInt()) }
+}
+
+/** A batch moves a large library's bar only a fraction of a percent. */
+private val COUNTS_EVERY: Duration = Duration.ofSeconds(5)
+
+private fun passOf(value: String) = PassId.entries.first { it.value == value }
+
+/** A photo's pixels for analysis: its kept master when ready, else the phone's own file. Never a download. */
+internal class PhotoPixels(
+    /** Null when no master is kept or its file is gone; never `SourceFailed`. */
+    private val keptMaster: (String) -> OpenedMaster?,
+    val askAgain: (String) -> Unit,
+    private val decoder: PixelDecoder,
+    private val originals: PhoneOriginals,
+    private val catalog: CatalogDatabase,
+) {
+    sealed interface Photo {
+        class Decoded(val pixels: Pixels) : Photo
+
+        /** No kept master to read, and not the phone's own photo. */
+        data object Missing : Photo
+
+        /**
+         * A kept master that won't decode or was found undecodable, or a phone original Android read and
+         * couldn't decode.
+         */
+        data object Unreadable : Photo
+
+        /** A phone original Android won't give now. */
+        data object Unavailable : Photo
+    }
+
+    val phoneReadable: Boolean get() = originals.readable
+
+    fun decode(contentKey: String, longSide: Int): Photo {
+        val master = keptMaster(contentKey)
+        if (master is OpenedMaster.Ready) return decoded(decoder.decode(master.file, longSide))
+        val phoneId = catalog.previewQueries.phoneIdOf(contentKey)
+        if (phoneId == null) return if (master == null) Photo.Missing else Photo.Unreadable
+        return when (val original = originals.decode(phoneId, longSide)) {
+            is PhoneOriginals.Original.Decoded -> Photo.Decoded(original.pixels)
+            PhoneOriginals.Original.Undecodable -> Photo.Unreadable
+            PhoneOriginals.Original.Unavailable -> Photo.Unavailable
+        }
+    }
+
+    private fun decoded(pixels: Pixels?): Photo = pixels?.let(Photo::Decoded) ?: Photo.Unreadable
+}
+
 data class PassCount(val left: Int, val done: Int) {
     val total get() = left + done
 }
 
 data class Progress(val left: Int, val total: Int, val firstPassDone: Boolean)
+
+// Java priority 4 is ART's background level (nice 10), so analysis takes only the CPU the UI leaves.
+// FaceGraph's helpers copy it, and ONNX Runtime's pool threads take the opening thread's nice value.
+internal fun backgroundThread(name: String) =
+    Executors
+        .newSingleThreadExecutor { task ->
+            Thread(task, name).apply {
+                priority = Thread.NORM_PRIORITY - 1
+                isDaemon = true
+            }
+        }.asCoroutineDispatcher()

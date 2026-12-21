@@ -4,7 +4,6 @@ package `in`.onpy.lightview.engine.smart.people
 import `in`.onpy.lightview.engine.catalog.db.People_face
 import `in`.onpy.lightview.engine.catalog.db.People_person
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
-import `in`.onpy.lightview.engine.models.map
 
 internal class Mirror(val persons: List<People_person>, val faces: List<People_face>) {
     fun withPersons(chosen: PersonChoices.Folded, decisions: Decisions) =

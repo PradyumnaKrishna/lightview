@@ -2,39 +2,45 @@
 package `in`.onpy.lightview.engine.work
 
 import `in`.onpy.lightview.engine.common.Basics
+import `in`.onpy.lightview.engine.common.Preference
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
-import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
-import java.time.Instant
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Work the user asks for now, from the visible app.
  *
- * @param resume ends a pause, as asking for work does, returning the settings then.
+ * @param estimate the bytes the given stages may download.
  * @param signedOut true when Drive folders wait for a sign-in.
  */
-internal class NowActions(
+class NowActions internal constructor(
     private val stages: List<Pipeline.Stage>,
     private val requests: PipelineRequests,
     private val work: LaneAsks,
     private val runs: LaneRuns,
     private val phone: StateFlow<PhoneState>,
-    private val settings: () -> EngineSettings,
-    private val resume: suspend () -> EngineSettings,
+    private val prefs: Preference<WorkPreferences>,
     private val budget: DownloadBudget,
-    private val estimate: suspend (EngineSettings) -> Long,
+    private val estimate: suspend (Set<StageId>) -> Long,
     private val signedOut: suspend () -> Boolean,
     private val basics: Basics,
 ) {
     private val clock = basics.clock
 
-    /** Call from the visible app: Android schedules a user-initiated job only then. */
-    suspend fun indexNow(onMobileData: Boolean): Start =
-        startOwnerJob(NowAction.Check, onMobileData) { it.copy(walkSince = clock.instant()) }
+    /**
+     * Call from the visible app: Android schedules a user-initiated job only then. The phone's photos are
+     * looked at too, first, so a signed-out Drive doesn't hold them.
+     */
+    suspend fun indexNow(onMobileData: Boolean): Start {
+        work.askPhone()
+        return startOwnerJob(NowAction.Check, onMobileData) { it.copy(walkSince = clock.instant()) }
+    }
 
-    suspend fun readDetailsNow(onMobileData: Boolean): Start = startOwnerJob(NowAction.ReadDetails, onMobileData) { it }
+    suspend fun readDetailsNow(onMobileData: Boolean): Start {
+        work.askPhone()
+        return startOwnerJob(NowAction.ReadDetails, onMobileData) { it }
+    }
 
     suspend fun downloadPreviewsNow(onMobileData: Boolean): Start =
         startOwnerJob(NowAction.DownloadPreviews, onMobileData) {
@@ -45,7 +51,7 @@ internal class NowActions(
     suspend fun mobileConsentNeeded(action: NowAction): Set<MobileData> =
         withContext(basics.io) {
             val phone = phone.value
-            val onMobile = Rules.of(settings(), requests.get(), clock.instant()).onMobile
+            val onMobile = Rules.of(prefs.value, requests.get(), clock.instant()).onMobile
             action.consentNeeded(phone.online && phone.metered, onMobile) { id ->
                 stages.any { it.id == id && hasWork(it) }
             }
@@ -62,7 +68,7 @@ internal class NowActions(
         }
 
     /** Runs [run] on IO, with mobile data for [action]'s work this once when [onMobileData]. */
-    suspend fun <T> withMobileOnce(action: NowAction, onMobileData: Boolean, run: suspend () -> T): T {
+    internal suspend fun <T> withMobileOnce(action: NowAction, onMobileData: Boolean, run: suspend () -> T): T {
         val allowing = if (onMobileData) allowOnce(action) else null
         return withContext(basics.io) { run().also { allowing?.let(requests::update) } }
     }
@@ -79,33 +85,27 @@ internal class NowActions(
         return { it.copy(mobileOnce = MobileGrant.given(it.mobileOnce, kinds, clock.instant(), until)) }
     }
 
-    // A grant ended wakes the app's loop, so the status shows what waits for Wi-Fi now.
-    fun endGrant(lane: Lane, stages: List<StageState>, at: Instant) {
-        val grant = requests.get().mobileOnce ?: return
-        val left = grant.after(stages, at, lane)
-        if (left == grant) return
-        requests.update { it.copy(mobileOnce = it.mobileOnce?.after(stages, at, lane)) }
-        work.wakeUp()
-    }
-
-    suspend fun walkNow() {
-        resume()
-        withContext(basics.io) { requests.update { it.copy(walkSince = clock.instant()) } }
+    internal suspend fun walkNow() {
+        withContext(basics.io) {
+            val now = clock.instant()
+            requests.update { it.copy(walkSince = now).lettingThrough(NowAction.Check.unpaused, now) }
+        }
         work.ask(StageId.Walk)
     }
 
     private suspend fun startOwnerJob(action: NowAction, onMobileData: Boolean, asks: (Asks) -> Asks): Start {
         if (signedOut()) return Start.SignedOut
-        val settings = resume()
         val allowing = if (onMobileData) allowOnce(action) else { it -> it }
         withContext(basics.io) {
             // Asked for before the grant is written, as a step between them would see the grant without
             // the work and end it; and the lanes wake only after both, so none looks without the grant.
             action.stages.forEach(work::record)
-            requests.update { allowing(asks(it)) }
+            requests.update { allowing(asks(it)).lettingThrough(action.unpaused, clock.instant()) }
             work.wakeUp()
-            val onMobile = Rules.of(settings, requests.get(), clock.instant()).onMobile
-            runs.ownerJob(action.kinds.none { it in onMobile }, minOf(estimate(settings), budget.roomToday()))
+            val onMobile = Rules.of(prefs.value, requests.get(), clock.instant()).onMobile
+            // While paused, only what the action lets through the pause runs.
+            val running = if (prefs.value.downloadsPaused) action.unpaused else StageId.entries.toSet()
+            runs.ownerJob(action.kinds.none { it in onMobile }, minOf(estimate(running), budget.roomToday()))
         }
         return Start.Started
     }
@@ -114,16 +114,20 @@ internal class NowActions(
 /**
  * @property always kinds needed whatever is pending: Check lists folders no walk is due for, and
  *   reads details of files not listed yet.
+ * @param alsoUnpaused what its stages need to run through a pause beside them: local work from what
+ *   they read, or sync's commands.
  */
-enum class NowAction(val always: Set<MobileData>, val stages: Set<StageId>) {
-    Check(setOf(MobileData.Indexing), setOf(StageId.Walk, StageId.FetchDetails, StageId.Details)),
+enum class NowAction(val always: Set<MobileData>, val stages: Set<StageId>, vararg alsoUnpaused: StageId) {
+    Check(setOf(MobileData.Indexing), setOf(StageId.Walk, StageId.FetchDetails, StageId.Details), StageId.Derive),
 
-    ReadDetails(emptySet(), setOf(StageId.FetchDetails, StageId.Details)),
+    ReadDetails(emptySet(), setOf(StageId.FetchDetails, StageId.Details), StageId.Derive),
 
     DownloadPreviews(emptySet(), setOf(StageId.FetchPreviews, StageId.Previews)),
 
-    Sync(emptySet(), setOf(StageId.FetchDetails, StageId.FetchPreviews, StageId.Upload)),
+    Sync(emptySet(), setOf(StageId.FetchDetails, StageId.FetchPreviews, StageId.Upload), StageId.Keys, StageId.Choices),
     ;
+
+    val unpaused: Set<StageId> = stages + alsoUnpaused
 
     val kinds: Set<MobileData> get() = always + stages.mapNotNull { it.mobile }
 

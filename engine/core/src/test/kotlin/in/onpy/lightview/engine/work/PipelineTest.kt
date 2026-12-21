@@ -333,7 +333,7 @@ class PipelineTest {
                     { rules },
                     { conditions },
                     Clock.systemUTC(),
-                    looked = { stages, at -> grant = grant?.after(stages, at) },
+                    looked = { stages, _, at -> grant = grant?.after(stages, at) },
                 )
 
             pipeline.run(forever)

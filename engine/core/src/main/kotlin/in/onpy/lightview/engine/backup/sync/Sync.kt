@@ -17,14 +17,19 @@ import `in`.onpy.lightview.engine.common.Logger
 import `in`.onpy.lightview.engine.library.details.OtherDevices
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.work.NowAction
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.Wait
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
@@ -39,14 +44,15 @@ import java.time.Instant
 class Sync internal constructor(
     private val shared: SyncShared,
     /** Each user action writes an intent and asks for the stage that publishes it; none talks to Drive. */
-    private val intents: Intents,
+    private val asked: Intents,
     backupKeys: BackupKeys,
     syncBackup: () -> BackupLevel,
     /** The earliest capture time in the preview scope; [Long.MAX_VALUE] for none. */
     previewsSince: () -> Long,
+    scope: CoroutineScope,
     log: Logger = Logger.None,
 ) {
-    private val keysStage = KeysStage(shared, intents, backupKeys)
+    private val keysStage = KeysStage(shared, asked, backupKeys)
 
     private val choices = ChoicesStage(shared, keysStage, log)
 
@@ -62,18 +68,27 @@ class Sync internal constructor(
             CopyStage(shared, keysStage, syncBackup),
         )
 
-    val control = SyncControl(shared, intents)
+    val control = SyncControl(shared, asked)
 
-    val devices = SyncDevices(shared, intents, backupKeys)
+    val devices = SyncDevices(shared, asked, backupKeys)
 
     val status: StateFlow<SyncStatus> = shared.state.status.asStateFlow()
 
-    internal fun intentStates(): List<IntentState> =
-        intents.states().map { if (it.kind == IntentKind.DeleteAll) it.copy(left = shared.state.deleteLeft) else it }
+    /**
+     * The asks the user made of sync, with a delete's files left. Read again at each step of the lanes,
+     * as a stage that publishes an ask records it in no flow.
+     */
+    val intents: StateFlow<List<IntentState>> =
+        shared.work.status
+            .map { intentStates() }
+            .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    private fun intentStates() =
+        asked.states().map { if (it.kind == IntentKind.DeleteAll) it.copy(left = shared.state.deleteLeft) else it }
 
     fun cancelIntent(id: Long): Boolean {
-        if (!intents.cancel(id)) return false
-        shared.work.ask(StageId.Keys)
+        if (!asked.cancel(id)) return false
+        shared.askForUser(StageId.Keys)
         return true
     }
 
@@ -86,7 +101,11 @@ class Sync internal constructor(
     }
 
     internal fun syncNow(): SyncStatus {
-        if (shared.joined.membership() != null) shared.askChoices(Duration.ZERO)
+        if (shared.joined.membership() != null) {
+            val now = shared.clock.instant()
+            shared.requests.update { it.copy(choicesAt = now).lettingThrough(NowAction.Sync.unpaused, now) }
+            shared.work.ask(StageId.Choices)
+        }
         return shared.state.status.value
     }
 
@@ -143,7 +162,7 @@ class SyncControl internal constructor(private val shared: SyncShared, private v
         shared.state.turnOnWait.value = null
         shared.state.turningOn.request()
         shared.state.showTurningOn()
-        shared.work.ask(StageId.Keys)
+        shared.askForUser(StageId.Keys)
         return TurnOn.Started
     }
 
@@ -211,7 +230,7 @@ class SyncControl internal constructor(private val shared: SyncShared, private v
             )
             switchOff(clearLastSynced = true)
             shared.state.deleteLeft = null
-            shared.work.ask(StageId.Keys)
+            shared.askForUser(StageId.Keys)
         }
     }
 
@@ -275,7 +294,7 @@ class SyncDevices internal constructor(
                 shared.engines.choices.log
                     .clockNow(),
             )
-        shared.work.ask(StageId.Keys)
+        shared.askForUser(StageId.Keys)
         return RemoveDevice.Removed(key.passphrase)
     }
 
@@ -287,7 +306,7 @@ class SyncDevices internal constructor(
             shared.engines.choices.log
                 .clockNow(),
         )
-        shared.work.ask(StageId.Keys)
+        shared.askForUser(StageId.Keys)
     }
 
     internal fun keyShown() {

@@ -14,9 +14,16 @@ import `in`.onpy.lightview.engine.system.settings.OriginalCache
 import kotlinx.coroutines.Dispatchers
 import java.time.Clock
 import java.time.ZoneId
+import kotlin.time.AbstractLongTimeSource
+import kotlin.time.DurationUnit
 
 internal fun androidBasics(clock: Clock): Basics =
-    Basics(clock, ZoneId::systemDefault, SystemClock::elapsedRealtime, EngineLog, Dispatchers.IO)
+    Basics(clock, ZoneId::systemDefault, ElapsedRealtime, EngineLog, Dispatchers.IO)
+
+// Counts deep sleep, which the JVM's monotonic clock doesn't on Android.
+private object ElapsedRealtime : AbstractLongTimeSource(DurationUnit.NANOSECONDS) {
+    override fun read(): Long = SystemClock.elapsedRealtimeNanos()
+}
 
 internal fun androidSystem(
     context: Context,

@@ -4,18 +4,20 @@ package `in`.onpy.lightview.engine.smart.derived
 import `in`.onpy.lightview.engine.catalog.db.Analysis_target
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.common.Logger
+import `in`.onpy.lightview.engine.data.db.IN_CHUNK
 import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.derived.db.BoxesOf
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
+import `in`.onpy.lightview.engine.library.previews.MASTER_KEPT
 import `in`.onpy.lightview.engine.models.AnalysisKind
 import `in`.onpy.lightview.engine.models.DetectedFace
 import `in`.onpy.lightview.engine.models.ModelKey
-import `in`.onpy.lightview.engine.models.map
+import `in`.onpy.lightview.engine.models.iou
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.analysis.Faces
 import `in`.onpy.lightview.engine.smart.analysis.ImageSet
-import `in`.onpy.lightview.engine.smart.analysis.Pass
 import `in`.onpy.lightview.engine.smart.analysis.PassId
+import `in`.onpy.lightview.engine.smart.derived.DerivedStore.Face
 import `in`.onpy.lightview.engine.smart.people.FaceGraph
 import `in`.onpy.lightview.engine.smart.people.FaceGroups
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,9 +26,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.lang.ref.SoftReference
 import java.time.Clock
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /**
  * Owns these invariants:
@@ -38,97 +40,29 @@ import kotlin.math.roundToInt
  *   compare pass's vectors are kept only while the faces it was given stand.
  * - Every face's neighbour lists match the faces kept, per comparer ([FaceGraph]).
  * - Image vectors are read from one [ImageSet] at a time; another becomes active only once complete
- *   ([switchImageSet]).
+ *   ([ImageVectorStore.switch]).
+ *
+ * Three locks, taken in this order and never the other way: the store's monitor ([locked] and its `@Synchronized`
+ * members), for its writes, the snapshot and the comparer and image set switches; [ImageVectorStore]'s own, so a
+ * search never waits behind [record]; and [ImageVectorStore.Vectors]' monitor. [keep] and the store's reads take none.
  *
  * Rows are keyed by the kept content key, which outlives catalog rebuilds.
  */
-class DerivedStore(
+internal class DerivedStore(
     private val derived: DerivedDatabase,
     private val catalog: CatalogDatabase,
     private val clock: Clock,
     private val log: Logger = Logger.None,
 ) {
     private val q = derived.derivedQueries
-
-    /** Kept between batches so each reads only its new faces; soft, so a phone short of memory drops them. */
-    private val graphs = ConcurrentHashMap<String, SoftReference<Graph>>()
+    private val graph = FaceGraphStore(derived, log)
+    val facesChanges: StateFlow<Long> = graph.changes.asStateFlow()
+    internal val images = ImageVectorStore(q, catalog, this)
 
     fun dropCaches() {
-        graphs.clear()
-        dropImageVectors()
+        graph.clear()
+        images.drop()
     }
-
-    fun dropImageVectors() {
-        synchronized(vectorsLock) { imageVectors = null }
-    }
-
-    /** Counts every change to image vectors, for scores worked out from them ([imageWriteCount]). */
-    private val imageWrites = AtomicLong()
-
-    /**
-     * One set's vectors, as search reads them, kept in step with every write to them: a search
-     * scores the whole set, and reading it costs more than scoring it.
-     */
-    class ImageVectors internal constructor(internal val set: ImageSet) {
-        private val keys = ArrayList<String>()
-        private val vectors = ArrayList<ByteArray>()
-        private var scales = FloatArray(0)
-        private val at = HashMap<String, Int>()
-
-        @Synchronized
-        internal fun put(key: String, vector: ByteArray, scale: Float) {
-            val i = at[key]
-            if (i != null) {
-                vectors[i] = vector
-                scales[i] = scale
-                return
-            }
-            at[key] = keys.size
-            if (keys.size == scales.size) scales = scales.copyOf(maxOf(64, scales.size * 2))
-            scales[keys.size] = scale
-            keys += key
-            vectors += vector
-        }
-
-        @Synchronized
-        internal fun remove(key: String) {
-            val i = at.remove(key) ?: return
-            val last = keys.lastIndex
-            if (i != last) {
-                keys[i] = keys[last]
-                vectors[i] = vectors[last]
-                scales[i] = scales[last]
-                at[keys[i]] = i
-            }
-            keys.removeAt(last)
-            vectors.removeAt(last)
-        }
-
-        /** Cosines with [query], at [floor] or above, by content key. */
-        @Synchronized
-        fun scores(query: UnitVector, floor: Float): Map<String, Float> {
-            val q = query.values
-            val scores = HashMap<String, Float>()
-            for (n in keys.indices) {
-                val vector = vectors[n]
-                var dot = 0f
-                for (i in vector.indices) dot += vector[i] * q[i]
-                val score = dot * scales[n]
-                if (score >= floor) scores[keys[n]] = score
-            }
-            return scores
-        }
-    }
-
-    /** Held strongly (about 43 MB for 50,000 photos) while search may use them ([dropImageVectors]). */
-    private val vectorsLock = Any()
-    private var imageVectors: ImageVectors? = null
-
-    private class Graph(val vectors: HashMap<Long, Pair<ByteArray, Float>>, val lists: HashMap<Long, FaceGraph.Near>)
-
-    private val facesChanged = MutableStateFlow(0L)
-
-    val facesChanges: StateFlow<Long> = facesChanged.asStateFlow()
 
     sealed interface Result {
         val kind: AnalysisKind
@@ -188,7 +122,7 @@ class DerivedStore(
         val keys = all.map { it.contentKey }.distinct().chunked(CHUNK)
         // A preview being replaced (a repair) is analysed again once the new one is kept.
         val replaced = keys.flatMapTo(HashSet()) { catalog.analysisQueries.replacedAmong(it).executeAsList() }
-        val masters = keys.flatMapTo(HashSet()) { catalog.previewQueries.masterAmong(it, KEPT).executeAsList() }
+        val masters = keys.flatMapTo(HashSet()) { catalog.previewQueries.masterAmong(it, MASTER_KEPT).executeAsList() }
         val originals = keys.flatMapTo(HashSet()) { catalog.previewQueries.onPhoneAmong(it).executeAsList() }
         val points = pointsOf(all.filter { it.result is Result.Vectors }.map { it.contentKey })
         val records =
@@ -258,25 +192,7 @@ class DerivedStore(
             // Their vectors changed: their lists are made again (FaceGraph).
             restated.forEach { (comparer, ids) -> ids.chunked(CHUNK).forEach { q.dropNear(comparer, it) } }
         }
-        if (records.any { it.result.kind == AnalysisKind.Image }) {
-            synchronized(vectorsLock) {
-                imageVectors?.let { kept ->
-                    for ((key, _, _, result) in records) {
-                        when {
-                            result is Result.Image && result.set == kept.set -> {
-                                val (bytes, scale) = encoded.getValue(key)
-                                kept.put(key, bytes, scale)
-                            }
-
-                            result is Result.Failed && result.set == kept.set -> {
-                                kept.remove(key)
-                            }
-                        }
-                    }
-                }
-            }
-            imageWrites.incrementAndGet()
-        }
+        images.applied(records, encoded)
         catalog.transaction {
             records.forEach {
                 catalog.analysisQueries.putAnalysisState(
@@ -291,7 +207,7 @@ class DerivedStore(
                 deeperPasses(pass).forEach { catalog.analysisQueries.dropAnalysisState(key, it.value) }
             }
         }
-        updateNeighbours(restated)
+        graph.update(restated)
         return records.size
     }
 
@@ -318,8 +234,6 @@ class DerivedStore(
             }
         }
     }
-
-    private fun deeperPasses(pass: PassId) = PassId.entries.filter { it.kind == AnalysisKind.Faces && it > pass }
 
     /**
      * A find pass writes a photo's whole face set, so a shallower finder's would undo a deeper finder's
@@ -425,7 +339,7 @@ class DerivedStore(
 
     private fun make(comparer: ModelKey) {
         q.switchComparer(comparer.value)
-        facesChanged.value++
+        graph.changes.value++
     }
 
     private fun complete(comparer: ModelKey): Boolean {
@@ -434,10 +348,7 @@ class DerivedStore(
         val everyFind = !analysis.anyFindTargetWithout(comparer.value, PassId.Compare.value).executeAsOne()
         if (everyFind && facesLacking(comparer) == 0) return true
         if (analysis.openOfKindWith(comparer.value).executeAsList().isNotEmpty()) return false
-        val lacking = q.contentLacking(comparer.value).executeAsList()
-        val finished =
-            lacking.chunked(CHUNK).flatMapTo(HashSet()) { analysis.finishedWith(comparer.value, it).executeAsList() }
-        return lacking.all(finished::contains)
+        return finishedFor(catalog, comparer, q.contentLacking(comparer.value).executeAsList())
     }
 
     /** Call holding [locked]. */
@@ -462,7 +373,7 @@ class DerivedStore(
             q.forgetPassWith(PassId.Compare.value, comparer.value)
         }
         catalog.analysisQueries.forgetAnalysisPassWith(PassId.Compare.value, comparer.value)
-        graphs.remove(comparer.value)
+        graph.drop(comparer)
     }
 
     fun faceRows(): List<FaceRow> =
@@ -481,25 +392,152 @@ class DerivedStore(
                 }
             }.orEmpty()
 
-    private fun neighbourLists(comparer: String): Map<Long, FaceGraph.Near> =
-        q.nearLists(comparer).executeAsList().associate { it.face_id to FaceGraph.Near.decode(it.near) }
+    class Snapshot(
+        val comparer: ModelKey?,
+        val rows: List<FaceRow>,
+        val lists: Map<Long, FaceGraph.Near>,
+        val vectors: FaceGraph.Vectors,
+    )
 
-    private fun updateNeighbours(
+    @Synchronized
+    fun faces(): Snapshot =
+        activeComparer()?.let { graph.snapshot(it, faceRows()) }
+            ?: Snapshot(null, emptyList(), emptyMap(), FaceGraph.Vectors(LongArray(0), emptyList(), FloatArray(0)))
+
+    fun grouping(): FaceGroups.Grouping =
+        FaceGroups.Grouping(
+            q.groups().executeAsList().associate { it.face_id to it.group_id },
+            q.nextGroup().executeAsOneOrNull() ?: 1,
+        )
+
+    fun keep(before: FaceGroups.Grouping, grouping: FaceGroups.Grouping) {
+        if (before == grouping) return
+        derived.transaction {
+            before.placed.keys.forEach { if (it !in grouping.placed) q.dropGroup(it) }
+            grouping.placed.forEach { (face, group) ->
+                if (before.placed[face] != group) q.putGroup(face, group)
+            }
+            if (before.nextId != grouping.nextId) q.setNextGroup(grouping.nextId)
+        }
+    }
+
+    /** Keypoints in thousandths, x then y per point. */
+    fun points(contentKey: String): Map<Long, List<Int>> =
+        q.pointsOf(contentKey).executeAsList().associate { it.id to it.keypoints.split(',').map(String::toInt) }
+
+    private fun pointsOf(contentKeys: List<String>): Map<String, Map<Long, List<Int>>> =
+        contentKeys
+            .distinct()
+            .chunked(CHUNK)
+            .flatMap { q.pointsAmong(it).executeAsList() }
+            .groupBy({ it.content_key }, { it.id to it.keypoints.split(',').map(String::toInt) })
+            .mapValues { it.value.toMap() }
+
+    /** Drops every analysis attempt, of any kind: attempts are per photo. */
+    @Synchronized
+    fun forget(kind: AnalysisKind) {
+        val passes = PassId.entries.filter { it.kind == kind }.map { it.value }
+        catalog.transaction {
+            catalog.analysisQueries.dropAnalysisTargetsOfKind(kind.dbValue)
+            catalog.analysisQueries.dropAnalysisAttempts()
+        }
+        derived.transaction {
+            q.forgetPasses(passes)
+            when (kind) {
+                AnalysisKind.Faces -> {
+                    q.forgetFaces()
+                    q.forgetFaceVectors()
+                    q.forgetNear()
+                    q.forgetGroups()
+                    graph.clear()
+                    graph.changes.value++
+                }
+
+                AnalysisKind.Image -> {
+                    q.forgetImageVectors()
+                    q.forgetImageState()
+                }
+            }
+        }
+        if (kind == AnalysisKind.Image) images.forgotten()
+        catalog.analysisQueries.forgetAnalysisPasses(passes)
+    }
+
+    @Synchronized
+    fun forget(contentKeys: Collection<String>) {
+        for (chunk in contentKeys.chunked(CHUNK)) {
+            derived.transaction {
+                q.forgetContentAnalysis(chunk)
+                q.forgetContentFaceVectors(chunk)
+                q.forgetContentNear(chunk)
+                q.forgetContentFaces(chunk)
+                q.forgetContentImageVector(chunk)
+            }
+            catalog.analysisQueries.forgetAnalysisContent(chunk)
+        }
+        images.removed(contentKeys)
+        graph.update()
+    }
+
+    /**
+     * Call when the engine opens: refills the mirror after a catalog rebuild, or a process that died
+     * between the two writes. Once, at the first open after every phone folder was walked in full, it forgets
+     * the failures of phone originals recorded while Android may have refused them, so those photos are read
+     * again from the phone.
+     */
+    @Synchronized
+    fun mirror() {
+        val retry = q.retryOnce().executeAsList()
+        // A catalog rebuilt at this open names no phone content until the phone is walked again.
+        val phoneKnown =
+            catalog.librarySourceQueries
+                .onPhone()
+                .executeAsList()
+                .all { catalog.scanRunQueries.lastComplete(it).executeAsOneOrNull() != null }
+        if (retry.isNotEmpty() && phoneKnown) {
+            val phone = retry.chunked(IN_CHUNK).flatMap { catalog.previewQueries.onPhoneAmong(it).executeAsList() }
+            derived.transaction {
+                phone.chunked(IN_CHUNK).forEach { q.forgetFailedOf(it) }
+                q.retried()
+            }
+        }
+        if (q.comparers().executeAsList().any { !q.nearInStep(it).executeAsOne() }) graph.update()
+        val held = q.analysisCount().executeAsOne()
+        if (catalog.analysisQueries.analysisStateCount().executeAsOne() == held) return
+        val rows = q.analyses().executeAsList()
+        catalog.transaction {
+            catalog.analysisQueries.clearAnalysisState()
+            rows.forEach {
+                catalog.analysisQueries.putAnalysisState(it.content_key, it.pass, it.derivation, it.best, it.found)
+            }
+        }
+    }
+}
+
+/** Each comparer's neighbour lists, changed only under the store's monitor; [changes] and [clear] take none. */
+private class FaceGraphStore(private val derived: DerivedDatabase, private val log: Logger) {
+    private val q = derived.derivedQueries
+    val changes = MutableStateFlow(0L)
+
+    /** Kept between batches so each reads only its new faces; soft, so a phone short of memory drops them. */
+    private val graphs = ConcurrentHashMap<String, SoftReference<Graph>>()
+
+    private class Graph(val vectors: HashMap<Long, Pair<ByteArray, Float>>, val lists: HashMap<Long, FaceGraph.Near>)
+
+    fun update(
         restated: Map<String, Collection<Long>> =
-            (q.comparers().executeAsList() + graphs.keys).associateWith {
-                emptyList()
-            },
+            (q.comparers().executeAsList() + graphs.keys).associateWith { emptyList() },
     ) {
         var changed = false
         for ((comparer, ids) in restated) {
-            if (updateNeighbours(comparer, ids)) changed = true
+            if (update(comparer, ids)) changed = true
         }
-        if (changed) facesChanged.value++
+        if (changed) changes.value++
     }
 
-    private fun updateNeighbours(comparer: String, restated: Collection<Long>): Boolean {
+    private fun update(comparer: String, restated: Collection<Long>): Boolean {
         val started = System.nanoTime()
-        val kept = graphs[comparer]?.get() ?: Graph(storedVectors(comparer), HashMap(neighbourLists(comparer)))
+        val kept = graphs[comparer]?.get() ?: Graph(stored(comparer), HashMap(lists(comparer)))
         // The cached lists change before they are stored, so after any failure they no longer
         // match the database: the next update starts from what is stored.
         try {
@@ -513,8 +551,7 @@ class DerivedStore(
             val missing = ids.filter { it !in kept.vectors }
             missing.chunked(CHUNK).forEach { chunk ->
                 q.vectorsOf(comparer, chunk).executeAsList().forEach {
-                    kept.vectors[it.face_id] =
-                        it.vector to it.scale.toFloat()
+                    kept.vectors[it.face_id] = it.vector to it.scale.toFloat()
                 }
             }
             val (changed, gone) = FaceGraph.update(kept.lists, kept.vectors.toVectors())
@@ -535,257 +572,82 @@ class DerivedStore(
         }
     }
 
-    class Snapshot(
-        val comparer: ModelKey?,
-        val rows: List<FaceRow>,
-        val lists: Map<Long, FaceGraph.Near>,
-        val vectors: FaceGraph.Vectors,
-    )
+    private fun lists(comparer: String): Map<Long, FaceGraph.Near> =
+        q.nearLists(comparer).executeAsList().associate { it.face_id to FaceGraph.Near.decode(it.near) }
 
-    @Synchronized
-    fun faces(): Snapshot {
-        val comparer =
-            activeComparer()
-                ?: return Snapshot(
-                    null,
-                    emptyList(),
-                    emptyMap(),
-                    FaceGraph.Vectors(LongArray(0), emptyList(), FloatArray(0)),
-                )
+    private fun stored(comparer: String): HashMap<Long, Pair<ByteArray, Float>> =
+        q.faceVectors(comparer).executeAsList().associateTo(HashMap()) {
+            it.face_id to (it.vector to it.scale.toFloat())
+        }
+
+    fun snapshot(comparer: ModelKey, rows: List<DerivedStore.FaceRow>): DerivedStore.Snapshot {
         val graph = graphs[comparer.value]?.get()
-        return Snapshot(
+        return DerivedStore.Snapshot(
             comparer,
-            faceRows(),
+            rows,
             // A copy: the next update changes the cached map in place.
-            graph?.lists?.let(::HashMap) ?: neighbourLists(comparer.value),
-            (graph?.vectors ?: storedVectors(comparer.value)).toVectors(),
+            graph?.lists?.let(::HashMap) ?: lists(comparer.value),
+            (graph?.vectors ?: stored(comparer.value)).toVectors(),
         )
     }
 
-    private fun storedVectors(comparer: String): HashMap<Long, Pair<ByteArray, Float>> =
-        q
-            .faceVectors(
-                comparer,
-            ).executeAsList()
-            .associateTo(HashMap()) { it.face_id to (it.vector to it.scale.toFloat()) }
-
-    private fun Map<Long, Pair<ByteArray, Float>>.toVectors(): FaceGraph.Vectors {
-        val ids = keys.sorted()
-        val bytes = ids.map { getValue(it).first }
-        return FaceGraph.Vectors(ids.toLongArray(), bytes, FloatArray(ids.size) { getValue(ids[it]).second })
+    fun drop(comparer: ModelKey) {
+        graphs.remove(comparer.value)
     }
 
-    fun grouping(): FaceGroups.Grouping =
-        FaceGroups.Grouping(
-            q.groups().executeAsList().associate { it.face_id to it.group_id },
-            q.nextGroup().executeAsOneOrNull() ?: 1,
-        )
+    fun clear() = graphs.clear()
+}
 
-    fun keep(before: FaceGroups.Grouping, grouping: FaceGroups.Grouping) {
-        if (before == grouping) return
-        derived.transaction {
-            before.placed.keys.forEach { if (it !in grouping.placed) q.dropGroup(it) }
-            grouping.placed.forEach { (face, group) ->
-                if (before.placed[face] != group) q.putGroup(face, group)
-            }
-            if (before.nextId != grouping.nextId) q.setNextGroup(grouping.nextId)
+/** Keys per `IN` list, well under SQLite's variable limit. */
+private const val CHUNK = 500
+private const val DONE = "done"
+private const val FAILED = "failed"
+
+internal fun finishedFor(catalog: CatalogDatabase, model: ModelKey, lacking: List<String>): Boolean {
+    val finished =
+        lacking.chunked(CHUNK).flatMapTo(HashSet()) {
+            catalog.analysisQueries.finishedWith(model.value, it).executeAsList()
         }
+    return lacking.all(finished::contains)
+}
+
+private fun deeperPasses(pass: PassId) = PassId.entries.filter { it.kind == AnalysisKind.Faces && it > pass }
+
+/** Each old face is used once, the best overlaps first. */
+private fun foundAgain(found: List<Face>, before: List<BoxesOf>): Map<Int, Long> {
+    val old = before.map { floatArrayOf(it.x0.toFloat(), it.y0.toFloat(), it.x1.toFloat(), it.y1.toFloat()) }
+    val pairs =
+        found.indices.flatMap { i ->
+            val f = found[i]
+            val box = floatArrayOf(f.x0.toFloat(), f.y0.toFloat(), f.x1.toFloat(), f.y1.toFloat())
+            before.indices.map { b -> Triple(i, before[b].id, iou(box, old[b])) }
+        }
+    val out = HashMap<Int, Long>()
+    val used = HashSet<Long>()
+    for ((i, id, iou) in pairs.sortedWith(
+        compareByDescending<Triple<Int, Long, Float>> {
+            it.third
+        }.thenBy { it.second },
+    )) {
+        if (iou < Faces.SAME_FACE) break
+        if (i in out || id in used) continue
+        out[i] = id
+        used += id
     }
+    return out
+}
 
-    fun faces(contentKey: String): List<Face> =
-        activeComparer()
-            ?.let { comparer ->
-                q.facesOf(comparer.value, contentKey).executeAsList().map {
-                    Face(
-                        it.x0.toInt(),
-                        it.y0.toInt(),
-                        it.x1.toInt(),
-                        it.y1.toInt(),
-                        it.keypoints.split(',').map(String::toInt),
-                        Int8Vector.decode(it.vector, it.scale.toFloat()),
-                        quality(it.size, it.score, it.sharpness, it.yaw, it.pitch, it.norm),
-                    )
-                }
-            }.orEmpty()
+private fun quality(size: Long, score: Double, sharpness: Double, yaw: Double, pitch: Double, norm: Double?) =
+    FaceQuality(size.toInt(), score.toFloat(), sharpness.toFloat(), yaw.toFloat(), pitch.toFloat(), norm?.toFloat())
 
-    /** Keypoints in thousandths, x then y per point. */
-    fun points(contentKey: String): Map<Long, List<Int>> =
-        q.pointsOf(contentKey).executeAsList().associate { it.id to it.keypoints.split(',').map(String::toInt) }
-
-    private fun pointsOf(contentKeys: List<String>): Map<String, Map<Long, List<Int>>> =
-        contentKeys
-            .distinct()
-            .chunked(CHUNK)
-            .flatMap { q.pointsAmong(it).executeAsList() }
-            .groupBy({ it.content_key }, { it.id to it.keypoints.split(',').map(String::toInt) })
-            .mapValues { it.value.toMap() }
-
-    /** Counts every change to image vectors: scores worked out before a change may be out of date. */
-    fun imageWriteCount(): Long = imageWrites.get()
-
-    /** [set]'s vectors, read from the database only when they aren't kept. */
-    fun imageVectors(set: ImageSet): ImageVectors =
-        synchronized(vectorsLock) {
-            // Read under the lock that writes take to apply themselves, so none is missed or applied twice.
-            imageVectors?.takeIf { it.set == set } ?: ImageVectors(set).also { kept ->
-                q.imageVectorsOfSet(set.encoder.value, set.version).executeAsList().forEach {
-                    kept.put(it.content_key, it.vector, it.scale.toFloat())
-                }
-                imageVectors = kept
-            }
-        }
-
-    /** The set search reads; null until any photo was encoded. */
-    fun activeImageSet(): ImageSet? =
-        q.activeImageSet().executeAsOneOrNull()?.let {
-            ImageSet(ModelKey(it.encoder), it.version)
-        }
-
-    /**
-     * Makes [pass]'s set active once it is complete, as [switchComparer] does for faces, and drops sets
-     * neither active nor [pass]'s. Complete: [pass] is the image target, no photo is open for it, and
-     * every photo with another set's vector has [pass]'s or is finished for it, so an empty catalog
-     * being rebuilt isn't taken for a finished one.
-     */
-    @Synchronized
-    fun switchImageSet(pass: Pass.Encode) {
-        val target = pass.set
-        val active = activeImageSet() ?: return
-        if (active != target && completeImageSet(pass)) {
-            q.switchImageSet(target.encoder.value, target.version)
-            synchronized(vectorsLock) { imageVectors = null }
-        }
-        val kept = setOf(activeImageSet(), target)
-        q
-            .imageSets()
-            .executeAsList()
-            .map { ImageSet(ModelKey(it.encoder), it.version) }
-            .filter { it !in kept }
-            .forEach { q.dropImageSet(it.encoder.value, it.version) }
-    }
-
-    private fun completeImageSet(pass: Pass.Encode): Boolean {
-        val analysis = catalog.analysisQueries
-        val (encoder, version) = pass.set
-        val current =
-            analysis.analysisTargets().executeAsList().any {
-                it.pass == pass.id.value &&
-                    it.derivation == pass.derivation
-            }
-        if (!current || analysis.openOfKindWith(encoder.value).executeAsList().isNotEmpty()) return false
-        val lacking = q.imageContentLacking(encoder.value, version).executeAsList()
-        val finished =
-            lacking.chunked(CHUNK).flatMapTo(HashSet()) { analysis.finishedWith(encoder.value, it).executeAsList() }
-        return lacking.all(finished::contains)
-    }
-
-    /** Drops every analysis attempt, of any kind: attempts are per photo. */
-    @Synchronized
-    fun forget(kind: AnalysisKind) {
-        val passes = PassId.entries.filter { it.kind == kind }.map { it.value }
-        catalog.transaction {
-            catalog.analysisQueries.dropAnalysisTargetsOfKind(kind.dbValue)
-            catalog.analysisQueries.dropAnalysisAttempts()
-        }
-        derived.transaction {
-            q.forgetPasses(passes)
-            when (kind) {
-                AnalysisKind.Faces -> {
-                    q.forgetFaces()
-                    q.forgetFaceVectors()
-                    q.forgetNear()
-                    q.forgetGroups()
-                    graphs.clear()
-                    facesChanged.value++
-                }
-
-                AnalysisKind.Image -> {
-                    q.forgetImageVectors()
-                    q.forgetImageState()
-                }
-            }
-        }
-        if (kind == AnalysisKind.Image) {
-            synchronized(vectorsLock) { imageVectors = null }
-            imageWrites.incrementAndGet()
-        }
-        catalog.analysisQueries.forgetAnalysisPasses(passes)
-    }
-
-    @Synchronized
-    fun forget(contentKeys: Collection<String>) {
-        for (chunk in contentKeys.chunked(CHUNK)) {
-            derived.transaction {
-                q.forgetContentAnalysis(chunk)
-                q.forgetContentFaceVectors(chunk)
-                q.forgetContentNear(chunk)
-                q.forgetContentFaces(chunk)
-                q.forgetContentImageVector(chunk)
-            }
-            catalog.analysisQueries.forgetAnalysisContent(chunk)
-        }
-        synchronized(vectorsLock) { imageVectors?.let { kept -> contentKeys.forEach(kept::remove) } }
-        imageWrites.incrementAndGet()
-        updateNeighbours()
-    }
-
-    /**
-     * Call when the engine opens: refills the mirror after a catalog rebuild, or a process that died
-     * between the two writes.
-     */
-    @Synchronized
-    fun mirror() {
-        if (q.comparers().executeAsList().any { !q.nearInStep(it).executeAsOne() }) updateNeighbours()
-        val held = q.analysisCount().executeAsOne()
-        if (catalog.analysisQueries.analysisStateCount().executeAsOne() == held) return
-        val rows = q.analyses().executeAsList()
-        catalog.transaction {
-            catalog.analysisQueries.clearAnalysisState()
-            rows.forEach {
-                catalog.analysisQueries.putAnalysisState(it.content_key, it.pass, it.derivation, it.best, it.found)
-            }
-        }
-    }
-
-    /** Each old face is used once, the best overlaps first. */
-    private fun foundAgain(found: List<Face>, before: List<BoxesOf>): Map<Int, Long> {
-        val old = before.map { floatArrayOf(it.x0.toFloat(), it.y0.toFloat(), it.x1.toFloat(), it.y1.toFloat()) }
-        val pairs =
-            found.indices.flatMap { i ->
-                val f = found[i]
-                val box = floatArrayOf(f.x0.toFloat(), f.y0.toFloat(), f.x1.toFloat(), f.y1.toFloat())
-                before.indices.map { b -> Triple(i, before[b].id, Faces.iou(box, old[b])) }
-            }
-        val out = HashMap<Int, Long>()
-        val used = HashSet<Long>()
-        for ((i, id, iou) in pairs.sortedWith(
-            compareByDescending<Triple<Int, Long, Float>> {
-                it.third
-            }.thenBy { it.second },
-        )) {
-            if (iou < Faces.SAME_FACE) break
-            if (i in out || id in used) continue
-            out[i] = id
-            used += id
-        }
-        return out
-    }
-
-    private fun quality(size: Long, score: Double, sharpness: Double, yaw: Double, pitch: Double, norm: Double?) =
-        FaceQuality(size.toInt(), score.toFloat(), sharpness.toFloat(), yaw.toFloat(), pitch.toFloat(), norm?.toFloat())
-
-    private companion object {
-        const val DONE = "done"
-        const val KEPT = "kept"
-        const val FAILED = "failed"
-
-        /** Keys per `IN` list, well under SQLite's variable limit. */
-        const val CHUNK = 500
-    }
+private fun Map<Long, Pair<ByteArray, Float>>.toVectors(): FaceGraph.Vectors {
+    val ids = keys.sorted()
+    val bytes = ids.map { getValue(it).first }
+    return FaceGraph.Vectors(ids.toLongArray(), bytes, FloatArray(ids.size) { getValue(ids[it]).second })
 }
 
 /** One signed byte per value and one scale: a quarter of the space of floats, moving cosines by well under 0.01. */
-object Int8Vector {
+internal object Int8Vector {
     fun encode(vector: FloatArray): Pair<ByteArray, Float> {
         val largest = vector.maxOfOrNull { abs(it) } ?: 0f
         if (largest == 0f) return ByteArray(vector.size) to 0f
@@ -793,7 +655,33 @@ object Int8Vector {
         return ByteArray(vector.size) { (vector[it] / scale).roundToInt().coerceIn(-MAX, MAX).toByte() } to scale
     }
 
-    fun decode(bytes: ByteArray, scale: Float): FloatArray = FloatArray(bytes.size) { bytes[it] * scale }
+    @Suppress("NOTHING_TO_INLINE")
+    inline fun dot(a: ByteArray, b: ByteArray): Int {
+        var sum = 0
+        for (d in a.indices) sum += a[d] * b[d]
+        return sum
+    }
+
+    @Suppress("NOTHING_TO_INLINE")
+    inline fun dot(a: ByteArray, b: FloatArray): Float {
+        var sum = 0f
+        for (d in a.indices) sum += a[d] * b[d]
+        return sum
+    }
 
     private const val MAX = 127
+}
+
+/** A vector of length one, so a cosine with another is their dot product. */
+@JvmInline
+internal value class UnitVector private constructor(val values: FloatArray) {
+    companion object {
+        /** [raw] scaled to length one, with the length it had; null for a zero, infinite or NaN vector. */
+        fun of(raw: FloatArray): Pair<UnitVector, Float>? {
+            val norm = sqrt(raw.fold(0.0) { s, x -> s + x * x }).toFloat()
+            if (!(norm > 0f) || !norm.isFinite()) return null
+            val values = FloatArray(raw.size) { raw[it] / norm }
+            return if (values.all(Float::isFinite)) UnitVector(values) to norm else null
+        }
+    }
 }

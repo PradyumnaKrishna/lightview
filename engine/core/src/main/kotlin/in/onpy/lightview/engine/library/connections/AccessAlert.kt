@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.connections
 
-import java.time.Duration
+import `in`.onpy.lightview.engine.library.scan.FolderWalks
+import `in`.onpy.lightview.engine.library.scan.Scanner
 import java.time.Instant
 
 /** At most one at a time, the first that holds: signed out, then access lost, then stale. */
@@ -22,18 +23,22 @@ sealed interface AccessAlert {
     }
 
     companion object {
-        val STALE: Duration = Duration.ofDays(3)
-
-        /** @param walks each folder's name and when its last complete walk ended, if ever. */
-        fun of(signedIn: Boolean, walks: List<Pair<String, Instant?>>, lost: List<String>, now: Instant): AccessAlert? {
+        /** While [paused] no folder is told as unchecked: resuming lists them. A sign-out or lost access still is. */
+        fun of(
+            signedIn: Boolean,
+            walks: List<FolderWalks>,
+            lost: List<String>,
+            now: Instant,
+            paused: Boolean = false,
+        ): AccessAlert? {
             if (walks.isEmpty()) return null
             if (!signedIn) return SignedOut
             if (lost.isNotEmpty()) return AccessLost(lost)
-            val due = now.minus(STALE)
+            if (paused) return null
             return walks
-                .filter { (_, finished) -> (finished ?: Instant.EPOCH) < due }
-                .minByOrNull { it.second ?: Instant.EPOCH }
-                ?.let { (folder, finished) -> NotChecked(folder, finished) }
+                .filter { it.late(now, Scanner.OVERDUE_AFTER) }
+                .minByOrNull { it.finished ?: Instant.EPOCH }
+                ?.let { NotChecked(it.folder, it.finished) }
         }
     }
 }

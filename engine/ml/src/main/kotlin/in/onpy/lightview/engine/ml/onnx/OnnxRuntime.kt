@@ -16,9 +16,9 @@ import `in`.onpy.lightview.engine.models.ModelRuntime
 import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.models.SESSION_THREADS
+import `in`.onpy.lightview.engine.models.Scrfd
 import `in`.onpy.lightview.engine.models.TextEncoder
 import `in`.onpy.lightview.engine.models.map
-import `in`.onpy.lightview.engine.smart.analysis.Scrfd
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -87,12 +87,7 @@ internal class ArcFaceEmbedder(override val model: Model, private val session: O
             val input = FloatArray(chips.size * 3 * plane)
             for ((n, chip) in chips.withIndex()) {
                 require(chip.width == side && chip.height == side) { "A chip must be $side px" }
-                for (i in 0 until plane) {
-                    for (c in 0 until 3) {
-                        input[(n * 3 + c) * plane + i] =
-                            ((chip.rgb[i * 3 + c].toInt() and 0xFF) - contract.mean) / contract.std
-                    }
-                }
+                chip.planes(contract, input, at = n * 3 * plane)
             }
             val shape = longArrayOf(chips.size.toLong(), 3, side.toLong(), side.toLong())
             val flat = session.outputs(contract.input, input, shape, contract.outputs).single()

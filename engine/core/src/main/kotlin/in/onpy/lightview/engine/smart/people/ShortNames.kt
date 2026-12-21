@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.browse.search
+package `in`.onpy.lightview.engine.smart.people
+
+import `in`.onpy.lightview.engine.common.matchKey
 
 /**
  * What each of [names], the visible named people's, is shown as where space is short: its first
@@ -8,7 +10,7 @@ package `in`.onpy.lightview.engine.browse.search
  * and names the same are shown the same: their faces tell them apart. Words are never reordered, as
  * which is the family name isn't known.
  */
-fun shortNames(names: Collection<String>): Map<String, String> {
+internal fun shortNames(names: Collection<String>): Map<String, String> {
     val split = names.associateWith { it.trim().split(SPACES) }
 
     fun key(words: List<String>) = words.joinToString(" ") { matchKey(it) }

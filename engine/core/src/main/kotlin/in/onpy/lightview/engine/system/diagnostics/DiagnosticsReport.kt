@@ -21,7 +21,7 @@ class DiagnosticsReport(title: String, generatedAt: Instant) {
     }
 
     /** @param previewsSince the earliest capture time within the user's preview scope. */
-    fun catalog(db: CatalogDatabase, previewsSince: Long): DiagnosticsReport {
+    internal fun catalog(db: CatalogDatabase, previewsSince: Long): DiagnosticsReport {
         section(
             "Library folders",
             db.diagnosticsQueries.folders().executeAsList().mapIndexed { i, f ->
@@ -83,7 +83,7 @@ class DiagnosticsReport(title: String, generatedAt: Instant) {
     }
 
     // Other devices are numbered, never named: users name them.
-    fun sync(store: SyncStore): DiagnosticsReport {
+    internal fun sync(store: SyncStore): DiagnosticsReport {
         val stream = store.stream()
         val own = store.ownEntry()
         val packs = store.packs().groupBy { it.name.stream }

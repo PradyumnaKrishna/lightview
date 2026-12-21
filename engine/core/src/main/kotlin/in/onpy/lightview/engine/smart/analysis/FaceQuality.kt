@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.smart.analysis
 
 import `in`.onpy.lightview.engine.models.DetectedFace
 import `in`.onpy.lightview.engine.models.Pixels
-import `in`.onpy.lightview.engine.models.map
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln

@@ -23,6 +23,8 @@ data class EngineStatus(
     val unlistedFolders: Long,
     val storagePaused: Boolean,
     val pipeline: PipelineStatus,
+    /** The phone's index is reading; [indexing] counts it too. */
+    val phoneIndexing: Boolean = false,
 )
 
 data class FolderStatus(

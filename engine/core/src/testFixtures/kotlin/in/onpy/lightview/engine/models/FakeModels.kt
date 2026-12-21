@@ -155,7 +155,7 @@ fun fakeCatalog(
     )
 }
 
-fun Models.installFake(pack: ModelPack) {
+internal fun Models.installFake(pack: ModelPack) {
     val staged = staging(pack)
     pack.models.forEach { File(staged, it.file).writeBytes(fakeModelBytes(it.file)) }
     check(install(pack, staged) == Models.Install.Installed)

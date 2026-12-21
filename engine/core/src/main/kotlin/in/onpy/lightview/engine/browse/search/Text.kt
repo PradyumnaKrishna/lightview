@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.browse.search
-import java.text.Normalizer
+import `in`.onpy.lightview.engine.common.APOSTROPHES
+import `in`.onpy.lightview.engine.common.POSSESSIVE
+import `in`.onpy.lightview.engine.common.fold
+import `in`.onpy.lightview.engine.common.matchKey
 import java.util.Locale
 
 /**
@@ -15,22 +18,6 @@ internal fun List<Token>.key(from: Int, until: Int = from + 1): String =
 
 // Combining marks belong to their letter, as in an accent typed after it ("Sa\u0303o").
 private val WORD = Regex("[\\p{L}\\p{M}\\p{N}]+(?:['’][\\p{L}\\p{M}\\p{N}]+)*")
-private val ACCENTS = Regex("[\\u0300-\\u036f]")
-private val POSSESSIVE = Regex("['’]s$")
-private val APOSTROPHES = Regex("['’]")
-
-/** Case folded and Latin accents dropped: "São" is "sao", "Köln" is "koln". */
-private fun fold(text: String): String =
-    Normalizer
-        .normalize(Normalizer.normalize(text, Normalizer.Form.NFKC).lowercase(Locale.ROOT), Normalizer.Form.NFD)
-        .replace(ACCENTS, "")
-        .let { Normalizer.normalize(it, Normalizer.Form.NFC) }
-
-/**
- * The form names and words are compared in: [fold]ed, a possessive and other apostrophes gone
- * ("Seth's" is "seth", "bengalūru" is "bengaluru").
- */
-internal fun matchKey(word: String): String = fold(word).replace(POSSESSIVE, "").replace(APOSTROPHES, "")
 
 /** The [matchKey]s of every word in an item's text, folded once for the whole text. */
 private fun textKeys(text: String): List<String> =

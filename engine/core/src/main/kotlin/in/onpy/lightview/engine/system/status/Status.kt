@@ -2,13 +2,13 @@
 package `in`.onpy.lightview.engine.system.status
 
 import `in`.onpy.lightview.engine.browse.timeline.Library
+import `in`.onpy.lightview.engine.common.Basics
 import `in`.onpy.lightview.engine.library.connections.DriveAccount
 import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.system.health.Health
 import `in`.onpy.lightview.engine.system.health.Severity
 import `in`.onpy.lightview.engine.work.NetworkClass
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -18,21 +18,32 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.withContext
-import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 
 /** @param network may emit on any change of the phone's state, not only the network's. */
-class EngineStatusFlows(
-    statusFeed: Flow<EngineStatus>,
-    private val library: Library,
+class Status internal constructor(
+    private val feed: StatusFeed,
+    private val timeline: Library,
     private val account: Flow<DriveAccount?>,
     private val health: Health,
     private val network: Flow<NetworkClass>,
     scope: CoroutineScope,
-    private val clock: Clock,
+    private val basics: Basics,
 ) {
-    fun libraryStatus(): Flow<LibraryStatus> {
+    /** Shared among collectors, at most once a second. */
+    val flow: Flow<EngineStatus> =
+        flow {
+            // Waiting here instead of conflating holds the status queries back too: each
+            // catalog flow coalesces its notifications until the next status is wanted.
+            feed.flow().distinctUntilChanged().collect {
+                emit(it)
+                delay(1_000)
+            }
+        }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
+    /** Each call is its own stream: it counts the library's changes for its collector. */
+    fun library(): Flow<LibraryStatus> {
         var changes = 0L
         var failingChecks = 0
         var checkedAt = Instant.MIN
@@ -45,23 +56,24 @@ class EngineStatusFlows(
                 }
             }
         return combine(
-            status,
+            flow,
             // The first emission is generation 0, not a change, so a page opening loads once.
-            library.changes(LIBRARY_EVERY).map { changes++ },
+            timeline.changes(LIBRARY_EVERY).map { changes++ },
             account,
             network,
             ticks,
         ) { s, generation, account, network, _ ->
-            if (Duration.between(checkedAt, clock.instant()) >= CHECKS_EVERY) {
+            if (Duration.between(checkedAt, basics.clock.instant()) >= CHECKS_EVERY) {
                 failingChecks = health.checks().count { it.severity == Severity.NeedsYou && !it.ignored }
-                checkedAt = clock.instant()
+                checkedAt = basics.clock.instant()
             }
-            withContext(Dispatchers.IO) {
+            val (phone, drive) = s.folders.partition { FolderKind.of(it.kind) == FolderKind.Phone }
+            withContext(basics.io) {
                 LibraryStatus.of(
                     StatusFacts(
                         signedIn = account != null,
-                        driveFolders = s.folders.any { FolderKind.of(it.kind) != FolderKind.Phone },
-                        paused = s.settings.downloadsPaused,
+                        driveFolders = drive.isNotEmpty(),
+                        paused = s.settings.work.downloadsPaused,
                         storagePaused = s.storagePaused,
                         indexing = s.indexing,
                         detailsLeft = s.folders.sumOf { it.pendingMetadata },
@@ -76,21 +88,16 @@ class EngineStatusFlows(
                         needsOwner = failingChecks + s.unlistedFolders.toInt() + s.folders.count { it.heldMissing > 0 },
                         libraryGeneration = generation,
                         pipeline = s.pipeline,
+                        phoneIndexing = s.phoneIndexing,
+                        phoneDetailsLeft = phone.sumOf { it.pendingMetadata },
                     ),
                 )
             }
         }
     }
 
-    val status: Flow<EngineStatus> =
-        flow {
-            // Waiting here instead of conflating holds the status queries back too: each
-            // catalog flow coalesces its notifications until the next status is wanted.
-            statusFeed.distinctUntilChanged().collect {
-                emit(it)
-                delay(1_000)
-            }
-        }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+    /** Read directly, so current right after a change, unlike [flow]. */
+    suspend fun folders(): List<FolderStatus> = withContext(basics.io) { feed.folders() }
 
     private companion object {
         val CHECKS_EVERY: Duration = Duration.ofMinutes(1)

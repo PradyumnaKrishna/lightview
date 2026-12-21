@@ -45,8 +45,6 @@ import `in`.onpy.lightview.host.sync.TurnOnWrongPassphraseMessage
 import `in`.onpy.lightview.host.sync.TurnedOnMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 
 internal class SyncHost(private val engine: EngineCalls, private val requests: ActivityRequests) : SyncApi {
     override suspend fun turnOn(passphrase: String?): TurnOnMessage {
@@ -136,7 +134,7 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
     }
 
     override suspend fun syncNow(onMobileData: Boolean): SyncStatusMessage =
-        engine { syncNow(onMobileData).toMessage(lanes.status.value.intents) }
+        engine { syncNow(onMobileData).toMessage(sync.intents.value) }
 
     override suspend fun cancelIntent(id: Long) {
         engine { sync.cancelIntent(id) }
@@ -176,17 +174,9 @@ internal class SyncStatusHost(scope: CoroutineScope, private val engine: EngineC
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<SyncStatusMessage>) =
-        // Paced: a run reports each file it reads, faster than a page needs to redraw. The
-        // user's asks come from the lanes' status, which updates at each of their steps.
+        // Paced: a run reports each file it reads, faster than a page needs to redraw.
         streaming.start({
-            engine {
-                combine(
-                    sync.status,
-                    lanes.status
-                        .map { it.intents }
-                        .distinctUntilChanged(),
-                ) { status, intents -> status.toMessage(intents) }.paced()
-            }
+            engine { combine(sync.status, sync.intents) { status, intents -> status.toMessage(intents) }.paced() }
         }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()

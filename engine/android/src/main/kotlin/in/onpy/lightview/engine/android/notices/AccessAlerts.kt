@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.android.notices
 
 import android.app.Notification
-import android.app.NotificationManager
 import android.content.Context
 import `in`.onpy.lightview.engine.android.R
 import `in`.onpy.lightview.engine.android.work.NotificationTap
@@ -12,20 +11,10 @@ import java.time.Clock
 import java.time.Duration
 
 internal class AccessAlerts(private val context: Context, private val clock: Clock) : AccessNotices {
-    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val posted = PostedOnce(context, "access_alerts", Notifications.ACCESS_ALERT)
 
     override fun show(alert: AccessAlert?) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (alert == null) {
-            manager.cancel(Notifications.ACCESS_ALERT)
-            prefs.edit().remove(POSTED).apply()
-            return
-        }
-        if (prefs.getString(POSTED, null) == alert.key) return
-        // Remembered only once shown: while notifications are off, a later check tries again.
-        if (Notifications.post(context, Notifications.ACCESS_ALERT, notification(alert))) {
-            prefs.edit().putString(POSTED, alert.key).apply()
-        }
+        if (alert == null) posted.clear() else posted.post(alert.key) { notification(alert) }
     }
 
     private fun notification(alert: AccessAlert): Notification {
@@ -64,10 +53,5 @@ internal class AccessAlerts(private val context: Context, private val clock: Clo
                     }
                 if (action != null && open != null) addAction(Notification.Action.Builder(null, action, open).build())
             }.build()
-    }
-
-    private companion object {
-        const val PREFS = "access_alerts"
-        const val POSTED = "posted"
     }
 }

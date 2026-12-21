@@ -5,10 +5,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.time.Duration
 
-class FakeWorkRequests : WorkRequests {
+class FakeWorkRequests(override val inFront: Boolean = false) : WorkRequests {
     val asked = mutableListOf<StageId>()
 
-    override val inFront = false
+    var phoneAsks = 0
 
     override val status: StateFlow<PipelineStatus> =
         MutableStateFlow(PipelineStatus(running = null, stages = emptyList()))
@@ -22,4 +22,8 @@ class FakeWorkRequests : WorkRequests {
     override fun askLater(stage: StageId, after: Duration) = ask(stage)
 
     override fun appRun(stage: StageId) = false
+
+    override fun askPhone() {
+        phoneAsks++
+    }
 }

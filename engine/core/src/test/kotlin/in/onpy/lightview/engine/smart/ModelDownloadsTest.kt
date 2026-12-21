@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.models
+package `in`.onpy.lightview.engine.smart
 
 import com.sun.net.httpserver.HttpServer
 import `in`.onpy.lightview.engine.PipelineHarness
-import `in`.onpy.lightview.engine.smart.SmartFeatures
+import `in`.onpy.lightview.engine.common.Preference
+import `in`.onpy.lightview.engine.models.Component
+import `in`.onpy.lightview.engine.models.ModelFetcher
+import `in`.onpy.lightview.engine.models.Models
+import `in`.onpy.lightview.engine.models.comparerAddOn
+import `in`.onpy.lightview.engine.models.fakeCatalog
+import `in`.onpy.lightview.engine.models.fakeModelBytes
+import `in`.onpy.lightview.engine.models.finderAddOn
+import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
+import `in`.onpy.lightview.engine.work.FakeWorkRequests
+import `in`.onpy.lightview.engine.work.StageId
+import `in`.onpy.lightview.engine.work.WorkRequests
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -51,6 +62,23 @@ class ModelDownloadsTest {
 
     @Volatile private var committing: () -> Unit = {}
 
+    // The mode as [mode], with [committing] run as one is written.
+    private val prefs =
+        object : Preference<SmartPreferences> {
+            override val value get() = SmartPreferences(Component.entries.map { it.id }.toSet(), mode)
+
+            override suspend fun update(change: (SmartPreferences) -> SmartPreferences) =
+                change(value).also {
+                    mode = it.peopleMode
+                    committing()
+                }
+        }
+
+    private val work =
+        object : WorkRequests by FakeWorkRequests() {
+            override fun ask(stage: StageId) = changed()
+        }
+
     private val server =
         HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { ex ->
@@ -91,7 +119,7 @@ class ModelDownloadsTest {
     private val comparerFile = comparer.models.single().file
     private val wantsFile = File(Files.createTempDirectory("wants").toFile(), "model-downloads")
     private val h =
-        PipelineHarness().also {
+        PipelineHarness(models = Models(Files.createTempDirectory("models").toFile(), catalog)).also {
             it.models.installFake(catalog.packFor(Component.People))
             it.models.installFake(catalog.finderAddOn)
         }
@@ -108,7 +136,6 @@ class ModelDownloadsTest {
         val wants = ModelWants(wantsFile)
         val features =
             SmartFeatures(
-                catalog,
                 h.models,
                 ModelFetcher(
                     h.models,
@@ -119,15 +146,10 @@ class ModelDownloadsTest {
                     floorBytes = 0,
                 ),
                 h.store,
+                prefs,
+                work,
                 { true },
-                { changed() },
-                { mode },
-                {
-                    mode = it
-                    committing()
-                },
-                { true },
-                wants::all,
+                wants,
             )
         lateinit var downloads: ModelDownloads
         downloads = ModelDownloads(features, wants, { jobs += scope.launch { downloads.run() } }, { online })

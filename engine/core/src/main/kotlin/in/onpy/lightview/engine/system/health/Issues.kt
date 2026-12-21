@@ -11,6 +11,8 @@ import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.user.db.Problem_ignored
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import `in`.onpy.lightview.engine.work.WorkRequests
+import `in`.onpy.lightview.engine.work.askFileWorkAgain
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -19,14 +21,14 @@ import java.time.Instant
  * Read from the same rows that decide what the pipeline works on, so this list never
  * disagrees with the work or the status count.
  */
-class Issues(
+class Issues internal constructor(
     private val db: CatalogDatabase,
     private val kept: KeptStore,
     private val problems: IgnoredProblems,
     private val files: PreviewFiles,
     private val maxAttempts: Int,
     private val retryMasters: (contentKeys: List<String>) -> Unit,
-    private val afterRetry: suspend () -> Unit,
+    private val work: WorkRequests,
 ) {
     suspend fun counts(): Map<ProblemGroup, GroupCount> =
         withContext(Dispatchers.IO) {
@@ -104,6 +106,7 @@ class Issues(
     /** Nothing kept for the files is dropped, so a retry costs only what is still missing. */
     suspend fun retry(assetIds: List<String>): Int {
         var retried = 0
+        var onPhone = false
         withContext(Dispatchers.IO) {
             for (requested in assetIds.chunked(IN_CHUNK)) {
                 val chunk =
@@ -115,10 +118,12 @@ class Issues(
                 if (chunk.isEmpty()) continue
                 retried += chunk.size
                 db.workQueries.retryAssets(chunk)
+                onPhone = onPhone || db.sourceObjectQueries.anyOnPhone(chunk).executeAsOne()
                 retryMasters(db.previewQueries.contentKeysOf(chunk).executeAsList())
             }
         }
-        if (retried > 0) afterRetry()
+        if (retried > 0) work.askFileWorkAgain()
+        if (onPhone) work.askPhone()
         return retried
     }
 

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.tidy
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.catalog.db.RepairTargets
 import `in`.onpy.lightview.engine.catalog.db.ThumbnailsOf
 import `in`.onpy.lightview.engine.data.choices.FolderChoices
 import `in`.onpy.lightview.engine.data.choices.IgnoredProblems
@@ -14,9 +13,11 @@ import `in`.onpy.lightview.engine.library.previews.KeptMasters
 import `in`.onpy.lightview.engine.library.previews.Masters
 import `in`.onpy.lightview.engine.source.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.source.MediaKind
+import `in`.onpy.lightview.engine.source.PhoneAccess
+import `in`.onpy.lightview.engine.source.PhoneMedia
 import `in`.onpy.lightview.engine.work.Derivations
-import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.WorkRequests
+import `in`.onpy.lightview.engine.work.askFileWorkAgain
 import java.time.Clock
 import java.time.Duration
 
@@ -39,7 +40,8 @@ data class RepairOffer(val kind: RepairKind, val files: Int, val recommended: Bo
 
 /**
  * The stages that own the data do a repair's work, so it stays within the budget and never drops
- * kept data it has not replaced. Blocks: call on IO.
+ * kept data it has not replaced. A phone file is read where it is and keeps no preview, so it is only
+ * read again, by the phone's index, and costs no download. Blocks: call on IO.
  */
 class Repairs internal constructor(
     private val db: CatalogDatabase,
@@ -49,34 +51,40 @@ class Repairs internal constructor(
     private val work: WorkRequests,
     private val derivations: Derivations = Derivations(),
 ) {
-    fun offers(assetIds: Set<String>): List<RepairOffer> = itemOffers(targets(assetIds))
+    fun offers(assetIds: Set<String>): List<RepairOffer> = itemOffers(Targets(assetIds))
 
     fun repair(assetIds: Set<String>, kinds: Set<RepairKind>): Int {
-        val touched = repairItems(assetIds, kinds)
-        if (touched > 0) listOf(StageId.Details, StageId.Derive, StageId.Previews, StageId.Analysis).forEach(work::ask)
+        val targets = Targets(assetIds)
+        val touched = repairItems(targets, kinds)
+        if (touched > 0) work.askFileWorkAgain()
+        if (RepairKind.Rederive in kinds && targets.onPhone) work.askPhone()
         return touched
     }
 
-    private fun itemOffers(items: List<RepairTargets>): List<RepairOffer> {
-        if (items.isEmpty()) return emptyList()
-        return listOf(
+    private fun itemOffers(targets: Targets): List<RepairOffer> {
+        val drive = targets.drive
+        if (targets.all.isEmpty()) return emptyList()
+        val rederive =
             RepairOffer(
                 RepairKind.Rederive,
-                items.size,
+                targets.all.size,
                 recommended = true,
                 // Free unless no current dump is kept: then, at most, the headers are read again.
                 downloadBytes =
-                    items
+                    drive
                         .filterNot { item -> kept.dump(item.content_key)?.let(derivations::reuses) == true }
                         .sumOf { minOf(it.size, CRYPT_BLOCK_SIZE.toLong()) },
-            ),
+            )
+        if (drive.isEmpty()) return listOf(rederive)
+        return listOf(
+            rederive,
             RepairOffer(
                 RepairKind.PreviewAgain,
-                items.size,
+                drive.size,
                 recommended = false,
                 // A photo is read whole; a video as far as its frame, usually its start.
                 downloadBytes =
-                    items.sumOf {
+                    drive.sumOf {
                         if (it.kind == MediaKind.Video) {
                             minOf(it.size, Masters.VIDEO_RESERVATION_BYTES)
                         } else {
@@ -87,28 +95,35 @@ class Repairs internal constructor(
         )
     }
 
-    private fun repairItems(assetIds: Set<String>, kinds: Set<RepairKind>): Int {
-        val keys = targets(assetIds).map { it.content_key }
+    private fun repairItems(targets: Targets, kinds: Set<RepairKind>): Int {
+        var touched = emptySet<String>()
         if (RepairKind.Rederive in kinds) {
+            val keys = targets.all.map { it.content_key }
             db.transaction {
-                assetIds.chunked(IN_CHUNK).forEach { db.previewQueries.rederiveDetails(it) }
+                targets.assetIds.chunked(IN_CHUNK).forEach { db.previewQueries.rederiveDetails(it) }
                 keys.chunked(IN_CHUNK).forEach { db.previewQueries.rederiveThumbnails(it) }
             }
+            touched = keys.toSet()
         }
         if (RepairKind.PreviewAgain in kinds) {
+            val keys = targets.drive.map { it.content_key }
             keptMasters.again(keys)
             // Found in the preview being replaced: analysed again from the new one.
             forgetAnalysis(keys)
+            touched = touched + keys
         }
-        return keys.size
+        return touched.size
     }
 
-    private fun targets(assetIds: Set<String>) =
-        assetIds
-            .chunked(
-                IN_CHUNK,
-            ).flatMap { db.previewQueries.repairTargets(it).executeAsList() }
-            .distinctBy { it.content_key }
+    private inner class Targets(val assetIds: Set<String>) {
+        private val rows = assetIds.chunked(IN_CHUNK).flatMap { db.previewQueries.repairTargets(it).executeAsList() }
+
+        val all = rows.distinctBy { it.content_key }
+
+        val drive = rows.filterNot { it.on_phone }.distinctBy { it.content_key }
+
+        val onPhone = rows.any { it.on_phone }
+    }
 }
 
 /**
@@ -129,12 +144,12 @@ internal class Retention(
     fun deleteGone(objectIds: Set<Long>): GoneDeletion = forgetGone(objectIds.toList(), waitForMaybe = false)
 
     /** A file whose content an unread present file of the same size may hold waits until it is read. */
-    fun deleteLongGone(): Int {
-        val ids = goneBefore()
+    fun deleteLongGone(phone: PhoneMedia): Int {
+        val ids = goneBefore(phone)
         return if (ids.isEmpty()) 0 else (forgetGone(ids, waitForMaybe = true) as? GoneDeletion.Deleted)?.files ?: 0
     }
 
-    fun anyLongGone(): Boolean = goneBefore().isNotEmpty()
+    fun anyLongGone(phone: PhoneMedia): Boolean = goneBefore(phone).isNotEmpty()
 
     /**
      * Runs only once every folder was walked in full and every listed file's header read: nothing
@@ -160,8 +175,20 @@ internal class Retention(
         return unmatched.size
     }
 
-    private fun goneBefore() =
-        db.sourceObjectQueries.goneBefore(clock.instant().minus(GONE_FOR).toEpochMilli()).executeAsList()
+    /**
+     * A phone file stays while Android's trash still lists it, and every phone file stays unless the app sees
+     * all the phone's photos (the trash then reads empty, which says nothing) and the store answers.
+     */
+    private fun goneBefore(phone: PhoneMedia): List<Long> {
+        val rows = db.sourceObjectQueries.goneBefore(clock.instant().minus(GONE_FOR).toEpochMilli()).executeAsList()
+        val trashed =
+            if (rows.any { it.on_phone } && phone.access == PhoneAccess.Full) {
+                phone.trashedIds()?.mapTo(HashSet(), Long::toString)
+            } else {
+                null
+            }
+        return rows.filter { !it.on_phone || (trashed != null && it.locator !in trashed) }.map { it.id }
+    }
 
     private fun forgetGone(ids: List<Long>, waitForMaybe: Boolean): GoneDeletion {
         // The catalog first, in one transaction with the check that no walk runs: a crash

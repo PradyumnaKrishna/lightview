@@ -6,6 +6,7 @@ import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.library.LibraryWork
 import `in`.onpy.lightview.engine.library.details.PlaceProcessor
 import `in`.onpy.lightview.engine.library.previews.Thumbnails
+import `in`.onpy.lightview.engine.source.PhoneMedia
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.StageId
 import java.time.Clock
@@ -66,6 +67,7 @@ internal class TidyStage(
     private val retention: Retention,
     private val archived: ArchivedPreviews,
     private val kept: KeptStore,
+    private val phone: PhoneMedia,
     clock: Clock,
 ) : Pipeline.Stage {
     override val id = StageId.Tidy
@@ -74,7 +76,7 @@ internal class TidyStage(
 
     private val tidyLook =
         DailyLook(clock) {
-            retention.anyLongGone() ||
+            retention.anyLongGone(phone) ||
                 archived.anyDue() ||
                 kept.restoredSince() != null ||
                 kept.wantsCompacting()
@@ -93,7 +95,7 @@ internal class TidyStage(
     // A VACUUM in compaction makes kept-store writers of other lanes wait for it; on the charger only.
     override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
         tidyDue = false
-        retention.deleteLongGone()
+        retention.deleteLongGone(phone)
         archived.settle()
         if (!kept.compact(keepGoing)) {
             tidyDue = true

@@ -6,7 +6,6 @@ import `in`.onpy.lightview.engine.models.ModelPack.Download
 import `in`.onpy.lightview.engine.models.ModelPack.Licence
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.FaceProfile
-import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.analysis.ImageSet
 import `in`.onpy.lightview.engine.smart.analysis.Pass
 import `in`.onpy.lightview.engine.smart.analysis.PassId
@@ -14,8 +13,6 @@ import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.Plan
 import `in`.onpy.lightview.engine.smart.analysis.Query
 import `in`.onpy.lightview.engine.smart.analysis.Select
-import `in`.onpy.lightview.engine.smart.people.FaceGroups
-import `in`.onpy.lightview.engine.smart.people.Vote
 
 /**
  * The only model files Light View ever downloads, each from its publisher's own host at a pinned URL and SHA-256.
@@ -69,66 +66,6 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
             .single()
 
     companion object {
-        /**
-         * `w600k_mbf`'s thresholds, measured with `det_500m` on public portraits and made-up group
-         * photos. Bars: Good is where faces are told apart 95% of the time, Poor under 60%; a yaw
-         * of 1 keeps profiles Fair. Rules: no setting grouped two unrelated people; join decides
-         * how often look-alike relatives share a group (twins in 10 of 49 test libraries at 0.50,
-         * a middle way).
-         */
-        private val MOBILEFACENET =
-            FaceProfile(
-                bars =
-                    FaceQuality.Bars(
-                        good =
-                            FaceQuality.Bar(
-                                size = 40,
-                                score = 0.75f,
-                                sharpness = 40f,
-                                yaw = 0.5f,
-                                pitch = 0.3f,
-                                norm = 22f,
-                            ),
-                        poor =
-                            FaceQuality.Bar(
-                                size = 24,
-                                score = 0.6f,
-                                sharpness = 10f,
-                                yaw = 1f,
-                                pitch = 0.45f,
-                                norm = 18f,
-                            ),
-                    ),
-                rules =
-                    FaceGroups.Rules(
-                        link = 0.55f,
-                        shared = 4,
-                        join = 0.50f,
-                        width = 0.35f,
-                        widthShare = 0.95f,
-                        fairMargin = 0.05f,
-                        fairLead = 0.05f,
-                    ),
-                vote = Vote(k = 5, min = 3, floor = 0.45f, fair = 0.05f),
-                lead = 0.05f,
-                suggestFloor = 0.35f,
-                sameFloor = 0.45f,
-                coverNorm = 17f..25f,
-            )
-
-        /**
-         * `w600k_r50`'s middle setting: its cosines run higher than MobileFaceNet's, so the norm
-         * Good bar, link, join and the vote floor move up; its norms are lower, and telling faces
-         * apart levels off from 21.
-         */
-        private val ARCFACE_R50 =
-            MOBILEFACENET.copy(
-                bars = MOBILEFACENET.bars.copy(good = MOBILEFACENET.bars.good.copy(norm = 19f)),
-                rules = MOBILEFACENET.rules.copy(link = 0.60f, join = 0.54f),
-                vote = MOBILEFACENET.vote.copy(floor = 0.55f),
-                coverNorm = 17f..21f,
-            )
-
         private const val MB = 1L shl 20
 
         // PSS a session adds, measured on a low-end tablet: det_500m 58, det_2.5g 47, mbf 41 with up
@@ -289,7 +226,7 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
                             sha,
                             174_383_860,
                             Contract.Image("input.1", 112, 112, 127.5f, 127.5f, listOf("683"), 512),
-                            ARCFACE_R50,
+                            FaceProfile.ARCFACE_R50,
                             R50_BYTES,
                             Accelerator.Xnnpack,
                         ),
@@ -333,7 +270,7 @@ class ModelCatalog(val packs: List<ModelPack>, private val plans: List<Plan>) {
                             "9cc6e4a75f0e2bf0b1aed94578f144d15175f357bdc05e815e5c4a02b319eb4f",
                             13_616_099,
                             Contract.Image("input.1", 112, 112, 127.5f, 127.5f, listOf("516"), 512),
-                            MOBILEFACENET,
+                            FaceProfile.MOBILEFACENET,
                             MBF_BYTES,
                         ),
                     ),

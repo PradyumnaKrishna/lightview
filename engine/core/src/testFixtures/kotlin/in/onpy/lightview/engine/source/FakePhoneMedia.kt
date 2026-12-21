@@ -19,7 +19,12 @@ class FakePhoneMedia : PhoneMedia {
 
     var refused = false
 
-    override val partial: Boolean get() = picked != null
+    /** Null as a store that refuses the trash read. */
+    var trashed: List<Long>? = emptyList()
+
+    /** [PhoneAccess.Partial] while [picked] is set; with [PhoneAccess.None] it lists nothing, as Android does. */
+    override var access = PhoneAccess.Full
+        get() = if (field == PhoneAccess.Full && picked != null) PhoneAccess.Partial else field
 
     fun add(folder: String, name: String, bytes: ByteArray = ByteArray(100)): Long {
         val id = nextId++
@@ -45,6 +50,7 @@ class FakePhoneMedia : PhoneMedia {
 
     private fun visible(): List<Stored> {
         if (refused) throw SourceException(SourceError.PermissionRevoked, "refused")
+        if (access == PhoneAccess.None) return emptyList()
         return stored.values.filter { picked?.contains(it.file.id) ?: true }
     }
 
@@ -65,7 +71,7 @@ class FakePhoneMedia : PhoneMedia {
 
     override fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray? = null
 
-    override fun trashedIds(): List<Long> = emptyList()
+    override fun trashedIds(): List<Long>? = if (access == PhoneAccess.Full) trashed else emptyList()
 
     override fun open(id: Long): SourceFile {
         val bytes =

@@ -34,14 +34,20 @@ sealed class CheckFacts {
 }
 
 final class ListingFacts extends CheckFacts {
-  const ListingFacts(this.folders);
+  const ListingFacts(this.folders, {this.paused = false});
   final List<({String name, DateTime? finishedAt})> folders;
+
+  /// Late only because background activity is paused.
+  final bool paused;
 }
 
 final class DetailsFacts extends CheckFacts {
-  const DetailsFacts({this.oldestWaiting, this.budgetSpent = false});
+  const DetailsFacts({this.oldestWaiting, this.budgetSpent = false, this.paused = false});
   final DateTime? oldestWaiting;
   final bool budgetSpent;
+
+  /// Waiting only because background activity is paused.
+  final bool paused;
 }
 
 final class LastRunFacts extends CheckFacts {

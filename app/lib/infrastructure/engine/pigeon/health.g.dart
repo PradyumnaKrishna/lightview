@@ -183,12 +183,14 @@ class CheckMessage {
 sealed class CheckFactsMessage {}
 
 class ListingFactsMessage extends CheckFactsMessage {
-  ListingFactsMessage({required this.folders});
+  ListingFactsMessage({required this.folders, required this.paused});
 
   List<FolderListingMessage> folders;
 
+  bool paused;
+
   List<Object?> _toList() {
-    return <Object?>[folders];
+    return <Object?>[folders, paused];
   }
 
   Object encode() {
@@ -197,7 +199,10 @@ class ListingFactsMessage extends CheckFactsMessage {
 
   static ListingFactsMessage decode(Object result) {
     result as List<Object?>;
-    return ListingFactsMessage(folders: (result[0]! as List<Object?>).cast<FolderListingMessage>());
+    return ListingFactsMessage(
+      folders: (result[0]! as List<Object?>).cast<FolderListingMessage>(),
+      paused: result[1]! as bool,
+    );
   }
 
   @override
@@ -209,7 +214,7 @@ class ListingFactsMessage extends CheckFactsMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(folders, other.folders);
+    return _deepEquals(folders, other.folders) && _deepEquals(paused, other.paused);
   }
 
   @override
@@ -218,7 +223,7 @@ class ListingFactsMessage extends CheckFactsMessage {
 
   @override
   String toString() {
-    return 'ListingFactsMessage(folders: $folders)';
+    return 'ListingFactsMessage(folders: $folders, paused: $paused)';
   }
 }
 
@@ -267,14 +272,16 @@ class FolderListingMessage {
 
 /// [oldestWaiting] null when none waits; [budgetSpent] when today's data limit holds it.
 class DetailsFactsMessage extends CheckFactsMessage {
-  DetailsFactsMessage({this.oldestWaiting, required this.budgetSpent});
+  DetailsFactsMessage({this.oldestWaiting, required this.budgetSpent, required this.paused});
 
   int? oldestWaiting;
 
   bool budgetSpent;
 
+  bool paused;
+
   List<Object?> _toList() {
-    return <Object?>[oldestWaiting, budgetSpent];
+    return <Object?>[oldestWaiting, budgetSpent, paused];
   }
 
   Object encode() {
@@ -283,7 +290,11 @@ class DetailsFactsMessage extends CheckFactsMessage {
 
   static DetailsFactsMessage decode(Object result) {
     result as List<Object?>;
-    return DetailsFactsMessage(oldestWaiting: result[0] as int?, budgetSpent: result[1]! as bool);
+    return DetailsFactsMessage(
+      oldestWaiting: result[0] as int?,
+      budgetSpent: result[1]! as bool,
+      paused: result[2]! as bool,
+    );
   }
 
   @override
@@ -295,7 +306,9 @@ class DetailsFactsMessage extends CheckFactsMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(oldestWaiting, other.oldestWaiting) && _deepEquals(budgetSpent, other.budgetSpent);
+    return _deepEquals(oldestWaiting, other.oldestWaiting) &&
+        _deepEquals(budgetSpent, other.budgetSpent) &&
+        _deepEquals(paused, other.paused);
   }
 
   @override
@@ -304,7 +317,7 @@ class DetailsFactsMessage extends CheckFactsMessage {
 
   @override
   String toString() {
-    return 'DetailsFactsMessage(oldestWaiting: $oldestWaiting, budgetSpent: $budgetSpent)';
+    return 'DetailsFactsMessage(oldestWaiting: $oldestWaiting, budgetSpent: $budgetSpent, paused: $paused)';
   }
 }
 

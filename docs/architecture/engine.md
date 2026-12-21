@@ -47,7 +47,7 @@ All packages live under `in.onpy.lightview.engine`.
 
 **`work`**: `WorkAttempts` counts an attempt before any read, so content that kills the process still uses up its attempts. `Derivations` records which version made each derived row.
 
-**`WorkLoop`** runs the lanes while the app is open, one loop each and no job quota, and all at once for workers in the background. **`NowActions`** handles "index now" and the like: it asks for mobile-data consent where needed and starts a user-initiated job, which Android allows only from the visible app.
+**`WorkLoop`** runs the lanes while the app is open, one loop each and no job quota, and all at once for workers in the background. **`NowActions`** handles "index now" and the like: it asks for mobile-data consent where needed and starts a user-initiated job whose stages run through the pause once, which Android allows only from the visible app.
 
 ### Browsing and status
 
@@ -61,11 +61,11 @@ All packages live under `in.onpy.lightview.engine`.
 
 **`sync`** and **`backup`** keep the user's choices and kept data beyond the phone: [sync-and-backup.md](sync-and-backup.md).
 
-**`ml`** and **`ml/people`** run on-device analysis over kept masters only: [smart-features.md](smart-features.md). `ml/Ports.kt` defines the ports `engine/ml` and `engine/android` implement.
+**`smart`** and **`smart/people`** run on-device analysis over kept masters only: [smart-features.md](smart-features.md). `SmartPorts` (`smart/SmartPorts.kt`) gathers the ports `engine/ml` and `engine/android` implement, most of them declared in `models/Ports.kt`.
 
 ## `engine/ml`
 
-`OnnxRuntime` implements `ModelRuntime` for the face roles (`ScrfdDetector`, `ArcFaceEmbedder`) and the text encoder (`OnnxTextEncoder`), and `LiteRtRuntime` for the image encoder (`LiteRtImageEncoder`); `Engine` joins them with `+`, each role going to the runtime that has it. Only `engine/ml` names either runtime (`RuntimeArchitectureTest`). Inputs are shaped to each model's fixed contract, so a load or run failure is the model's, not a photo's. Native crashes are left to end the process, so `WorkAttempts` counts them.
+`OnnxRuntime` implements `ModelRuntime` for the face roles (`ScrfdDetector`, `ArcFaceEmbedder`) and the text encoder (`OnnxTextEncoder`), and `LiteRtRuntime` for the image encoder (`LiteRtImageEncoder`); `Engine` joins them with `+`, each role going to the runtime that has it. Only `engine/ml` names either runtime (`RuntimeArchitectureTest`). Inputs are shaped to each model's fixed contract (packed by `Pixels.planes`), so a load or run failure is the model's, not a photo's. Native crashes are left to end the process, so `WorkAttempts` counts them.
 
 ## `engine/android`
 

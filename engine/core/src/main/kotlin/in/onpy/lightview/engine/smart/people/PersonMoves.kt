@@ -34,10 +34,10 @@ class PersonMoves {
 
     internal fun remove(from: Collection<String>) = synchronized(to) { to.keys.removeAll(from.toSet()) }
 
-    fun resolve(id: String): String = synchronized(to) { follow(id) }
+    internal fun resolve(id: String): String = synchronized(to) { follow(id) }
 
     /** [block] must not change people: a read can't become a write. */
-    fun <T> read(block: (moves: Map<String, String>, changes: Long) -> T): T =
+    internal fun <T> read(block: (moves: Map<String, String>, changes: Long) -> T): T =
         lock.read {
             val moves = synchronized(to) { to.keys.associateWith(::follow) }
             block(moves, written.value)

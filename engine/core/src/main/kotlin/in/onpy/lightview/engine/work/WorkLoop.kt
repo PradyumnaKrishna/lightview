@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -23,7 +24,8 @@ class WorkLoop internal constructor(
     private val lanes: Lanes,
     private val asks: LaneAsks,
     private val runs: LaneRuns,
-    private val rules: () -> Rules,
+    // What may have changed while the app was away is looked at again.
+    private val opened: () -> Unit,
     private val basics: Basics,
     private val scope: CoroutineScope,
 ) {
@@ -32,6 +34,9 @@ class WorkLoop internal constructor(
     private val log = basics.log
 
     val inFront: Boolean get() = asks.inFront
+
+    /** What [WorkRequests.askPhone] asked, for the platform's phone watch; one collector. */
+    val phoneAsked: Flow<Unit> get() = asks.phoneAsked
 
     init {
         scope.launch {
@@ -42,15 +47,17 @@ class WorkLoop internal constructor(
     }
 
     /**
-     * Runs every lane until [deadline]. [show] gets the lanes' status while they run. [finished] gets
-     * the outcomes and what the slices noted, before the follow-ups are queued; each slice is also logged
-     * as it ends, as a frozen process never reaches the end.
+     * Runs every lane until [deadline]. [show] gets the lanes' status while they run. [worked] turns true
+     * once a slice ends done or with more left, as one let through a pause does. [finished] gets the
+     * outcomes and what the slices noted, before the follow-ups are queued; each slice is also logged as
+     * it ends, as a frozen process never reaches the end.
      */
     suspend fun runInBackground(
         deadline: Instant,
         turn: Pipeline.Turn,
         systemJob: Boolean,
         show: (PipelineStatus) -> Unit,
+        worked: AtomicBoolean = AtomicBoolean(),
         finished: (LaneOutcomes, notes: String?) -> Unit,
     ): LaneOutcomes =
         coroutineScope {
@@ -61,6 +68,7 @@ class WorkLoop internal constructor(
                 outcomes =
                     withContext(basics.io) {
                         lanes.run(deadline, turn, systemJob) { stage, slice ->
+                            if (slice == Pipeline.Slice.Done || slice == Pipeline.Slice.More) worked.set(true)
                             val note = note(stage, slice)
                             synchronized(slices) { slices += note }
                             log.debug("background: $note")
@@ -92,7 +100,7 @@ class WorkLoop internal constructor(
     // None while the app is in front, so a worker's run neither chains another nor comes back while
     // the app is open; the app's loops queue the follow-ups as it leaves.
     private fun queueFollowUps(outcomes: LaneOutcomes, queueAnalysis: Boolean = true) {
-        val rules = rules()
+        val rules = lanes.rules()
         // Analysis's own job even with the app in front, as only that job runs it.
         outcomes[StageId.Analysis.lane]?.takeIf { queueAnalysis }?.let {
             runs.analysisAfter(it, rules.power(StageId.Analysis) == Power.Charging, clock.instant())
@@ -108,7 +116,7 @@ class WorkLoop internal constructor(
         withContext(basics.io) {
             runs.analysisAfter(
                 outcome,
-                rules().power(StageId.Analysis) == Power.Charging,
+                lanes.rules().power(StageId.Analysis) == Power.Charging,
                 clock.instant(),
                 finishing,
             )
@@ -152,11 +160,12 @@ class WorkLoop internal constructor(
         }
 
     /**
-     * Runs every lane while the app is open, until cancelled, as the open app has no job quota and is
-     * the surest window the platform gives. A change of network wakes the lanes.
+     * Runs [opened], then every lane while the app is open, until cancelled, as the open app has no job quota
+     * and is the surest window the platform gives. A change of network wakes the lanes.
      */
     suspend fun whileOpen(phone: Flow<PhoneState>) =
         coroutineScope {
+            opened()
             launch {
                 phone
                     .map { it.network }

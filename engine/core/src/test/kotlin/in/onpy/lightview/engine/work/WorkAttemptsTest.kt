@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.work
 
 import `in`.onpy.lightview.engine.FakeMediaSource
+import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.library.scan.Scanner
 import `in`.onpy.lightview.engine.source.SourceError
@@ -11,6 +12,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class WorkAttemptsTest {
     private val catalog = TestCatalog()
@@ -123,5 +125,38 @@ class WorkAttemptsTest {
 
             assertEquals(1, counts(now.toEpochMilli()).details)
             assertEquals(2, counts(retryAt).details)
+        }
+
+    @Test
+    fun `a deferred attempt waits a growing backoff and is never parked`() =
+        runTest {
+            source.put("a.jpg")
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            val clock = MutableClock()
+            val attempts = WorkAttempts(catalog.db, clock)
+            val asset = catalog.assetAt("a.jpg")!!.id
+
+            fun retryAt() =
+                catalog.db.workQueries
+                    .pipelineCounts(now = clock.millis(), since = 0)
+                    .executeAsOne()
+                    .details_retry_at!!
+            val waits =
+                List(attempts.maxAttempts + 1) {
+                    assertTrue(attempts.begin(StageId.Details, contentKey(), asset))
+                    attempts.defer(StageId.Details, contentKey())
+                    (retryAt() - clock.millis()).also { clock.now = Instant.ofEpochMilli(retryAt()) }
+                }
+
+            assertEquals(waits.sorted(), waits)
+            assertTrue(waits.last() > waits.first())
+            assertEquals(0, problems())
+            assertEquals(
+                1,
+                catalog.db.workQueries
+                    .pipelineCounts(now = clock.millis(), since = 0)
+                    .executeAsOne()
+                    .details,
+            )
         }
 }

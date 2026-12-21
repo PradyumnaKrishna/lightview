@@ -73,4 +73,57 @@ class RepairsTest {
 
             assertEquals(setOf(StageId.Details, StageId.Derive, StageId.Previews, StageId.Analysis), work.asked.toSet())
         }
+
+    @Test
+    fun `a repair's offer counts no download for a phone file`() =
+        runBlocking {
+            pipeline.indexed("a.jpg")
+            val drive = pipeline.catalog.assetAt("a.jpg")!!.id
+            val (_, phone) = pipeline.onPhone()
+
+            val offers = pipeline.repairs().offers(setOf(drive, phone))
+
+            assertEquals(
+                pipeline.repairs().offers(setOf(drive)).map { it.kind to it.downloadBytes },
+                offers.map { it.kind to it.downloadBytes },
+            )
+        }
+
+    @Test
+    fun `preview again leaves a phone file's analysis`() =
+        runBlocking {
+            pipeline.indexed("a.jpg")
+            val (_, phone) = pipeline.onPhone()
+            val key =
+                pipeline.catalog.db.previewQueries
+                    .contentKeysOf(listOf(phone))
+                    .executeAsOne()
+            pipeline.derived.derivedQueries.putAnalysis(key, "image", "d", "done", 0, null, null)
+            pipeline.catalog.db.analysisQueries
+                .putAnalysisState(key, "image", "d", null, null)
+
+            pipeline.repairs().repair(
+                setOf(pipeline.catalog.assetAt("a.jpg")!!.id, phone),
+                setOf(RepairKind.PreviewAgain),
+            )
+
+            assertEquals(
+                1,
+                pipeline.derived.derivedQueries
+                    .foundAmong(listOf(key))
+                    .executeAsList()
+                    .size,
+            )
+        }
+
+    @Test
+    fun `rederiving a phone file asks the phone's index`() =
+        runBlocking {
+            val (_, phone) = pipeline.onPhone()
+            val work = FakeWorkRequests()
+
+            pipeline.repairs(work).repair(setOf(phone), setOf(RepairKind.Rederive))
+
+            assertEquals(1, work.phoneAsks)
+        }
 }

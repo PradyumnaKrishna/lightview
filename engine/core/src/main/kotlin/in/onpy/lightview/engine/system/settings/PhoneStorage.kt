@@ -2,13 +2,17 @@
 package `in`.onpy.lightview.engine.system.settings
 
 import `in`.onpy.lightview.engine.data.db.LocalFiles
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
 
-class PhoneStorage(private val root: File, private val originals: OriginalCache) {
+class PhoneStorage internal constructor(
+    private val root: File,
+    private val originals: OriginalCache,
+    private val io: CoroutineDispatcher,
+) {
     suspend fun use(): StorageUse =
-        withContext(Dispatchers.IO) {
+        withContext(io) {
             val previews = sizeOf(LocalFiles(root).masters)
             val thumbnails = sizeOf(LocalFiles(root).thumbnails)
 
@@ -38,7 +42,7 @@ class PhoneStorage(private val root: File, private val originals: OriginalCache)
 
     /** @return the bytes freed. */
     suspend fun clearOriginalCache(): Long =
-        withContext(Dispatchers.IO) {
+        withContext(io) {
             originals.cachedBytes().also { originals.clear() }
         }
 }

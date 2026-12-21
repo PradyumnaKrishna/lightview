@@ -77,9 +77,11 @@ SELECT a.content_key, a.pass, a.rank, a.asset_id, a.name, a.local_date_time FROM
 WHERE NOT EXISTS (SELECT 1 FROM work_attempt w WHERE w.stage = 'analysis' AND w.content_key = a.content_key AND w.parked)
   AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'analysis' AND i.content_key = a.content_key);
 
+-- :phoneReadable false leaves out the phone's originals while the app can't see the phone's photos.
 lowestDuePass:
 SELECT a.pass FROM analysis_open a
 WHERE NOT EXISTS (SELECT 1 FROM work_attempt w WHERE w.stage = 'analysis' AND w.content_key = a.content_key AND w.next_attempt_at > :now)
+  AND (:phoneReadable OR a.content_key IN (SELECT content_key FROM preview_state WHERE master = 'kept'))
 ORDER BY a.rank
 LIMIT 1;
 
@@ -87,12 +89,14 @@ dueForPass:
 SELECT a.content_key, a.asset_id, a.name FROM analysis_open a
 WHERE a.pass = :pass
   AND NOT EXISTS (SELECT 1 FROM work_attempt w WHERE w.stage = 'analysis' AND w.content_key = a.content_key AND w.next_attempt_at > :now)
+  AND (:phoneReadable OR a.content_key IN (SELECT content_key FROM preview_state WHERE master = 'kept'))
 ORDER BY a.local_date_time DESC, a.content_key
 LIMIT :limit;
 
 analysisCountsByPass:
 SELECT t.pass,
-       (SELECT count(*) FROM analysis_open o WHERE o.pass = t.pass) AS left_count,
+       (SELECT count(*) FROM analysis_open a WHERE a.pass = t.pass
+        AND (:phoneReadable OR a.content_key IN (SELECT content_key FROM preview_state WHERE master = 'kept'))) AS left_count,
        (SELECT count(*) FROM analysis_state s WHERE s.pass = t.pass AND s.derivation = t.derivation) AS done_count
 FROM analysis_target t;
 
@@ -101,7 +105,8 @@ SELECT count(*) FROM analysis_open WHERE pass = ?;
 
 analysisNextAttempt:
 SELECT min(w.next_attempt_at) AS next_at FROM work_attempt w JOIN analysis_open a ON a.content_key = w.content_key
-WHERE w.stage = 'analysis' AND w.next_attempt_at > :now;
+WHERE w.stage = 'analysis' AND w.next_attempt_at > :now
+  AND (:phoneReadable OR a.content_key IN (SELECT content_key FROM preview_state WHERE master = 'kept'));
 
 -- Attempts a crash left, which say nothing once the derivation or the component changes.
 dropAnalysisAttempts:

@@ -6,11 +6,9 @@ import `in`.onpy.lightview.engine.browse.search.Clause
 import `in`.onpy.lightview.engine.browse.search.Filter
 import `in`.onpy.lightview.engine.browse.search.PlaceCount
 import `in`.onpy.lightview.engine.browse.search.SearchIndex
-import `in`.onpy.lightview.engine.browse.search.shortNames
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Days
-import `in`.onpy.lightview.engine.catalog.db.VisibleFaces
 import `in`.onpy.lightview.engine.catalog.db.VisibleFacesOf
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.db.DAY_MILLIS
@@ -20,6 +18,7 @@ import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
 import `in`.onpy.lightview.engine.media.preview.Previews
 import `in`.onpy.lightview.engine.media.tags.UnreadableCause
+import `in`.onpy.lightview.engine.smart.people.ItemFace
 import `in`.onpy.lightview.engine.smart.people.PersonMoves
 import `in`.onpy.lightview.engine.source.MediaKind
 import kotlinx.coroutines.Dispatchers
@@ -27,10 +26,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -110,29 +107,6 @@ class Library(
                 .collect {
                     emit(Unit)
                     delay(every.toMillis())
-                }
-        }
-
-    /** Read together so people and their moves agree. */
-    fun peopleShown(every: Duration = Duration.ofSeconds(1)): Flow<PeopleShown> =
-        flow {
-            db.peopleQueries
-                .changes()
-                .asFlow()
-                .conflate()
-                .collect {
-                    val seen = moves.changes.value
-                    emit(
-                        withContext(Dispatchers.IO) {
-                            moves.read {
-                                moved,
-                                changes,
-                                ->
-                                PeopleShown(peopleNow(), moved, changes)
-                            }
-                        },
-                    )
-                    withTimeoutOrNull(every.toMillis()) { moves.changes.first { it != seen } }
                 }
         }
 
@@ -258,34 +232,6 @@ class Library(
             ItemQuery.Hidden -> read(ScopeArgs(Mark.Hidden.dbValue))
             is ItemQuery.Person -> moves.read { moved, _ -> read(ScopeArgs(person = moved[query.id] ?: query.id)) }
         }
-
-    suspend fun people(): List<PersonSummary> = withContext(Dispatchers.IO) { peopleNow() }
-
-    private fun peopleNow(): List<PersonSummary> {
-        val faces =
-            db.peopleQueries
-                .visibleFaces()
-                .executeAsList()
-                .groupBy { it.person_id!! }
-        val persons = db.peopleQueries.persons().executeAsList()
-        val short = shortNames(persons.filter { it.hidden == 0L && it.id in faces }.mapNotNull { it.name })
-        return persons
-            .mapNotNull { p ->
-                val shown = faces[p.id].orEmpty()
-                if (shown.isEmpty()) return@mapNotNull null
-                val cover =
-                    shown.firstOrNull { it.face_key == p.cover }
-                        ?: shown.maxWith(compareBy<VisibleFaces>({ it.score }).thenByDescending { it.face_key })
-                PersonSummary(
-                    id = p.id,
-                    name = p.name,
-                    shortName = p.name?.let { short[it] ?: it },
-                    hidden = p.hidden != 0L,
-                    cover = ItemFace(cover.item_id!!, cover.face_key, cover.x0, cover.y0, cover.x1, cover.y1),
-                    photos = shown.distinctBy { it.fingerprint }.size,
-                )
-            }.sortedWith(compareBy({ it.name == null }, { -it.photos }, { it.name.orEmpty() }, { it.id }))
-    }
 
     suspend fun personFaces(personId: String): List<ItemFace> =
         withContext(Dispatchers.IO) {
@@ -475,21 +421,6 @@ data class TimelineItem(
 
     val shownHeight: Long? get() = if (turned) width else height
 }
-
-/** The box is in thousandths of the upright photo's width and height. */
-data class ItemFace(val itemId: String, val key: String, val x0: Long, val y0: Long, val x1: Long, val y1: Long)
-
-/** [shortName]: as [shortNames] shows [name] among the visible named people; a hidden person's is its name. */
-data class PersonSummary(
-    val id: String,
-    val name: String?,
-    val shortName: String?,
-    val hidden: Boolean,
-    val cover: ItemFace,
-    val photos: Int,
-)
-
-data class PeopleShown(val people: List<PersonSummary>, val moves: Map<String, String>, val changes: Long)
 
 data class FaceInItem(
     val face: ItemFace,

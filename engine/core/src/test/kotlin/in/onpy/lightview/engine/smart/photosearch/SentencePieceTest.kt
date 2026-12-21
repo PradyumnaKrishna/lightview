@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.photosearch
 
-import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.models.orElse
 import org.json.JSONObject
 import org.junit.jupiter.api.Assumptions.assumeTrue

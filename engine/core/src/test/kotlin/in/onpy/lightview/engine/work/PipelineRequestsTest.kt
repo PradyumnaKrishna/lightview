@@ -17,6 +17,7 @@ class PipelineRequestsTest {
                 walkSince = at,
                 choicesAt = at,
                 mobileOnce = MobileGrant(setOf(MobileData.Previews), at, at.plusSeconds(60)),
+                pauseOnce = PauseGrant(setOf(StageId.Walk, StageId.Derive), at, at.plusSeconds(60)),
             )
         PipelineRequests(file).update { asks }
         File(file.path + ".new").writeText("{\"walkSince\":")

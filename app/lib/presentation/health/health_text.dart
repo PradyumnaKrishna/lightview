@@ -5,16 +5,16 @@ import '../../l10n/l10n.dart';
 import '../../ui/format.dart';
 
 String? checkFactsText(AppLocalizations l10n, CheckFacts? facts) => switch (facts) {
-  ListingFacts(:final folders) =>
-    folders
-        .map(
-          (f) => switch (f.finishedAt) {
-            null => l10n.healthListingNever(f.name),
-            final at => l10n.healthListingAt(f.name, formatWhen(l10n, at)),
-          },
-        )
-        .join('\n'),
+  ListingFacts(:final folders, :final paused) => [
+    if (paused) l10n.healthListingPaused,
+    for (final f in folders)
+      switch (f.finishedAt) {
+        null => l10n.healthListingNever(f.name),
+        final at => l10n.healthListingAt(f.name, formatWhen(l10n, at)),
+      },
+  ].join('\n'),
   DetailsFacts(oldestWaiting: null) => l10n.healthDetailsAllRead,
+  DetailsFacts(paused: true) => l10n.healthDetailsPaused,
   DetailsFacts(:final oldestWaiting?, :final budgetSpent) =>
     budgetSpent
         ? l10n.healthDetailsWaitingSinceLimit(formatWhen(l10n, oldestWaiting))

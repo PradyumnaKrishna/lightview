@@ -27,6 +27,7 @@ import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PixelDecoder
 import `in`.onpy.lightview.engine.models.testDerived
 import `in`.onpy.lightview.engine.smart.FaceImages
+import `in`.onpy.lightview.engine.smart.ModelJobs
 import `in`.onpy.lightview.engine.smart.SmartPorts
 import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
 import `in`.onpy.lightview.engine.source.FakePhoneMedia
@@ -55,6 +56,7 @@ import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlin.time.TimeSource
 
 /**
  * A platform for the [Engine] on the JVM: the phone online on Wi-Fi and charging, the app out of sight,
@@ -78,9 +80,9 @@ fun testPlatform(
         },
 ): Platform = Platform(basics, system, work, library, media, smart, backup)
 
-/** Elapsed time follows [clock], so a test that moves the clock moves it too. */
+/** Elapsed time is the JVM's own, so moving [clock] doesn't move it. */
 fun testBasics(clock: Clock, io: CoroutineDispatcher = Dispatchers.IO): Basics =
-    Basics(clock, { ZoneOffset.UTC }, clock::millis, Logger.None, io)
+    Basics(clock, { ZoneOffset.UTC }, TimeSource.Monotonic, Logger.None, io)
 
 fun testDatabases(): Databases = Databases(openCatalog(TestSqliteDriver()), testKept(), testUser(), testDerived())
 
@@ -92,7 +94,7 @@ fun testWork(
     scheduler: Scheduler = IdleScheduler(),
 ): WorkPorts = WorkPorts(MutableStateFlow(phone), { false }, scheduler, SilentNotices)
 
-fun testSmart(faceImages: FaceImages = NoFaceImages): SmartPorts =
+fun testSmart(faceImages: FaceImages = NoFaceImages, jobs: ModelJobs = ModelJobs {}): SmartPorts =
     SmartPorts(
         runtimes = { FakeRuntime() },
         pixels = PixelDecoder { _, _ -> null },
@@ -100,7 +102,7 @@ fun testSmart(faceImages: FaceImages = NoFaceImages): SmartPorts =
         phoneOriginals = PhoneOriginals.NONE,
         faceImages = faceImages,
         capable = { true },
-        jobs = {},
+        jobs = jobs,
     )
 
 /** Schedules nothing; a test overrides what it watches. */
@@ -176,7 +178,7 @@ class MemoryIntentSecrets : IntentSecrets {
     override fun names(): Set<String> = texts.keys.toSet()
 }
 
-private object NoFaceImages : FaceImages {
+internal object NoFaceImages : FaceImages {
     override fun cached(face: FaceKey, contentKey: String): File? = null
 
     override fun crop(face: FaceKey, contentKey: String, phoneId: Long?): File? = null

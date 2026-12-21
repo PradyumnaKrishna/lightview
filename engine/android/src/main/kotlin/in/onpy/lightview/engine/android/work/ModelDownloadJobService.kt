@@ -16,7 +16,8 @@ import `in`.onpy.lightview.engine.android.appScope
 import `in`.onpy.lightview.engine.android.notices.Notifications
 import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.android.startedEngine
-import `in`.onpy.lightview.engine.models.ModelDownloads
+import `in`.onpy.lightview.engine.models.Component
+import `in`.onpy.lightview.engine.smart.ModelDownloads
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -128,14 +129,28 @@ private class ModelNotice(context: Context, private val ongoing: Boolean) {
             .build()
     }
 
+    // Must match the wording the app's screens use.
+    private fun title(want: ModelDownloads.Want?) =
+        when (want) {
+            is ModelDownloads.Want.Mode -> "Downloading Most accurate"
+            is ModelDownloads.Want.Turn -> "Downloading ${name(want.component)}"
+            null -> "Downloading"
+        }
+
+    private fun name(component: Component) =
+        when (component) {
+            Component.People -> "People"
+            Component.PhotoSearch -> "Photo search"
+        }
+
     suspend fun during(downloads: ModelDownloads, show: (Notification) -> Unit) =
         coroutineScope {
-            show(build(downloads.title()))
+            show(build(title(downloads.firstWanted())))
             val follow =
                 launch {
                     // At most once a second: Android drops faster updates of a notification anyway.
                     downloads.progress.conflate().collect {
-                        if (it != null) show(build(downloads.title(), it.percent))
+                        if (it != null) show(build(title(downloads.firstWanted()), it.percent))
                         delay(SHOW_EVERY_MS)
                     }
                 }

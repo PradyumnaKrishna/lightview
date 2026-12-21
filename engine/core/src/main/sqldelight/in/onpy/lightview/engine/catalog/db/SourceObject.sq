@@ -25,6 +25,12 @@ CREATE INDEX source_object_folder ON source_object(source_id, parent_path);
 -- Few files are missing; search leaves them out of every count (unshown_asset).
 CREATE INDEX source_object_missing ON source_object(missing_since) WHERE missing_since IS NOT NULL;
 
+anyOnPhone:
+SELECT EXISTS (
+    SELECT 1 FROM asset a JOIN source_object so ON so.id = a.source_object_id
+    WHERE a.id IN ? AND so.source_id IN (SELECT id FROM library_source WHERE on_phone)
+);
+
 knownForSource:
 SELECT id, locator, name, parent_path, size, modified_at, missing_since FROM source_object WHERE source_id = ?;
 
@@ -126,7 +132,8 @@ deleteAll:
 DELETE FROM source_object WHERE id IN ?;
 
 goneBefore:
-SELECT id FROM source_object WHERE missing_since <= :before;
+SELECT id, locator, source_id IN (SELECT id FROM library_source WHERE on_phone) AS on_phone FROM source_object
+WHERE missing_since <= :before;
 
 -- Files in hidden folders are never swept.
 sweepCandidates:

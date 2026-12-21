@@ -6,6 +6,7 @@ import android.database.ContentObserver
 import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.android.work.PhoneJobService
 import `in`.onpy.lightview.engine.library.scan.PhoneIndex
+import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.work.OwnerReadGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,7 +27,7 @@ internal class PhoneWatch(
     private val index: PhoneIndex,
     private val started: suspend () -> Unit,
     private val gate: OwnerReadGate,
-    private val updated: suspend () -> Unit,
+    private val updated: suspend (SourceError?) -> Unit,
 ) {
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
@@ -96,7 +97,7 @@ internal class PhoneWatch(
             EngineLog.debug("phone: updated in ${took.inWholeMilliseconds} ms")
             // The next change, or access given back, tries again.
             failed?.let { EngineLog.warn("phone: a folder couldn't be read: ${it.name}") }
-            updated()
+            updated(failed)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

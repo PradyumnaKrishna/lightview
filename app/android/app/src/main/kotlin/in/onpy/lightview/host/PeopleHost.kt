@@ -2,9 +2,9 @@
 package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.android.LightViewEngine
-import `in`.onpy.lightview.engine.browse.timeline.ItemFace
 import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceKey
+import `in`.onpy.lightview.engine.smart.people.ItemFace
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.host.people.FaceInItemMessage
 import `in`.onpy.lightview.host.people.FaceMessage
@@ -32,7 +32,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: EngineCalls
     override fun onListen(p0: Any?, sink: PigeonEventSink<PeopleMessage>) =
         streaming.start({
             engine {
-                library.peopleShown().map { shown ->
+                smartFeatures.people.shown().map { shown ->
                     PeopleMessage(shown.people.map { it.toMessage() }, shown.moves, shown.changes)
                 }
             }
@@ -57,7 +57,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: EngineCalls
     override suspend fun questionCount(): Long = people { questionCount().toLong() }
 
     override suspend fun answer(id: String, yes: List<String>, no: List<String>): PersonOutcomeMessage =
-        undoable(people { answer(id, yes.mapNotNull(FaceKey::parse), no.mapNotNull(FaceKey::parse)) })
+        undoable(people { commands.answer(id, yes.mapNotNull(FaceKey::parse), no.mapNotNull(FaceKey::parse)) })
 
     override suspend fun candidates(faceKey: String): List<String> =
         FaceKey.parse(faceKey)?.let { face -> people { candidates(face) } }.orEmpty()
@@ -76,24 +76,24 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: EngineCalls
         }
 
     override suspend fun faceImage(faceKey: String): String? =
-        FaceKey.parse(faceKey)?.let { engine { smartFeatures.faceImage(it)?.path } }
+        FaceKey.parse(faceKey)?.let { engine { smartFeatures.people.faceImage(it)?.path } }
 
     override suspend fun rename(id: String, name: String): PersonOutcomeMessage =
-        named(name) { undoable(people { rename(id, it) }) }
+        named(name) { undoable(people { commands.rename(id, it) }) }
 
     override suspend fun setHidden(id: String, hidden: Boolean): PersonOutcomeMessage =
-        people { setHidden(id, hidden) }.toMessage()
+        people { commands.setHidden(id, hidden) }.toMessage()
 
     override suspend fun setCover(id: String, faceKey: String): PersonOutcomeMessage {
         val face = FaceKey.parse(faceKey) ?: return outcome(PersonResult.NOT_FOUND)
-        return people { setCover(id, face) }.toMessage()
+        return people { commands.setCover(id, face) }.toMessage()
     }
 
     override suspend fun decide(id: String, faceKeys: List<String>, confirmed: Boolean): PersonOutcomeMessage =
-        people { decide(id, faceKeys.mapNotNull(FaceKey::parse), confirmed) }.toMessage()
+        people { commands.decide(id, faceKeys.mapNotNull(FaceKey::parse), confirmed) }.toMessage()
 
     override suspend fun removeItems(id: String, itemIds: List<String>): PersonOutcomeMessage =
-        people { removeItems(id, itemIds) }.toMessage()
+        people { commands.removeItems(id, itemIds) }.toMessage()
 
     override suspend fun newPerson(faceKeys: List<String>, name: String): PersonOutcomeMessage =
         named(name) { parsed ->
@@ -101,20 +101,20 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: EngineCalls
             if (faces.isEmpty()) {
                 outcome(PersonResult.NOT_FOUND)
             } else {
-                outcome(PersonResult.DONE, people { newPerson(faces, parsed) })
+                outcome(PersonResult.DONE, people { commands.newPerson(faces, parsed) })
             }
         }
 
     override suspend fun ignoreFace(faceKey: String, ignored: Boolean) {
-        FaceKey.parse(faceKey)?.let { people { ignore(it, ignored) } }
+        FaceKey.parse(faceKey)?.let { people { commands.ignore(it, ignored) } }
     }
 
     override suspend fun merge(into: String, others: List<String>): PersonOutcomeMessage =
-        undoable(people { merge(into, others) })
+        undoable(people { commands.merge(into, others) })
 
     override suspend fun undo(undo: Long) {
         val taken = synchronized(undos) { undos.remove(undo) } ?: return
-        people { undo(taken) }
+        people { commands.undo(taken) }
     }
 
     private suspend fun undoable(done: People.Undoable): PersonOutcomeMessage =
@@ -169,5 +169,5 @@ private suspend fun LightViewEngine.shownFaces(faces: List<FaceKey>): (List<Face
     return { some -> some.mapNotNull { found[it.toString()]?.toMessage() }.ifEmpty { null } }
 }
 
-private fun `in`.onpy.lightview.engine.browse.timeline.PersonSummary.toMessage() =
+private fun `in`.onpy.lightview.engine.smart.people.PersonSummary.toMessage() =
     PersonMessage(id, name, shortName, hidden, cover.toMessage(), photos.toLong())

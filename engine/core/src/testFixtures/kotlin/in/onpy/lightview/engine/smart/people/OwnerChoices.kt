@@ -6,7 +6,7 @@ import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
-import `in`.onpy.lightview.engine.models.map
+import `in`.onpy.lightview.engine.models.iou
 import `in`.onpy.lightview.engine.smart.analysis.Faces
 import `in`.onpy.lightview.engine.smart.analysis.edges
 
@@ -44,7 +44,7 @@ internal fun People.State.checkChoices(): ChoiceCheck {
         val box = key.box.edges
         if (placed.any {
                 it.face.key.fingerprint == key.fingerprint &&
-                    Faces.iou(it.face.key.box.edges, box) >= Faces.SAME_FACE
+                    iou(it.face.key.box.edges, box) >= Faces.SAME_FACE
             }
         ) {
             broken += key

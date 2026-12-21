@@ -2,7 +2,7 @@
 
 This page explains how Light View analyses photos on the phone: the Analysis stage, how People finds, groups and names faces, how Photo search finds photos from words, and how models are downloaded and run.
 
-Two smart features are offered: People, and Photo search, which makes an image vector for each photo (SigLIP 2) and compares the words of a search with them. Its words are typed on the Search screen ([search.md](../ui/search.md)). The code lives in `engine/core/.../ml/` (People in `ml/people/`), with inference in `engine/ml`.
+Two smart features are offered: People, and Photo search, which makes an image vector for each photo (SigLIP 2) and compares the words of a search with them. Its words are typed on the Search screen ([search.md](../ui/search.md)). The code lives in `engine/core/.../smart/` (People in `smart/people/`), with inference in `engine/ml`.
 
 ## The Analysis stage
 
@@ -46,7 +46,7 @@ R50 tells faces apart better but needs far more memory and time, so it is opt-in
 
 The `image` pass decodes the master subsampled by a power of two (a quarter, for a 1440 px master), squeezes it to the encoder's 224 px square with plain bilinear (`Pixels.stretchedTo`), and stores the encoder's 768 values, unit length, as int8. This is the path the model's quality was measured on.
 
-Each vector records its `ImageSet`: the encoder's model key and `Analysis.IMAGE_VERSION`. Vectors of two sets are never compared. The first set written is the one in use; a new model file or a version bump encodes every photo again into a new set, and `DerivedStore.switchImageSet` moves to it all at once when every photo has its vector or is finished for it, then drops the old set, as `switchComparer` does for faces.
+Each vector records its `ImageSet`: the encoder's model key and `Analysis.IMAGE_VERSION`. Vectors of two sets are never compared. The first set written is the one in use; a new model file or a version bump encodes every photo again into a new set, and `ImageVectorStore.switch` moves to it all at once when every photo has its vector or is finished for it, then drops the old set, as `switchComparer` does for faces.
 
 ## Searching by words
 
@@ -65,7 +65,7 @@ A search goes through `Search.search` (package `search`), with Photo search on o
 
 ## Grouping faces
 
-`People.refresh` regroups from stored faces whenever faces or the user's choices change.
+`PeopleRefresh.refresh` regroups from stored faces whenever faces or the user's choices change, paced by `People.start` to a tenth of the time at most while analysis adds faces.
 
 **Neighbour lists.** Each face keeps its `FaceGraph.K` nearest faces with their cosines (`face_near`), updated incrementally, so grouping never compares every face with every other. Vectors are stored as int8 with a scale (`Int8Vector`).
 

@@ -9,8 +9,8 @@ import java.time.Instant
  * access is withdrawn).
  */
 interface PhoneMedia {
-    /** True while only photos the user picked are readable: what isn't listed may still be there. */
-    val partial: Boolean
+    /** Anything but [PhoneAccess.Full] reads only part of the store: what isn't listed may still be there. */
+    val access: PhoneAccess
 
     /** Each external volume by name; a volume's version changes when Android rebuilds its index. */
     fun volumes(): Map<String, Volume>
@@ -35,9 +35,14 @@ interface PhoneMedia {
     /** A file's tile as JPEG, with [side] as its short side, in Android's trash too; null when there is none. */
     fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray?
 
-    /** The files in Android's trash; empty once access is gone, as there is nothing to show then. */
-    fun trashedIds(): List<Long>
+    /**
+     * The files in Android's trash; empty once access is gone, as there is nothing to show then. Null when the store
+     * refused or didn't answer.
+     */
+    fun trashedIds(): List<Long>?
 }
+
+enum class PhoneAccess { Full, Partial, None }
 
 /** Which way the user moves phone files: into Android's trash, or back out of it. */
 enum class TrashMove { ToTrash, Restore }
@@ -68,6 +73,8 @@ class PhoneSource(private val media: PhoneMedia) :
     ChangeFeed {
     override val root = SourceDir("", "")
 
+    val access: PhoneAccess get() = media.access
+
     private val folders by lazy { media.folders() }
 
     override fun list(dir: SourceDir): Listing =
@@ -89,7 +96,7 @@ class PhoneSource(private val media: PhoneMedia) :
         answer(Presence::Unknown) {
             when {
                 media.find(locator.toLong()) != null -> Presence.Present
-                media.partial -> Presence.Unknown(SourceError.PermissionRevoked)
+                media.access != PhoneAccess.Full -> Presence.Unknown(SourceError.PermissionRevoked)
                 else -> Presence.Gone
             }
         }

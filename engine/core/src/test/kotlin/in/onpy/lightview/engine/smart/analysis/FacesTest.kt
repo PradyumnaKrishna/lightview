@@ -6,7 +6,7 @@ import `in`.onpy.lightview.engine.models.DetectedFace
 import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.Role
-import `in`.onpy.lightview.engine.models.map
+import `in`.onpy.lightview.engine.models.Scrfd
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt

@@ -17,12 +17,13 @@ import `in`.onpy.lightview.engine.android.platform.SettingsStore
 import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.FakeRuntime
-import `in`.onpy.lightview.engine.models.ModelDownloads
 import `in`.onpy.lightview.engine.models.ModelSource
 import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.fakeModelBytes
+import `in`.onpy.lightview.engine.smart.ModelDownloads
 import `in`.onpy.lightview.engine.smart.SmartFeatures
 import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
+import `in`.onpy.lightview.engine.work.Lane
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.Wait
 import kotlinx.coroutines.CoroutineScope
@@ -143,6 +144,8 @@ class SmartFeaturesTest {
             source.put("a.jpg", photo(Color.RED))
             source.put("b.jpg", photo(Color.BLUE))
             engine.folders.add("test", "root", "Test")
+            // Masters on battery whatever the default, so the first wait can only be analysis's own.
+            engine.settings.update { it.copy(work = it.work.copy(mastersWhileChargingOnly = false)) }
 
             engine.lanes.run(Instant.MAX, systemJob = true)
             assertEquals(Wait.Charger, analysisWait())
@@ -153,28 +156,28 @@ class SmartFeaturesTest {
             shell("dumpsys battery set ac 1")
             withTimeout(10_000) {
                 while (analysisWait() != Wait.SystemJob) {
-                    engine.lanes.run(Instant.MAX)
+                    media.run(Instant.MAX)
                     delay(200)
                 }
             }
 
             val opens = source.opens
-            engine.lanes.run(Instant.MAX, systemJob = true)
+            media.run(Instant.MAX, systemJob = true)
 
             // Both photos, by the first detector and again by the one turning People on installs.
             assertEquals(4, runtime.detected)
             assertEquals(opens, source.opens)
-            assertNull(
-                engine.lanes.status.value.stages
-                    .firstOrNull { it.id == StageId.Analysis },
-            )
+            assertNull(analysis())
         }
 
-    private fun analysisWait(): Wait? =
-        engine.lanes.status.value.stages
-            .firstOrNull {
-                it.id == StageId.Analysis
-            }?.waiting
+    // The pipeline's own status, set as it runs; the lanes' follows it a moment later.
+    private val media get() = engine.lanes.pipelines.getValue(Lane.Media)
+
+    private fun analysis() =
+        media.status.value.stages
+            .firstOrNull { it.id == StageId.Analysis }
+
+    private fun analysisWait(): Wait? = analysis()?.waiting
 
     private fun photo(colour: Int): ByteArray {
         val bitmap = Bitmap.createBitmap(320, 240, Bitmap.Config.ARGB_8888).apply { eraseColor(colour) }

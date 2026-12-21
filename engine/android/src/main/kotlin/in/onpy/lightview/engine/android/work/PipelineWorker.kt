@@ -19,6 +19,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
@@ -31,6 +32,7 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
     override suspend fun doWork(): Result {
         val notification = WorkNotification(applicationContext)
         var run: Reliability.Run? = null
+        val worked = AtomicBoolean()
         return try {
             val engine = startedEngine(engine)
             if (engine.work.inFront && engine.lanes.busy) {
@@ -53,10 +55,11 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
                     Pipeline.Turn.Await,
                     // WorkManager may run a worker in-process, so analysis waits for its own job.
                     systemJob = false,
+                    worked,
                 )
             if (outcomes.values.any { it is RunOutcome.Retry }) Result.retry() else Result.success()
         } catch (e: CancellationException) {
-            run?.let { stopped(it, Reliability.stopReason(stopReason)) }
+            run?.let { stopped(it, Reliability.stopReason(stopReason), worked.get()) }
             throw e
         } catch (e: Exception) {
             failed(run, e)
@@ -66,13 +69,17 @@ class PipelineWorker(context: Context, params: WorkerParameters, private val eng
         }
     }
 
-    private suspend fun stopped(run: Reliability.Run, reason: String) {
+    // A run that did work let through the pause was stopped, not held by it.
+    private suspend fun stopped(run: Reliability.Run, reason: String, worked: Boolean) {
         // Read outside the worker's cancelled coroutine, whose IO switch would throw at once.
         val paused =
             withContext(NonCancellable) {
-                runCatching { startedEngine(engine).settings().downloadsPaused }.getOrDefault(false)
+                runCatching {
+                    startedEngine(engine)
+                        .settings.value.work.downloadsPaused
+                }.getOrDefault(false)
             }
-        run.finish(if (paused) Reliability.Outcome.Paused else Reliability.Outcome.Stopped, reason)
+        run.finish(if (paused && !worked) Reliability.Outcome.Paused else Reliability.Outcome.Stopped, reason)
     }
 }
 
@@ -83,12 +90,14 @@ internal suspend fun WorkLoop.runLogged(
     notification: WorkNotification,
     turn: Pipeline.Turn,
     systemJob: Boolean,
+    worked: AtomicBoolean = AtomicBoolean(),
 ): LaneOutcomes =
-    runInBackground(deadline, turn, systemJob, notification::show) { outcomes, notes ->
+    runInBackground(deadline, turn, systemJob, notification::show, worked) { outcomes, notes ->
         val all = outcomes.values
+        // A run that did work let through the pause is told by what it did.
         log.finish(
             when {
-                all.any { it is RunOutcome.Paused } -> Reliability.Outcome.Paused
+                !worked.get() && all.any { it is RunOutcome.Paused } -> Reliability.Outcome.Paused
                 all.any { it is RunOutcome.More } -> Reliability.Outcome.More
                 all.any { it is RunOutcome.Retry } -> Reliability.Outcome.Waiting
                 else -> Reliability.Outcome.Done

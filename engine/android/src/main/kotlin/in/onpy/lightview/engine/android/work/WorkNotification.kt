@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import `in`.onpy.lightview.engine.android.R
+import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.android.notices.Notifications
 import `in`.onpy.lightview.engine.android.runAsync
 import `in`.onpy.lightview.engine.android.startedEngine
@@ -124,8 +125,14 @@ internal class WorkNotification(private val context: Context) {
 
     private fun notification(): Notification {
         val status = synchronized(open) { shown }
+        // A status exists only once the engine has run, so this never builds it.
         val deleting =
-            status?.intents?.firstOrNull { it.kind == IntentKind.DeleteAll }?.takeIf { status.running == StageId.Keys }
+            if (status?.running == StageId.Keys) {
+                context.engine.sync.intents.value
+                    .firstOrNull { it.kind == IntentKind.DeleteAll }
+            } else {
+                null
+            }
         val heading =
             when {
                 deleting != null -> "Deleting Light View data in Drive"
@@ -222,7 +229,7 @@ object NotificationTap {
 class PauseDownloadsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         runAsync(context) {
-            context.startedEngine().pauseDownloads()
+            context.startedEngine().settings.pause()
         }
     }
 }

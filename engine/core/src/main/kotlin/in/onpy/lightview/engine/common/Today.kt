@@ -12,11 +12,6 @@ fun interface ZoneSource {
     fun zone(): ZoneId
 }
 
-/** A monotonic clock, in milliseconds. */
-fun interface ElapsedTime {
-    fun millis(): Long
-}
-
 /** Calendar days in the zone at the time of use, so "today" follows the phone across a zone change. */
 internal class Today(private val clock: Clock, private val zone: ZoneSource = ZoneSource { clock.zone }) {
     fun instant(): Instant = clock.instant()

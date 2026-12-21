@@ -37,18 +37,7 @@ internal class FaceCrops(
         val out = masterCrop(face, master)
         if (out.isFile) return out
         return try {
-            cut(master, face)?.let { bitmap ->
-                dir.mkdirs()
-                // A name of its own, so two requests for one crop never write the same file.
-                val partial = File.createTempFile("crop", PART, dir)
-                try {
-                    partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
-                    if (partial.renameTo(out)) out else null
-                } finally {
-                    bitmap.recycle()
-                    partial.delete()
-                }
-            }
+            cut(master, face)?.let { writeCrop(it, out) }
         } catch (e: IOException) {
             EngineLog.error("face crop failed", e)
             null
@@ -86,15 +75,8 @@ internal class FaceCrops(
         val w = bounds.outWidth
         val h = bounds.outHeight
         if (w <= 0 || h <= 0) return null
-        val box = face.box
-        val scale = FaceBox.SCALE.toFloat()
-        val cx = (box.x0 + box.x1) / 2f / scale * w
-        val cy = (box.y0 + box.y1) / 2f / scale * h
-        val side = max((box.x1 - box.x0) / scale * w, (box.y1 - box.y0) / scale * h) * MARGIN
-        val half = min(side / 2, min(w, h) / 2f)
-        val left = (cx - half).coerceIn(0f, w - 2 * half).roundToInt()
-        val top = (cy - half).coerceIn(0f, h - 2 * half).roundToInt()
-        val size = (2 * half).roundToInt().coerceAtLeast(1)
+        val (left, top, side) = square(face.box, w, h)
+        val size = side.coerceAtLeast(1)
         val rect = Rect(left, top, min(w, left + size), min(h, top + size))
         val sample = sampleSize(rect.width(), SIDE)
         val decoder = BitmapRegionDecoder.newInstance(master.path)
@@ -122,19 +104,10 @@ internal class FaceCrops(
         if (out.isFile) return out
         val bitmap = cutOriginal(face, phoneId) ?: return null
         return try {
-            dir.mkdirs()
-            val partial = File.createTempFile("crop", PART, dir)
-            try {
-                partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
-                if (partial.renameTo(out)) out else null
-            } finally {
-                partial.delete()
-            }
+            writeCrop(bitmap, out)
         } catch (e: IOException) {
             EngineLog.error("face crop failed", e)
             null
-        } finally {
-            bitmap.recycle()
         }
     }
 
@@ -145,28 +118,16 @@ internal class FaceCrops(
         val longSide = (SIDE / share.coerceAtLeast(MIN_SHARE)).roundToInt()
         val whole = originals.upright(phoneId, longSide) ?: return null
         try {
-            val w = whole.width
-            val h = whole.height
-            val cx = (box.x0 + box.x1) / 2f / scale * w
-            val cy = (box.y0 + box.y1) / 2f / scale * h
-            val half =
-                min(
-                    max((box.x1 - box.x0) / scale * w, (box.y1 - box.y0) / scale * h) * MARGIN / 2,
-                    min(w, h) / 2f,
-                )
-            val left = (cx - half).coerceIn(0f, w - 2 * half).roundToInt()
-            val top = (cy - half).coerceIn(0f, h - 2 * half).roundToInt()
-            val size = (2 * half).roundToInt().coerceIn(1, min(w - left, h - top))
+            val (left, top, side) = square(box, whole.width, whole.height)
+            val size = side.coerceIn(1, min(whole.width - left, whole.height - top))
             val cut = Bitmap.createBitmap(whole, left, top, size, size)
-            return Bitmap.createScaledBitmap(cut, SIDE, SIDE, true).also {
-                if (it !== cut &&
-                    cut !== whole
-                ) {
-                    cut.recycle()
-                }
-            }
-        } finally {
+            val crop = Bitmap.createScaledBitmap(cut, SIDE, SIDE, true)
+            if (crop !== cut && cut !== whole) cut.recycle()
+            if (crop !== whole) whole.recycle()
+            return crop
+        } catch (e: RuntimeException) {
             whole.recycle()
+            throw e
         }
     }
 
@@ -176,18 +137,43 @@ internal class FaceCrops(
             .digest(face.toByteArray())
             .take(16)
             .joinToString("") { "%02x".format(it) }
-
-    private companion object {
-        const val SIDE = 256
-
-        /** A face this small of its photo is cut from a decode no larger than [SIDE] / this. */
-        const val MIN_SHARE = 0.06f
-        const val QUALITY = 88
-        const val MARGIN = 1.6f
-        const val PART = ".part"
-        const val PART_AGE_MS = 60_000L
-    }
 }
+
+/** The face's box widened by [MARGIN] to a square, moved inside a [w] by [h] picture: its left, top and side. */
+private fun square(box: FaceBox, w: Int, h: Int): Triple<Int, Int, Int> {
+    val scale = FaceBox.SCALE.toFloat()
+    val cx = (box.x0 + box.x1) / 2f / scale * w
+    val cy = (box.y0 + box.y1) / 2f / scale * h
+    val side = max((box.x1 - box.x0) / scale * w, (box.y1 - box.y0) / scale * h) * MARGIN
+    val half = min(side / 2, min(w, h) / 2f)
+    val left = (cx - half).coerceIn(0f, w - 2 * half).roundToInt()
+    val top = (cy - half).coerceIn(0f, h - 2 * half).roundToInt()
+    return Triple(left, top, (2 * half).roundToInt())
+}
+
+// Recycles [bitmap]. Its partial file has a name of its own, so two requests for one crop never write the same file.
+private fun writeCrop(bitmap: Bitmap, out: File): File? =
+    try {
+        out.parentFile.mkdirs()
+        val partial = File.createTempFile("crop", PART, out.parentFile)
+        try {
+            partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
+            if (partial.renameTo(out)) out else null
+        } finally {
+            partial.delete()
+        }
+    } finally {
+        bitmap.recycle()
+    }
+
+private const val SIDE = 256
+
+/** A face this small of its photo is cut from a decode no larger than [SIDE] / this. */
+private const val MIN_SHARE = 0.06f
+private const val QUALITY = 88
+private const val MARGIN = 1.6f
+private const val PART = ".part"
+private const val PART_AGE_MS = 60_000L
 
 /** A phone photo decoded upright, its long side about [longSide] pixels; null when it can't be read. */
 internal fun interface UprightOriginals {

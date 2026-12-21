@@ -2,42 +2,31 @@
 package `in`.onpy.lightview.engine.system.settings
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
 import `in`.onpy.lightview.engine.library.previews.PreviewScope
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
+import `in`.onpy.lightview.engine.smart.SmartPreferences
 import `in`.onpy.lightview.engine.source.budget.DailyLimit
 import `in`.onpy.lightview.engine.system.health.CheckKind
-import `in`.onpy.lightview.engine.work.MobileData
-import java.time.Instant
+import `in`.onpy.lightview.engine.work.WorkPreferences
 
 /**
  * Kept outside the catalog, which is rebuildable and must never hold the only copy
  * of something the user chose.
  *
  * @property dailyLimit per local day, for background work only; opening an item is never limited.
- * @property pausedUntil null while not paused, or paused until the user resumes.
  * @property originalCacheBytes 0 keeps only the original being viewed.
  * @property timelineColumns null for the default at the screen's width.
- * @property licencesAccepted per device, never synced or backed up.
- * @property peopleMode per device, never synced or backed up.
  */
 data class EngineSettings(
+    val work: WorkPreferences = WorkPreferences(),
     val dailyLimit: DailyLimit = DailyLimit.OneGb,
-    val onMobile: Set<MobileData> = MobileData.ON_BY_DEFAULT,
-    val mastersWhileChargingOnly: Boolean = false,
-    val backupsWhileChargingOnly: Boolean = false,
     val previewScope: PreviewScope = PreviewScope.All,
-    val downloadsPaused: Boolean = false,
-    val pausedUntil: Instant? = null,
+    val syncBackup: BackupLevel = BackupLevel.Data,
+    val smart: SmartPreferences = SmartPreferences(),
+    val ignoredHealth: Set<CheckKind> = emptySet(),
     val originalCacheBytes: Long = 1_000_000_000,
     val groupByDate: Boolean = true,
     val timelineColumns: Int? = null,
-    val ignoredHealth: Set<CheckKind> = emptySet(),
-    val syncBackup: BackupLevel = BackupLevel.Data,
-    val analysisWhileChargingOnly: Boolean = true,
-    val licencesAccepted: Set<String> = emptySet(),
-    val peopleMode: PeopleMode = PeopleMode.Standard,
 ) {
     init {
-        require(pausedUntil == null || downloadsPaused) { "Only a pause can end" }
         require(timelineColumns == null || timelineColumns > 0) { "Columns must be positive" }
         require(originalCacheBytes >= 0) { "The original cache cannot be negative" }
     }

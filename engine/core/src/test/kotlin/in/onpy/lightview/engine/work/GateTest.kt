@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.work
-import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,13 +17,13 @@ class GateTest {
             budgetResetsAt = Instant.EPOCH,
         )
 
-    private fun rules(settings: EngineSettings = EngineSettings()) = Rules.of(settings, Asks(), Instant.EPOCH)
+    private fun rules(prefs: WorkPreferences = WorkPreferences()) = Rules.of(prefs, Asks(), Instant.EPOCH)
 
     private val rules = rules()
 
     @Test
     fun `fetching from Drive never waits for the charger, whatever Backups only while charging says`() {
-        assertNull(Gate.waitFor(StageId.FetchDetails, ready, rules(EngineSettings(backupsWhileChargingOnly = true))))
+        assertNull(Gate.waitFor(StageId.FetchDetails, ready, rules(WorkPreferences(backupsWhileChargingOnly = true))))
     }
 
     @Test
@@ -34,6 +33,15 @@ class GateTest {
         val waits = StageId.entries.map { Gate.waitFor(it, ready, paused) }
 
         assertEquals(StageId.entries.map { Wait.Paused(null) }, waits)
+    }
+
+    @Test
+    fun `a granted stage runs through the pause, the rest waits`() {
+        val grant = PauseGrant(setOf(StageId.Walk), Instant.EPOCH, Instant.EPOCH.plus(PauseGrant.LASTS))
+        val paused = Rules.of(WorkPreferences().paused(null), Asks(pauseOnce = grant), Instant.EPOCH)
+
+        assertNull(Gate.waitFor(StageId.Walk, ready, paused))
+        assertEquals(Wait.Paused(null), Gate.waitFor(StageId.Details, ready, paused))
     }
 
     @Test
@@ -75,7 +83,7 @@ class GateTest {
     @Test
     fun `analysis waits for the charger while Smart features only while charging is on`() {
         val scheduled = ready.copy(systemJob = true)
-        val anyTime = rules(EngineSettings(analysisWhileChargingOnly = false))
+        val anyTime = rules(WorkPreferences(analysisWhileChargingOnly = false))
 
         assertEquals(Wait.Charger, Gate.waitFor(StageId.Analysis, scheduled, rules))
         assertNull(Gate.waitFor(StageId.Analysis, scheduled.copy(power = Power.Charging), rules))

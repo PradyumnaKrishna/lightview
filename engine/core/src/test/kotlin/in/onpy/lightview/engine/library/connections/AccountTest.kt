@@ -2,6 +2,8 @@
 package `in`.onpy.lightview.engine.library.connections
 
 import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.common.MemoryPreference
+import `in`.onpy.lightview.engine.work.WorkPreferences
 import kotlinx.coroutines.test.runTest
 import java.time.Clock
 import kotlin.test.Test
@@ -15,7 +17,7 @@ class AccountTest {
             val catalog = TestCatalog()
             catalog.db.librarySourceQueries.insert("drive", "root", "Photos", 0)
             val auth = FakeAuth("token", email = "user@example.com")
-            val account = Account(auth, {}, catalog.db, Clock.systemUTC()) {}
+            val account = Account(auth, {}, catalog.db, Clock.systemUTC(), MemoryPreference(WorkPreferences())) {}
 
             val result = account.signIn { SignInResult.SignedIn("other@example.com") }
 

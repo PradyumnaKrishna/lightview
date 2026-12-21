@@ -28,7 +28,6 @@ internal class StatusFeed(
     private val nextPeriodicRun: Flow<Instant?>,
     private val pipeline: StateFlow<PipelineStatus>,
     private val phoneIndexing: StateFlow<Boolean>,
-    private val previewsSince: (EngineSettings) -> Long,
     private val storagePaused: Flow<Boolean>,
     private val basics: Basics,
 ) {
@@ -39,7 +38,7 @@ internal class StatusFeed(
             indexing(),
             settings.flatMapLatest { settings ->
                 database.workQueries
-                    .folderProgress(previewsSince(settings))
+                    .folderProgress(settings.previewScope.since(today))
                     .asFlow()
                     .mapToList(basics.io)
             },
@@ -65,20 +64,26 @@ internal class StatusFeed(
                 folders = status.folders.map { it.with(bySource[it.id]) },
                 keptMasterBytes = masterBytes,
                 // A walk slice with no folder to walk only reads change feeds.
-                indexing = pipeline.active.any { it in INDEXING && !(it == StageId.Walk && pipeline.left(it) == 0) },
-                downloadingPreviews = StageId.Previews in pipeline.active,
+                indexing =
+                    pipeline.active.any {
+                        it in LibraryStatus.INDEXING &&
+                            !(it == StageId.Walk && pipeline.left(it) == 0)
+                    },
+                downloadingPreviews = LibraryStatus.downloading(pipeline),
                 pipeline = pipeline,
                 problemFiles = problems,
                 unlistedFolders = unlisted,
             )
         }.combine(storagePaused) { status, paused -> status.copy(storagePaused = paused) }
-            .combine(phoneIndexing) { status, phone -> status.copy(indexing = status.indexing || phone) }
+            .combine(phoneIndexing) { status, phone ->
+                status.copy(indexing = status.indexing || phone, phoneIndexing = phone)
+            }
 
     // Read directly, so current right after a change, unlike flow's once a second.
     suspend fun folders(): List<FolderStatus> {
         val progress =
             database.workQueries
-                .folderProgress(previewsSince(settings.first()))
+                .folderProgress(settings.first().previewScope.since(today))
                 .executeAsList()
                 .associateBy { it.source_id }
         return database.librarySourceQueries.folderStatus().executeAsList().map {
@@ -161,9 +166,5 @@ internal class StatusFeed(
             ignored = ignored ?: 0,
             error = error,
         )
-    }
-
-    private companion object {
-        val INDEXING = setOf(StageId.Walk, StageId.Details, StageId.Derive)
     }
 }

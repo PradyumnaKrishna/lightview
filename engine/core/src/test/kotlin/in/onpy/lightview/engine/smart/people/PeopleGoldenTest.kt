@@ -5,7 +5,6 @@ import `in`.onpy.lightview.engine.data.choices.PersonChoices
 import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
-import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.models.mbfProfile
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces

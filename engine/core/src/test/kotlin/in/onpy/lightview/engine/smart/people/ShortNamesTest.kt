@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.browse.search
+package `in`.onpy.lightview.engine.smart.people
 import kotlin.test.Test
 import kotlin.test.assertEquals
 

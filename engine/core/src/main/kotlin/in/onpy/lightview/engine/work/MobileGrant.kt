@@ -4,8 +4,8 @@ import java.time.Instant
 
 /**
  * The user's yes to mobile data for work they started at [at]. It ends at the first of: no stage
- * with work needing its kinds; every such stage waiting for the daily limit or the charger, which
- * the yes doesn't lift; [until], the end of that local day.
+ * with work needing its kinds; every such stage waiting for the daily limit, the charger or the
+ * pause, which the yes doesn't lift; [until], the end of that local day.
  */
 data class MobileGrant(val kinds: Set<MobileData>, val at: Instant, val until: Instant) {
     fun liveAt(now: Instant): Set<MobileData> = if (now.isBefore(until)) kinds else emptySet()
@@ -19,7 +19,7 @@ data class MobileGrant(val kinds: Set<MobileData>, val at: Instant, val until: I
         if (lookedAt.isBefore(at)) return this
         val working =
             stages
-                .filter { it.waiting !is Wait.DailyLimit && it.waiting != Wait.Charger }
+                .filter { it.waiting !is Wait.DailyLimit && it.waiting != Wait.Charger && it.waiting !is Wait.Paused }
                 .mapNotNullTo(mutableSetOf()) { it.id.mobile }
         val judged = StageId.entries.filter { lane == null || it.lane == lane }.mapNotNullTo(HashSet()) { it.mobile }
         val left = kinds.filterTo(HashSet()) { it !in judged || it in working }

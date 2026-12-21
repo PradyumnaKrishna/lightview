@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Duration
@@ -40,6 +41,9 @@ interface WorkRequests {
 
     /** Whether the open app's own run holds [stage]'s lane now. */
     fun appRun(stage: StageId): Boolean
+
+    /** Asks the phone's own index to look now: it runs apart from the lanes, whatever the pause. */
+    fun askPhone()
 }
 
 /** Built before the stages, which take it as their [WorkRequests]; the lanes and their loops read it. */
@@ -59,6 +63,10 @@ internal class LaneAsks(
     private val analysis = Channel<Unit>(Channel.CONFLATED)
 
     val analysisAsked: ReceiveChannel<Unit> = analysis
+
+    private val phone = Channel<Unit>(Channel.CONFLATED)
+
+    val phoneAsked: Flow<Unit> = phone.receiveAsFlow()
 
     private val shown = MutableStateFlow(PipelineStatus(running = null, stages = emptyList()))
 
@@ -108,7 +116,15 @@ internal class LaneAsks(
     }
 
     override fun appRun(stage: StageId): Boolean = lane(stage.lane).appRun
+
+    override fun askPhone() {
+        phone.trySend(Unit)
+    }
 }
+
+/** The stages that redo a file's work once its attempts or kept data are reset. */
+internal fun WorkRequests.askFileWorkAgain() =
+    listOf(StageId.Details, StageId.Derive, StageId.Previews, StageId.Analysis).forEach(::ask)
 
 /** Whether the app is in sight, as the platform reports it the moment it comes and goes. */
 fun interface AppPresence {

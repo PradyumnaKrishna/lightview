@@ -8,7 +8,6 @@ import `in`.onpy.lightview.engine.models.Model
 import `in`.onpy.lightview.engine.models.ModelPort
 import `in`.onpy.lightview.engine.models.ModelRuntime
 import `in`.onpy.lightview.engine.models.Pixels
-import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.models.orElse
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.derived.UnitVector
@@ -19,6 +18,10 @@ internal sealed interface PassResult {
     data class Kept(val result: DerivedStore.Result) : PassResult
 
     data class PhotoFailed(val detail: String) : PassResult
+
+    data object Missing : PassResult
+
+    data object Unavailable : PassResult
 
     data class Unloadable(val model: Model, val detail: String) : PassResult
 }

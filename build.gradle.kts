@@ -27,7 +27,7 @@ detekt {
 // detekt skips baseline entries that no longer match, so a fixed finding could come back unseen
 // and the baseline could only grow. Each baseline must still match every entry, and stay within
 // its count here, which only goes down.
-val detektBaselineLimits = mapOf(":" to 2, ":engine:core" to 30)
+val detektBaselineLimits = mapOf(":" to 1, ":engine:core" to 23)
 
 allprojects {
     pluginManager.withPlugin("io.gitlab.arturbosch.detekt") {

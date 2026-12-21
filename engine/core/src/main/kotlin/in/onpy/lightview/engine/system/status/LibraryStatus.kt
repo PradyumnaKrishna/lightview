@@ -30,6 +30,9 @@ data class StatusFacts(
     val needsOwner: Int,
     val libraryGeneration: Long,
     val pipeline: PipelineStatus = PipelineStatus(running = null, stages = emptyList()),
+    /** The phone's index is reading: it runs whatever the pause or Drive's waits. */
+    val phoneIndexing: Boolean = false,
+    val phoneDetailsLeft: Long = 0,
 )
 
 /** Judged once here so every screen tells the same story. */
@@ -58,13 +61,23 @@ data class LibraryStatus(
             val previewsWait =
                 f.pipeline.reasonFor(PREVIEWS).takeIf { f.previewsLeft > 0 }
             val waitingFor = detailsWait ?: previewsWait
+            // While Drive's details wait, only the phone's are being read.
+            val phoneReading = detailsWait != null && f.phoneIndexing && f.phoneDetailsLeft > 0
+            // While paused the headline says what runs: work let through the pause, and the phone's index.
+            // Drive's files held by the pause, or waiting while the phone reads, aren't counted as being read.
+            val readable =
+                if ((f.paused && f.pipeline.heldByPause(DETAILS)) || phoneReading) f.phoneDetailsLeft else f.detailsLeft
             val state =
                 when {
                     !f.signedIn && f.driveFolders -> SyncState.SignedOut
+                    f.paused && f.indexing && readable == 0L -> SyncState.Checking
+                    f.paused && (f.pipeline.active.any { it in DETAILS } || f.phoneIndexing) -> SyncState.ReadingDetails
+                    f.paused && f.downloadingPreviews -> SyncState.DownloadingPreviews
+                    f.paused && f.indexing -> SyncState.Checking
                     f.paused -> SyncState.Paused
                     f.storagePaused -> SyncState.StorageLow
                     f.indexing && f.detailsLeft == 0L -> SyncState.Checking
-                    f.detailsLeft > 0 && detailsWait == null -> SyncState.ReadingDetails
+                    f.detailsLeft > 0 && (detailsWait == null || phoneReading) -> SyncState.ReadingDetails
                     f.downloadingPreviews -> SyncState.DownloadingPreviews
                     waitingFor != null || f.previewsLeft > 0 || f.detailsLeft > 0 -> SyncState.Waiting
                     f.indexing -> SyncState.Checking
@@ -73,7 +86,7 @@ data class LibraryStatus(
             return LibraryStatus(
                 state = state,
                 waitingFor = waitingFor.takeIf { state == SyncState.Waiting },
-                detailsLeft = f.detailsLeft,
+                detailsLeft = if (state == SyncState.ReadingDetails) readable else f.detailsLeft,
                 previewsLeft = f.previewsLeft,
                 thumbnailsLeft = f.thumbnailsLeft,
                 tilesWaiting = f.tilesWaiting,
@@ -89,8 +102,16 @@ data class LibraryStatus(
             )
         }
 
+        /** A preview stage runs, fetched from the backup or made from the original. */
+        internal fun downloading(pipeline: PipelineStatus): Boolean = pipeline.active.any { it in PREVIEWS }
+
+        internal val INDEXING = setOf(StageId.Walk, StageId.Details, StageId.Derive)
+
         private val DETAILS = listOf(StageId.FetchDetails, StageId.Details)
         private val PREVIEWS = listOf(StageId.FetchPreviews, StageId.Previews)
+
+        private fun PipelineStatus.heldByPause(ids: List<StageId>): Boolean =
+            stages.filter { it.id in ids }.let { held -> held.isNotEmpty() && held.all { it.waiting is Wait.Paused } }
 
         /** Only waits the user is shown count. */
         private fun PipelineStatus.reasonFor(stages: List<StageId>): WaitReason? =

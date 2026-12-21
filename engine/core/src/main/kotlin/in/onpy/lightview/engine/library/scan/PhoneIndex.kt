@@ -4,6 +4,7 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.library.connections.Sources
 import `in`.onpy.lightview.engine.library.details.MetadataProcessor
+import `in`.onpy.lightview.engine.source.PhoneAccess
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.work.Activity
@@ -22,12 +23,13 @@ import java.time.Clock
  *
  * It follows the store's generations; a removal, which they can't name, is found by comparing every
  * ID the store holds with the catalog, and each file missing is probed before it is hidden. It walks
- * every folder only when that can't do (the first time, the store rebuilt, a removal beside additions,
- * a sweep that didn't finish).
+ * every folder the first time, when the store was rebuilt or a removal came beside additions, when a
+ * sweep didn't finish, and once a day as a Drive folder is.
  * Details are read from the files where they are, with nothing kept and no budget.
  *
  * @param details a reader that keeps nothing.
- * @param changed called after an update that changed the catalog: work derived from it is due.
+ * @param changed called after an update that changed the catalog, or found photo access back: work
+ *   derived from it is due. True when the update walked a phone folder for the first time.
  */
 class PhoneIndex internal constructor(
     private val database: CatalogDatabase,
@@ -35,7 +37,7 @@ class PhoneIndex internal constructor(
     private val details: MetadataProcessor,
     private val clock: Clock,
     private val activity: Activity,
-    private val changed: () -> Unit,
+    private val changed: (firstRead: Boolean) -> Unit,
     private val storageFull: (StorageFull) -> Unit,
 ) {
     private val scanner = Scanner(database, clock, activity = activity, sweepGuard = SweepGuard.PROBES_ONLY)
@@ -43,6 +45,9 @@ class PhoneIndex internal constructor(
     private val sweep = Sweep(database, clock)
 
     private val running = Mutex()
+
+    /** The access the last update saw; null before this process's first. */
+    private var access: PhoneAccess? = null
 
     private val busy = MutableStateFlow(false)
 
@@ -53,12 +58,14 @@ class PhoneIndex internal constructor(
      * Brings every phone folder up to date. [keepGoing] is asked before each file; once it is false
      * the update stops, and the next one carries on where it stopped. Updates run one at a time.
      *
-     * @return why a folder couldn't be read (access withdrawn, the store refusing), left for the next
-     *   change; null when every folder could.
+     * @return why a folder couldn't be read, left for the next change; null when every folder could.
+     *   [SourceError.PermissionRevoked] only when the app can't see the phone's photos at all: a file
+     *   refused while it sees some of them is [SourceError.Unavailable].
      */
     suspend fun update(keepGoing: suspend () -> Boolean = { true }): SourceError? =
         running.withLock {
             var catalogChanged = false
+            var firstRead = false
             var failed: SourceError? = null
             // Asked only before a folder or file is read, so a look at the feed never shows as indexing.
             val working: suspend () -> Boolean = {
@@ -68,6 +75,14 @@ class PhoneIndex internal constructor(
             try {
                 for (sourceId in database.librarySourceQueries.onPhone().executeAsList()) {
                     val source = sources.phone()
+                    val now = source.access
+                    if (now == PhoneAccess.Full && access != PhoneAccess.Full) {
+                        // Originals deferred while they couldn't be read are due at once, not after their backoff.
+                        database.workQueries.dropDeferredPhoneAnalysis()
+                        catalogChanged = true
+                    }
+                    access = now
+                    if (now == PhoneAccess.None) return@withLock SourceError.PermissionRevoked
                     if (!scanner.needsWalk(sourceId)) {
                         when (val read = feed.follow(sourceId, source)) {
                             is FeedReport.Read -> {
@@ -83,6 +98,7 @@ class PhoneIndex internal constructor(
                         }
                     }
                     if (scanner.needsWalk(sourceId)) {
+                        firstRead = firstRead || database.scanRunQueries.latest(sourceId).executeAsOneOrNull() == null
                         val report = scanner.scan(sourceId, source, working)
                         catalogChanged = catalogChanged || report.changedFiles
                         if (report.status == ScanStatus.Running) {
@@ -106,9 +122,9 @@ class PhoneIndex internal constructor(
                 }
             } finally {
                 busy.value = false
-                if (catalogChanged) changed()
+                if (catalogChanged) changed(firstRead)
             }
-            failed
+            if (failed == SourceError.PermissionRevoked) SourceError.Unavailable else failed
         }
 
     fun hasPhone(): Boolean =

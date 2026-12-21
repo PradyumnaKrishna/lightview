@@ -29,10 +29,14 @@ import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.PipelineRequests
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.Wait
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runTest
 import java.io.File
 import java.nio.file.Files
 import java.time.Duration
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -43,6 +47,10 @@ class SyncStagesTest {
     private val clock = MutableClock()
     private val passphrase = Passphrase.random()
     private val key = fakeDerive(passphrase, ByteArray(16))
+    private val scope = CoroutineScope(Job())
+
+    @AfterTest
+    fun cancel() = scope.cancel()
 
     /** Sync as the engine builds it, over a phone of its own. */
     private inner class Phone(name: String) {
@@ -71,6 +79,7 @@ class SyncStagesTest {
                 backupKeys,
                 { BackupLevel.Details },
                 { Long.MIN_VALUE },
+                scope,
             )
         val control = sync.control
         val keys = sync.stages.first { it.id == StageId.Keys }

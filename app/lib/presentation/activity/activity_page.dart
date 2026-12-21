@@ -83,7 +83,7 @@ class _Body extends ConsumerWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      // One stage runs at a time: a sync stage or analysis running means indexing is idle.
+                      // The one stage a single line shows: the first lane's, analysis only when nothing else runs.
                       switch (running) {
                         final stage? when stage.isSync => syncWorkText(l10n, stage, null),
                         Stage.analysis => l10n.activityAnalysing,

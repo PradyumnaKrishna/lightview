@@ -1,42 +1,64 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.people
 
+import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.catalog.db.People_face
 import `in`.onpy.lightview.engine.catalog.db.People_person
 import `in`.onpy.lightview.engine.common.Logger
+import `in`.onpy.lightview.engine.common.START_GRACE
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
-import `in`.onpy.lightview.engine.data.identity.DisplayName
+import `in`.onpy.lightview.engine.data.db.phoneIdOf
 import `in`.onpy.lightview.engine.data.identity.FaceKey
-import `in`.onpy.lightview.engine.data.identity.Fingerprint
-import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.ModelCatalog
-import `in`.onpy.lightview.engine.models.ModelKey
-import `in`.onpy.lightview.engine.models.map
+import `in`.onpy.lightview.engine.smart.FaceImages
+import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.FaceProfile
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
+import `in`.onpy.lightview.engine.work.WorkRequests
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.CoroutineContext
+import kotlin.time.ComparableTimeMark
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 /**
  * Owns the invariant **a person is what the user said, and grouping only adds to it, never the reverse**.
- *
- * A change made here writes the rows it decides at once, so pages show it before the next [refresh].
- * Changing a group nobody named makes it a person with every face confirmed ([own]), so it outlives
- * regrouping and new models. A face without the active comparer's vector yet is confirmable, but never
- * grouped, voted for or a reference.
+ * A face without the active comparer's vector yet is confirmable, but never grouped, voted for or a reference.
  */
-class People(
-    private val derived: DerivedStore,
+class People internal constructor(
+    private val store: DerivedStore,
     private val catalog: CatalogDatabase,
     private val choices: PersonChoices,
-    private val changed: () -> Unit = {},
+    plans: ModelCatalog,
+    private val crops: FaceImages,
+    changed: () -> Unit = {},
     private val log: Logger = Logger.None,
-    private val models: ModelCatalog = ModelCatalog.RELEASE,
 ) {
     val moves = PersonMoves()
+    internal val regrouping = PeopleRefresh(store, catalog, choices, plans, log)
+    val commands = PersonCommands(PersonWrites(catalog, choices, moves, regrouping, changed), choices, moves, catalog)
+    private val pacing = AtomicBoolean()
 
-    private val q = catalog.peopleQueries
+    @Volatile private var lastQuestions: Pair<State, List<Question>>? = null
 
     sealed interface Outcome {
         data class Done(val id: String) : Outcome
@@ -60,131 +82,6 @@ class People(
 
     data class Question(val person: String, val suggestion: Suggestion)
 
-    @Volatile private var last: State? = null
-
-    @Volatile private var lastQuestions: Pair<State, List<Question>>? = null
-
-    private var lastFaces = -1L
-
-    /** It takes the changes' lock (`this`) only to write. */
-    private val refreshing = Any()
-
-    fun refresh(): Boolean = synchronized(refreshing) { commit(regroup()) }
-
-    internal class Regrouped(val chosen: PersonChoices.Folded, val changesAt: Long, val grouped: Grouped?)
-
-    internal class Grouped(
-        val state: State,
-        val facesAt: Long,
-        val previous: FaceGroups.Grouping,
-        val started: Long,
-        val about: String,
-    )
-
-    /**
-     * No grouping when neither the faces nor any choice that places them changed: only the persons' rows
-     * are made again.
-     */
-    internal fun regroup(): Regrouped {
-        val started = System.nanoTime()
-        val facesAt = derived.facesChanges.value
-        // Read before the fold: a change landing between them only costs [commit] a fold of its own.
-        val changesAt = choices.changes
-        val chosen = choices.folded()
-        val before = last
-        if (before != null && facesAt == lastFaces && before.chosen.places() == chosen.places()) {
-            return Regrouped(chosen, changesAt, null)
-        }
-        val content = q.faceContent().executeAsList().associateBy { it.content_key }
-        val snapshot = derived.faces()
-        val profile = profileOf(snapshot.comparer)
-        val faces =
-            snapshot.rows.mapNotNull { row ->
-                val photo = content[row.contentKey] ?: return@mapNotNull null
-                val box = row.box ?: return@mapNotNull null
-                Face(
-                    row.id,
-                    FaceKey(Fingerprint(photo.fingerprint), box),
-                    row.contentKey,
-                    row.quality,
-                    profile,
-                    taken = photo.taken_at,
-                )
-            }
-        val previous = derived.grouping()
-        val state = assign(faces, snapshot.lists, snapshot.vectors, chosen, previous, profile)
-        val about =
-            "comparer ${snapshot.comparer?.value} with ${snapshot.vectors.ids.size} vectors and ${snapshot.lists.size} lists"
-        return Regrouped(chosen, changesAt, Grouped(state, facesAt, previous, started, about))
-    }
-
-    /**
-     * A change that placed faces since the choices were read makes the result stale: nothing is written,
-     * as that change asks for a refresh of its own.
-     */
-    @Synchronized
-    internal fun commit(regrouped: Regrouped): Boolean {
-        val now = if (choices.changes == regrouped.changesAt) regrouped.chosen else choices.folded()
-        val grouped = regrouped.grouped
-        if (grouped == null) {
-            val before = last ?: return false
-            if (now.places() != before.chosen.places()) return false
-            val state = before.withPersons(now)
-            last = state
-            write(state.mirror, faces = false)
-            return false
-        }
-        if (now.places() != grouped.state.chosen.places()) {
-            log.debug(
-                "people: regrouped ${(System.nanoTime() - grouped.started) / 1_000_000} ms, a change since: not written",
-            )
-            return false
-        }
-        val state = grouped.state.withPersons(now)
-        derived.keep(grouped.previous, state.grouping)
-        last = state
-        lastFaces = grouped.facesAt
-        write(state.mirror, faces = true)
-        val mirror = state.mirror
-        log.debug(
-            "people: regrouped ${(System.nanoTime() - grouped.started) / 1_000_000} ms: ${mirror.faces.size} faces, " +
-                "${grouped.about}, " +
-                "${mirror.faces.mapNotNullTo(HashSet()) { it.group_id }.size} groups, ${mirror.persons.size} shown, " +
-                "${mirror.faces.count { it.person_id != null }} faces placed",
-        )
-        return true
-    }
-
-    fun faceKeys(): List<String> =
-        last
-            ?.mirror
-            ?.faces
-            ?.map { it.face_key }
-            .orEmpty()
-
-    /** A comparer no pack knows is a bug. */
-    private fun profileOf(comparer: ModelKey?): FaceProfile =
-        if (comparer == null) {
-            checkNotNull(models.plan(Component.People, PeopleMode.Standard).comparer?.profile)
-        } else {
-            models.profileOf(comparer) ?: error("No pack knows comparer ${comparer.value}")
-        }
-
-    /** Every page watching people loads again on a write. */
-    private fun write(mirror: Mirror, faces: Boolean) {
-        val persons = q.persons().executeAsList().associateBy { it.id }
-        val newPersons = mirror.persons.associateBy { it.id }
-        val old = if (faces) q.allFaces().executeAsList().associateBy { it.face_key } else emptyMap()
-        val new = if (faces) mirror.faces.associateBy { it.face_key } else emptyMap()
-        if (persons == newPersons && old == new) return
-        catalog.transaction {
-            persons.keys.filter { it !in newPersons }.forEach(q::dropPerson)
-            old.keys.filter { it !in new }.forEach(q::dropFace)
-            newPersons.values.filter { persons[it.id] != it }.forEach(q::putPerson)
-            new.values.filter { old[it.face_key] != it }.forEach(q::putFace)
-        }
-    }
-
     class Undo internal constructor(
         internal val choices: PersonChoices.Undo,
         internal val before: Before,
@@ -196,218 +93,20 @@ class People(
         val faces = HashMap<String, Pair<String?, String?>>()
     }
 
-    private inner class Writes {
-        private val steps = ArrayList<() -> Unit>()
-
-        fun add(before: Before = Before(), change: Patch.() -> Unit) {
-            steps += { Patch(before).change() }
-        }
-
-        fun write() {
-            if (steps.isNotEmpty()) catalog.transaction { steps.forEach { it() } }
-        }
-    }
-
-    /** Writes even when [change] returns early: what [own] made stays. */
-    private inline fun <T> writing(change: (Writes) -> T): T {
-        val writes = Writes()
-        val result =
-            moves.write {
-                try {
-                    change(writes)
-                } finally {
-                    writes.write()
-                }
-            }
-        changed()
-        return result
-    }
-
-    /** The next [refresh] makes them all again. */
-    private inner class Patch(private val before: Before) {
-        private fun keep(faces: List<People_face>) =
-            faces.forEach { before.faces.putIfAbsent(it.face_key, it.person_id to it.how) }
-
-        fun row(id: String) {
-            if (id !in before.persons) before.persons[id] = q.person(id).executeAsOneOrNull()
-            val person = choices.person(id)
-            if (person == null) q.dropPerson(id) else q.putPerson(Mirror.row(person, last?.decisions))
-        }
-
-        fun move(from: String, to: String) {
-            keep(q.facesOf(from).executeAsList())
-            q.moveFaces(to, from)
-        }
-
-        fun decide(id: String, faces: Collection<FaceKey>, confirmed: Boolean) =
-            faces.map { it.toString() }.chunked(CHUNK).forEach { keys ->
-                keep(q.facesWithKeys(keys).executeAsList())
-                if (confirmed) q.placeFaces(id, keys) else q.unplaceFaces(id, keys)
-            }
-
-        fun becomes(group: String, person: String, faces: List<FaceKey>) {
-            row(person)
-            decide(person, faces, confirmed = true)
-            row(group)
-        }
-
-        fun restore(was: Before) {
-            was.faces.forEach { (key, placed) -> q.setPlacement(placed.first, placed.second, key) }
-            was.persons.forEach { (id, row) ->
-                when {
-                    Who.of(id) !is Who.Group -> row(id)
-                    row == null -> q.dropPerson(id)
-                    else -> q.putPerson(row)
-                }
-            }
-        }
-    }
-
-    private fun done(person: String, undo: PersonChoices.Undo, before: Before, moved: List<String> = emptyList()) =
-        Undoable.Done(person, Undo(undo, before, moved))
-
-    /** Naming one face of a group names the whole group. */
-    @Synchronized
-    fun rename(id: String, name: DisplayName?): Undoable {
-        if (Who.of(id) is Who.Group && moves.resolve(id) == id) {
-            val faces = groupFaces(id) ?: return Undoable.NotFound
-            val (person, undo) = choices.createUndoable(faces, name)
-            return writing { writes ->
-                moves.add(id, person)
-                val before = Before()
-                writes.add(before) { becomes(id, person, faces) }
-                done(person, undo, before, listOf(id))
-            }
-        }
-        return writing { writes ->
-            val person = own(id, writes) ?: return Undoable.NotFound
-            val undo = choices.rename(person, name) ?: return Undoable.NotFound
-            val before = Before()
-            writes.add(before) { row(person) }
-            done(person, undo, before)
-        }
-    }
-
-    fun setHidden(id: String, hidden: Boolean): Outcome = edit(id, { choices.setHidden(it, hidden) }) { row(it) }
-
-    fun setCover(id: String, face: FaceKey?): Outcome = edit(id, { choices.setCover(it, face) }) { row(it) }
-
-    fun decide(id: String, faces: Collection<FaceKey>, confirmed: Boolean): Outcome =
-        edit(id, { choices.decide(it, faces, confirmed) }) { decide(it, faces, confirmed) }
-
-    /** A group becomes a person; the undo takes back the answer, not that. */
-    @Synchronized
-    fun answer(id: String, yes: Collection<FaceKey>, no: Collection<FaceKey>): Undoable {
-        return writing { writes ->
-            val person = own(id, writes) ?: return Undoable.NotFound
-            val undo = choices.answer(person, yes, no) ?: return Undoable.NotFound
-            val sure = yes.toSet()
-            val before = Before()
-            writes.add(before) {
-                decide(person, sure, confirmed = true)
-                decide(person, no.filter { it !in sure }, confirmed = false)
-            }
-            done(person, undo, before)
-        }
-    }
-
-    fun removeItems(id: String, itemIds: Collection<String>): Outcome {
-        val faces =
-            itemIds
-                .chunked(CHUNK)
-                .flatMap { q.facesOnItems(moves.resolve(id), it).executeAsList() }
-                .mapNotNull(FaceKey::parse)
-        return decide(id, faces, confirmed = false)
-    }
-
-    fun contentOf(face: String): String? = q.contentOfFace(face).executeAsOneOrNull()
-
-    @Synchronized
-    fun newPerson(faces: Collection<FaceKey>, name: DisplayName?): String {
-        val person = choices.create(faces, name)
-        writing { writes ->
-            writes.add {
-                row(person)
-                decide(person, faces, confirmed = true)
-            }
-        }
-        return person
-    }
-
-    /** The mirror's rows are written in one transaction, so pages see the merge whole. */
-    @Synchronized
-    fun merge(into: String, others: Collection<String>): Undoable {
-        // Checked before anything is written, so a merge that can't be done makes no person of a group.
-        val asked = others.distinct()
-        if (asked.isEmpty() || into in asked || (asked + into).any { !exists(it) }) return Undoable.NotFound
-        return writing { writes ->
-            val made = Made()
-            val before = Before()
-            val target = own(into, writes, made, before) ?: return Undoable.NotFound
-            val owned = asked.map { own(it, writes, made, before) ?: return Undoable.NotFound }
-            val undo = choices.merge(target, owned) ?: return Undoable.NotFound
-            owned.forEach { moves.add(it, target) }
-            made.moved += owned
-            val refused =
-                choices
-                    .foldedAbout(target)
-                    .newest()[target]
-                    .orEmpty()
-                    .filterValues { !it.confirmed }
-                    .keys
-            writes.add(before) {
-                owned.forEach {
-                    move(it, target)
-                    row(it)
-                }
-                row(target)
-                decide(target, refused, confirmed = false)
-            }
-            // The people made of groups go last: undone after the merge, they are gone and the groups are back.
-            done(target, undo.then(made.creations), before, made.moved)
-        }
-    }
-
-    @Synchronized
-    fun undo(undo: Undo) {
-        choices.undo(undo.choices)
-        writing { writes ->
-            moves.remove(undo.moved)
-            writes.add { restore(undo.before) }
-        }
-    }
-
-    @Synchronized
-    fun ignore(face: FaceKey, ignored: Boolean) {
-        choices.ignore(face, ignored)
-        val key = face.toString()
-        moves.write {
-            if (ignored) {
-                q.facesWithKeys(listOf(key)).executeAsOneOrNull()?.let { unfaced[key] = it }
-                q.dropFace(key)
-            } else {
-                unfaced.remove(key)?.let(q::putFace)
-            }
-        }
-        changed()
-    }
-
-    private val unfaced = HashMap<String, People_face>()
-
-    fun suggestions(id: String): List<Suggestion> = last?.suggest(id).orEmpty()
+    fun suggestions(id: String): List<Suggestion> = regrouping.state?.suggest(id).orEmpty()
 
     fun questions(): List<Question> {
-        val state = last ?: return emptyList()
+        val state = regrouping.state ?: return emptyList()
         lastQuestions?.takeIf { it.first === state }?.let { return it.second }
         return state.questions().also { lastQuestions = state to it }
     }
 
     fun questionCount(): Int = questions().size
 
-    fun candidates(face: FaceKey): List<String> = last?.candidates(face).orEmpty()
+    fun candidates(face: FaceKey): List<String> = regrouping.state?.candidates(face).orEmpty()
 
     fun coverFaces(id: String, shown: List<String>): List<String> {
-        val state = last ?: return shown
+        val state = regrouping.state ?: return shown
         val keys = shown.toHashSet()
         val keyOf = LinkedHashMap<Face, String>()
         Who.of(moves.resolve(id))?.let(state::facesOf)?.forEach { p ->
@@ -419,54 +118,84 @@ class People(
         return ranked + shown.filter { it !in done }
     }
 
-    private fun exists(id: String): Boolean {
-        val now = moves.resolve(id)
-        return when (Who.of(now)) {
-            null -> false
-            is Who.Group -> q.facesOf(now).executeAsList().isNotEmpty()
-            is Who.Person -> choices.has(now)
+    /** Read together so people and their moves agree. */
+    fun shown(every: Duration = 1.seconds): Flow<PeopleShown> =
+        flow {
+            catalog.peopleQueries
+                .changes()
+                .asFlow()
+                .conflate()
+                .collect {
+                    val seen = moves.changes.value
+                    emit(moves.read { moved, changes -> PeopleShown(catalog.peopleNow(), moved, changes) })
+                    withTimeoutOrNull(every) { moves.changes.first { it != seen } }
+                }
         }
-    }
 
-    private class Made(
-        val creations: MutableList<PersonChoices.Undo> = mutableListOf(),
-        val moved: MutableList<String> = mutableListOf(),
-    )
-
-    private fun own(asked: String, writes: Writes, made: Made? = null, before: Before = Before()): String? {
-        val id = moves.resolve(asked)
-        when (Who.of(id)) {
-            null -> return null
-            is Who.Person -> return id.takeIf(choices::has)
-            is Who.Group -> Unit
+    /** Blocks; may write a crop file. Null when the face has no row, or its photo is neither kept nor on the phone. */
+    fun faceImage(face: FaceKey): File? =
+        catalog.peopleQueries.contentOfFace(face.toString()).executeAsOneOrNull()?.let { content ->
+            crops.cached(face, content) ?: crops.crop(face, content, catalog.previewQueries.phoneIdOf(content))
         }
-        val faces = groupFaces(id) ?: return null
-        val person =
-            if (made == null) {
-                choices.create(faces)
-            } else {
-                choices.createUndoable(faces, null).let { (person, undo) -> person.also { made.creations += undo } }
+
+    /** Regroups as faces and choices change, paced to a tenth of the time at most while analysis adds faces. Once. */
+    @OptIn(FlowPreview::class)
+    internal fun start(
+        work: WorkRequests,
+        time: TimeSource.WithComparableMarks,
+        saved: Flow<Analysis.Saved>,
+        scope: CoroutineScope,
+        on: CoroutineContext,
+    ) {
+        if (!pacing.compareAndSet(false, true)) return
+        val regroup = Channel<Unit>(Channel.CONFLATED)
+        val lastStarted = AtomicReference<ComparableTimeMark?>()
+        val lastTook = AtomicReference(Duration.ZERO)
+
+        fun notBefore() =
+            lastStarted.get()?.plus(
+                maxOf(if (work.inFront) REGROUP_EVERY else REGROUP_AWAY, lastTook.get() * REGROUP_SHARE),
+            )
+        scope.launch { choices.changeCount.debounce(CHOICES_SETTLE).collect { regroup.send(Unit) } }
+
+        fun regroupAfter(changes: Flow<*>) =
+            scope.launch {
+                changes.drop(1).conflate().collect {
+                    // Re-read the deadline: a regroup under way moves it, and so does the app coming back.
+                    while (true) {
+                        val wait = (notBefore() ?: break) - time.markNow()
+                        if (!wait.isPositive()) break
+                        delay(minOf(wait, REGROUP_EVERY))
+                    }
+                    // Counted from the ask: changes landing before the regroup starts would find the old start.
+                    lastStarted.set(time.markNow())
+                    regroup.send(Unit)
+                }
             }
-        moves.add(id, person)
-        made?.moved?.add(id)
-        writes.add(before) { becomes(id, person, faces) }
-        return person
-    }
-
-    private fun groupFaces(id: String): List<FaceKey>? =
-        q
-            .facesOf(id)
-            .executeAsList()
-            .mapNotNull { FaceKey.parse(it.face_key) }
-            .ifEmpty { null }
-
-    @Synchronized
-    private fun edit(id: String, change: (String) -> Boolean, write: Patch.(String) -> Unit): Outcome {
-        return writing { writes ->
-            val person = own(id, writes) ?: return Outcome.NotFound
-            if (!change(person)) return Outcome.NotFound
-            writes.add { write(person) }
-            Outcome.Done(person)
+        regroupAfter(store.facesChanges)
+        // A rebuilt or restored catalog comes back item by item after start, and its people with it.
+        regroupAfter(catalog.assetQueries.contentCount().asFlow())
+        // The last faces a run adds wait for no deadline: the moment nothing is left, group them.
+        scope.launch {
+            saved
+                .filter { it.settled && it.batches > 0 }
+                .distinctUntilChanged()
+                .collect { regroup.send(Unit) }
+        }
+        scope.launch(on) {
+            delay(START_GRACE)
+            for (ask in regroup) {
+                try {
+                    val started = time.markNow()
+                    // Until it ends, the last one's duration counts, so one under way holds the deadline back.
+                    lastStarted.set(started)
+                    val regrouped = regrouping.refresh()
+                    lastTook.set(started.elapsedNow())
+                    if (regrouped) crops.prune(regrouping.faceKeys())
+                } catch (e: Exception) {
+                    log.error("people refresh failed", e)
+                }
+            }
         }
     }
 
@@ -523,11 +252,11 @@ class People(
             }
     }
 
-    private fun PersonChoices.Folded.places() = listOf(persons.keys, faces, merged, ignored)
-
     internal companion object {
-        /** Keys per `IN` list, well under SQLite's variable limit. */
-        const val CHUNK = 500
+        private val CHOICES_SETTLE = 2.seconds
+        private val REGROUP_EVERY = 1.minutes
+        private val REGROUP_AWAY = 5.minutes
+        private const val REGROUP_SHARE = 10
 
         fun assign(
             all: List<Face>,

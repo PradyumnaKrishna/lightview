@@ -4,13 +4,14 @@ package `in`.onpy.lightview.engine.android.smart
 import android.content.Context
 import `in`.onpy.lightview.engine.android.phone.AndroidPhoneLoad
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
+import `in`.onpy.lightview.engine.android.phone.Upright
 import `in`.onpy.lightview.engine.android.phone.capable
 import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.data.db.LocalFiles
 import `in`.onpy.lightview.engine.ml.litert.LiteRtRuntime
 import `in`.onpy.lightview.engine.ml.onnx.OnnxRuntime
-import `in`.onpy.lightview.engine.models.ModelJobs
 import `in`.onpy.lightview.engine.models.ModelRuntimes
+import `in`.onpy.lightview.engine.smart.ModelJobs
 import `in`.onpy.lightview.engine.smart.SmartPorts
 import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
 import java.io.File
@@ -35,7 +36,10 @@ internal fun androidSmart(
         pixels = AndroidPixels,
         phoneLoad = overrides.load ?: AndroidPhoneLoad(context),
         phoneOriginals = phoneMedia.originals,
-        faceImages = FaceCrops(File(context.cacheDir, "faces"), files.previews, phoneMedia::upright),
+        faceImages =
+            FaceCrops(File(context.cacheDir, "faces"), files.previews) { id, side ->
+                (phoneMedia.upright(id, side) as? Upright.Decoded)?.bitmap
+            },
         capable = { enough.value },
         jobs = overrides.jobs ?: ModelJobs(schedule::modelDownloads),
     )

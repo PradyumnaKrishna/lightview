@@ -61,42 +61,47 @@ import `in`.onpy.lightview.engine.library.tidy.Retention
 import `in`.onpy.lightview.engine.library.tidy.TidyStage
 import `in`.onpy.lightview.engine.media.places.PlaceTable
 import `in`.onpy.lightview.engine.media.tags.GeoPoint
+import `in`.onpy.lightview.engine.models.ModelFetcher
+import `in`.onpy.lightview.engine.models.Models
+import `in`.onpy.lightview.engine.smart.ModelDownloads
+import `in`.onpy.lightview.engine.smart.ModelWants
+import `in`.onpy.lightview.engine.smart.SmartFeatures
 import `in`.onpy.lightview.engine.smart.SmartFeaturesOnPhone
+import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.Device
+import `in`.onpy.lightview.engine.smart.analysis.PassId
+import `in`.onpy.lightview.engine.smart.analysis.PhotoPixels
+import `in`.onpy.lightview.engine.smart.analysis.Towers
+import `in`.onpy.lightview.engine.smart.analysis.backgroundThread
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
+import `in`.onpy.lightview.engine.smart.people.People
+import `in`.onpy.lightview.engine.smart.photosearch.PhotoSearch
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.PhoneItem
 import `in`.onpy.lightview.engine.source.TrashMove
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.source.budget.MeteredMediaSource
+import `in`.onpy.lightview.engine.system.diagnostics.Diagnostics
 import `in`.onpy.lightview.engine.system.diagnostics.ExitLog
-import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.system.health.Health
+import `in`.onpy.lightview.engine.system.health.HealthSettings
 import `in`.onpy.lightview.engine.system.health.Issues
-import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.system.settings.PhoneStorage
 import `in`.onpy.lightview.engine.system.settings.Settings
-import `in`.onpy.lightview.engine.system.settings.StorageUse
 import `in`.onpy.lightview.engine.system.settings.WorkSettingsEffects
-import `in`.onpy.lightview.engine.system.status.EngineStatus
-import `in`.onpy.lightview.engine.system.status.EngineStatusFlows
-import `in`.onpy.lightview.engine.system.status.FolderStatus
-import `in`.onpy.lightview.engine.system.status.LibraryStatus
+import `in`.onpy.lightview.engine.system.status.Status
 import `in`.onpy.lightview.engine.system.status.StatusFeed
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Conditions
 import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.LaneAsks
 import `in`.onpy.lightview.engine.work.Lanes
-import `in`.onpy.lightview.engine.work.MobileData
 import `in`.onpy.lightview.engine.work.NowAction
 import `in`.onpy.lightview.engine.work.NowActions
 import `in`.onpy.lightview.engine.work.OwnerReadGate
 import `in`.onpy.lightview.engine.work.PipelineRequests
-import `in`.onpy.lightview.engine.work.Rules
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.StageRunner
-import `in`.onpy.lightview.engine.work.Start
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import `in`.onpy.lightview.engine.work.WorkLoop
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -104,11 +109,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -152,6 +158,8 @@ class Engine(
 
     private val laneAsks = LaneAsks(platform.work.scheduler, platform.work.presence, onDemand)
 
+    private val requests = PipelineRequests(platform.system.files.pipelineRequests)
+
     val settings: Settings =
         Settings(
             platform.system.prefs,
@@ -160,9 +168,18 @@ class Engine(
             WorkSettingsEffects(
                 schedule = platform.work.scheduler,
                 work = laneAsks,
+                requests = requests,
                 basics = platform.basics,
             ),
         )
+
+    // Declared before what captures them as it is built.
+    private val workPrefs = settings.part({ it.work }) { s, work -> s.copy(work = work) }
+    private val smartPrefs = settings.part({ it.smart }) { s, smart -> s.copy(smart = smart) }
+    private val healthPrefs =
+        settings.part({ HealthSettings(it.ignoredHealth, it.work.downloadsPaused) }) { s, h ->
+            s.copy(ignoredHealth = h.ignored)
+        }
 
     private val budget = DownloadBudget(database, { settings.value.dailyLimit.bytes }, today)
 
@@ -176,28 +193,37 @@ class Engine(
 
     private val attempts = WorkAttempts(database, clock)
 
-    private val storage = LocalStorage(platform.system.freeSpace)
+    private val localStorage = LocalStorage(platform.system.freeSpace)
 
     /** Reads the user waits for, which background work yields to before each next file. */
     val ownerReads = OwnerReadGate()
 
     private val originals = platform.system.originals
 
-    private val thumbnails = Thumbnails(database, kept, files, platform.media.previewCodec, storage)
+    private val thumbnails = Thumbnails(database, kept, files, platform.media.previewCodec, localStorage)
 
     private val keptMasters = KeptMasters(database, kept, files, thumbnails, attempts, clock)
+
+    private val photoPixels =
+        PhotoPixels(
+            keptMasters::keptMaster,
+            { keptMasters.again(listOf(it)) },
+            platform.smart.pixels,
+            platform.smart.phoneOriginals,
+            database,
+        )
 
     val previews =
         Masters(
             database,
             keptMasters,
             MasterReader(platform.media.previewCodec),
-            StageRunner(attempts, activity, storage, Masters.PARALLEL, io),
+            StageRunner(attempts, activity, localStorage, Masters.PARALLEL, io),
             activity,
             clock,
         )
 
-    private val phoneStorage = PhoneStorage(platform.system.files.root, originals)
+    val storage = PhoneStorage(platform.system.files.root, originals, io)
 
     private val backupKeys = BackupKeys(platform.backup.key, platform.backup.passphrase)
 
@@ -205,9 +231,7 @@ class Engine(
 
     private val backupMerger = BackupMerger(database, kept, choices, files, clock)
 
-    private val requests = PipelineRequests(platform.system.files.pipelineRequests)
-
-    val syncStore = SyncStore(databases.user)
+    private val syncStore = SyncStore(databases.user)
 
     private val device =
         Device(
@@ -249,41 +273,91 @@ class Engine(
             backupKeys,
             syncBackup = { settings.value.syncBackup },
             previewsSince = settings::previewsSince,
+            scope = onDemand,
             log = log,
         )
 
     val backup = BackupFile(backupKeys, backupWriter, backupMerger, sync.devices::keyChanged, sync.devices::keyShown)
 
-    val smartFeatures: SmartFeaturesOnPhone =
-        SmartFeaturesOnPhone(
+    private val runtime = platform.smart.runtimes.open(device)
+
+    private val models = Models(platform.system.files.models, config.models.catalog)
+
+    private val wants = ModelWants(platform.system.files.modelWants)
+
+    private val features =
+        SmartFeatures(
+            models,
+            ModelFetcher(
+                models,
+                freeBytes = platform.system.freeSpace::availableBytes,
+                hosts = config.models.hosts,
+                schemes = config.models.schemes,
+                floorBytes = LocalStorage.FLOOR_BYTES,
+            ),
+            derivedStore,
+            smartPrefs,
+            laneAsks,
+            platform.smart.capable,
+            wants,
+        )
+
+    private val analysisThread = backgroundThread("lightview-analysis")
+
+    private val regroupThread = backgroundThread("lightview-regroup")
+
+    private val towers = Towers(platform.smart.capable, device)
+
+    internal val analysis =
+        Analysis(
             database,
             derivedStore,
-            choices.people,
-            choices.people.changeCount,
-            platform.system.files,
-            files,
-            platform.smart.faceImages,
-            config.models,
-            platform.smart.runtimes.open(device),
-            platform.smart.pixels,
-            platform.smart.phoneOriginals,
-            device,
-            platform.smart.capable,
-            platform.system.freeSpace,
+            config.models.catalog,
+            models,
+            runtime,
+            photoPixels,
             attempts,
             activity,
             clock,
-            platform.basics.elapsed,
-            licencesAccepted = { settings.value.licencesAccepted },
-            recordLicence = { id -> settings.update { it.copy(licencesAccepted = it.licencesAccepted + id) } },
-            peopleMode = { settings.value.peopleMode },
-            setPeopleMode = { mode -> settings.update { it.copy(peopleMode = mode) } },
-            work = laneAsks,
-            peopleChanged = sync::requestSoon,
-            online = { platform.work.phone.map { it.online } },
-            platform.smart.jobs,
+            unloadable = features::unloadable,
+            phone = device,
+            log = log,
+            mode = { smartPrefs.value.peopleMode },
+            work = analysisThread,
+            towers = towers,
+        )
+
+    private val photoSearch =
+        PhotoSearch(
+            config.models.catalog,
+            models,
+            runtime,
+            features,
+            derivedStore.images,
+            left = { analysis.counts.left(PassId.Image) },
+            towers = towers,
+            releaseImage = analysis::release,
             scope = onDemand,
             log = log,
+        )
+
+    val smartFeatures: SmartFeaturesOnPhone =
+        SmartFeaturesOnPhone(
+            features,
+            ModelDownloads(features, wants, platform.smart.jobs, { platform.work.phone.map { it.online } }, log),
+            People(
+                derivedStore,
+                database,
+                choices.people,
+                config.models.catalog,
+                platform.smart.faceImages,
+                changed = sync::requestSoon,
+                log = log,
+            ),
+            analysis.counts,
+            derivedStore,
+            models,
+            smartPrefs,
         )
 
     private val searchIndex = SearchIndex(database, smartFeatures.people.moves)
@@ -294,12 +368,10 @@ class Engine(
 
     private val zoneAt: (GeoPoint) -> ZoneId? = { places().zoneAt(it.latitude, it.longitude) }
 
-    private val finder = Search(searchIndex, smartFeatures.search, clock, loadPlaces = places)
+    private val finder = Search(searchIndex, photoSearch, clock, loadPlaces = places)
 
     val issues =
-        Issues(database, kept, choices.problems, files, attempts.maxAttempts, keptMasters::retryMasters) {
-            withContext(io) { workAgain() }
-        }
+        Issues(database, kept, choices.problems, files, attempts.maxAttempts, keptMasters::retryMasters, laneAsks)
 
     private val retention =
         Retention(database, kept, files, choices.folders, choices.problems, derivedStore::forget, clock)
@@ -312,11 +384,11 @@ class Engine(
         Health(
             database,
             issues,
-            phone = platform.system.facts,
-            budgetSpent = { budget.roomToday() == 0L },
-            storagePaused = { storagePause.value },
-            ignored = { settings.value.ignoredHealth },
-            clock = clock,
+            platform.system.facts,
+            budget,
+            storagePause,
+            healthPrefs,
+            platform.basics,
         )
 
     private val crypt =
@@ -329,10 +401,11 @@ class Engine(
 
     val folders =
         Folders(database, choices.folders, sources, crypt, sweep, changed = sync::requestSoon, walkNow = {
-            nowActions.walkNow()
+            now.walkNow()
         })
 
-    val account: Account = Account(auth, platform.library.access, database, clock, walkNow = { nowActions.walkNow() })
+    val account: Account =
+        Account(auth, platform.library.access, database, clock, workPrefs, walkNow = { now.walkNow() })
 
     private val libraryWork =
         LibraryWork(database, sources, ownerReads, budget, clock, settings::previewsSince) { storagePause.value = it }
@@ -342,7 +415,7 @@ class Engine(
     private val derive =
         DeriveStage(libraryWork, placeProcessor, archived, thumbnails, database, clock, searchIndex::refreshDocs)
 
-    private val tidy = TidyStage(retention, archived, kept, clock)
+    private val tidy = TidyStage(retention, archived, kept, platform.library.phoneMedia, clock)
 
     private val walkScanner = Scanner(database, clock, activity = activity, io = io)
 
@@ -354,28 +427,40 @@ class Engine(
         }
 
     private val remoteDetails =
-        MetadataProcessor(database, kept, choices.marks, zoneAt, clock, attempts, activity, zone, storage = storage)
+        MetadataProcessor(
+            database,
+            kept,
+            choices.marks,
+            zoneAt,
+            clock,
+            attempts,
+            activity,
+            zone,
+            storage = localStorage,
+        )
 
     private val details = DetailsStage(libraryWork, remoteDetails, sync.others, account, derive::catalogChanged)
 
     private val pipelineStages =
         sync.stages +
-            listOf(walk, details, derive, PreviewsStage(libraryWork, previews, requests), smartFeatures.stage, tidy)
+            listOf(walk, details, derive, PreviewsStage(libraryWork, previews), analysis, tidy)
 
     private val previewEstimates = PreviewEstimates(database, kept, today, io)
 
-    private val nowActions =
+    val now: NowActions =
         NowActions(
             pipelineStages,
             requests,
             laneAsks,
             platform.work.scheduler,
             platform.work.phone,
-            settings = { settings.value },
-            resume = settings::resume,
+            workPrefs,
             budget = budget,
-            estimate = {
-                withContext(io) { database.detailsDownloadBytes() } + previewEstimates.downloadBytes(it.previewScope)
+            estimate = { stages ->
+                val details = if (StageId.Details in stages) withContext(io) { database.detailsDownloadBytes() } else 0L
+                val scope = settings.value.previewScope
+                val previews = if (StageId.Previews in stages) previewEstimates.downloadBytes(scope) else 0L
+                details + previews
             },
             signedOut = { withContext(io) { account.needsSignIn() } },
             basics = platform.basics,
@@ -385,12 +470,10 @@ class Engine(
         Lanes(
             pipelineStages,
             laneAsks,
-            rules = { rules(settings.value) },
-            conditions = ::conditions,
-            clock = clock,
-            failed = { stage, e -> log.error("stage $stage failed", e) },
-            intents = sync::intentStates,
-            looked = nowActions::endGrant,
+            workPrefs,
+            requests,
+            ::conditions,
+            platform.basics,
         )
 
     private val phoneDetails =
@@ -403,7 +486,7 @@ class Engine(
             attempts,
             activity,
             zone,
-            storage = storage,
+            storage = localStorage,
             keeps = false,
         )
 
@@ -415,26 +498,17 @@ class Engine(
             clock,
             activity,
             // Places and search words in the open app's run; analysis in its own job, app open or not.
-            changed = {
+            changed = { firstRead ->
                 derive.catalogChanged()
-                laneAsks.askWhileOpen(StageId.Derive)
+                onDemand.launch {
+                    // The phone's places and search words, local work, run through a pause once it is added.
+                    if (firstRead) requests.update { it.lettingThrough(setOf(StageId.Derive), clock.instant()) }
+                    laneAsks.askWhileOpen(StageId.Derive)
+                }
                 // Its job runs every lane, so only when there is something to analyse.
-                onDemand.launch { if (smartFeatures.stage.pending() != null) laneAsks.ask(StageId.Analysis) }
+                onDemand.launch { if (analysis.pending() != null) laneAsks.ask(StageId.Analysis) }
             },
             storageFull = { storagePause.value = it },
-        )
-
-    private val statusFeed =
-        StatusFeed(
-            database,
-            kept,
-            settings.flow,
-            platform.work.scheduler.nextPeriodicRun(),
-            laneAsks.status,
-            phoneIndex.indexing,
-            settings::previewsSince,
-            storagePause.map { it != null },
-            platform.basics,
         )
 
     val work: WorkLoop =
@@ -442,21 +516,35 @@ class Engine(
             lanes,
             laneAsks,
             platform.work.scheduler,
-            { rules(settings.value) },
+            {
+                sync.opened()
+                smartFeatures.downloads.resume()
+            },
             platform.basics,
             onDemand,
         )
 
-    private val statusFlows =
-        EngineStatusFlows(
-            statusFeed.flow(),
+    val status: Status =
+        Status(
+            StatusFeed(
+                database,
+                kept,
+                settings.flow,
+                platform.work.scheduler.nextPeriodicRun(),
+                laneAsks.status,
+                phoneIndex.indexing,
+                storagePause.map { it != null },
+                platform.basics,
+            ),
             library,
             auth.account,
             health,
             platform.work.phone.map { it.network },
             onDemand,
-            clock,
+            platform.basics,
         )
+
+    val diagnostics = Diagnostics(database, settings, syncStore, storage, health, platform.basics)
 
     private val starting = Mutex()
 
@@ -478,6 +566,20 @@ class Engine(
                         .map { it.originalCacheBytes }
                         .distinctUntilChanged()
                         .collect(originals::limit)
+                }
+                // A shown "hasn't updated" notice goes when a pause starts; after it, the walks judge again.
+                onDemand.launch {
+                    settings.flow
+                        .map { it.work.downloadsPaused }
+                        .distinctUntilChanged()
+                        .filter { it }
+                        .collect {
+                            try {
+                                account.checkAccess()
+                            } catch (e: Exception) {
+                                log.error("access not checked", e)
+                            }
+                        }
                 }
                 limiting = true
             }
@@ -506,7 +608,8 @@ class Engine(
         // So status counts are right before any run.
         Derivations().record(database)
         val exit = ExitLog(database, platform.system.exits, log).record()
-        smartFeatures.recover(exit.stoppedByUser)
+        smartFeatures.recover(exit.stoppedByUser, analysis.saved, onDemand)
+        smartFeatures.people.start(laneAsks, platform.basics.elapsed, analysis.saved, onDemand, regroupThread)
         onDemand.launch { device.lastExit(exit.device) }
         onDemand.launch { account.checkAccess() }
         onDemand.launch { settings.reconcile() }
@@ -514,18 +617,24 @@ class Engine(
 
     /**
      * Cancels the engine's own jobs, without waiting for them, and closes what it made: loaded models and
-     * the threads they run on. The databases and the platform stay open: their owner closes them.
+     * the threads analysis and regrouping run on. The databases and the platform stay open: their owner closes them.
      */
     override fun close() {
         onDemand.cancel()
-        smartFeatures.close()
+        analysis.release()
+        runBlocking { photoSearch.release() }
+        analysisThread.close()
+        regroupThread.close()
     }
 
     // Local work brings back what archiving cleaned up from an item unarchived.
     suspend fun setMark(assetIds: List<String>, mark: Mark, on: Boolean): ItemsChange =
         withContext(io) { choices.marks.setMark(assetIds, mark, on) }.also {
             sync.requestSoon()
-            if (it.unarchived) laneAsks.ask(StageId.Derive)
+            if (it.unarchived) {
+                withContext(io) { requests.update { it.lettingThrough(setOf(StageId.Derive), clock.instant()) } }
+                laneAsks.ask(StageId.Derive)
+            }
         }
 
     /**
@@ -537,16 +646,17 @@ class Engine(
     /** Names the words being typed may be heading for; no model, so at every key. */
     suspend fun suggest(text: String): List<Suggestion> = finder.suggest(text)
 
-    /** The app is out of sight: what searches keep is given back. */
+    /** The app is out of sight: what searches keep is given back; the image pass may be waiting for that memory. */
     fun uiHidden() {
-        smartFeatures.uiHidden()
+        onDemand.launch { photoSearch.release() }
         finder.release()
     }
 
     /** The app is in the background: caches are given back too. */
     fun trimMemory() {
-        smartFeatures.trimMemory()
-        finder.release()
+        onDemand.launch { analysis.release() }
+        uiHidden()
+        derivedStore.dropCaches()
     }
 
     /** Call when Search opens, so the first query doesn't wait for the text tower to load. */
@@ -557,21 +667,8 @@ class Engine(
     suspend fun facesShown(itemId: String): List<FaceInItem>? =
         if (smartFeatures.peopleOn) library.facesIn(itemId).filterNot { it.personHidden } else null
 
-    private fun workAgain() {
-        laneAsks.ask(StageId.Details)
-        laneAsks.ask(StageId.Derive)
-        laneAsks.ask(StageId.Previews)
-        laneAsks.ask(StageId.Analysis)
-    }
-
     /** Never deletes anything in Drive; marks and folder choices stay. Blocks: call on IO. */
     fun deleteGone(ids: Set<Long>): GoneDeletion = retention.deleteGone(ids)
-
-    suspend fun ignoreCheck(kind: CheckKind, ignored: Boolean) {
-        settings.update { it.copy(ignoredHealth = if (ignored) it.ignoredHealth + kind else it.ignoredHealth - kind) }
-    }
-
-    suspend fun libraryFolders(): List<FolderStatus> = withContext(io) { statusFeed.folders() }
 
     /** The tile of a phone item, in Android's trash too, as JPEG; null for anything else or when there is none. */
     suspend fun phoneThumbnail(assetId: String, side: Int): ByteArray? =
@@ -608,47 +705,21 @@ class Engine(
             library.trashed(
                 platform.library.phoneMedia
                     .trashedIds()
+                    .orEmpty()
                     .map(Long::toString),
             )
         }
 
-    suspend fun indexNow(onMobileData: Boolean): Start = nowActions.indexNow(onMobileData)
-
-    suspend fun readDetailsNow(onMobileData: Boolean): Start = nowActions.readDetailsNow(onMobileData)
-
-    suspend fun downloadPreviewsNow(onMobileData: Boolean): Start = nowActions.downloadPreviewsNow(onMobileData)
-
     suspend fun syncNow(onMobileData: Boolean): SyncStatus =
-        nowActions.withMobileOnce(NowAction.Sync, onMobileData) { sync.syncNow() }
-
-    suspend fun mobileConsentNeeded(action: NowAction): Set<MobileData> = nowActions.mobileConsentNeeded(action)
+        now.withMobileOnce(NowAction.Sync, onMobileData) { sync.syncNow() }
 
     suspend fun previewEstimates(): List<PreviewEstimate> = previewEstimates.all(settings.value.dailyLimit.bytes)
-
-    suspend fun storage(): StorageUse = phoneStorage.use()
-
-    suspend fun clearOriginalCache(): Long = phoneStorage.clearOriginalCache()
 
     // Counted, never limited; background reads reserve their bytes instead.
     fun ownerSource(sourceId: Long): MediaSource = MeteredMediaSource(sources.of(sourceId), budget)
 
-    fun status(): Flow<EngineStatus> = statusFlows.status
-
-    fun libraryStatus(): Flow<LibraryStatus> = statusFlows.libraryStatus()
-
-    /** The app is in sight: what may have changed while it was away is looked at again. */
-    fun opened() {
-        sync.opened()
-        smartFeatures.downloads.resume()
-    }
-
-    suspend fun whileOpen() = work.whileOpen(platform.work.phone)
-
-    // Call on IO.
-    private fun rules(settings: EngineSettings): Rules = Rules.of(settings, requests.get(), clock.instant())
-
     private fun conditions(): Conditions {
-        val low = storage.check()
+        val low = localStorage.check()
         storagePause.value = low
         val phone = platform.work.phone.value
         return Conditions(

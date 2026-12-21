@@ -123,15 +123,9 @@ class LayerArchitectureTest {
         val KNOWN =
             sortedSetOf(
                 "data.db -> library.scan",
-                "models -> data.db",
-                "models -> smart",
                 "models -> smart.analysis",
-                "models -> smart.people",
-                "smart.people -> system.diagnostics",
                 "source.budget -> catalog.db",
                 "source.budget -> data.db",
-                "work -> backup.sync.state",
-                "work -> system.settings",
             )
     }
 }

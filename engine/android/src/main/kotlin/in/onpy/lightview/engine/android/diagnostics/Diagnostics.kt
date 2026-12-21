@@ -4,16 +4,10 @@ package `in`.onpy.lightview.engine.android.diagnostics
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
-import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
-import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.system.diagnostics.Diagnostics
 import `in`.onpy.lightview.engine.system.diagnostics.DiagnosticsReport
-import `in`.onpy.lightview.engine.system.diagnostics.DiagnosticsReport.Companion.bytes
 import `in`.onpy.lightview.engine.system.diagnostics.DiagnosticsReport.Companion.time
 import `in`.onpy.lightview.engine.system.diagnostics.LogFile
-import `in`.onpy.lightview.engine.system.health.CheckFacts
-import `in`.onpy.lightview.engine.system.health.Health
-import `in`.onpy.lightview.engine.system.settings.EngineSettings
-import `in`.onpy.lightview.engine.system.settings.StorageUse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.Duration
@@ -22,16 +16,10 @@ import java.time.Instant
 // Nothing in the report names a file or folder: free text that could hold a name is left out.
 internal suspend fun diagnosticsReport(
     context: Context,
-    db: CatalogDatabase,
     reliability: Reliability,
-    health: Health,
-    settings: EngineSettings,
-    storage: StorageUse,
-    previewsSince: Long,
-    syncStore: SyncStore,
+    sections: Diagnostics,
     now: Instant,
 ): String {
-    val checks = health.checks()
     val runs = reliability.recentRuns(RUNS)
     val endedByMemory = Reliability.analysisEndedByMemory(runs)
     return withContext(Dispatchers.IO) {
@@ -43,42 +31,8 @@ internal suspend fun diagnosticsReport(
                     "Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
                     "Device: ${Build.MANUFACTURER} ${Build.MODEL}",
                 ),
-            ).section(
-                "Settings",
-                listOf(
-                    "Daily data limit: ${settings.dailyLimit.bytes?.let(::bytes) ?: "not set"}",
-                    "Mobile data for: ${settings.onMobile.joinToString().ifEmpty { "nothing" }}",
-                    "Previews on this phone: ${settings.previewScope}",
-                    "Previews only while charging: ${settings.mastersWhileChargingOnly}",
-                    "Backups only while charging: ${settings.backupsWhileChargingOnly}",
-                    "Smart features only while charging: ${settings.analysisWhileChargingOnly}",
-                    "Model licences accepted: ${settings.licencesAccepted.sorted().joinToString().ifEmpty { "none" }}",
-                    "Downloads paused: ${settings.downloadsPaused}" +
-                        (settings.pausedUntil?.let { " until ${time(it)}" } ?: ""),
-                    "Original cache: ${bytes(settings.originalCacheBytes)}",
-                ),
-            ).catalog(db, previewsSince)
-            .sync(syncStore)
+            ).let { sections.addTo(it) }
             .section(
-                "Storage",
-                listOf(
-                    "Previews (kept): ${bytes(storage.previewBytes)}",
-                    "Originals (cache): ${bytes(storage.originalCacheBytes)}",
-                    "Thumbnails: ${bytes(storage.thumbnailBytes)}",
-                    "Kept data: ${bytes(storage.keptBytes)}",
-                    "Catalog: ${bytes(storage.catalogBytes)}",
-                    "Models: ${bytes(storage.modelBytes)}",
-                    "Analysis: ${bytes(storage.analysisBytes)}",
-                    "Other: ${bytes(storage.otherBytes)}",
-                ),
-            ).section(
-                "Health checks",
-                checks.map { check ->
-                    val state = check.severity.name + if (check.ignored) ", ignored" else ""
-                    val facts = check.facts?.takeIf { it !is CheckFacts.Listing }
-                    "${check.kind}: $state" + (facts?.let { " ($it)" } ?: "")
-                },
-            ).section(
                 "Analysis",
                 listOf("Last run: ${endedByMemory?.let { "ended by $it" } ?: "not ended by memory"}"),
             ).section(

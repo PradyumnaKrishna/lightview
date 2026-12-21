@@ -29,7 +29,6 @@ import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.FileStage
 import `in`.onpy.lightview.engine.work.Pipeline
-import `in`.onpy.lightview.engine.work.PipelineRequests
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.StageRunner
 import `in`.onpy.lightview.engine.work.StopReason
@@ -226,11 +225,7 @@ class Masters internal constructor(
     }
 }
 
-internal class PreviewsStage(
-    private val library: LibraryWork,
-    private val masters: Masters,
-    private val requests: PipelineRequests,
-) : Pipeline.Stage {
+internal class PreviewsStage(private val library: LibraryWork, private val masters: Masters) : Pipeline.Stage {
     override val id = StageId.Previews
 
     override suspend fun pending(): Pipeline.Pending? =
@@ -242,21 +237,17 @@ internal class PreviewsStage(
 
     override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
         val since = library.previewsSince()
-        val outcome =
-            library.slice(id) { sourceId, source ->
-                masters
-                    .fetchMasters(
-                        sourceId,
-                        source,
-                        library.budget,
-                        since = since,
-                        // A narrower scope stops the slice at once; the next takes the new one.
-                        keepGoing = { library.goOn(keepGoing) && library.previewsSince() == since },
-                    ).stop
-            }
-        val nothingLeft = outcome == Pipeline.Slice.Done && library.counts().masters == 0L
-        if (nothingLeft) requests.update { it.copy(previewsNow = false) }
-        return outcome
+        return library.slice(id) { sourceId, source ->
+            masters
+                .fetchMasters(
+                    sourceId,
+                    source,
+                    library.budget,
+                    since = since,
+                    // A narrower scope stops the slice at once; the next takes the new one.
+                    keepGoing = { library.goOn(keepGoing) && library.previewsSince() == since },
+                ).stop
+        }
     }
 }
 

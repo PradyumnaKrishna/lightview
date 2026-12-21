@@ -31,6 +31,7 @@ import `in`.onpy.lightview.engine.android.media.SourceDescriptors
 import `in`.onpy.lightview.engine.android.media.VideoFrames
 import `in`.onpy.lightview.engine.android.notices.AccessAlerts
 import `in`.onpy.lightview.engine.android.notices.Milestones
+import `in`.onpy.lightview.engine.android.notices.PhoneAccessNotice
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
 import `in`.onpy.lightview.engine.android.phone.PhoneWatch
 import `in`.onpy.lightview.engine.android.platform.AndroidBuild
@@ -73,26 +74,21 @@ import `in`.onpy.lightview.engine.smart.SmartFeaturesOnPhone
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.TrashMove
 import `in`.onpy.lightview.engine.system.diagnostics.LogFile
-import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.system.health.Health
 import `in`.onpy.lightview.engine.system.health.Issues
-import `in`.onpy.lightview.engine.system.settings.EngineSettings
-import `in`.onpy.lightview.engine.system.settings.StorageUse
-import `in`.onpy.lightview.engine.system.status.EngineStatus
-import `in`.onpy.lightview.engine.system.status.FolderStatus
-import `in`.onpy.lightview.engine.system.status.LibraryStatus
+import `in`.onpy.lightview.engine.system.settings.PhoneStorage
+import `in`.onpy.lightview.engine.system.settings.Settings
+import `in`.onpy.lightview.engine.system.status.Status
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Lanes
 import `in`.onpy.lightview.engine.work.MobileData
-import `in`.onpy.lightview.engine.work.NowAction
-import `in`.onpy.lightview.engine.work.Start
+import `in`.onpy.lightview.engine.work.NowActions
 import `in`.onpy.lightview.engine.work.WorkLoop
 import `in`.onpy.lightview.engine.work.WorkPorts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -106,7 +102,7 @@ import java.time.Clock
  * @example
  *   val engine = LightViewEngine.create(context, appScope) // off the main thread: opens databases
  *   engine.folders.addDrive(folderId, name, Encryption.RcloneCrypt) // listed once, then indexed
- *   engine.status().collect { render(it) }
+ *   engine.status.flow.collect { render(it) }
  */
 class LightViewEngine internal constructor(
     private val context: Context,
@@ -181,7 +177,7 @@ class LightViewEngine internal constructor(
                     .executeAsOneOrNull()
                     ?.on_phone == 1L
             },
-            openedOnMobile = { MobileData.Originals in engine.settings.value.onMobile },
+            openedOnMobile = { MobileData.Originals in engine.settings.value.work.onMobile },
             isMetered = { signals.now.value.metered },
             gate = engine.ownerReads,
         )
@@ -200,13 +196,23 @@ class LightViewEngine internal constructor(
 
     val health: Health = engine.health
 
+    val status: Status = engine.status
+
+    val settings: Settings = engine.settings
+
+    val now: NowActions = engine.now
+
+    val storage: PhoneStorage = engine.storage
+
     val folders: Folders = engine.folders
 
     val account: Account = engine.account
 
-    val lanes: Lanes = engine.lanes
+    internal val lanes: Lanes = engine.lanes
 
     internal val work: WorkLoop = engine.work
+
+    private val phoneAccess = PhoneAccessNotice(context)
 
     internal val phoneWatch =
         PhoneWatch(
@@ -214,7 +220,10 @@ class LightViewEngine internal constructor(
             index = engine.phoneIndex,
             started = ::start,
             gate = engine.ownerReads,
-            updated = account::checkAccess,
+            updated = { failed ->
+                account.checkAccess()
+                phoneAccess.show(failed)
+            },
         )
 
     internal val playback =
@@ -269,18 +278,17 @@ class LightViewEngine internal constructor(
 
     fun deleteGone(ids: Set<Long>): GoneDeletion = engine.deleteGone(ids)
 
-    suspend fun ignoreCheck(kind: CheckKind, ignored: Boolean) = engine.ignoreCheck(kind, ignored)
-
-    suspend fun libraryFolders(): List<FolderStatus> = engine.libraryFolders()
-
     /** After the phone's media or the app's access to it changed. */
     fun phoneChanged() {
         phoneWatch.changed()
     }
 
-    /** Removing the phone's own photos also ends their watch. */
+    /** Removing the phone's own photos also ends their watch and their access notice. */
     fun removeFolder(sourceId: Long, fromLibrary: Boolean): RemoveFolderResult =
-        folders.remove(sourceId, fromLibrary).also { phoneChanged() }
+        folders.remove(sourceId, fromLibrary).also {
+            if (!engine.phoneIndex.hasPhone()) phoneAccess.show(null)
+            phoneChanged()
+        }
 
     suspend fun phoneThumbnail(assetId: String, side: Int): ByteArray? = engine.phoneThumbnail(assetId, side)
 
@@ -293,51 +301,13 @@ class LightViewEngine internal constructor(
     /** Lists what Android lets the app read, at once and again whenever it changes. */
     suspend fun addPhone(): AddFolderResult = folders.addPhone().also { phoneChanged() }
 
-    suspend fun indexNow(onMobileData: Boolean = false): Start = engine.indexNow(onMobileData)
-
-    suspend fun readDetailsNow(onMobileData: Boolean = false): Start = engine.readDetailsNow(onMobileData)
-
-    suspend fun downloadPreviewsNow(onMobileData: Boolean = false): Start = engine.downloadPreviewsNow(onMobileData)
-
     suspend fun syncNow(onMobileData: Boolean = false): SyncStatus = engine.syncNow(onMobileData)
-
-    suspend fun mobileConsentNeeded(action: NowAction): Set<MobileData> = engine.mobileConsentNeeded(action)
-
-    fun settings(): EngineSettings = engine.settings.value
-
-    /** A timed pause has run its course. */
-    suspend fun resumeDownloads() {
-        engine.settings.resume()
-    }
-
-    suspend fun pauseDownloads() {
-        engine.settings.pause()
-    }
-
-    suspend fun updateSettings(change: (EngineSettings) -> EngineSettings): EngineSettings =
-        engine.settings.update(change)
 
     suspend fun previewEstimates(): List<PreviewEstimate> = engine.previewEstimates()
 
-    suspend fun storage(): StorageUse = engine.storage()
-
-    suspend fun clearOriginalCache(): Long = engine.clearOriginalCache()
-
     // A file, not text: the log is too long for a share's text.
     suspend fun diagnostics(preface: String): File {
-        val settings = engine.settings.value
-        val report =
-            diagnosticsReport(
-                context,
-                database,
-                reliability,
-                health,
-                settings,
-                storage(),
-                engine.settings.previewsSince(settings),
-                engine.syncStore,
-                clock.instant(),
-            )
+        val report = diagnosticsReport(context, reliability, engine.diagnostics, clock.instant())
         return withContext(Dispatchers.IO) {
             originals.startShare().write("light-view-diagnostics.txt") { out ->
                 out.writer().use {
@@ -350,12 +320,6 @@ class LightViewEngine internal constructor(
             }
         }
     }
-
-    fun status(): Flow<EngineStatus> = engine.status()
-
-    fun settingsChanges(): Flow<EngineSettings> = engine.settings.flow
-
-    fun libraryStatus(): Flow<LibraryStatus> = engine.libraryStatus()
 
     /**
      * As the app leaves, background runs are queued then, not when the loops end ([WorkLoop.appLeft]).
@@ -375,10 +339,9 @@ class LightViewEngine internal constructor(
                 withContext(Dispatchers.IO) {
                     // Access may have changed in Settings meanwhile.
                     phoneChanged()
-                    engine.opened()
                     coroutineScope {
                         launch { WorkNotification.whileOpen(context, lanes.status) }
-                        engine.whileOpen()
+                        work.whileOpen(signals.now)
                     }
                 }
             }
@@ -404,6 +367,7 @@ class LightViewEngine internal constructor(
             ).apply {
                 followTheApp(scope)
                 phoneWatch.start(scope)
+                scope.launch { work.phoneAsked.collect { phoneChanged() } }
             }
         }
 

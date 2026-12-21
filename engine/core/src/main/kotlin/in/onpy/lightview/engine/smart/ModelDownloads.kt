@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.models
+package `in`.onpy.lightview.engine.smart
 
 import `in`.onpy.lightview.engine.common.Logger
-import `in`.onpy.lightview.engine.smart.SmartFeatures
+import `in`.onpy.lightview.engine.models.CommitGate
+import `in`.onpy.lightview.engine.models.Component
+import `in`.onpy.lightview.engine.models.ModelFetcher
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
-import `in`.onpy.lightview.engine.smart.people.People
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -23,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 
 /** A download the user asked for; [R] is how it ends. */
-sealed interface ModelWant<R> {
+internal sealed interface ModelWant<R> {
     val component: Component
 
     data class Turn(override val component: Component) : ModelWant<SmartFeatures.Download>
@@ -34,7 +35,7 @@ sealed interface ModelWant<R> {
 }
 
 /** Kept in [file], so a download outlives the process that started it. */
-class ModelWants(private val file: File) {
+internal class ModelWants(private val file: File) {
     private var held: Set<ModelWant<*>>? = null
 
     @Synchronized
@@ -84,19 +85,6 @@ class ModelWants(private val file: File) {
     }
 }
 
-/** Lets a fetched change take effect only while its download is still wanted. */
-fun interface CommitGate {
-    /**
-     * Runs [commit], or throws [CancellationException] when the download was cancelled first. Past a
-     * [final] commit, a cancel no longer stops the download: what it changed stays.
-     */
-    suspend fun enter(final: Boolean, commit: suspend () -> Unit)
-
-    companion object {
-        val Open = CommitGate { _, commit -> commit() }
-    }
-}
-
 /** Starts a platform job that calls [ModelDownloads.run] and outlives the app's screens. */
 fun interface ModelJobs {
     /**
@@ -118,7 +106,7 @@ fun interface ModelJobs {
  *
  * @param online whether the phone is online, the current state first
  */
-class ModelDownloads(
+class ModelDownloads internal constructor(
     private val features: SmartFeatures,
     private val wants: ModelWants,
     private val jobs: ModelJobs,
@@ -132,6 +120,12 @@ class ModelDownloads(
 
         /** A bug: the download is dropped, and what it fetched kept. */
         data class Failed(val error: Exception) : Outcome<Nothing>
+    }
+
+    sealed interface Want {
+        data class Turn(val component: Component) : Want
+
+        data class Mode(val to: PeopleMode) : Want
     }
 
     private val ends = ConcurrentHashMap<ModelWant<*>, CompletableDeferred<Outcome<*>>>()
@@ -176,7 +170,7 @@ class ModelDownloads(
     suspend fun stoppedByUser() = withdraw(wants.all())
 
     /** Call from the visible app, which may start a job; idempotent. */
-    fun resume() {
+    internal fun resume() {
         val idle = synchronized(guard) { runners == 0 }
         if (idle && wants.all().isNotEmpty()) jobs.start()
     }
@@ -187,12 +181,12 @@ class ModelDownloads(
         drain()
     }
 
-    /** The job's notification title. */
-    fun title(): String =
+    /** The first download still wanted, which the job's notification names; null when none is. It may be waiting. */
+    fun firstWanted(): Want? =
         when (val want = wants.all().firstOrNull()) {
-            is ModelWant.Mode -> "Downloading Most accurate"
-            is ModelWant.Turn -> "Downloading ${title(want.component)}"
-            null -> "Downloading"
+            is ModelWant.Mode -> Want.Mode(want.to)
+            is ModelWant.Turn -> Want.Turn(want.component)
+            null -> null
         }
 
     /** Every component's download together. */
@@ -326,11 +320,4 @@ class ModelDownloads(
     }
 
     private fun lockOf(want: ModelWant<*>) = locks.computeIfAbsent(want) { Mutex() }
-
-    /** Must match the wording the app's screens use. */
-    private fun title(component: Component) =
-        when (component) {
-            Component.People -> "People"
-            Component.PhotoSearch -> "Photo search"
-        }
 }

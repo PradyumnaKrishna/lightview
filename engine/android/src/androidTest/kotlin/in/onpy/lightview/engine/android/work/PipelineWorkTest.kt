@@ -92,10 +92,10 @@ class PipelineWorkTest {
             source.put("2025/a.jpg")
             engine.folders.add("test", "root", "Test")
 
-            engine.updateSettings { it.copy(downloadsPaused = true) }
+            engine.settings.update { it.copy(work = it.work.paused(null)) }
             runPass()
             val whilePaused = source.opens
-            engine.updateSettings { it.copy(downloadsPaused = false) }
+            engine.settings.update { it.copy(work = it.work.resumed()) }
             runPass()
 
             assertEquals(0, whilePaused)

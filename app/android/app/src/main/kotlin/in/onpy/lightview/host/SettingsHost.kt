@@ -37,8 +37,9 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
     SettingsStreamHandler(),
     SettingsApi {
     override suspend fun update(change: SettingChangeMessage) {
+        if (change is SetPauseMessage) return pause(change)
         engine {
-            updateSettings { s ->
+            settings.update { s ->
                 when (change) {
                     is SetDailyLimitMessage -> {
                         s.copy(
@@ -54,19 +55,20 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
 
                     is SetOnMobileMessage -> {
                         val kind = change.kind.toEngine()
-                        s.copy(onMobile = if (change.on) s.onMobile + kind else s.onMobile - kind)
+                        val onMobile = s.work.onMobile
+                        s.copy(work = s.work.copy(onMobile = if (change.on) onMobile + kind else onMobile - kind))
                     }
 
                     is SetPreviewsWhileChargingOnlyMessage -> {
-                        s.copy(mastersWhileChargingOnly = change.on)
+                        s.copy(work = s.work.copy(mastersWhileChargingOnly = change.on))
                     }
 
                     is SetBackupsWhileChargingOnlyMessage -> {
-                        s.copy(backupsWhileChargingOnly = change.on)
+                        s.copy(work = s.work.copy(backupsWhileChargingOnly = change.on))
                     }
 
                     is SetAnalysisWhileChargingOnlyMessage -> {
-                        s.copy(analysisWhileChargingOnly = change.on)
+                        s.copy(work = s.work.copy(analysisWhileChargingOnly = change.on))
                     }
 
                     is SetPreviewScopeMessage -> {
@@ -74,13 +76,7 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
                     }
 
                     is SetPauseMessage -> {
-                        s.copy(
-                            downloadsPaused = change.pause != PauseKind.RUNNING,
-                            pausedUntil =
-                                change.until?.takeIf { change.pause == PauseKind.UNTIL }?.let(
-                                    Instant::ofEpochMilli,
-                                ),
-                        )
+                        error("handled by pause()")
                     }
 
                     is SetOriginalCacheMessage -> {
@@ -110,9 +106,14 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
         }
     }
 
+    private suspend fun pause(change: SetPauseMessage) {
+        val until = change.until?.takeIf { change.pause == PauseKind.UNTIL }?.let(Instant::ofEpochMilli)
+        engine { if (change.pause == PauseKind.RUNNING) settings.resume() else settings.pause(until) }
+    }
+
     override suspend fun mobileConsentNeeded(action: NowActionMessage): List<DataKindMessage> =
         engine {
-            mobileConsentNeeded(
+            now.mobileConsentNeeded(
                 when (action) {
                     NowActionMessage.CHECK -> NowAction.Check
                     NowActionMessage.READ_DETAILS -> NowAction.ReadDetails
@@ -125,7 +126,7 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
     private val streaming = Streaming(scope)
 
     override fun onListen(p0: Any?, sink: PigeonEventSink<SettingsMessage>) =
-        streaming.start({ engine { settingsChanges().map { it.toMessage() } } }, sink::success, sink::error)
+        streaming.start({ engine { settings.flow.map { it.toMessage() } } }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }
@@ -139,10 +140,10 @@ internal fun EngineSettings.toMessage() =
                 DailyLimit.TenGb -> DailyLimitMessage.TEN_GB
                 DailyLimit.NotSet -> DailyLimitMessage.NOT_SET
             },
-        onMobile = onMobile.sorted().map { it.toMessage() },
-        previewsWhileChargingOnly = mastersWhileChargingOnly,
-        backupsWhileChargingOnly = backupsWhileChargingOnly,
-        analysisWhileChargingOnly = analysisWhileChargingOnly,
+        onMobile = work.onMobile.sorted().map { it.toMessage() },
+        previewsWhileChargingOnly = work.mastersWhileChargingOnly,
+        backupsWhileChargingOnly = work.backupsWhileChargingOnly,
+        analysisWhileChargingOnly = work.analysisWhileChargingOnly,
         previewScope =
             when (previewScope) {
                 PreviewScope.All -> PreviewScopeMessage.ALL
@@ -151,11 +152,11 @@ internal fun EngineSettings.toMessage() =
             },
         pause =
             when {
-                !downloadsPaused -> PauseKind.RUNNING
-                pausedUntil != null -> PauseKind.UNTIL
+                !work.downloadsPaused -> PauseKind.RUNNING
+                work.pausedUntil != null -> PauseKind.UNTIL
                 else -> PauseKind.INDEFINITELY
             },
-        pausedUntil = pausedUntil?.toEpochMilli(),
+        pausedUntil = work.pausedUntil?.toEpochMilli(),
         originalCacheBytes = originalCacheBytes,
         groupByDate = groupByDate,
         timelineColumns = timelineColumns?.toLong(),

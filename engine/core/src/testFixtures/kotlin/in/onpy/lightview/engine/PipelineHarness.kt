@@ -17,6 +17,7 @@ import `in`.onpy.lightview.engine.library.previews.OpenedMaster
 import `in`.onpy.lightview.engine.library.previews.Thumbnails
 import `in`.onpy.lightview.engine.library.scan.ScanReport
 import `in`.onpy.lightview.engine.library.scan.Scanner
+import `in`.onpy.lightview.engine.library.scan.SweepGuard
 import `in`.onpy.lightview.engine.library.tidy.ArchivedPreviews
 import `in`.onpy.lightview.engine.library.tidy.Repairs
 import `in`.onpy.lightview.engine.library.tidy.Retention
@@ -36,13 +37,18 @@ import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.testDerived
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
+import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
+import `in`.onpy.lightview.engine.smart.analysis.PhotoPixels
 import `in`.onpy.lightview.engine.smart.analysis.Towers
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
-import `in`.onpy.lightview.engine.smart.derived.Int8Vector
 import `in`.onpy.lightview.engine.smart.people.People
+import `in`.onpy.lightview.engine.smart.people.PersonSummary
+import `in`.onpy.lightview.engine.smart.people.peopleNow
+import `in`.onpy.lightview.engine.source.FakePhoneMedia
 import `in`.onpy.lightview.engine.source.MediaSource
+import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.system.health.Issues
 import `in`.onpy.lightview.engine.user.db.UserDatabase
@@ -65,7 +71,7 @@ import java.time.ZoneOffset
  * For behaviour tests that must outlive the pipeline's restructuring: when its classes
  * change, only this file changes.
  */
-class PipelineHarness(
+class PipelineHarness internal constructor(
     val source: FakeMediaSource = FakeMediaSource(),
     val catalog: TestCatalog = TestCatalog(),
     val kept: KeptStore = testKept(),
@@ -77,7 +83,7 @@ class PipelineHarness(
             PreviewFiles(File(it, "masters"), File(it, "thumbs"))
         },
     val derived: DerivedDatabase = testDerived(),
-    val models: Models = Models(Files.createTempDirectory("models").toFile(), fakeCatalog()),
+    internal val models: Models = Models(Files.createTempDirectory("models").toFile(), fakeCatalog()),
 ) {
     data class Tuning(
         val derivations: Derivations = Derivations(),
@@ -102,11 +108,15 @@ class PipelineHarness(
     fun rebuilt(): PipelineHarness =
         PipelineHarness(source, TestCatalog(), kept, user, codec, clock, files, derived, models)
 
-    val store: DerivedStore by lazy { DerivedStore(derived, catalog.db, clock) }
+    internal val store: DerivedStore by lazy { DerivedStore(derived, catalog.db, clock) }
 
     val choices: Choices by lazy { testChoices(user, catalog.db, clock).also { it.syncMirror() } }
 
-    val people: People by lazy { People(store, catalog.db, choices.people, models = fakeCatalog()) }
+    val people: People by lazy { People(store, catalog.db, choices.people, fakeCatalog(), NoFaceImages) }
+
+    fun regrouped(): Boolean = people.regrouping.refresh()
+
+    fun peopleList(): List<PersonSummary> = catalog.db.peopleNow()
 
     fun faces(decoder: PixelDecoder, who: Map<String, FloatArray>): (Pixels) -> FloatArray? {
         val byPixels =
@@ -117,7 +127,7 @@ class PipelineHarness(
     }
 
     /** A new instance each time, as after a crash, so attempts left open count. */
-    fun analysis(
+    internal fun analysis(
         runtime: ModelRuntime = FakeRuntime(),
         decoder: PixelDecoder = FakePixelDecoder(),
         tuning: Tuning = Tuning(),
@@ -135,8 +145,7 @@ class PipelineHarness(
             plans,
             models,
             runtime,
-            decoder,
-            files,
+            pixels(decoder, originals, tuning),
             WorkAttempts(catalog.db, clock),
             tuning.activity,
             clock,
@@ -145,8 +154,16 @@ class PipelineHarness(
             batch = batch,
             mode = { mode },
             towers = towers,
-            originals = originals,
         )
+
+    internal fun pixels(
+        decoder: PixelDecoder = FakePixelDecoder(),
+        originals: PhoneOriginals = PhoneOriginals.NONE,
+        tuning: Tuning = Tuning(),
+    ): PhotoPixels {
+        val keptMasters = previews(tuning).keptMasters
+        return PhotoPixels(keptMasters::keptMaster, { keptMasters.again(listOf(it)) }, decoder, originals, catalog.db)
+    }
 
     suspend fun list(from: MediaSource = source, sourceId: Long = catalog.sourceId): ScanReport =
         Scanner(catalog.db, clock).scan(sourceId, from)
@@ -192,7 +209,7 @@ class PipelineHarness(
         return ThumbnailResult(fromPreviews = report.fromMasters, fromEmbedded = report.fromEmbedded)
     }
 
-    fun issues(tuning: Tuning = Tuning()) =
+    fun issues(tuning: Tuning = Tuning(), work: WorkRequests = FakeWorkRequests()) =
         Issues(
             catalog.db,
             kept,
@@ -200,7 +217,8 @@ class PipelineHarness(
             files,
             WorkAttempts(catalog.db, clock).maxAttempts,
             previews(tuning).keptMasters::retryMasters,
-        ) {}
+            work,
+        )
 
     internal fun retention(): Retention {
         val choices = testChoices(user, catalog.db, clock)
@@ -216,16 +234,18 @@ class PipelineHarness(
     fun masters(tuning: Tuning = Tuning()): Masters = previews(tuning).masters
 
     /** No daily limit; each folder is read from [source] unless its kind is in [others]. */
-    internal fun libraryWork(others: Map<String, MediaSource> = emptyMap()) =
-        LibraryWork(
-            catalog.db,
-            testFolders(catalog.db, choices.folders, extra = { kind, _ -> others[kind] ?: source }).sources,
-            OwnerReadGate(),
-            DownloadBudget(catalog.db, null, clock),
-            clock,
-            previewsSince = { Long.MIN_VALUE },
-            storagePaused = {},
-        )
+    internal fun libraryWork(
+        others: Map<String, MediaSource> = emptyMap(),
+        previewsSince: () -> Long = { Long.MIN_VALUE },
+    ) = LibraryWork(
+        catalog.db,
+        testFolders(catalog.db, choices.folders, extra = { kind, _ -> others[kind] ?: source }).sources,
+        OwnerReadGate(),
+        DownloadBudget(catalog.db, null, clock),
+        clock,
+        previewsSince = previewsSince,
+        storagePaused = {},
+    )
 
     suspend fun indexed(vararg names: String) {
         for ((i, name) in names.withIndex()) source.put(name, testJpeg("2025:07:${10 + i} 10:00:00"))
@@ -233,6 +253,23 @@ class PipelineHarness(
         readDetails()
         fetchPreviews()
         deriveThumbnails()
+    }
+
+    /** The phone's own photos, holding [name], walked in full: the phone folder's ID and the file's asset ID. */
+    suspend fun onPhone(media: FakePhoneMedia = FakePhoneMedia(), name: String = "b.jpg"): Pair<Long, String> {
+        val db = catalog.db
+        val phoneId =
+            db.transactionWithResult {
+                db.librarySourceQueries.insert("phone", "", "phone", 1)
+                db.librarySourceQueries.lastInsertedId().executeAsOne()
+            }
+        val id = media.add("DCIM/Camera", name, testJpeg("2025:07:15 09:30:00"))
+        Scanner(db, sweepGuard = SweepGuard.PROBES_ONLY).scan(phoneId, PhoneSource(media))
+        return phoneId to
+            db.assetQueries
+                .forLocator(phoneId, id.toString())
+                .executeAsOne()
+                .id
     }
 
     fun contentKey(locator: String): String =
@@ -307,10 +344,35 @@ suspend fun readDetails(
 
 /** [contentKey]'s vector in the active image set. */
 fun PipelineHarness.imageVector(contentKey: String): FloatArray? {
-    val set = store.activeImageSet() ?: return null
+    val set = store.images.activeSet() ?: return null
     return derived.derivedQueries
         .imageVectorsOfSet(set.encoder.value, set.version)
         .executeAsList()
         .firstOrNull { it.content_key == contentKey }
-        ?.let { Int8Vector.decode(it.vector, it.scale.toFloat()) }
+        ?.let { decode(it.vector, it.scale.toFloat()) }
 }
+
+/** [contentKey]'s faces under the active comparer, as stored. */
+internal fun PipelineHarness.facesOf(contentKey: String): List<DerivedStore.Face> {
+    val comparer = store.activeComparer() ?: return emptyList()
+    return derived.derivedQueries.facesOf(comparer.value, contentKey).executeAsList().map {
+        DerivedStore.Face(
+            it.x0.toInt(),
+            it.y0.toInt(),
+            it.x1.toInt(),
+            it.y1.toInt(),
+            it.keypoints.split(',').map(String::toInt),
+            decode(it.vector, it.scale.toFloat()),
+            FaceQuality(
+                it.size.toInt(),
+                it.score.toFloat(),
+                it.sharpness.toFloat(),
+                it.yaw.toFloat(),
+                it.pitch.toFloat(),
+                it.norm?.toFloat(),
+            ),
+        )
+    }
+}
+
+private fun decode(bytes: ByteArray, scale: Float): FloatArray = FloatArray(bytes.size) { bytes[it] * scale }

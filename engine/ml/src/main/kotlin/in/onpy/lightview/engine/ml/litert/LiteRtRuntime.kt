@@ -46,12 +46,7 @@ internal class LiteRtImageEncoder(override val model: Model, private val session
         require(image.width == contract.width && image.height == contract.height) {
             "An image must be ${contract.width}x${contract.height}"
         }
-        val plane = contract.width * contract.height
-        for (i in 0 until plane) {
-            for (c in 0 until 3) {
-                input[c * plane + i] = ((image.rgb[i * 3 + c].toInt() and 0xFF) - contract.mean) / contract.std
-            }
-        }
+        image.planes(contract, input)
         return session.run(input)
     }
 

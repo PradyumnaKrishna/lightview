@@ -29,12 +29,13 @@ class PigeonHealth implements HealthClient {
             },
             ignored: c.ignored,
             facts: switch (c.facts) {
-              pigeon.ListingFactsMessage(:final folders) => ListingFacts([
+              pigeon.ListingFactsMessage(:final folders, :final paused) => ListingFacts([
                 for (final f in folders) (name: f.name, finishedAt: _time(f.finishedAt)),
-              ]),
-              pigeon.DetailsFactsMessage(:final oldestWaiting, :final budgetSpent) => DetailsFacts(
+              ], paused: paused),
+              pigeon.DetailsFactsMessage(:final oldestWaiting, :final budgetSpent, :final paused) => DetailsFacts(
                 oldestWaiting: _time(oldestWaiting),
                 budgetSpent: budgetSpent,
+                paused: paused,
               ),
               pigeon.LastRunFactsMessage(:final at) => LastRunFacts(_time(at)),
               pigeon.StandbyFactsMessage(:final bucket) => StandbyFacts(switch (bucket) {

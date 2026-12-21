@@ -2,8 +2,8 @@
 package `in`.onpy.lightview.host
 
 import `in`.onpy.lightview.engine.models.Component
-import `in`.onpy.lightview.engine.models.ModelDownloads
 import `in`.onpy.lightview.engine.models.ModelFetcher
+import `in`.onpy.lightview.engine.smart.ModelDownloads
 import `in`.onpy.lightview.engine.smart.SmartFeatures
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.PassCount
@@ -37,7 +37,7 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
             engine {
                 combine(
                     smartFeatures.features.features,
-                    settingsChanges().map { it.licencesAccepted },
+                    settings.flow.map { it.smart.licencesAccepted },
                     smartFeatures.counts,
                 ) { features, accepted, counts ->
                     val accurateSeconds = if (features.any { it.offered }) smartFeatures.accurateSeconds(counts) else 0

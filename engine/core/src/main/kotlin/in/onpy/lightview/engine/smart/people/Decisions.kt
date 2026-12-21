@@ -4,7 +4,7 @@ package `in`.onpy.lightview.engine.smart.people
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
-import `in`.onpy.lightview.engine.models.map
+import `in`.onpy.lightview.engine.models.iou
 import `in`.onpy.lightview.engine.smart.analysis.Faces
 import `in`.onpy.lightview.engine.smart.analysis.edges
 import `in`.onpy.lightview.engine.smart.people.People.Face
@@ -61,7 +61,7 @@ internal class Decisions private constructor(
         private fun match(faces: List<Face>, key: FaceKey): Face? {
             val box = key.box.edges
             return faces
-                .map { it to Faces.iou(it.key.box.edges, box) }
+                .map { it to iou(it.key.box.edges, box) }
                 .filter { it.second >= Faces.SAME_FACE }
                 .maxWithOrNull(compareBy<Pair<Face, Float>> { it.second }.thenByDescending { it.first.id })
                 ?.first

@@ -7,9 +7,9 @@ import android.os.PowerManager
 import `in`.onpy.lightview.engine.android.platform.isOnPower
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Run_log
+import `in`.onpy.lightview.engine.common.Placement
 import `in`.onpy.lightview.engine.system.diagnostics.ExitLog
 import `in`.onpy.lightview.engine.system.diagnostics.ExitReason
-import `in`.onpy.lightview.engine.system.diagnostics.Placement
 import `in`.onpy.lightview.engine.system.diagnostics.RUNS_KEPT_PER_WORK
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

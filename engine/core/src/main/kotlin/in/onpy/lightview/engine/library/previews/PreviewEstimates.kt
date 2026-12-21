@@ -24,6 +24,8 @@ enum class PreviewScope {
             LastYear -> now.minusMonths(12).toInstant(ZoneOffset.UTC).toEpochMilli()
             Opened -> Long.MAX_VALUE
         }
+
+    internal fun since(today: Today): Long = since(today.dateTime())
 }
 
 /** [days] is null when no daily limit is set. */

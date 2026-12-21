@@ -3,9 +3,12 @@ package `in`.onpy.lightview.engine.system.settings
 
 import `in`.onpy.lightview.engine.common.Basics
 import `in`.onpy.lightview.engine.common.Logger
+import `in`.onpy.lightview.engine.common.Preference
 import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.work.LaneAsks
+import `in`.onpy.lightview.engine.work.PipelineRequests
 import `in`.onpy.lightview.engine.work.ScheduleFollowing
+import `in`.onpy.lightview.engine.work.WorkPreferences
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,6 +33,9 @@ interface PrefsStore {
 internal interface SettingsEffects {
     /** What a change does, such as waking work it allows; only [after] and [before] together tell. */
     suspend fun changed(before: EngineSettings, after: EngineSettings)
+
+    /** The user paused while already paused, which [changed] can't tell from a write that changes nothing. */
+    suspend fun pausedAgain() {}
 
     /** Brings everything that follows the settings in line with [current], whatever was applied before. */
     suspend fun reconcile(current: EngineSettings)
@@ -58,6 +64,7 @@ class Settings internal constructor(
 
     val flow: StateFlow<EngineSettings> = live.asStateFlow()
 
+    /** For the settings page; licences, the people mode and ignored checks have their own commands. */
     suspend fun update(change: (EngineSettings) -> EngineSettings): EngineSettings {
         check(currentCoroutineContext()[ApplyingEffects] == null) { "settings written from their own effects" }
         return lock.withLock { write(change) }
@@ -67,22 +74,40 @@ class Settings internal constructor(
      * Brings what follows the settings in line with them, as a process may have died before a change's
      * effects, and ends a timed pause whose resume job didn't run (the app was closed, Doze).
      */
-    suspend fun reconcile(): EngineSettings =
+    internal suspend fun reconcile(): EngineSettings =
         lock.withLock {
             val current = live.value
             withContext(ApplyingEffects()) { logged("settings not reconciled") { effects.reconcile(current) } }
-            if (current.pausedUntil?.isAfter(today.instant()) == false) write(::resumed) else current
+            if (current.work.pausedUntil?.isAfter(today.instant()) == false) write(::resumed) else current
         }
 
-    /** Asking for work is asking for downloads, so it ends a pause too, timed or not. */
     suspend fun resume(): EngineSettings = update(::resumed)
 
-    /** Until the user resumes; a timed pause loses its end. */
-    suspend fun pause(): EngineSettings = update { it.copy(downloadsPaused = true, pausedUntil = null) }
+    /** Until [until], or until the user resumes when null. Given while paused, it ends what runs through the pause. */
+    suspend fun pause(until: Instant?): EngineSettings = paused { until }
 
-    fun previewsSince(settings: EngineSettings = value): Long = settings.previewScope.since(today.dateTime())
+    /** The notification's Pause: until the user resumes, keeping the end of a pause already timed. */
+    suspend fun pause(): EngineSettings = paused { it.pausedUntil }
 
-    private fun resumed(settings: EngineSettings) = settings.copy(downloadsPaused = false, pausedUntil = null)
+    internal fun previewsSince(settings: EngineSettings = value): Long = settings.previewScope.since(today)
+
+    internal fun <T> part(read: (EngineSettings) -> T, write: (EngineSettings, T) -> EngineSettings): Preference<T> =
+        object : Preference<T> {
+            override val value: T get() = read(this@Settings.value)
+
+            override suspend fun update(change: (T) -> T): T =
+                read(this@Settings.update { write(it, change(read(it))) })
+        }
+
+    private suspend fun paused(until: (WorkPreferences) -> Instant?): EngineSettings {
+        check(currentCoroutineContext()[ApplyingEffects] == null) { "settings written from their own effects" }
+        return lock.withLock {
+            val again = live.value.work.downloadsPaused
+            write { it.copy(work = it.work.paused(until(it.work))) }.also {
+                if (again) withContext(ApplyingEffects()) { logged("pause not applied") { effects.pausedAgain() } }
+            }
+        }
+    }
 
     // Under the lock.
     private suspend fun write(change: (EngineSettings) -> EngineSettings): EngineSettings {
@@ -113,38 +138,47 @@ class Settings internal constructor(
     }
 }
 
+private fun resumed(settings: EngineSettings) = settings.copy(work = settings.work.resumed())
+
 /** What the settings do to background work: the schedule follows them, and a change that allows more wakes the lanes. */
 internal class WorkSettingsEffects(
     private val schedule: ScheduleFollowing,
     private val work: LaneAsks,
+    private val requests: PipelineRequests,
     private val basics: Basics,
 ) : SettingsEffects {
-    // A pause needs nothing: running slices stop before their next file, as the gate asks. A timed
-    // pause's resume is cancelled last, as it may be the caller.
+    // A pause ends what the user's actions let through it; running slices stop before their next file.
+    // A timed pause's resume is cancelled last, as it may be the caller.
     override suspend fun changed(before: EngineSettings, after: EngineSettings) =
         withContext(basics.io) {
             val rulesChanged =
-                after.onMobile != before.onMobile ||
-                    after.mastersWhileChargingOnly != before.mastersWhileChargingOnly ||
-                    after.backupsWhileChargingOnly != before.backupsWhileChargingOnly
-            val analysisChanged = after.analysisWhileChargingOnly != before.analysisWhileChargingOnly
-            if (rulesChanged) schedule.followSettings(after.onMobile)
-            if (analysisChanged) schedule.analysisChargingChanged(after.analysisWhileChargingOnly)
+                after.work.onMobile != before.work.onMobile ||
+                    after.work.mastersWhileChargingOnly != before.work.mastersWhileChargingOnly ||
+                    after.work.backupsWhileChargingOnly != before.work.backupsWhileChargingOnly
+            val analysisChanged = after.work.analysisWhileChargingOnly != before.work.analysisWhileChargingOnly
+            if (rulesChanged) schedule.followSettings(after.work.onMobile)
+            if (analysisChanged) schedule.analysisChargingChanged(after.work.analysisWhileChargingOnly)
             val moreWork =
-                before.downloadsPaused ||
+                before.work.downloadsPaused ||
                     rulesChanged ||
                     analysisChanged ||
                     after.previewScope != before.previewScope ||
                     after.syncBackup > before.syncBackup
-            if (!after.downloadsPaused && moreWork) work.wakeAll()
-            if (after.pausedUntil != before.pausedUntil) followPause(after.pausedUntil)
+            val pausing = !before.work.downloadsPaused || before.work.pausedUntil != after.work.pausedUntil
+            if (after.work.downloadsPaused && pausing) requests.update { it.copy(pauseOnce = null) }
+            if (!after.work.downloadsPaused && moreWork) work.wakeAll()
+            if (after.work.pausedUntil != before.work.pausedUntil) followPause(after.work.pausedUntil)
         }
+
+    override suspend fun pausedAgain() {
+        withContext(basics.io) { requests.update { it.copy(pauseOnce = null) } }
+    }
 
     override suspend fun reconcile(current: EngineSettings) =
         withContext(basics.io) {
-            schedule.followSettings(current.onMobile)
-            schedule.analysisChargingChanged(current.analysisWhileChargingOnly)
-            followPause(current.pausedUntil)
+            schedule.followSettings(current.work.onMobile)
+            schedule.analysisChargingChanged(current.work.analysisWhileChargingOnly)
+            followPause(current.work.pausedUntil)
         }
 
     // One already over is left to Settings.reconcile's own write: a resume queued for it could end a pause set

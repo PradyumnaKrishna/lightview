@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.derived
 
+import `in`.onpy.lightview.engine.NoFaceImages
 import `in`.onpy.lightview.engine.PipelineHarness
-import `in`.onpy.lightview.engine.browse.timeline.Library
+import `in`.onpy.lightview.engine.common.MemoryPreference
 import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.library.scan.skipFolder
 import `in`.onpy.lightview.engine.media.tags.testJpeg
@@ -18,20 +19,24 @@ import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.models.comparerAddOn
 import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.installFake
-import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.models.sha256
+import `in`.onpy.lightview.engine.smart.ModelWants
 import `in`.onpy.lightview.engine.smart.SmartFeatures
+import `in`.onpy.lightview.engine.smart.SmartPreferences
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.FakeWorkRequests
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
+import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -46,12 +51,7 @@ class ComparerSwitchTest {
     /** What the second comparer gives every face: one person, whoever the first says it is. */
     private val alike = fake.person().let { v -> FloatArray(v.size) { v[it] * 30f } }
 
-    private class Analysed(
-        val h: PipelineHarness,
-        val library: Library,
-        val runtime: FakeRuntime,
-        val decoder: PixelDecoder,
-    )
+    private class Analysed(val h: PipelineHarness, val runtime: FakeRuntime, val decoder: PixelDecoder)
 
     private suspend fun library(of: Map<String, Int>): Analysed {
         val h = PipelineHarness()
@@ -77,8 +77,8 @@ class ComparerSwitchTest {
                 embeds = { model, _ -> alike.takeIf { model.name == r50.name } }
             }
         h.analysis(runtime, decoder).slice { true }
-        h.people.refresh()
-        return Analysed(h, Library(h.catalog.db, h.files), runtime, decoder)
+        h.regrouped()
+        return Analysed(h, runtime, decoder)
     }
 
     private suspend fun Analysed.compare(faces: Int? = null) {
@@ -93,9 +93,9 @@ class ComparerSwitchTest {
             val lib = library(mapOf("a" to 4, "b" to 4))
 
             lib.compare(faces = 4)
-            lib.h.people.refresh()
+            lib.h.regrouped()
 
-            assertEquals(listOf(4, 4), lib.library.people().map { it.photos })
+            assertEquals(listOf(4, 4), lib.h.peopleList().map { it.photos })
         }
 
     @Test
@@ -148,18 +148,16 @@ class ComparerSwitchTest {
             h.list()
             h.readDetails()
             h.fetchPreviews()
-            var mode = PeopleMode.MostAccurate
+            val prefs = MemoryPreference(SmartPreferences(setOf(Component.People.id), PeopleMode.MostAccurate))
             val features =
                 SmartFeatures(
-                    fakeCatalog(),
                     h.models,
-                    ModelFetcher(h.models, { Long.MAX_VALUE }, OkHttpClient()),
+                    ModelFetcher(h.models, { Long.MAX_VALUE }, OkHttpClient(), floorBytes = 0),
                     h.store,
+                    prefs,
+                    FakeWorkRequests(),
                     { true },
-                    {},
-                    { mode },
-                    { mode = it },
-                    { true },
+                    ModelWants(File(Files.createTempDirectory("wants").toFile(), "model-downloads")),
                 )
 
             assertEquals(SmartFeatures.ModeChange.Done, features.setMode(PeopleMode.Standard))
@@ -174,18 +172,16 @@ class ComparerSwitchTest {
         runTest {
             val lib = library(mapOf("a" to 4))
             val h = lib.h
-            var mode = PeopleMode.MostAccurate
+            val prefs = MemoryPreference(SmartPreferences(setOf(Component.People.id), PeopleMode.MostAccurate))
             val features =
                 SmartFeatures(
-                    fakeCatalog(),
                     h.models,
-                    ModelFetcher(h.models, { Long.MAX_VALUE }, OkHttpClient()),
+                    ModelFetcher(h.models, { Long.MAX_VALUE }, OkHttpClient(), floorBytes = 0),
                     h.store,
+                    prefs,
+                    FakeWorkRequests(),
                     { true },
-                    {},
-                    { mode },
-                    { mode = it },
-                    { true },
+                    ModelWants(File(Files.createTempDirectory("wants").toFile(), "model-downloads")),
                 )
             val analysis =
                 Analysis(
@@ -194,19 +190,18 @@ class ComparerSwitchTest {
                     fakeCatalog(),
                     h.models,
                     lib.runtime,
-                    lib.decoder,
-                    h.files,
+                    h.pixels(lib.decoder),
                     WorkAttempts(h.catalog.db, h.clock),
                     Activity(h.clock),
                     h.clock,
                     { _, _ -> },
-                    mode = { mode },
+                    mode = { prefs.value.peopleMode },
                 )
             val first = lib.runtime.embedCalls.size + 1
 
             val slice =
                 analysis.slice {
-                    if (lib.runtime.embedCalls.size == first && mode == PeopleMode.MostAccurate) {
+                    if (lib.runtime.embedCalls.size == first && prefs.value.peopleMode == PeopleMode.MostAccurate) {
                         runBlocking { features.setMode(PeopleMode.Standard) }
                     }
                     true
@@ -309,9 +304,9 @@ class ComparerSwitchTest {
                     emptyList(),
                 )
 
-            People(lib.h.store, lib.h.catalog.db, lib.h.choices.people, models = rehashed).refresh()
+            People(lib.h.store, lib.h.catalog.db, lib.h.choices.people, rehashed, NoFaceImages).regrouping.refresh()
 
-            assertEquals(listOf(4), lib.library.people().map { it.photos })
+            assertEquals(listOf(4), lib.h.peopleList().map { it.photos })
         }
 
     @Test
@@ -321,35 +316,19 @@ class ComparerSwitchTest {
             val h = lib.h
             val asha =
                 assertIs<People.Undoable.Done>(
-                    h.people.rename(
-                        lib.library
-                            .people()
-                            .single()
-                            .id,
-                        DisplayName.parse("Asha"),
-                    ),
+                    h.people.commands.rename(h.peopleList().single().id, DisplayName.parse("Asha")),
                 ).id
 
             lib.compare()
-            h.people.refresh()
-            val accurate =
-                lib.library
-                    .people()
-                    .single { it.id == asha }
-                    .photos
+            h.regrouped()
+            val accurate = h.peopleList().single { it.id == asha }.photos
             h.store.locked {
                 h.store.switchComparer(mbf.key)
                 h.store.dropComparer(r50.key)
             }
-            h.people.refresh()
+            h.regrouped()
 
             assertEquals(8, accurate)
-            assertEquals(
-                8,
-                lib.library
-                    .people()
-                    .single { it.id == asha }
-                    .photos,
-            )
+            assertEquals(8, h.peopleList().single { it.id == asha }.photos)
         }
 }

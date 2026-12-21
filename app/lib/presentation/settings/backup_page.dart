@@ -132,37 +132,39 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   Widget _statusRow(SyncStatus status, LibraryStatus? library, {required bool paused, required bool syncing}) {
     final (title, detail) = _syncState(context.l10n, status, library, paused: paused);
+    // Enter key stands in for Sync now: without the key nothing syncs.
+    final action = status.needsKey ? _enterKey() : (syncing ? _cancelSync() : _syncNowButton());
     return ListRow(
       title: title,
       subtitle: detail,
-      // Enter key shows whatever else does, beside Resume while paused: without the key
-      // nothing syncs, resumed or not.
-      trailing: switch ((paused, syncing, status.needsKey)) {
-        (true, _, final needsKey) => Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppButton(
-              emphasis: ButtonEmphasis.tonal,
-              onPressed: () => ref.read(settingsProvider.notifier).change(const SetPause(Running())),
-              label: context.l10n.commonResume,
-            ),
-            if (needsKey) _enterKey(),
-          ],
-        ),
-        (false, _, true) => _enterKey(),
-        (false, true, false) => AppButton(
-          emphasis: ButtonEmphasis.plain,
-          onPressed: ref.read(syncStatusProvider.notifier).cancelSync,
-          label: MaterialLocalizations.of(context).cancelButtonLabel,
-        ),
-        (false, false, false) => AppButton(
-          emphasis: ButtonEmphasis.tonal,
-          onPressed: _starting ? null : _syncNow,
-          label: context.l10n.backupSyncNow,
-        ),
-      },
+      // What the user starts runs through the pause, so Resume only joins the rest.
+      trailing: paused
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AppButton(
+                  emphasis: ButtonEmphasis.tonal,
+                  onPressed: () => ref.read(settingsProvider.notifier).change(const SetPause(Running())),
+                  label: context.l10n.commonResume,
+                ),
+                action,
+              ],
+            )
+          : action,
     );
   }
+
+  Widget _cancelSync() => AppButton(
+    emphasis: ButtonEmphasis.plain,
+    onPressed: ref.read(syncStatusProvider.notifier).cancelSync,
+    label: MaterialLocalizations.of(context).cancelButtonLabel,
+  );
+
+  Widget _syncNowButton() => AppButton(
+    emphasis: ButtonEmphasis.tonal,
+    onPressed: _starting ? null : _syncNow,
+    label: context.l10n.backupSyncNow,
+  );
 
   Widget _enterKey() => AppButton(
     emphasis: ButtonEmphasis.tonal,
@@ -245,10 +247,10 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 bool? _switchedOn(SyncStatus? s) => s == null ? null : s.on || s.unlocking || s.needsKey;
 
 (String, String?) _syncState(AppLocalizations l10n, SyncStatus s, LibraryStatus? library, {required bool paused}) {
-  if (paused) return (l10n.syncStatePaused, null);
   if (library?.active.where((st) => st.isSync).firstOrNull case final stage?) {
     return (l10n.backupSyncing, syncWorkText(l10n, stage, library!.leftOf(stage)));
   }
+  if (paused) return (l10n.syncStatePaused, null);
   if (s.problem case final problem? when problem.needsOwner) {
     return (syncProblemText(l10n, problem, s.problemDevice), null);
   }

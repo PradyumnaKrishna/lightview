@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.smart.people
 
 import `in`.onpy.lightview.engine.data.identity.FaceKey
-import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.people.People.State
 import `in`.onpy.lightview.engine.smart.people.People.Suggestion

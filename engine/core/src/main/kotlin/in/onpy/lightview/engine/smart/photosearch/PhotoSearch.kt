@@ -15,7 +15,7 @@ import `in`.onpy.lightview.engine.smart.analysis.ImageSet
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.Query
 import `in`.onpy.lightview.engine.smart.analysis.Towers
-import `in`.onpy.lightview.engine.smart.derived.DerivedStore
+import `in`.onpy.lightview.engine.smart.derived.ImageVectorStore
 import `in`.onpy.lightview.engine.smart.derived.UnitVector
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,12 +52,12 @@ interface PhotoScores {
  * @param releaseImage asks the Analysis stage to close an image encoder it keeps idle
  * @param scope where the idle close waits
  */
-class PhotoSearch(
+class PhotoSearch internal constructor(
     private val catalog: ModelCatalog,
     private val models: Models,
     private val runtime: ModelRuntime,
     private val features: SmartFeatures,
-    private val store: DerivedStore,
+    private val images: ImageVectorStore,
     private val left: () -> Int,
     private val towers: Towers,
     private val releaseImage: () -> Unit,
@@ -116,11 +116,11 @@ class PhotoSearch(
             unavailable()?.let { return@withContext Scores.NotAvailable(it) }
             // Lowercased, as SigLIP 2 was trained: the published tokenizer keeps case.
             val text = capped(words.lowercase().trim())
-            val set = store.activeImageSet()
+            val set = images.activeSet()
             if (text.isEmpty() || set == null) return@withContext Scores.Ready(emptyMap())
             val key = AskedKey(set, text, floor)
             // Counted before reading: a write meanwhile scores them again next time.
-            val writes = store.imageWriteCount()
+            val writes = images.writes()
             val kept = synchronized(asked) { asked[key] }
             if (kept != null && kept.writes == writes) {
                 return@withContext Scores.Ready(kept.scores)
@@ -128,7 +128,7 @@ class PhotoSearch(
             val started = System.nanoTime()
             val vector = kept?.vector ?: encode(set, text) ?: return@withContext Scores.NotAvailable(Why.CantLoad)
             val encoded = System.nanoTime()
-            val vectors = store.imageVectors(set)
+            val vectors = images.vectors(set)
             val read = System.nanoTime()
             val scores = vectors.scores(vector, floor)
             synchronized(asked) { asked[key] = Asked(vector, writes, scores) }
@@ -141,8 +141,8 @@ class PhotoSearch(
     override suspend fun prepare() {
         withContext(Dispatchers.IO) {
             if (unavailable() != null) return@withContext
-            val set = store.activeImageSet() ?: return@withContext
-            launch { store.imageVectors(set) }
+            val set = images.activeSet() ?: return@withContext
+            launch { images.vectors(set) }
             val query = catalog.queryFor(set) ?: return@withContext
             lock.withLock {
                 closeLater()
@@ -154,7 +154,7 @@ class PhotoSearch(
     /** Closes the text tower and lets the vectors go, once nobody can search. */
     suspend fun release() {
         synchronized(asked) { asked.clear() }
-        store.dropImageVectors()
+        images.drop()
         lock.withLock { close() }
     }
 
@@ -170,7 +170,7 @@ class PhotoSearch(
 
     private fun textUnavailable(): Why? {
         val query =
-            store.activeImageSet()?.let { catalog.queryFor(it) ?: return Why.CantLoad }
+            images.activeSet()?.let { catalog.queryFor(it) ?: return Why.CantLoad }
                 ?: checkNotNull(catalog.plan(Component.PhotoSearch, PeopleMode.Standard).query)
         val pack = catalog.packOf(query.encoder)
         return when (models.state(pack)) {

@@ -11,13 +11,11 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
-import kotlin.test.assertNull
 
 class LibraryTest {
     private val pipeline = PipelineHarness()
@@ -81,25 +79,6 @@ class LibraryTest {
         }
 
     @Test
-    fun `people's changes skip thumbnails and wake on the people mirror`() =
-        runBlocking {
-            pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
-            pipeline.list()
-            pipeline.readDetails()
-            val changes = library.peopleShown(Duration.ofMillis(10)).flowOn(Dispatchers.Default).produceIn(this)
-            withTimeout(5_000) { changes.receive() }
-
-            pipeline.deriveThumbnails()
-            val afterThumbnails = withTimeoutOrNull(300) { changes.receive() }
-            pipeline.catalog.db.peopleQueries
-                .putPerson(People_person("asha", "Asha", 0, null))
-
-            assertNull(afterThumbnails)
-            withTimeout(5_000) { changes.receive() }
-            changes.cancel()
-        }
-
-    @Test
     fun `a rename moves no day's signature, since no tile shows a name`() =
         runBlocking {
             pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
@@ -138,40 +117,6 @@ class LibraryTest {
 
         assertEquals(3000L to 4000L, tile.shownWidth to tile.shownHeight)
     }
-
-    @Test
-    fun `a hidden or archived photo counts for no one in People, and leaves the person's photos`() =
-        runBlocking {
-            listOf("a", "b", "c").forEachIndexed {
-                hour,
-                name,
-                ->
-                pipeline.source.put("$name.jpg", testJpeg("2025:07:14 1$hour:00:00"))
-            }
-            pipeline.list()
-            pipeline.readDetails()
-            val fingerprints =
-                listOf("a", "b", "c").associateWith { name ->
-                    val id = pipeline.catalog.assetAt("$name.jpg")!!.id
-                    pipeline.catalog.db.assetMetadataQueries
-                        .fingerprintsOf(listOf(id))
-                        .executeAsOne()
-                        .fingerprint!!
-                }
-            val people = pipeline.catalog.db.peopleQueries
-            people.putPerson(People_person("asha", "Asha", 0, null))
-            fingerprints.values.forEach { fp ->
-                people.putFace(
-                    People_face("$fp:100,100,300,300", fp, fp, 100, 100, 300, 300, 0.9, "asha", "grouped", null),
-                )
-            }
-            val choices = pipeline.catalog.choices(pipeline.user)
-            choices.marks.mark(setOf(Fingerprint(fingerprints.getValue("c"))), Mark.Hidden, on = true)
-            choices.marks.mark(setOf(Fingerprint(fingerprints.getValue("b"))), Mark.Archived, on = true)
-
-            assertEquals(1, library.people().single().photos)
-            assertEquals(1, library.count(ItemQuery.Person("asha")))
-        }
 
     @Test
     fun `an archived photo shows only on the Archive page`() =

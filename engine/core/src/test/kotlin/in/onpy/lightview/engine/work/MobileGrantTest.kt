@@ -31,6 +31,11 @@ class MobileGrantTest {
     }
 
     @Test
+    fun `a yes isn't held for a stage the pause holds`() {
+        assertNull(grant.after(listOf(StageState(StageId.Details, 5, Wait.Paused(null))), later))
+    }
+
+    @Test
     fun `a grant ends at the end of its day`() {
         assertEquals(emptySet(), grant.liveAt(midnight))
         assertNull(grant.after(listOf(StageState(StageId.Details, 5, null)), midnight))

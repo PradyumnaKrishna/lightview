@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.people
 
-import `in`.onpy.lightview.engine.models.map
 import kotlin.math.abs
 
 /** Must match the app's Choose cover page size. */

@@ -1,21 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.system.health
 import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.common.MemoryPreference
+import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.media.tags.testJpeg
+import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import `in`.onpy.lightview.engine.testBasics
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import java.time.Duration
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class HealthTest {
     private val pipeline = PipelineHarness()
     private var facts = DeviceFacts(true, false, StandbyBucket.Active, false, false, false, freeBytes = 10_000_000_000)
     private var spent = false
-    private var paused: StorageFull? = null
+    private val paused = MutableStateFlow<StorageFull?>(null)
+    private var workPaused = false
 
     private fun health() =
-        Health(pipeline.catalog.db, pipeline.issues(), { facts }, { spent }, { paused }, { emptySet() }, pipeline.clock)
+        Health(
+            pipeline.catalog.db,
+            pipeline.issues(),
+            { facts },
+            DownloadBudget(pipeline.catalog.db, { if (spent) 0L else null }, Today(pipeline.clock)),
+            paused,
+            MemoryPreference(HealthSettings(emptySet(), workPaused)),
+            testBasics(pipeline.clock),
+        )
 
     private suspend fun check(kind: CheckKind): Check = health().checks().single { it.kind == kind }
 
@@ -60,7 +75,7 @@ class HealthTest {
     @Test
     fun `a pass paused for storage needs the user even with space back above the floor`() =
         runBlocking {
-            paused = StorageFull(freeBytes = null, detail = "disk full")
+            paused.value = StorageFull(freeBytes = null, detail = "disk full")
 
             assertEquals(Severity.NeedsYou, check(CheckKind.Storage).severity)
         }
@@ -92,6 +107,35 @@ class HealthTest {
             val report = health().report()
 
             assertEquals(GroupCount(files = 1, hidden = 0), report.gone)
+        }
+
+    @Test
+    fun `while paused a late folder and old details are handled, each keeping its action`() =
+        runBlocking {
+            listedThenLater(Duration.ofHours(49))
+            workPaused = true
+
+            val listing = check(CheckKind.Listing)
+            val details = check(CheckKind.Details)
+
+            assertEquals(
+                listOf(Severity.Handled to CheckAction.IndexNow, Severity.Handled to CheckAction.ReadNow),
+                listOf(listing, details).map { it.severity to it.action },
+            )
+            assertTrue((listing.facts as CheckFacts.Listing).paused && (details.facts as CheckFacts.Details).paused)
+        }
+
+    @Test
+    fun `a paused run counts as a run`() =
+        runBlocking {
+            val at = pipeline.clock.millis()
+            pipeline.catalog.driver.execute(
+                null,
+                "INSERT INTO run_log(work, trigger, started_at, finished_at, outcome) VALUES ('pipeline', 'periodic', $at, $at, 'paused')",
+                0,
+            )
+
+            assertEquals(Severity.Fine, check(CheckKind.LastRun).severity)
         }
 
     @Test

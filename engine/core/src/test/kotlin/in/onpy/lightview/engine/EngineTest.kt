@@ -1,23 +1,51 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine
 
+import `in`.onpy.lightview.engine.backup.sync.TurnOn
+import `in`.onpy.lightview.engine.backup.sync.state.IntentKind
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
+import `in`.onpy.lightview.engine.data.db.LocalFiles
+import `in`.onpy.lightview.engine.library.LibraryPorts
+import `in`.onpy.lightview.engine.library.connections.AccessAlert
+import `in`.onpy.lightview.engine.library.connections.AccessNotices
+import `in`.onpy.lightview.engine.library.connections.Auth
 import `in`.onpy.lightview.engine.library.connections.FakeAuth
 import `in`.onpy.lightview.engine.library.folders.AddFolderResult
+import `in`.onpy.lightview.engine.library.previews.PreviewScope
+import `in`.onpy.lightview.engine.media.tags.testJpeg
+import `in`.onpy.lightview.engine.models.Component
+import `in`.onpy.lightview.engine.smart.ModelWant
+import `in`.onpy.lightview.engine.smart.ModelWants
+import `in`.onpy.lightview.engine.smart.SmartPorts
 import `in`.onpy.lightview.engine.source.Encryption
+import `in`.onpy.lightview.engine.source.FakePhoneMedia
 import `in`.onpy.lightview.engine.source.drive.FakeDrive
+import `in`.onpy.lightview.engine.system.SystemPorts
+import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.system.settings.FakePrefsStore
 import `in`.onpy.lightview.engine.system.settings.OriginalCache
 import `in`.onpy.lightview.engine.system.settings.Settings
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.Lane
 import `in`.onpy.lightview.engine.work.MobileData
+import `in`.onpy.lightview.engine.work.NowAction
+import `in`.onpy.lightview.engine.work.PhoneState
+import `in`.onpy.lightview.engine.work.Power
 import `in`.onpy.lightview.engine.work.RunOutcome
+import `in`.onpy.lightview.engine.work.StageId
+import `in`.onpy.lightview.engine.work.Wait
+import `in`.onpy.lightview.engine.work.WorkPorts
+import `in`.onpy.lightview.engine.work.WorkPreferences
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -33,6 +61,8 @@ import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -43,141 +73,368 @@ class EngineTest {
     @Test
     fun `a Drive folder added is listed, read and shown in the timeline`() =
         runBlocking {
-            val drive = Files.createTempDirectory("drive").toFile()
-            val root = Files.createTempDirectory("engine").toFile()
-            try {
-                File(drive, "Photos/2024").mkdirs()
-                File(drive, "Photos/2024/a.jpg").writeBytes(jpeg())
-                File(drive, "Photos/2024/b.jpg").writeBytes(jpeg())
-                File(drive, "Photos/notes.txt").writeText("not media")
-                FakeDrive(drive).use { server ->
-                    Engine(
-                        testPlatform(root, clock, FakeAuth(server.token)),
-                        testDatabases(),
-                        Activity(clock),
-                        EngineConfig(driveApi = server.api),
-                    ).use { engine ->
-                        engine.start()
+            val photos = mapOf("2024/a.jpg" to jpeg(), "2024/b.jpg" to jpeg(), "notes.txt" to "not media".toByteArray())
+            withDriveEngine(photos) { engine, photosId ->
+                engine.start()
 
-                        val added = engine.folders.addDrive(server.id("Photos"), "Photos", Encryption.None)
-                        assertIs<AddFolderResult.Added>(added)
-                        var runs = 0
-                        while (engine.lanes
-                                .run(Instant.MAX)
-                                .values
-                                .any { it is RunOutcome.More }
-                        ) {
-                            assertTrue(++runs < RUNS, "the lanes still had more after $RUNS runs")
-                        }
-
-                        assertEquals(2, engine.library.count(ItemQuery.Timeline))
-                    }
+                val added = engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                assertIs<AddFolderResult.Added>(added)
+                var runs = 0
+                while (engine.lanes
+                        .run(Instant.MAX)
+                        .values
+                        .any { it is RunOutcome.More }
+                ) {
+                    assertTrue(++runs < RUNS, "the lanes still had more after $RUNS runs")
                 }
-            } finally {
-                drive.deleteRecursively()
-                root.deleteRecursively()
+
+                assertEquals(2, engine.library.count(ItemQuery.Timeline))
+            }
+        }
+
+    @Test
+    fun `a background run carries a new file through to its preview`() =
+        runBlocking {
+            withDriveEngine(mapOf("a.jpg" to jpeg())) { engine, photosId ->
+                engine.start()
+                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+
+                withTimeout(RUN_WAIT) { engine.lanes.run(Instant.MAX, systemJob = true) }
+
+                val folder = engine.status.folders().single()
+                assertEquals(0L to 0L, folder.pendingMetadata to folder.pendingMasters)
+                assertEquals(1, engine.library.count(ItemQuery.Timeline))
             }
         }
 
     @Test
     fun `a limit changed during start wins`() =
         runBlocking {
-            val root = Files.createTempDirectory("engine").toFile()
-            try {
-                val cache = RecordingCache()
-                Engine(
-                    testPlatform(root, clock, system = testSystem(root, originals = cache)),
-                    testDatabases(),
-                    Activity(clock),
-                ).use { engine ->
-                    cache.beforeFirst = {
-                        runBlocking { engine.settings.update { it.copy(originalCacheBytes = CHANGED) } }
-                    }
-
-                    engine.start()
-
-                    assertEquals(CHANGED, withTimeoutOrNull(LIMIT_WAIT) { cache.limit.first { it == CHANGED } })
+            val cache = RecordingCache()
+            withEngine(system = { testSystem(it, originals = cache) }) { engine ->
+                cache.beforeFirst = {
+                    runBlocking { engine.settings.update { it.copy(originalCacheBytes = CHANGED) } }
                 }
-            } finally {
-                root.deleteRecursively()
+
+                engine.start()
+
+                assertEquals(CHANGED, withTimeoutOrNull(LIMIT_WAIT) { cache.limit.first { it == CHANGED } })
             }
         }
 
     @Test
     fun `start brings the schedule in line with the saved settings`() =
         runBlocking {
-            val root = Files.createTempDirectory("engine").toFile()
-            try {
-                val analysisCharging = CompletableDeferred<Boolean>()
-                val scheduler =
-                    object : IdleScheduler() {
-                        override fun analysisChargingChanged(chargingOnly: Boolean) {
-                            analysisCharging.complete(chargingOnly)
-                        }
+            val analysisCharging = CompletableDeferred<Boolean>()
+            val scheduler =
+                object : IdleScheduler() {
+                    override fun analysisChargingChanged(chargingOnly: Boolean) {
+                        analysisCharging.complete(chargingOnly)
                     }
-                val saved = FakePrefsStore(EngineSettings(analysisWhileChargingOnly = false))
-                Engine(
-                    testPlatform(
-                        root,
-                        clock,
-                        system = testSystem(root, saved),
-                        work = testWork(scheduler = scheduler),
-                    ),
-                    testDatabases(),
-                    Activity(clock),
-                ).use { engine ->
-                    engine.start()
-
-                    assertEquals(false, withTimeoutOrNull(LIMIT_WAIT) { analysisCharging.await() })
                 }
-            } finally {
-                root.deleteRecursively()
+            val saved = FakePrefsStore(EngineSettings(WorkPreferences(analysisWhileChargingOnly = false)))
+            withEngine(system = { testSystem(it, saved) }, work = testWork(scheduler = scheduler)) { engine ->
+                engine.start()
+
+                assertEquals(false, withTimeoutOrNull(LIMIT_WAIT) { analysisCharging.await() })
             }
         }
 
     @Test
     fun `a pause set during start keeps its resume job`() =
         runBlocking {
-            val root = Files.createTempDirectory("engine").toFile()
-            try {
-                val scheduler = PausedWhileReconciling(clock)
-                Engine(
-                    testPlatform(root, clock, work = testWork(scheduler = scheduler)),
-                    testDatabases(),
-                    Activity(clock),
-                ).use { engine ->
-                    scheduler.settings = engine.settings
+            val scheduler = PausedWhileReconciling(clock)
+            withEngine(work = testWork(scheduler = scheduler)) { engine ->
+                scheduler.settings = engine.settings
 
-                    engine.start()
-                    val calls = withTimeoutOrNull(LIMIT_WAIT) { scheduler.resumes.first { it.size == 2 } }
+                engine.start()
+                val calls = withTimeoutOrNull(LIMIT_WAIT) { scheduler.resumes.first { it.size == 2 } }
 
-                    assertEquals(listOf("cancel", "resume"), calls)
-                }
-            } finally {
-                root.deleteRecursively()
+                assertEquals(listOf("cancel", "resume"), calls)
             }
         }
 
     @Test
     fun `a closed engine leaves no thread of its own running`() =
         runBlocking {
+            val before = Thread.getAllStackTraces().keys
+            withEngine { engine ->
+                engine.start()
+                // Analysis runs on a thread of its own, started by its first slice.
+                engine.analysis.slice { false }
+            }
+
+            val left = Thread.getAllStackTraces().keys.filter { it !in before && it.name.startsWith("lightview-") }
+            left.forEach { it.join(THREAD_WAIT.inWholeMilliseconds) }
+
+            assertEquals(emptyList(), left.filter { it.isAlive }.map { it.name })
+        }
+
+    @Test
+    fun `the app in sight resumes a model download it still wants`() =
+        runBlocking {
             val root = Files.createTempDirectory("engine").toFile()
-            try {
-                val before = Thread.getAllStackTraces().keys
-                Engine(testPlatform(root, clock), testDatabases(), Activity(clock)).use { engine ->
-                    engine.start()
-                    // Analysis runs on a thread of its own, started by its first slice.
-                    engine.smartFeatures.stage.slice { false }
-                }
+            ModelWants(LocalFiles(root).modelWants).add(ModelWant.Turn(Component.People))
+            val started = CompletableDeferred<Unit>()
+            withEngine(smart = testSmart(jobs = { started.complete(Unit) }), root = root) { engine ->
+                val open = launch { engine.work.whileOpen(emptyFlow()) }
 
-                val left = Thread.getAllStackTraces().keys.filter { it !in before && it.name.startsWith("lightview-") }
-                left.forEach { it.join(THREAD_WAIT.inWholeMilliseconds) }
-
-                assertEquals(emptyList(), left.filter { it.isAlive }.map { it.name })
-            } finally {
-                root.deleteRecursively()
+                withTimeout(LIMIT_WAIT) { started.await() }
+                open.cancelAndJoin()
             }
         }
+
+    @Test
+    fun `an intent the user started shows in sync's asks after the lanes' next step`() =
+        runBlocking {
+            withEngine { engine ->
+                engine.sync.control.turnOn(null)
+                engine.settings.pause()
+                engine.lanes.pipelines[Lane.Sync]!!.run(Instant.MAX)
+
+                val shown = withTimeoutOrNull(LIMIT_WAIT) { engine.sync.intents.first { it.isNotEmpty() } }
+
+                assertEquals(listOf(IntentKind.TurnOn), shown?.map { it.kind })
+            }
+        }
+
+    @Test
+    fun `an ignored check stays ignored`() =
+        runBlocking {
+            val store = FakePrefsStore()
+            withEngine(system = { testSystem(it, store) }) { engine ->
+                engine.health.ignore(CheckKind.PowerSave, true)
+
+                val check = engine.health.checks().single { it.kind == CheckKind.PowerSave }
+                assertTrue(check.ignored)
+                assertEquals(setOf(CheckKind.PowerSave), store.load().ignoredHealth)
+            }
+        }
+
+    @Test
+    fun `the status counts previews left only in the preview scope`() =
+        runBlocking {
+            val photos =
+                mapOf(
+                    "recent.jpg" to testJpeg("2025:07:10 10:00:00"),
+                    "old.jpg" to testJpeg("2020:01:01 10:00:00"),
+                )
+            val scoped = FakePrefsStore(EngineSettings(previewScope = PreviewScope.LastYear))
+            withDriveEngine(photos, system = { testSystem(it, scoped) }) { engine, photosId ->
+                engine.start()
+                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+
+                withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Indexing]!!.run(Instant.MAX) }
+
+                val folder = engine.status.folders().single()
+                assertEquals(0L to 1L, folder.pendingMetadata to folder.pendingMasters)
+            }
+        }
+
+    @Test
+    fun `a yes to mobile data ends once its lane finds nothing left`() =
+        runBlocking {
+            val metered = PhoneState(online = true, metered = true, power = Power.Charging, saver = false)
+            val noMobile = FakePrefsStore(EngineSettings(WorkPreferences(onMobile = emptySet())))
+            withEngine(system = { testSystem(it, noMobile) }, work = testWork(phone = metered)) { engine ->
+                engine.now.indexNow(onMobileData = true)
+                assertEquals(emptySet(), engine.now.mobileConsentNeeded(NowAction.Check))
+
+                engine.lanes.pipelines[Lane.Indexing]!!.run(Instant.MAX)
+
+                assertEquals(setOf(MobileData.Indexing), engine.now.mobileConsentNeeded(NowAction.Check))
+            }
+        }
+
+    @Test
+    fun `download previews now ends once its previews are fetched`() =
+        runBlocking {
+            val onBattery = PhoneState(online = true, metered = false, power = Power.Battery, saver = false)
+            val chargingOnly = FakePrefsStore(EngineSettings(work = WorkPreferences(mastersWhileChargingOnly = true)))
+            withDriveEngine(
+                mapOf("a.jpg" to jpeg()),
+                system = { testSystem(it, chargingOnly) },
+                work = testWork(phone = onBattery),
+            ) { engine, photosId ->
+                engine.start()
+                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Indexing]!!.run(Instant.MAX) }
+
+                engine.now.downloadPreviewsNow(onMobileData = false)
+                assertEquals(Power.Battery, engine.lanes.rules().power(StageId.Previews))
+
+                withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Media]!!.run(Instant.MAX) }
+
+                assertEquals(listOf(0L), engine.status.folders().map { it.pendingMasters })
+                assertEquals(Power.Charging, engine.lanes.rules().power(StageId.Previews))
+            }
+        }
+
+    @Test
+    fun `Check now during a pause walks and leaves the pause on`() =
+        runBlocking {
+            withDriveEngine(mapOf("a.jpg" to jpeg())) { engine, photosId ->
+                engine.start()
+                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                engine.settings.pause()
+
+                engine.now.indexNow(onMobileData = false)
+                withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Indexing]!!.run(Instant.MAX) }
+
+                assertEquals(1, engine.library.count(ItemQuery.Timeline))
+                assertTrue(engine.settings.value.work.downloadsPaused)
+                val media = withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Media]!!.run(Instant.MAX) }
+                assertIs<RunOutcome.Paused>(media)
+            }
+        }
+
+    @Test
+    fun `pausing again ends what a now action let through, keeping a timed pause's end`() =
+        runBlocking {
+            withDriveEngine(mapOf("notes.txt" to NOT_MEDIA)) { engine, _ ->
+                val until = clock.instant().plus(Duration.ofHours(1))
+                engine.settings.pause(until)
+                engine.now.indexNow(onMobileData = false)
+                assertEquals(NowAction.Check.unpaused, engine.lanes.rules().unpaused)
+
+                engine.settings.pause()
+
+                assertEquals(emptySet(), engine.lanes.rules().unpaused)
+                assertEquals(until, engine.settings.value.work.pausedUntil)
+            }
+        }
+
+    @Test
+    fun `a settings write that changes nothing keeps what runs through the pause`() =
+        runBlocking {
+            withEngine { engine ->
+                engine.settings.pause()
+                engine.sync.control.turnOn(null)
+
+                engine.settings.update { it.copy(syncBackup = it.syncBackup) }
+
+                assertTrue(StageId.Keys in engine.lanes.rules().unpaused)
+            }
+        }
+
+    @Test
+    fun `turning sync on during a pause doesn't wait for it`() =
+        runBlocking {
+            withDriveEngine(mapOf("notes.txt" to NOT_MEDIA)) { engine, _ ->
+                engine.settings.pause()
+
+                engine.sync.control.turnOn(null)
+                withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Sync]!!.run(Instant.MAX) }
+
+                assertNotEquals(TurnOn.Waiting(Wait.Paused(null)), engine.sync.control.turnOnOutcome())
+            }
+        }
+
+    @Test
+    fun `pausing clears a shown "not checked" notice`() =
+        runBlocking {
+            val shown = MutableStateFlow<AccessAlert?>(null)
+            withDriveEngine(mapOf("a.jpg" to jpeg()), access = { shown.value = it }) { engine, photosId ->
+                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Indexing]!!.run(Instant.MAX) }
+                clock.advance(Duration.ofDays(4))
+                engine.start()
+                withTimeout(LIMIT_WAIT) { shown.first { it is AccessAlert.NotChecked } }
+
+                engine.settings.pause()
+                withTimeout(LIMIT_WAIT) { shown.first { it == null } }
+
+                engine.settings.resume()
+                assertNull(withTimeoutOrNull(PAUSE_WAIT) { shown.first { it != null } }, "told before a walk ran")
+            }
+        }
+
+    @Test
+    fun `a failed access check doesn't stop the next pause's`() =
+        runBlocking {
+            val checks = MutableStateFlow(0)
+            var failing = false
+            val access =
+                AccessNotices {
+                    checks.update { it + 1 }
+                    if (failing) error("not shown")
+                }
+            withEngine(access = access) { engine ->
+                engine.start()
+                withTimeout(LIMIT_WAIT) { checks.first { it > 0 } }
+                failing = true
+                engine.settings.pause()
+                withTimeout(LIMIT_WAIT) { checks.first { it > 1 } }
+                failing = false
+
+                engine.settings.resume()
+                engine.settings.pause()
+
+                withTimeout(LIMIT_WAIT) { checks.first { it > 2 } }
+            }
+        }
+
+    @Test
+    fun `Check now asks the phone's index`() =
+        runBlocking {
+            withEngine { engine ->
+                engine.folders.addPhone()
+
+                engine.now.indexNow(onMobileData = false)
+
+                withTimeout(RUN_WAIT) { engine.work.phoneAsked.first() }
+            }
+        }
+
+    /** Runs [body] on an engine over [root], then closes the engine and deletes the root. */
+    private suspend fun withEngine(
+        system: (File) -> SystemPorts = { testSystem(it) },
+        work: WorkPorts = testWork(),
+        smart: SmartPorts = testSmart(),
+        auth: Auth = FakeAuth("token"),
+        config: EngineConfig = EngineConfig.RELEASE,
+        root: File = Files.createTempDirectory("engine").toFile(),
+        access: AccessNotices = AccessNotices {},
+        body: suspend (Engine) -> Unit,
+    ) {
+        try {
+            val library = LibraryPorts(auth, MemorySecret(), FakePhoneMedia(), access)
+            val platform =
+                testPlatform(root, clock, auth, system = system(root), work = work, library = library, smart = smart)
+            Engine(platform, testDatabases(), Activity(clock), config).use { body(it) }
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    /** [withEngine] signed in to a FakeDrive whose "Photos" folder holds [photos]; [body] gets that folder's ID. */
+    private suspend fun withDriveEngine(
+        photos: Map<String, ByteArray>,
+        system: (File) -> SystemPorts = { testSystem(it) },
+        work: WorkPorts = testWork(),
+        access: AccessNotices = AccessNotices {},
+        body: suspend (Engine, String) -> Unit,
+    ) {
+        val drive = Files.createTempDirectory("drive").toFile()
+        try {
+            photos.forEach { (path, bytes) ->
+                File(drive, "Photos/$path").apply { parentFile.mkdirs() }.writeBytes(bytes)
+            }
+            FakeDrive(drive).use { server ->
+                withEngine(
+                    system,
+                    work,
+                    auth = FakeAuth(server.token),
+                    config = EngineConfig(driveApi = server.api),
+                    access = access,
+                ) {
+                    body(it, server.id("Photos"))
+                }
+            }
+        } finally {
+            drive.deleteRecursively()
+        }
+    }
 
     private class RecordingCache : OriginalCache {
         var beforeFirst: () -> Unit = {}
@@ -207,7 +464,7 @@ class EngineTest {
             val paused = CountDownLatch(1)
             thread {
                 val until = clock.instant().plusSeconds(3600)
-                runBlocking { settings.update { it.copy(downloadsPaused = true, pausedUntil = until) } }
+                runBlocking { settings.update { it.copy(work = it.work.paused(until)) } }
                 paused.countDown()
             }
             paused.await(PAUSE_WAIT.inWholeMilliseconds, TimeUnit.MILLISECONDS)
@@ -226,8 +483,10 @@ class EngineTest {
     private companion object {
         const val RUNS = 10
         val LIMIT_WAIT = 5.seconds
+        val RUN_WAIT = 30.seconds
         val THREAD_WAIT = 5.seconds
         val PAUSE_WAIT = 300.milliseconds
         const val CHANGED = 123L shl 20
+        val NOT_MEDIA = "not media".toByteArray()
     }
 }

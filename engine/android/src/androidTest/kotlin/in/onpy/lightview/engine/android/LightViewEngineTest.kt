@@ -66,8 +66,7 @@ class LightViewEngineTest {
             walkEveryFolder()
 
             val folder =
-                engine
-                    .status()
+                engine.status.flow
                     .first()
                     .folders
                     .single()
@@ -77,7 +76,7 @@ class LightViewEngineTest {
         }
 
     private suspend fun walkEveryFolder() {
-        engine.indexNow()
+        engine.now.indexNow(onMobileData = false)
         engine.lanes.run(Instant.MAX)
     }
 

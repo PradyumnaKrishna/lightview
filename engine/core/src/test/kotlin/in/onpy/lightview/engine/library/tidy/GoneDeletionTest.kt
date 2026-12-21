@@ -6,6 +6,8 @@ import `in`.onpy.lightview.engine.data.choices.folderKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.library.scan.Scanner
 import `in`.onpy.lightview.engine.media.tags.testJpeg
+import `in`.onpy.lightview.engine.source.FakePhoneMedia
+import `in`.onpy.lightview.engine.source.PhoneAccess
 import kotlinx.coroutines.runBlocking
 import java.time.Duration
 import kotlin.test.Test
@@ -65,7 +67,7 @@ class GoneDeletionTest {
             pipeline.list()
             pipeline.clock.advance(Retention.GONE_FOR.minusDays(20))
 
-            assertEquals(1, pipeline.retention().deleteLongGone())
+            assertEquals(1, pipeline.retention().deleteLongGone(FakePhoneMedia()))
             assertEquals(listOf("b.jpg"), gone().map { it.name })
         }
 
@@ -82,7 +84,7 @@ class GoneDeletionTest {
             pipeline.list()
             pipeline.clock.advance(Retention.GONE_FOR.plusDays(1))
 
-            pipeline.retention().deleteLongGone()
+            pipeline.retention().deleteLongGone(FakePhoneMedia())
 
             assertNotNull(pipeline.kept.master(key))
         }
@@ -103,8 +105,38 @@ class GoneDeletionTest {
             pipeline.list()
             pipeline.clock.advance(Retention.GONE_FOR)
 
-            assertEquals(1, pipeline.retention().deleteLongGone())
+            assertEquals(1, pipeline.retention().deleteLongGone(FakePhoneMedia()))
             assertNotNull(pipeline.kept.master(pipeline.contentKey("copy/a.jpg")))
+        }
+
+    @Test
+    fun `a phone file still in Android's trash outlives 30 days`() =
+        runBlocking {
+            val media = FakePhoneMedia()
+            val (phoneId, _) = pipeline.onPhone(media)
+            val id = media.ids().single()
+            val db = pipeline.catalog.db
+            db.sourceObjectQueries.markTrashed(
+                pipeline.clock.millis(),
+                listOf(
+                    db.sourceObjectQueries
+                        .knownAt(phoneId, id.toString())
+                        .executeAsOne()
+                        .id,
+                ),
+            )
+            media.trashed = listOf(id)
+            pipeline.clock.advance(Retention.GONE_FOR.plusDays(1))
+
+            assertEquals(0, pipeline.retention().deleteLongGone(media))
+            media.trashed = null
+            assertEquals(0, pipeline.retention().deleteLongGone(media))
+
+            media.trashed = emptyList()
+            media.access = PhoneAccess.None
+            assertEquals(0, pipeline.retention().deleteLongGone(media))
+            media.access = PhoneAccess.Full
+            assertEquals(1, pipeline.retention().deleteLongGone(media))
         }
 
     private fun fingerprintOf(locator: String) =

@@ -115,11 +115,11 @@ internal class HealthHost(
             }
 
             CheckAction.IndexNow -> {
-                return engine { indexNow(onMobileData) }.toMessage()
+                return engine { now.indexNow(onMobileData) }.toMessage()
             }
 
             CheckAction.ReadNow -> {
-                return engine { readDetailsNow(onMobileData) }.toMessage()
+                return engine { now.readDetailsNow(onMobileData) }.toMessage()
             }
 
             null -> {
@@ -130,7 +130,7 @@ internal class HealthHost(
     }
 
     override suspend fun ignoreCheck(kind: CheckKindMessage, ignored: Boolean) =
-        engine { ignoreCheck(kind.toEngine(), ignored) }
+        engine { health.ignore(kind.toEngine(), ignored) }
 
     override suspend fun repairs(itemIds: List<String>): List<RepairOfferMessage> =
         engine { repairs.offers(itemIds.toSet()) }.map { it.toMessage() }
@@ -164,11 +164,14 @@ internal class HealthHost(
     private fun CheckFacts.toMessage(): CheckFactsMessage =
         when (this) {
             is CheckFacts.Listing -> {
-                ListingFactsMessage(folders.map { FolderListingMessage(it.name, it.finishedAt?.toEpochMilli()) })
+                ListingFactsMessage(
+                    folders.map { FolderListingMessage(it.name, it.finishedAt?.toEpochMilli()) },
+                    paused,
+                )
             }
 
             is CheckFacts.Details -> {
-                DetailsFactsMessage(oldestWaiting?.toEpochMilli(), budgetSpent)
+                DetailsFactsMessage(oldestWaiting?.toEpochMilli(), budgetSpent, paused)
             }
 
             is CheckFacts.LastRun -> {

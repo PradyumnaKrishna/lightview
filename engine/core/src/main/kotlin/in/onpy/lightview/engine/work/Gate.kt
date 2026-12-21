@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.work
-import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import java.time.Instant
 
 /**
@@ -77,27 +76,32 @@ data class Rules(
     val pausedUntil: Instant?,
     val onMobile: Set<MobileData>,
     val power: Map<StageId, Power> = emptyMap(),
+    /** Stages a user's action lets through the pause. */
+    val unpaused: Set<StageId> = emptySet(),
 ) {
+    fun holds(stage: StageId): Boolean = paused && stage !in unpaused
+
     fun allowsMobile(stage: StageId): Boolean = stage.mobile?.let { it in onMobile } ?: true
 
     fun power(stage: StageId): Power = power[stage] ?: stage.power
 
     companion object {
-        /** The settings screen's switches, a one-off yes to mobile data and "download previews now". */
-        fun of(settings: EngineSettings, asks: Asks, now: Instant): Rules =
+        /** The settings screen's switches and the user's one-off asks. */
+        fun of(prefs: WorkPreferences, asks: Asks, now: Instant): Rules =
             Rules(
-                paused = settings.downloadsPaused,
-                pausedUntil = settings.pausedUntil,
-                onMobile = settings.onMobile + asks.mobileOnce?.liveAt(now).orEmpty(),
+                paused = prefs.downloadsPaused,
+                pausedUntil = prefs.pausedUntil,
+                onMobile = prefs.onMobile + asks.mobileOnce?.liveAt(now).orEmpty(),
                 power =
                     buildMap {
-                        if (settings.mastersWhileChargingOnly && !asks.previewsNow) {
+                        if (prefs.mastersWhileChargingOnly && !asks.previewsNow) {
                             put(StageId.FetchPreviews, Power.Charging)
                             put(StageId.Previews, Power.Charging)
                         }
-                        if (settings.backupsWhileChargingOnly) put(StageId.Upload, Power.Charging)
-                        if (settings.analysisWhileChargingOnly) put(StageId.Analysis, Power.Charging)
+                        if (prefs.backupsWhileChargingOnly) put(StageId.Upload, Power.Charging)
+                        if (prefs.analysisWhileChargingOnly) put(StageId.Analysis, Power.Charging)
                     },
+                unpaused = asks.pauseOnce?.liveAt(now).orEmpty(),
             )
     }
 }
@@ -160,7 +164,7 @@ object Gate {
     fun waitFor(stage: StageId, conditions: Conditions, rules: Rules): Wait? {
         val needs = rules.power(stage)
         return when {
-            rules.paused -> Wait.Paused(rules.pausedUntil)
+            rules.holds(stage) -> Wait.Paused(rules.pausedUntil)
             conditions.storageLow -> Wait.StorageLow
             conditions.power == Power.Low && needs > Power.Low && conditions.saver -> Wait.BatterySaver
             conditions.power == Power.Low && needs > Power.Low -> Wait.BatteryLow
