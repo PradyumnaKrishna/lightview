@@ -19,6 +19,7 @@ import `in`.onpy.lightview.engine.android.backup.read
 import `in`.onpy.lightview.engine.android.media.refusal
 import `in`.onpy.lightview.engine.android.media.toPixels
 import `in`.onpy.lightview.engine.android.smart.decodeUpright
+import `in`.onpy.lightview.engine.browse.PhoneShown
 import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PhoneOriginals.Original
 import `in`.onpy.lightview.engine.source.MediaKind
@@ -184,7 +185,7 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
      * from its cache. Null when there is
      * none to give. Android shrinks only by whole steps, so what it gives can be twice the size asked for.
      */
-    override fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray? {
+    fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray? {
         // Pixel Camera, saving selfies as previewed, mirrors the photo but not the thumbnail it embeds.
         if (orientation in MIRRORED || frontCamera) {
             // Not found among present files when in Android's trash; its thumbnail is better than no tile.
@@ -205,11 +206,7 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
         }
     }
 
-    /**
-     * The file's path, which apps allowed to read the phone's photos may open directly, and its size upright.
-     * Null when the store no longer has it.
-     */
-    fun shown(id: Long): Shown? =
+    fun shown(id: Long): PhoneShown? =
         query(
             ALL,
             arrayOf(
@@ -226,10 +223,9 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
             val path = cursor.getString(0) ?: return@query null
             val (width, height) = cursor.getInt(1) to cursor.getInt(2)
             val video = cursor.getInt(4) == FileColumns.MEDIA_TYPE_VIDEO
-            if (cursor.getInt(3) % 180 == 0) Shown(path, width, height, video) else Shown(path, height, width, video)
+            val upright = cursor.getInt(3) % 180 == 0
+            PhoneShown(path, if (upright) width else height, if (upright) height else width, video)
         }
-
-    data class Shown(val path: String, val width: Int, val height: Int, val video: Boolean)
 
     /** Upright and subsampled to about [longSide]: a photo decoded from its file, a video as the frame Android gives. */
     internal fun upright(id: Long, longSide: Int): Upright {

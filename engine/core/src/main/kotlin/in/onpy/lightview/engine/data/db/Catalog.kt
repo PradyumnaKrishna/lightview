@@ -6,6 +6,7 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
 import `in`.onpy.lightview.engine.catalog.db.Asset
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.db.LibrarySourceQueries
 import `in`.onpy.lightview.engine.catalog.db.PreviewQueries
 import `in`.onpy.lightview.engine.catalog.db.Scan_run
 import `in`.onpy.lightview.engine.catalog.db.Source_object
@@ -13,6 +14,7 @@ import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.library.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.MediaKind
+import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -27,7 +29,12 @@ class Databases(
 
 /** The phone's own photo holding [contentKey], by its media store id; null when it is not on the phone. */
 internal fun PreviewQueries.phoneIdOf(contentKey: String): Long? =
-    phoneLocatorOf(contentKey).executeAsOneOrNull()?.toLong()
+    phoneLocatorOf(contentKey).executeAsOneOrNull()?.let(PhoneSource::idOf)
+
+internal fun LibrarySourceQueries.onPhone(sourceId: Long): Boolean = byId(sourceId).executeAsOneOrNull()?.on_phone == 1L
+
+/** Browse.sq's `:mark` for every photo neither hidden nor archived. */
+internal const val SHOWN_MARK = ""
 
 /** Well under SQLite's limit on bound parameters. */
 const val IN_CHUNK = 500

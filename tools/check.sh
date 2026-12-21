@@ -95,7 +95,7 @@ core=engine/core/src
 pkg_root=kotlin/in/onpy/lightview/engine
 tasks=()
 packages=()
-kotlin=false core_main=false all_core_tests=false architecture=false host=false ort=false
+kotlin=false core_main=false all_core_tests=false architecture=false host=false ort=false device_tests=false
 dart=()
 dart_tests=()
 shells=()
@@ -111,10 +111,11 @@ for file in "${changed[@]}"; do
       all_core_tests=true
       host=true
       tasks+=(:engine:core:check :engine:ml:testDebugUnitTest :engine:android:compileDebugKotlin)
+      device_tests=true
       ;;
     "$core"/main/* | "$core"/test/* | "$core"/testFixtures/*)
       [[ $file == "$core"/main/* ]] && core_main=true
-      [[ $file == "$core"/testFixtures/* ]] && all_core_tests=true
+      [[ $file == "$core"/testFixtures/* ]] && all_core_tests=true && device_tests=true
       # engine/core/src/<set>/kotlin/in/onpy/lightview/engine/<package>/…: that package's tests.
       rest="${file#"$core"/*/"$pkg_root"/}"
       if [[ $rest != "$file" && $rest == */* ]]; then
@@ -132,8 +133,8 @@ for file in "${changed[@]}"; do
     engine/core/*) all_core_tests=true ;;
     # The architecture tests also hold the ML and Android engines' and the host's classes, and the
     # Android engine's public surface.
-    engine/ml/*) tasks+=(:engine:ml:testDebugUnitTest); architecture=true ;;
-    engine/android/*) tasks+=(:engine:android:compileDebugKotlin); architecture=true ;;
+    engine/ml/*) tasks+=(:engine:ml:testDebugUnitTest); architecture=true device_tests=true ;;
+    engine/android/*) tasks+=(:engine:android:compileDebugKotlin); architecture=true device_tests=true ;;
     config/detekt/*) tasks+=(detekt) ;;
     app/pigeons/*) host=true ;;
     app/android/*) host=true; architecture=true ;;
@@ -147,6 +148,11 @@ if $core_main; then
   # Other packages, the Android engine and the host compile against the core.
   tasks+=(:engine:core:compileTestKotlin :engine:ml:compileDebugKotlin :engine:android:compileDebugKotlin)
   host=true
+  device_tests=true
+fi
+if $device_tests; then
+  # The instrumented tests run only with --device, so a changed run at least compiles them.
+  tasks+=(:engine:ml:compileDebugAndroidTestKotlin :engine:android:compileDebugAndroidTestKotlin)
 fi
 if $all_core_tests; then
   tasks+=(:engine:core:test)

@@ -7,6 +7,8 @@ import `in`.onpy.lightview.engine.backup.sync.SyncProblem
 import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
 import `in`.onpy.lightview.engine.backup.sync.state.IntentSecrets
 import `in`.onpy.lightview.engine.backup.sync.state.Milestone
+import `in`.onpy.lightview.engine.browse.BrowsePorts
+import `in`.onpy.lightview.engine.browse.testBrowse
 import `in`.onpy.lightview.engine.common.Basics
 import `in`.onpy.lightview.engine.common.Logger
 import `in`.onpy.lightview.engine.common.SecretStore
@@ -36,7 +38,6 @@ import `in`.onpy.lightview.engine.system.diagnostics.BuildInfo
 import `in`.onpy.lightview.engine.system.health.DeviceFacts
 import `in`.onpy.lightview.engine.system.health.StandbyBucket
 import `in`.onpy.lightview.engine.system.settings.FakePrefsStore
-import `in`.onpy.lightview.engine.system.settings.OriginalCache
 import `in`.onpy.lightview.engine.system.settings.PrefsStore
 import `in`.onpy.lightview.engine.work.MobileData
 import `in`.onpy.lightview.engine.work.Next
@@ -86,8 +87,8 @@ fun testBasics(clock: Clock, io: CoroutineDispatcher = Dispatchers.IO): Basics =
 
 fun testDatabases(): Databases = Databases(openCatalog(TestSqliteDriver()), testKept(), testUser(), testDerived())
 
-fun testSystem(root: File, prefs: PrefsStore = FakePrefsStore(), originals: OriginalCache = NoOriginals): SystemPorts =
-    SystemPorts(LocalFiles(root), FreeSpace { Long.MAX_VALUE }, prefs, TestBuild, { FACTS }, { emptyList() }, originals)
+fun testSystem(root: File, prefs: PrefsStore = FakePrefsStore(), browse: BrowsePorts = testBrowse()): SystemPorts =
+    SystemPorts(LocalFiles(root), FreeSpace { Long.MAX_VALUE }, prefs, TestBuild, { FACTS }, { emptyList() }, browse)
 
 fun testWork(
     phone: PhoneState = PhoneState(online = true, metered = false, power = Power.Charging, saver = false),
@@ -184,14 +185,6 @@ internal object NoFaceImages : FaceImages {
     override fun crop(face: FaceKey, contentKey: String, phoneId: Long?): File? = null
 
     override fun prune(faces: Collection<String>) = Unit
-}
-
-private object NoOriginals : OriginalCache {
-    override fun cachedBytes(): Long = 0
-
-    override fun clear() = Unit
-
-    override fun limit(bytes: Long) = Unit
 }
 
 private object TestBuild : BuildInfo {

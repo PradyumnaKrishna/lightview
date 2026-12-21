@@ -1,7 +1,5 @@
 <?xml version="1.0" ?>
 <SmellBaseline>
   <ManuallySuppressedIssues/>
-  <CurrentIssues>
-    <ID>LongParameterList:OwnerReads.kt$OwnerReads$( private val context: Context, private val database: CatalogDatabase, private val kept: KeptStore, private val files: PreviewFiles, private val previews: Masters, private val originals: Originals, private val downloads: OwnerDownloads, private val source: (sourceId: Long) -&gt; MediaSource, private val phone: PhoneMediaStore, private val onPhone: (sourceId: Long) -&gt; Boolean, private val openedOnMobile: () -&gt; Boolean, private val isMetered: () -&gt; Boolean, private val gate: OwnerReadGate, )</ID>
-  </CurrentIssues>
+  <CurrentIssues/>
 </SmellBaseline>

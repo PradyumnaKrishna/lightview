@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.IntentSender
 import android.content.pm.ApplicationInfo
 import android.os.storage.StorageManager
-import android.util.Log
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ProcessLifecycleOwner
@@ -24,14 +23,13 @@ import `in`.onpy.lightview.engine.android.diagnostics.diagnosticsReport
 import `in`.onpy.lightview.engine.android.media.AndroidPreviewCodec
 import `in`.onpy.lightview.engine.android.media.Originals
 import `in`.onpy.lightview.engine.android.media.OwnerDownloads
-import `in`.onpy.lightview.engine.android.media.OwnerReads
-import `in`.onpy.lightview.engine.android.media.PlayableOriginal
 import `in`.onpy.lightview.engine.android.media.Playback
 import `in`.onpy.lightview.engine.android.media.SourceDescriptors
 import `in`.onpy.lightview.engine.android.media.VideoFrames
+import `in`.onpy.lightview.engine.android.media.androidBrowse
 import `in`.onpy.lightview.engine.android.notices.AccessAlerts
 import `in`.onpy.lightview.engine.android.notices.Milestones
-import `in`.onpy.lightview.engine.android.notices.PhoneAccessNotice
+import `in`.onpy.lightview.engine.android.notices.Notifications
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
 import `in`.onpy.lightview.engine.android.phone.PhoneWatch
 import `in`.onpy.lightview.engine.android.platform.AndroidBuild
@@ -50,38 +48,33 @@ import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.android.work.WorkNotification
 import `in`.onpy.lightview.engine.backup.sync.Sync
 import `in`.onpy.lightview.engine.backup.sync.SyncStatus
-import `in`.onpy.lightview.engine.browse.search.PhotoStatus
-import `in`.onpy.lightview.engine.browse.search.SearchAnswer
-import `in`.onpy.lightview.engine.browse.search.SearchRequest
-import `in`.onpy.lightview.engine.browse.search.Suggestion
-import `in`.onpy.lightview.engine.browse.timeline.FaceInItem
-import `in`.onpy.lightview.engine.browse.timeline.Library
-import `in`.onpy.lightview.engine.browse.timeline.TimelineItem
+import `in`.onpy.lightview.engine.browse.search.Search
+import `in`.onpy.lightview.engine.browse.timeline.PeopleFaces
+import `in`.onpy.lightview.engine.browse.timeline.PhoneItems
+import `in`.onpy.lightview.engine.browse.timeline.PhoneTrash
+import `in`.onpy.lightview.engine.browse.timeline.Timeline
+import `in`.onpy.lightview.engine.browse.viewer.Exports
+import `in`.onpy.lightview.engine.browse.viewer.Viewer
 import `in`.onpy.lightview.engine.common.START_GRACE
 import `in`.onpy.lightview.engine.data.choices.ItemsChange
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.db.Databases
 import `in`.onpy.lightview.engine.library.LibraryPorts
 import `in`.onpy.lightview.engine.library.connections.Account
-import `in`.onpy.lightview.engine.library.folders.AddFolderResult
 import `in`.onpy.lightview.engine.library.folders.Folders
-import `in`.onpy.lightview.engine.library.folders.RemoveFolderResult
-import `in`.onpy.lightview.engine.library.previews.PreviewEstimate
 import `in`.onpy.lightview.engine.library.tidy.GoneDeletion
 import `in`.onpy.lightview.engine.library.tidy.Repairs
 import `in`.onpy.lightview.engine.media.MediaPorts
 import `in`.onpy.lightview.engine.smart.SmartFeaturesOnPhone
-import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.TrashMove
 import `in`.onpy.lightview.engine.system.diagnostics.LogFile
 import `in`.onpy.lightview.engine.system.health.Health
 import `in`.onpy.lightview.engine.system.health.Issues
-import `in`.onpy.lightview.engine.system.settings.PhoneStorage
 import `in`.onpy.lightview.engine.system.settings.Settings
 import `in`.onpy.lightview.engine.system.status.Status
+import `in`.onpy.lightview.engine.system.storage.PhoneStorage
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Lanes
-import `in`.onpy.lightview.engine.work.MobileData
 import `in`.onpy.lightview.engine.work.NowActions
 import `in`.onpy.lightview.engine.work.WorkLoop
 import `in`.onpy.lightview.engine.work.WorkPorts
@@ -115,9 +108,9 @@ class LightViewEngine internal constructor(
 ) {
     private val database = databases.catalog
 
-    private val kept = databases.kept
-
     private val clock = Clock.systemUTC()
+
+    private val basics = androidBasics(clock)
 
     private val resolver = context.contentResolver
 
@@ -137,12 +130,15 @@ class LightViewEngine internal constructor(
 
     private val originals = Originals(context, activity)
 
-    private val system = androidSystem(context, settingsStore, build, originals)
+    val downloads = OwnerDownloads(context)
+
+    private val system =
+        androidSystem(context, settingsStore, build, androidBrowse(context, phoneMedia, originals, downloads))
 
     private val engine =
         Engine(
             Platform(
-                basics = androidBasics(clock),
+                basics = basics,
                 system = system,
                 work = WorkPorts(signals.now, ProcessPresence, schedule) { WorkNotification.clearLeftOver(context) },
                 library = LibraryPorts(drive, secrets.cryptConfig, phoneMedia, AccessAlerts(context, clock)),
@@ -156,39 +152,25 @@ class LightViewEngine internal constructor(
             config,
         )
 
-    val reliability = Reliability(context, database, clock) { signals.now.value.metered }
-
-    val downloads = OwnerDownloads(context)
-
-    val reads =
-        OwnerReads(
-            context,
-            database,
-            kept,
-            engine.files,
-            engine.previews,
-            originals,
-            downloads,
-            engine::ownerSource,
-            phoneMedia,
-            onPhone = {
-                database.librarySourceQueries
-                    .byId(it)
-                    .executeAsOneOrNull()
-                    ?.on_phone == 1L
-            },
-            openedOnMobile = { MobileData.Originals in engine.settings.value.work.onMobile },
-            isMetered = { signals.now.value.metered },
-            gate = engine.ownerReads,
-        )
+    val reliability = Reliability(context, database, clock, basics.io) { signals.now.value.metered }
 
     val sync: Sync = engine.sync
 
     val smartFeatures: SmartFeaturesOnPhone = engine.smartFeatures
 
-    val backups = Backups(engine.backup, resolver, clock, build.versionName, milestones)
+    val backups = Backups(engine.backup, resolver, clock, build.versionName, milestones, basics.io)
 
-    val library: Library = engine.library
+    val timeline: Timeline = engine.timeline
+
+    val peopleFaces: PeopleFaces = engine.peopleFaces
+
+    val phoneItems: PhoneItems = engine.phoneItems
+
+    val viewer: Viewer = engine.viewer
+
+    val exports: Exports = engine.exports
+
+    val search: Search = engine.search
 
     val issues: Issues = engine.issues
 
@@ -212,28 +194,15 @@ class LightViewEngine internal constructor(
 
     internal val work: WorkLoop = engine.work
 
-    private val phoneAccess = PhoneAccessNotice(context)
-
     internal val phoneWatch =
         PhoneWatch(
             context = context,
             index = engine.phoneIndex,
             started = ::start,
-            gate = engine.ownerReads,
-            updated = { failed ->
-                account.checkAccess()
-                phoneAccess.show(failed)
-            },
+            updated = account::checkAccess,
         )
 
-    internal val playback =
-        Playback(descriptors, activity, locate = { assetId ->
-            database.previewQueries.contentOf(assetId).executeAsOneOrNull()?.let { content ->
-                PlayableOriginal(content.name, content.size, content.motion_video_length) {
-                    engine.ownerSource(content.source_id).open(content.locator, ReadPattern.Sequential)
-                }
-            }
-        })
+    internal val playback = Playback(descriptors, activity, locate = engine.viewer::forPlayer)
 
     /** See [Engine.start]. */
     suspend fun start() = engine.start()
@@ -241,40 +210,11 @@ class LightViewEngine internal constructor(
     suspend fun setMark(assetIds: List<String>, mark: Mark, on: Boolean): ItemsChange =
         engine.setMark(assetIds, mark, on)
 
-    suspend fun search(request: SearchRequest): SearchAnswer {
-        val started = System.nanoTime()
-        val answer = engine.search(request)
-        // Logcat only, and counts only, so slow searches show without filling the log file.
-        val cost = answer.cost
-        val scored = if (answer.status is PhotoStatus.Ready) "scored" else "not asked or unavailable"
-        val steps =
-            listOf(
-                "vocabulary" to cost.vocabulary,
-                "reading" to cost.reading,
-                "docs" to cost.docs,
-                "scan" to cost.scan,
-                "vector read" to cost.vectors,
-                "text encode" to cost.encode,
-                "scoring" to cost.scoring,
-            )
-        Log.i(
-            TAG,
-            "search ${(System.nanoTime() - started) / 1_000_000} ms: ${cost.scanned} scanned, " +
-                "${answer.items.size} found, photo search $scored; " +
-                steps.joinToString { (step, time) -> "$step ${time.inWholeMilliseconds} ms" },
-        )
-        return answer
-    }
-
-    suspend fun suggest(text: String): List<Suggestion> = engine.suggest(text)
-
     fun uiHidden() = engine.uiHidden()
 
     fun trimMemory() = engine.trimMemory()
 
     fun prepareSearch() = engine.prepareSearch()
-
-    suspend fun facesShown(itemId: String): List<FaceInItem>? = engine.facesShown(itemId)
 
     fun deleteGone(ids: Set<Long>): GoneDeletion = engine.deleteGone(ids)
 
@@ -283,32 +223,16 @@ class LightViewEngine internal constructor(
         phoneWatch.changed()
     }
 
-    /** Removing the phone's own photos also ends their watch and their access notice. */
-    fun removeFolder(sourceId: Long, fromLibrary: Boolean): RemoveFolderResult =
-        folders.remove(sourceId, fromLibrary).also {
-            if (!engine.phoneIndex.hasPhone()) phoneAccess.show(null)
-            phoneChanged()
-        }
-
-    suspend fun phoneThumbnail(assetId: String, side: Int): ByteArray? = engine.phoneThumbnail(assetId, side)
-
-    /** [Engine.trash], with [confirm] showing Android's trash dialog. */
+    /** [PhoneTrash.trash], with [confirm] showing Android's trash dialog: the only way the app moves them. */
     suspend fun trash(assetIds: List<String>, move: TrashMove, confirm: suspend (IntentSender) -> Boolean): Int =
-        engine.trash(assetIds, move) { files -> confirm(phoneMedia.trashRequest(files, move)) }
+        engine.phoneTrash.trash(assetIds, move) { files -> confirm(phoneMedia.trashRequest(files, move)) }
 
-    suspend fun trashed(): List<TimelineItem> = engine.trashed()
-
-    /** Lists what Android lets the app read, at once and again whenever it changes. */
-    suspend fun addPhone(): AddFolderResult = folders.addPhone().also { phoneChanged() }
-
-    suspend fun syncNow(onMobileData: Boolean = false): SyncStatus = engine.syncNow(onMobileData)
-
-    suspend fun previewEstimates(): List<PreviewEstimate> = engine.previewEstimates()
+    suspend fun syncNow(onMobileData: Boolean): SyncStatus = engine.syncNow(onMobileData)
 
     // A file, not text: the log is too long for a share's text.
-    suspend fun diagnostics(preface: String): File {
-        val report = diagnosticsReport(context, reliability, engine.diagnostics, clock.instant())
-        return withContext(Dispatchers.IO) {
+    suspend fun writeDiagnostics(preface: String): File {
+        val report = diagnosticsReport(context, reliability, engine.diagnostics, clock.instant(), basics.io)
+        return withContext(basics.io) {
             originals.startShare().write("light-view-diagnostics.txt") { out ->
                 out.writer().use {
                     it
@@ -336,7 +260,7 @@ class LightViewEngine internal constructor(
             )
             delay(START_GRACE)
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                withContext(Dispatchers.IO) {
+                withContext(basics.io) {
                     // Access may have changed in Settings meanwhile.
                     phoneChanged()
                     coroutineScope {
@@ -356,6 +280,7 @@ class LightViewEngine internal constructor(
         fun create(context: Context, scope: CoroutineScope): LightViewEngine {
             val app = context.applicationContext
             EngineLog.keepIn(LogFile(File(app.filesDir, "logs")))
+            Notifications.followLocale(app)
             val fake = fakeDrive(app)
             return LightViewEngine(
                 context = app,

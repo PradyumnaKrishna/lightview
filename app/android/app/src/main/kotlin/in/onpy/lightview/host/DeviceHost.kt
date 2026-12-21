@@ -17,6 +17,7 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
+import `in`.onpy.lightview.engine.android.R
 import `in`.onpy.lightview.engine.library.previews.PreviewScope
 import `in`.onpy.lightview.engine.work.Start
 import `in`.onpy.lightview.host.device.AuthMessage
@@ -123,13 +124,13 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
 
     // Always the chooser, so the user picks where the report goes each time.
     override suspend fun shareDiagnostics(preface: String) {
-        val file = engine { diagnostics(preface) }
+        val file = engine { writeDiagnostics(preface) }
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
         val send =
             Intent(Intent.ACTION_SEND)
                 .setType("text/plain")
                 .putExtra(Intent.EXTRA_STREAM, uri)
-                .putExtra(Intent.EXTRA_SUBJECT, "Light View diagnostics")
+                .putExtra(Intent.EXTRA_SUBJECT, activity.getString(R.string.lv_diagnostics_share_subject))
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = ClipData.newRawUri(null, uri)
         activity.startActivity(Intent.createChooser(send, null))
@@ -152,7 +153,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
     override suspend fun clearOriginalCache(): Long = engine { storage.clearOriginalCache() }
 
     override suspend fun previewEstimates(): List<PreviewEstimateMessage> =
-        engine { previewEstimates() }.map {
+        engine { storage.previewEstimates() }.map {
             PreviewEstimateMessage(
                 scope =
                     when (it.scope) {
@@ -168,7 +169,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         }
 
     override suspend fun downloadPreviewsNow(onMobileData: Boolean): CauseMessage? =
-        when (engine { now.downloadPreviewsNow(onMobileData) }) {
+        when (engine { now.downloadPreviews(onMobileData) }) {
             Start.Started -> null
             Start.SignedOut -> CauseMessage.SIGNED_OUT
         }

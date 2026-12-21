@@ -12,7 +12,12 @@ import android.text.format.Formatter
 import `in`.onpy.lightview.engine.android.R
 import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.android.notices.Notifications
+import `in`.onpy.lightview.engine.android.notices.plural
 import `in`.onpy.lightview.engine.android.runAsync
+import `in`.onpy.lightview.engine.browse.DownloadTracker
+import `in`.onpy.lightview.engine.browse.ExportRun
+import `in`.onpy.lightview.engine.browse.ItemExport
+import `in`.onpy.lightview.engine.browse.OriginalResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -20,6 +25,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.text.NumberFormat
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -41,7 +47,8 @@ class OwnerDownloads internal constructor(private val context: Context) {
         val kind: Kind,
         val files: Int,
         val totalBytes: Long,
-    ) {
+        private val videos: Boolean,
+    ) : DownloadTracker {
         private val finished = AtomicLong()
         private val current = AtomicLong()
         private val done = AtomicInteger()
@@ -50,13 +57,12 @@ class OwnerDownloads internal constructor(private val context: Context) {
 
         @Volatile private var shownAt = 0L
 
-        fun bytes(n: Int) {
+        override fun bytes(n: Int) {
             current.addAndGet(n.toLong())
             post(force = false)
         }
 
-        // Counts as done either way: a cached file downloads nothing, yet progress must reach the total.
-        fun fileDone(size: Long) {
+        override fun fileDone(size: Long) {
             finished.addAndGet(size)
             current.set(0)
             done.incrementAndGet()
@@ -81,17 +87,36 @@ class OwnerDownloads internal constructor(private val context: Context) {
             if (kind != Kind.View) exportState.value = exporting()
         }
 
-        internal fun title(): String =
-            when (kind) {
-                Kind.View -> "Opening the original"
-                Kind.Share -> if (files == 1) "Sharing the photo" else "Sharing $files photos"
-                Kind.Save -> if (files == 1) "Saving the photo" else "Saving $files photos"
-            }
+        internal fun title(): String {
+            if (kind == Kind.View) return context.getString(R.string.lv_originals_opening)
+            val (one, many) =
+                when {
+                    kind == Kind.Share && videos -> {
+                        R.string.lv_originals_sharing_video_one to R.plurals.lv_originals_sharing_videos
+                    }
+
+                    kind == Kind.Share -> {
+                        R.string.lv_originals_sharing_one to R.plurals.lv_originals_sharing
+                    }
+
+                    videos -> {
+                        R.string.lv_originals_saving_video_one to R.plurals.lv_originals_saving_videos
+                    }
+
+                    else -> {
+                        R.string.lv_originals_saving_one to R.plurals.lv_originals_saving
+                    }
+                }
+            return context.plural(one, many, files)
+        }
 
         internal fun line(): String {
             val p = progress
-            return "${Formatter.formatShortFileSize(context, p.bytes)} of " +
-                Formatter.formatShortFileSize(context, p.totalBytes)
+            return context.getString(
+                R.string.lv_originals_progress,
+                Formatter.formatShortFileSize(context, p.bytes),
+                Formatter.formatShortFileSize(context, p.totalBytes),
+            )
         }
     }
 
@@ -101,17 +126,21 @@ class OwnerDownloads internal constructor(private val context: Context) {
     val exports: StateFlow<Progress?> = exportState.asStateFlow()
     private val ids = AtomicInteger(FIRST_ID)
 
-    /** @param stopped returned when the user stops it; the caller's own cancellation still throws. */
+    /**
+     * @param stopped returned when the user stops it; the caller's own cancellation still throws.
+     * @param videos every file is a video, which the notice names.
+     */
     suspend fun <T> run(
         kind: Kind,
         files: Int,
         totalBytes: Long,
         stopped: () -> T,
         ending: (T) -> Ending?,
+        videos: Boolean = false,
         block: suspend (Tracker) -> T,
     ): T =
         coroutineScope {
-            val tracker = Tracker(ids.getAndIncrement(), kind, files, totalBytes)
+            val tracker = Tracker(ids.getAndIncrement(), kind, files, totalBytes, videos)
             val work = async { block(tracker) }
             running[tracker.id] = tracker to work
             tracker.post(force = true)
@@ -125,7 +154,7 @@ class OwnerDownloads internal constructor(private val context: Context) {
                     cancel(tracker.id)
                     throw e
                 }
-                finish(tracker.id, Ending("Stopped", failed = false))
+                finish(tracker.id, Ending(context.getString(R.string.lv_originals_stopped), failed = false))
                 stopped()
             } finally {
                 running.remove(tracker.id)
@@ -179,7 +208,7 @@ class OwnerDownloads internal constructor(private val context: Context) {
             .setContentText(tracker.line())
             .setOngoing(true)
             .setProgress(1000, permille, p.totalBytes <= 0)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .addAction(Notification.Action.Builder(null, context.getString(R.string.lv_originals_stop), stop).build())
             .build()
     }
 
@@ -208,5 +237,66 @@ class StopDownloadReceiver : BroadcastReceiver() {
         val id = intent.getIntExtra(OwnerDownloads.EXTRA_ID, -1)
         if (id < 0) return
         runAsync(context) { context.engine.downloads.stop(id) }
+    }
+}
+
+internal fun OriginalResult.ending(context: Context): OwnerDownloads.Ending =
+    when (this) {
+        is OriginalResult.Ready -> OwnerDownloads.Ending(context.getString(R.string.lv_originals_ready), failed = false)
+        else -> OwnerDownloads.Ending(context.getString(R.string.lv_originals_open_failed), failed = true)
+    }
+
+/** [videos]: every file is a video, which the ending names. */
+internal fun ExportRun.ending(context: Context, files: Int, saved: Boolean, videos: Boolean): OwnerDownloads.Ending? {
+    val done = results.count { it is ItemExport.Done }
+    return when {
+        files == 0 -> {
+            null
+        }
+
+        done == files -> {
+            if (saved) {
+                val many = if (videos) R.plurals.lv_originals_saved_videos else R.plurals.lv_originals_saved
+                OwnerDownloads.Ending(context.plural(R.string.lv_originals_saved_one, many, done), failed = false)
+            } else {
+                null
+            }
+        }
+
+        done == 0 -> {
+            val (one, many) =
+                when {
+                    saved && videos -> {
+                        R.string.lv_originals_save_failed_video_one to R.plurals.lv_originals_save_failed_videos
+                    }
+
+                    saved -> {
+                        R.string.lv_originals_save_failed_one to R.plurals.lv_originals_save_failed
+                    }
+
+                    videos -> {
+                        R.string.lv_originals_share_failed_video_one to R.plurals.lv_originals_share_failed_videos
+                    }
+
+                    else -> {
+                        R.string.lv_originals_share_failed_one to R.plurals.lv_originals_share_failed
+                    }
+                }
+            OwnerDownloads.Ending(context.plural(one, many, files), failed = true)
+        }
+
+        else -> {
+            val some =
+                when {
+                    saved && videos -> R.plurals.lv_originals_saved_some_videos
+                    saved -> R.plurals.lv_originals_saved_some
+                    videos -> R.plurals.lv_originals_shared_some_videos
+                    else -> R.plurals.lv_originals_shared_some
+                }
+            OwnerDownloads.Ending(
+                context.plural(some, files, NumberFormat.getIntegerInstance().format(done)),
+                failed = true,
+            )
+        }
     }
 }

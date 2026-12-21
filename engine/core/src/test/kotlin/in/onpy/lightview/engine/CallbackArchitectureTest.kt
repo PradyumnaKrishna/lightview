@@ -7,9 +7,7 @@ import kotlin.test.assertEquals
 
 /**
  * A class takes at most two function-typed constructor parameters: past that, its collaborators
- * are anonymous callbacks no type names, which a port or the component itself should replace. The
- * classes over the limit are listed in [KNOWN] with their counts, which may only go down: a new one
- * fails, and so does a count that changed or a class that is gone but still listed.
+ * are anonymous callbacks no type names, which a port or the component itself should replace.
  */
 class CallbackArchitectureTest {
     @Test
@@ -26,17 +24,12 @@ class CallbackArchitectureTest {
                 }.filterValues { it > LIMIT }
                 .toSortedMap()
 
-        assertEquals(KNOWN, over)
+        assertEquals(emptyMap(), over)
     }
 
     private companion object {
         const val ROOT = "in.onpy.lightview.engine"
         const val LIMIT = 2
         val MODULES = listOf("engine/core", "engine/ml", "engine/android")
-        val KNOWN =
-            sortedMapOf(
-                "android.media.OwnerReads" to 4,
-                "work.Pipeline" to 4,
-            )
     }
 }

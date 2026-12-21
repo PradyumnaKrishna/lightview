@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Build
 import `in`.onpy.lightview.engine.android.media.DownloadsWrite
 import `in`.onpy.lightview.engine.android.media.fileStamp
-import `in`.onpy.lightview.engine.android.media.ownerCause
 import `in`.onpy.lightview.engine.android.media.refusal
 import `in`.onpy.lightview.engine.android.media.saveToDownloads
 import `in`.onpy.lightview.engine.android.notices.Milestones
@@ -17,7 +16,8 @@ import `in`.onpy.lightview.engine.backup.file.BackupRefusal
 import `in`.onpy.lightview.engine.backup.keys.Passphrase
 import `in`.onpy.lightview.engine.data.choices.MergeReport
 import `in`.onpy.lightview.engine.source.Cause
-import kotlinx.coroutines.Dispatchers
+import `in`.onpy.lightview.engine.source.ownerCause
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +34,7 @@ class Backups internal constructor(
     private val clock: Clock,
     private val appVersion: String,
     private val finished: Milestones,
+    private val io: CoroutineDispatcher,
 ) {
     private val exporting = Mutex()
     private val exportProgress = MutableStateFlow<BackupProgress?>(null)
@@ -44,7 +45,7 @@ class Backups internal constructor(
     val restoreProgress: StateFlow<BackupProgress?> = restoring.asStateFlow()
 
     suspend fun export(level: BackupLevel, encrypt: Boolean): BackupResult =
-        withContext(Dispatchers.IO) {
+        withContext(io) {
             val writing = file.writing(encrypt) ?: return@withContext BackupResult.NeedsPassphrase
             if (!exporting.tryLock()) {
                 return@withContext BackupResult.Failed(
@@ -82,7 +83,7 @@ class Backups internal constructor(
     }
 
     suspend fun inspect(uri: Uri, passphrase: Passphrase? = null): RestoreFile =
-        withContext(Dispatchers.IO) {
+        withContext(io) {
             read(uri, resolver, { it }) { input ->
                 when (val inspected = file.inspect(input, passphrase)) {
                     is BackupFile.Inspected.Backup -> RestoreFile.Backup(inspected.manifest)
@@ -93,7 +94,7 @@ class Backups internal constructor(
 
     /** The file is read again, as it may have changed since [inspect]. */
     suspend fun restore(uri: Uri, passphrase: Passphrase? = null): RestoreResult =
-        withContext(Dispatchers.IO) {
+        withContext(io) {
             val total = sizeOf(uri)
             restoring.value = BackupProgress(0, total)
             try {

@@ -14,7 +14,7 @@ import java.time.Instant
  * A later lane's stages may outlive a background job: in a job a lane looks again only when another lane worked. They
  * end at the lane's next look, or at [until].
  */
-data class PauseGrant(val stages: Set<StageId>, val at: Instant, val until: Instant) {
+internal data class PauseGrant(val stages: Set<StageId>, val at: Instant, val until: Instant) {
     fun liveAt(now: Instant): Set<StageId> = if (now.isBefore(until)) stages else emptySet()
 
     /**

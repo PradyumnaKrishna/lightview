@@ -8,7 +8,7 @@ import `in`.onpy.lightview.engine.system.diagnostics.Diagnostics
 import `in`.onpy.lightview.engine.system.diagnostics.DiagnosticsReport
 import `in`.onpy.lightview.engine.system.diagnostics.DiagnosticsReport.Companion.time
 import `in`.onpy.lightview.engine.system.diagnostics.LogFile
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
@@ -19,10 +19,11 @@ internal suspend fun diagnosticsReport(
     reliability: Reliability,
     sections: Diagnostics,
     now: Instant,
+    io: CoroutineDispatcher,
 ): String {
     val runs = reliability.recentRuns(RUNS)
     val endedByMemory = Reliability.analysisEndedByMemory(runs)
-    return withContext(Dispatchers.IO) {
+    return withContext(io) {
         DiagnosticsReport("Light View diagnostics", now)
             .section(
                 "App and device",

@@ -6,9 +6,8 @@ import android.content.ContentValues
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
-import android.system.ErrnoException
-import android.system.OsConstants
 import `in`.onpy.lightview.engine.source.Cause
+import `in`.onpy.lightview.engine.source.ownerCause
 import java.io.FilterOutputStream
 import java.io.IOException
 import java.io.OutputStream
@@ -23,13 +22,6 @@ internal sealed interface DownloadsWrite<out T> {
 
     data class Failed(val reason: String, val cause: Cause = Cause.Unknown) : DownloadsWrite<Nothing>
 }
-
-internal fun IOException.ownerCause(): Cause =
-    if (generateSequence<Throwable>(this) { it.cause }.any { (it as? ErrnoException)?.errno == OsConstants.ENOSPC }) {
-        Cause.NoSpace
-    } else {
-        Cause.Unreadable
-    }
 
 /**
  * MediaStore only, never a document picker that could point into the cloud. The file stays

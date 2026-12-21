@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.source.PhoneAccess
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.OwnerReadGate
 import `in`.onpy.lightview.engine.work.StopReason
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,11 +26,10 @@ import java.time.Clock
  * ID the store holds with the catalog, and each file missing is probed before it is hidden. It walks
  * every folder the first time, when the store was rebuilt or a removal came beside additions, when a
  * sweep didn't finish, and once a day as a Drive folder is.
- * Details are read from the files where they are, with nothing kept and no budget.
+ * Details are read from the files where they are, with nothing kept and no budget. Before each file it
+ * yields to the reads the user waits for ([gate]).
  *
  * @param details a reader that keeps nothing.
- * @param changed called after an update that changed the catalog, or found photo access back: work
- *   derived from it is due. True when the update walked a phone folder for the first time.
  */
 class PhoneIndex internal constructor(
     private val database: CatalogDatabase,
@@ -37,9 +37,19 @@ class PhoneIndex internal constructor(
     private val details: MetadataProcessor,
     private val clock: Clock,
     private val activity: Activity,
-    private val changed: (firstRead: Boolean) -> Unit,
-    private val storageFull: (StorageFull) -> Unit,
+    private val gate: OwnerReadGate,
+    private val effects: Effects,
 ) {
+    internal interface Effects {
+        /**
+         * After an update that changed the catalog, or found photo access back: work derived from it is
+         * due. [firstRead] when the update walked a phone folder for the first time.
+         */
+        fun changed(firstRead: Boolean)
+
+        fun storageFull(cause: StorageFull)
+    }
+
     private val scanner = Scanner(database, clock, activity = activity, sweepGuard = SweepGuard.PROBES_ONLY)
     private val feed = Feed(database, clock)
     private val sweep = Sweep(database, clock)
@@ -70,6 +80,7 @@ class PhoneIndex internal constructor(
             // Asked only before a folder or file is read, so a look at the feed never shows as indexing.
             val working: suspend () -> Boolean = {
                 busy.value = true
+                gate.awaitIdle()
                 keepGoing()
             }
             try {
@@ -110,7 +121,7 @@ class PhoneIndex internal constructor(
                     catalogChanged = catalogChanged || read.processed > 0
                     when (val stop = read.stop) {
                         is StopReason.LocalResource -> {
-                            storageFull(stop.cause)
+                            effects.storageFull(stop.cause)
                         }
 
                         is StopReason.SourceUnavailable -> {
@@ -122,7 +133,7 @@ class PhoneIndex internal constructor(
                 }
             } finally {
                 busy.value = false
-                if (catalogChanged) changed(firstRead)
+                if (catalogChanged) effects.changed(firstRead)
             }
             if (failed == SourceError.PermissionRevoked) SourceError.Unavailable else failed
         }

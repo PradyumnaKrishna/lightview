@@ -115,7 +115,8 @@ class PhotoSearchTest {
 
     private fun PipelineHarness.ids(vararg names: String) = names.map { catalog.assetAt(it)!!.id }
 
-    private fun PipelineHarness.finder(search: PhotoSearch = search()) = Search(SearchIndex(catalog.db), search, clock)
+    private fun PipelineHarness.finder(search: PhotoSearch = search()) =
+        Search(SearchIndex(catalog.db), search, clock, catalog.db)
 
     private suspend fun Search.items(words: String) = search(SearchRequest(words)).items
 

@@ -64,13 +64,13 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: EngineCalls
 
     override suspend fun personFaces(personId: String): List<FaceMessage> =
         engine {
-            val shown = library.personFaces(personId).associateBy { it.key }
+            val shown = peopleFaces.ofPerson(personId).associateBy { it.key }
             smartFeatures.people.coverFaces(personId, shown.keys.toList()).map { shown.getValue(it).toMessage() }
         }
 
     override suspend fun facesIn(itemId: String): List<FaceInItemMessage> =
         engine {
-            library.facesIn(itemId).map {
+            peopleFaces.inItem(itemId).map {
                 FaceInItemMessage(it.face.toMessage(), it.personId, it.name, it.atBack)
             }
         }
@@ -165,7 +165,7 @@ private fun People.Suggestion.toMessage(shown: (List<FaceKey>) -> List<FaceMessa
 private fun ItemFace.toMessage() = FaceMessage(itemId, key, x0, y0, x1, y1)
 
 private suspend fun LightViewEngine.shownFaces(faces: List<FaceKey>): (List<FaceKey>) -> List<FaceMessage>? {
-    val found = library.facesWithKeys(faces.map { it.toString() }).associateBy { it.key }
+    val found = peopleFaces.withKeys(faces.map { it.toString() }).associateBy { it.key }
     return { some -> some.mapNotNull { found[it.toString()]?.toMessage() }.ifEmpty { null } }
 }
 

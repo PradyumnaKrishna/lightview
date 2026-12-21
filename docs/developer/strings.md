@@ -1,6 +1,6 @@
 # Add or change user-visible text
 
-This guide shows you how to add text the app shows. All of it lives in `app/lib/l10n/app_en.arb` and is read through the generated `AppLocalizations`.
+This guide shows you how to add text the app shows. The Flutter UI's lives in `app/lib/l10n/app_en.arb` and is read through the generated `AppLocalizations`. What Android code shows lives in `engine/android/src/main/res/values/strings.xml`: see [Text Android shows](#text-android-shows).
 
 ## Add a string
 
@@ -31,3 +31,15 @@ This guide shows you how to add text the app shows. All of it lives in `app/lib/
 
 - Don't put user-visible text in Dart string constants.
 - Don't build a message from fragments of other messages.
+
+## Text Android shows
+
+Notifications, their channels and actions, and the diagnostics share subject are posted by Android code, often with no Flutter engine running, so their text can't come from the arb. It lives in `engine/android/src/main/res/values/strings.xml`, for both Android modules.
+
+1. Add a `<string>`, or a `<plurals>` for a count. Name the key `lv_` then snake_case with the area first, such as `lv_sync_problem_drive_full_title`; `lv_notification_channel_` is only for channels. The prefix keeps the engine's resources from colliding with the Flutter plugins'.
+2. Add a `<!-- comment -->` above it when the meaning isn't obvious, and say what each placeholder holds.
+3. Use positional arguments (`%1$s`, `%2$s`). A count is always `%1$s`, written by the locale's number format: read it with the `plural` helpers in `notices/Notifications.kt`, which pass the count as the quantity and its formatted text as `%1$s`. Where English hides the number for exactly one ("the photo"), add a `_one` string for one and use the plural for the rest.
+4. Escape `'` as `\'`. Curly quotes need nothing.
+5. Read it with `context.getString(R.string.…)`, or the `plural` helpers.
+
+If a sentence also shows in the Flutter UI, keep the English the same in both files. A notice posted once is keyed by what it is about, never by its text. `NoticeWordingArchitectureTest` fails on a sentence or label left as a Kotlin literal in a file that builds a notification or a share. The diagnostics report stays English, for support.

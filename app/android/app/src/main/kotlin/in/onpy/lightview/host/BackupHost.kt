@@ -41,11 +41,9 @@ import `in`.onpy.lightview.host.backup.RestoreRefusedMessage
 import `in`.onpy.lightview.host.backup.RestoredMessage
 import `in`.onpy.lightview.host.backup.UnreadableFileMessage
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.withContext
 
 internal class BackupHost(
     private val engine: EngineCalls,
@@ -90,7 +88,7 @@ internal class BackupHost(
     override suspend fun pickRestoreFile(): PickedFileMessage? {
         val uri = requests.document("*/*") ?: return null
         val name =
-            withContext(Dispatchers.IO) {
+            engine {
                 resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                     if (it.moveToFirst()) it.getString(0) else null
                 }

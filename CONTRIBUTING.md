@@ -53,6 +53,7 @@ Tests that compare metadata extraction with ExifTool need the fixtures: run `too
 
 - **Kotlin:** ktlint official style through Spotless, 120 columns.
 - **Dart:** `flutter_lints` plus the options in `app/analysis_options.yaml`, formatted at 120 columns. User-visible text lives in `app/lib/l10n/app_en.arb`.
+- **Android:** notification text lives in `engine/android/src/main/res/values/strings.xml`.
 - **Comments** explain why the code is the way it is: a cause, a workaround, a non-obvious invariant. Not what it plainly does.
 - **Tests** protect behaviour, not implementation details: one focused test per rule.
 - **Commits:** a short, lowercase, imperative subject (`stop reads at the moof box`) and a body that explains why.

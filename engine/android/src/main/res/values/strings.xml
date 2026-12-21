@@ -1,0 +1,195 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!--
+  What Android shows for Light View: notifications, their channels and actions, and the share subject.
+  Keys start with lv_, as these merge with the Flutter plugins' resources. A count is always %1$s,
+  written by the locale's number format.
+-->
+<resources>
+    <!-- Notification channels, as Android's settings list them. -->
+    <string name="lv_notification_channel_work">Library updates</string>
+    <string name="lv_notification_channel_problems">Needs your attention</string>
+    <string name="lv_notification_channel_transfers">Transfers you start</string>
+    <!-- The channel for work that has ended: a backup made, a restore done. -->
+    <string name="lv_notification_channel_done">Finished</string>
+
+    <!-- The ongoing notification's heading, one per stage of work. -->
+    <string name="lv_work_stage_keys">Checking the library\'s keys</string>
+    <string name="lv_work_stage_sync">Syncing collections</string>
+    <string name="lv_work_stage_walk">Checking your folders</string>
+    <string name="lv_work_stage_fetch_details">Getting details from your backup</string>
+    <string name="lv_work_stage_fetch_previews">Getting previews from your backup</string>
+    <string name="lv_work_stage_details">Reading details</string>
+    <string name="lv_work_stage_derive">Making thumbnails</string>
+    <string name="lv_work_stage_previews">Downloading previews</string>
+    <string name="lv_work_stage_upload">Backing up details and previews</string>
+    <string name="lv_work_stage_tidy">Tidying up</string>
+    <string name="lv_work_updating">Updating your library</string>
+    <string name="lv_work_deleting_drive_data">Deleting Light View data in Drive</string>
+    <!-- Files the running stage has still to do. -->
+    <plurals name="lv_work_left">
+        <item quantity="one">%1$s left</item>
+        <item quantity="other">%1$s left</item>
+    </plurals>
+    <!-- An action: pauses background work. -->
+    <string name="lv_work_pause">Pause</string>
+
+    <string name="lv_access_signed_out_title">Sign in to Google Drive</string>
+    <string name="lv_access_signed_out_text">New photos and backups wait until you do.</string>
+    <string name="lv_access_sign_in">Sign in</string>
+    <!-- %1$s: the names of the Drive folders, each as lv_access_lost_folder, joined as a list. -->
+    <string name="lv_access_lost_title">Can\'t open %1$s in Drive</string>
+    <!-- One Drive folder's name in a list of them. -->
+    <string name="lv_access_lost_folder">“%1$s”</string>
+    <!-- For exactly one folder. -->
+    <string name="lv_access_lost_text_one">Reconnect it to keep it up to date.</string>
+    <!-- %1$s: how many folders. -->
+    <plurals name="lv_access_lost_text">
+        <item quantity="one">Reconnect them to keep them up to date.</item>
+        <item quantity="other">Reconnect them to keep them up to date.</item>
+    </plurals>
+    <!-- An action: opens the folders to reconnect them. -->
+    <string name="lv_access_reconnect">Reconnect</string>
+    <!-- %1$s: days since the folder was last read in full; %2$s: the folder's name. -->
+    <plurals name="lv_access_not_checked_title">
+        <item quantity="one">“%2$s” hasn\'t updated in %1$s day</item>
+        <item quantity="other">“%2$s” hasn\'t updated in %1$s days</item>
+    </plurals>
+    <!-- %1$s: a folder never read in full. -->
+    <string name="lv_access_not_checked_never">“%1$s” hasn\'t updated yet</string>
+    <string name="lv_access_not_checked_text">Open Light View to see why.</string>
+
+    <!-- Sync is for collections only; backup for details and previews. -->
+    <string name="lv_sync_problem_key_changed_title">Sync was restarted on another device</string>
+    <string name="lv_sync_problem_key_changed_text">Turn Sync collections off and on here.</string>
+    <string name="lv_sync_problem_damaged_title">Some sync data couldn\'t be read</string>
+    <plurals name="lv_sync_problem_damaged_text">
+        <item quantity="one">%1$s damaged file was skipped.</item>
+        <item quantity="other">%1$s damaged files were skipped.</item>
+    </plurals>
+    <string name="lv_sync_problem_drive_full_title">Google Drive is full</string>
+    <string name="lv_sync_problem_drive_full_text">Free up space to keep syncing and backing up.</string>
+    <!-- %1$s: this phone's name. -->
+    <string name="lv_sync_problem_needs_update_title">Update Light View on %1$s</string>
+    <string name="lv_sync_problem_needs_update_text">Sync waits until it is updated.</string>
+    <!-- %1$s: another device's name. -->
+    <string name="lv_sync_problem_rollback_title">%1$s\'s collections went back to an older state</string>
+    <string name="lv_sync_problem_rollback_text">Nothing was undone here; newer changes from that device may be missing.</string>
+    <!-- %1$s: the device that deleted it. -->
+    <string name="lv_sync_problem_library_deleted_by_title">Sync data in Drive was deleted from %1$s</string>
+    <string name="lv_sync_problem_library_deleted_title">Light View\'s data in Drive was deleted</string>
+    <string name="lv_sync_problem_library_deleted_text">Collections here stay. Turn Sync collections off and on to start again.</string>
+    <string name="lv_sync_problem_unreachable_title">Sync can\'t reach Drive</string>
+    <string name="lv_sync_problem_unreachable_text">Turn Sync collections off and on to allow it.</string>
+
+    <string name="lv_milestone_collections_ready">Collections are ready on this phone</string>
+    <string name="lv_milestone_contents_restored">Details and previews restored from your backup</string>
+    <string name="lv_milestone_backed_up">Details and previews are backed up</string>
+    <string name="lv_milestone_deleted_from_drive">Light View data deleted from Drive</string>
+    <string name="lv_milestone_exported">Backup exported</string>
+    <!-- %1$s: the folder the backup file was saved in; %2$s: its size. -->
+    <string name="lv_milestone_exported_text">In %1$s · %2$s</string>
+    <!-- An action: shares the backup file. -->
+    <string name="lv_milestone_share">Share</string>
+    <string name="lv_milestone_restored_from_file">Restored from a file</string>
+
+    <string name="lv_phone_access_lost_title">Light View can\'t see this phone\'s photos</string>
+    <string name="lv_phone_access_lost_text">Allow access to show them and add new ones.</string>
+    <!-- An action: opens the app, which asks Android for access. -->
+    <string name="lv_phone_access_allow">Allow</string>
+
+    <!-- A smart feature's model while it downloads, before the app knows which. -->
+    <string name="lv_models_downloading">Downloading</string>
+    <!-- %1$s: a smart feature, or the People mode, being downloaded. -->
+    <string name="lv_models_downloading_title">Downloading %1$s</string>
+    <!-- As smartFeaturesName and smartFeaturesModeName in the arb. -->
+    <string name="lv_models_people">People</string>
+    <string name="lv_models_photo_search">Photo search</string>
+    <!-- People's mode that runs a larger model. -->
+    <string name="lv_models_most_accurate">Most accurate</string>
+
+    <!-- Originals the user opens, shares or saves. A _one string is for exactly one file. -->
+    <string name="lv_originals_opening">Opening the original</string>
+    <string name="lv_originals_sharing_one">Sharing the photo</string>
+    <plurals name="lv_originals_sharing">
+        <item quantity="one">Sharing %1$s photo</item>
+        <item quantity="other">Sharing %1$s photos</item>
+    </plurals>
+    <string name="lv_originals_saving_one">Saving the photo</string>
+    <plurals name="lv_originals_saving">
+        <item quantity="one">Saving %1$s photo</item>
+        <item quantity="other">Saving %1$s photos</item>
+    </plurals>
+    <!-- As lv_originals_sharing and lv_originals_saving, when every file is a video. -->
+    <string name="lv_originals_sharing_video_one">Sharing the video</string>
+    <plurals name="lv_originals_sharing_videos">
+        <item quantity="one">Sharing %1$s video</item>
+        <item quantity="other">Sharing %1$s videos</item>
+    </plurals>
+    <string name="lv_originals_saving_video_one">Saving the video</string>
+    <plurals name="lv_originals_saving_videos">
+        <item quantity="one">Saving %1$s video</item>
+        <item quantity="other">Saving %1$s videos</item>
+    </plurals>
+    <!-- %1$s: bytes downloaded; %2$s: bytes in all. -->
+    <string name="lv_originals_progress">%1$s of %2$s</string>
+    <!-- A download of originals the user stopped. -->
+    <string name="lv_originals_stopped">Stopped</string>
+    <!-- An action: stops the download. -->
+    <string name="lv_originals_stop">Stop</string>
+    <string name="lv_originals_ready">Original ready</string>
+    <string name="lv_originals_open_failed">Couldn\'t open the original</string>
+    <string name="lv_originals_saved_one">Saved to Downloads/Light View</string>
+    <plurals name="lv_originals_saved">
+        <item quantity="one">Saved %1$s photo to Downloads/Light View</item>
+        <item quantity="other">Saved %1$s photos to Downloads/Light View</item>
+    </plurals>
+    <string name="lv_originals_save_failed_one">Couldn\'t save the photo</string>
+    <plurals name="lv_originals_save_failed">
+        <item quantity="one">Couldn\'t save %1$s photo</item>
+        <item quantity="other">Couldn\'t save %1$s photos</item>
+    </plurals>
+    <string name="lv_originals_share_failed_one">Couldn\'t share the photo</string>
+    <plurals name="lv_originals_share_failed">
+        <item quantity="one">Couldn\'t share %1$s photo</item>
+        <item quantity="other">Couldn\'t share %1$s photos</item>
+    </plurals>
+    <!-- As the photo endings above, when every file is a video. -->
+    <plurals name="lv_originals_saved_videos">
+        <item quantity="one">Saved %1$s video to Downloads/Light View</item>
+        <item quantity="other">Saved %1$s videos to Downloads/Light View</item>
+    </plurals>
+    <string name="lv_originals_save_failed_video_one">Couldn\'t save the video</string>
+    <plurals name="lv_originals_save_failed_videos">
+        <item quantity="one">Couldn\'t save %1$s video</item>
+        <item quantity="other">Couldn\'t save %1$s videos</item>
+    </plurals>
+    <string name="lv_originals_share_failed_video_one">Couldn\'t share the video</string>
+    <plurals name="lv_originals_share_failed_videos">
+        <item quantity="one">Couldn\'t share %1$s video</item>
+        <item quantity="other">Couldn\'t share %1$s videos</item>
+    </plurals>
+    <!-- %1$s: the videos asked for; %2$s: how many of them were saved. -->
+    <plurals name="lv_originals_saved_some_videos">
+        <item quantity="one">Saved %2$s of %1$s video</item>
+        <item quantity="other">Saved %2$s of %1$s videos</item>
+    </plurals>
+    <!-- %1$s: the videos asked for; %2$s: how many of them were shared. -->
+    <plurals name="lv_originals_shared_some_videos">
+        <item quantity="one">Shared %2$s of %1$s video</item>
+        <item quantity="other">Shared %2$s of %1$s videos</item>
+    </plurals>
+    <!-- %1$s: the photos asked for; %2$s: how many of them were saved. -->
+    <plurals name="lv_originals_saved_some">
+        <item quantity="one">Saved %2$s of %1$s photo</item>
+        <item quantity="other">Saved %2$s of %1$s photos</item>
+    </plurals>
+    <!-- %1$s: the photos asked for; %2$s: how many of them were shared. -->
+    <plurals name="lv_originals_shared_some">
+        <item quantity="one">Shared %2$s of %1$s photo</item>
+        <item quantity="other">Shared %2$s of %1$s photos</item>
+    </plurals>
+
+    <!-- The subject of the diagnostics report when it is shared; the report itself stays English. -->
+    <string name="lv_diagnostics_share_subject">Light View diagnostics</string>
+</resources>

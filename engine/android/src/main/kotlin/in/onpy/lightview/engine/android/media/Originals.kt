@@ -6,17 +6,22 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
+import android.webkit.MimeTypeMap
 import `in`.onpy.lightview.engine.android.backup.read
 import `in`.onpy.lightview.engine.android.media.AndroidPreviewCodec
-import `in`.onpy.lightview.engine.browse.viewer.ShareFolder
+import `in`.onpy.lightview.engine.browse.DownloadTracker
+import `in`.onpy.lightview.engine.browse.ItemExport
+import `in`.onpy.lightview.engine.browse.OriginalFile
+import `in`.onpy.lightview.engine.browse.OriginalFiles
+import `in`.onpy.lightview.engine.browse.ShareFolder
+import `in`.onpy.lightview.engine.browse.ViewResult
+import `in`.onpy.lightview.engine.common.replaceThrough
 import `in`.onpy.lightview.engine.common.toHex
-import `in`.onpy.lightview.engine.source.Cause
-import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.cause
-import `in`.onpy.lightview.engine.system.settings.OriginalCache
+import `in`.onpy.lightview.engine.source.ownerCause
 import `in`.onpy.lightview.engine.work.Activity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -33,16 +38,13 @@ import java.security.MessageDigest
 import kotlin.math.max
 import kotlin.math.min
 
-/**
- * Each original is downloaded once into a cache that viewing, saving and sharing all read, so a
- * share after a view downloads nothing. The file just used always stays, even under a zero limit.
- */
+/** The file just used always stays, even under a zero limit. */
 class Originals internal constructor(
     private val dir: File,
     private val shareDir: File,
     private val resolver: ContentResolver,
     private val activity: Activity,
-) : OriginalCache {
+) : OriginalFiles {
     internal constructor(context: Context, activity: Activity) :
         this(File(context.cacheDir, "originals"), File(context.cacheDir, "shared"), context.contentResolver, activity)
 
@@ -53,7 +55,7 @@ class Originals internal constructor(
     // Striped by key, so memory stays bounded.
     private val locks = Array(LOCK_STRIPES) { Mutex() }
 
-    suspend fun view(file: OriginalFile, tracker: OwnerDownloads.Tracker? = null): ViewResult =
+    override suspend fun view(file: OriginalFile, tracker: DownloadTracker?): ViewResult =
         withContext(Dispatchers.IO) {
             val name = keyName(file.contentKey)
             val view = File(dir, "$name.view.jpg")
@@ -72,6 +74,8 @@ class Originals internal constructor(
                     }
                 } catch (e: SourceException) {
                     return@withContext ViewResult.Unavailable(e.error)
+                } catch (e: IOException) {
+                    return@withContext ViewResult.Failed(e.ownerCause())
                 }
             val bitmap =
                 try {
@@ -90,19 +94,20 @@ class Originals internal constructor(
                 } catch (e: IllegalArgumentException) {
                     return@withContext ViewResult.Undecodable(e.message ?: "This phone cannot decode it")
                 }
-            writeAtomically(view) { bitmap.compress(Bitmap.CompressFormat.JPEG, VIEW_QUALITY, it) }
-            val result = ViewResult.Ready(view, bitmap.width to bitmap.height)
-            bitmap.recycle()
+            val result =
+                try {
+                    view.writeAtomically { bitmap.compress(Bitmap.CompressFormat.JPEG, VIEW_QUALITY, it) }
+                    ViewResult.Ready(view, bitmap.width to bitmap.height)
+                } catch (e: IOException) {
+                    return@withContext ViewResult.Failed(e.ownerCause())
+                } finally {
+                    bitmap.recycle()
+                }
             evict(keep = setOf(original, view))
             result
         }
 
-    suspend fun save(
-        file: OriginalFile,
-        displayName: String,
-        mimeType: String?,
-        tracker: OwnerDownloads.Tracker? = null,
-    ): ItemExport =
+    override suspend fun save(file: OriginalFile, tracker: DownloadTracker?): ItemExport =
         withContext(Dispatchers.IO) {
             val job = coroutineContext.job
             val original =
@@ -113,11 +118,10 @@ class Originals internal constructor(
                 } catch (e: IOException) {
                     return@withContext ItemExport.Failed(e.ownerCause())
                 }
+            val mimeType =
+                MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.name.substringAfterLast('.', "").lowercase())
             val saved =
-                resolver.saveToDownloads(
-                    displayName,
-                    mimeType,
-                ) { out -> original.inputStream().use { it.copyTo(out) } }
+                resolver.saveToDownloads(file.name, mimeType) { out -> original.inputStream().use { it.copyTo(out) } }
             evict(keep = setOf(original))
             tracker?.fileDone(original.length())
             when (saved) {
@@ -127,17 +131,14 @@ class Originals internal constructor(
         }
 
     // While the share is kept (a day), a file takes its size twice: the cached original and the copy.
-    suspend fun share(
-        files: List<Pair<OriginalFile, String>>,
-        tracker: OwnerDownloads.Tracker? = null,
-    ): List<ItemExport> =
+    override suspend fun share(files: List<OriginalFile>, tracker: DownloadTracker?): List<ItemExport> =
         withContext(Dispatchers.IO) {
             val job = coroutineContext.job
             val share = shares.start()
-            files.map { (file, displayName) ->
+            files.map { file ->
                 try {
                     val original = cachedOriginal(file, tracker) { job.ensureActive() }
-                    val shared = share.copy(original, displayName)
+                    val shared = share.copy(original, file.name)
                     evict(keep = setOf(original))
                     ItemExport.Done(shared.path)
                 } catch (e: SourceException) {
@@ -148,9 +149,9 @@ class Originals internal constructor(
             }
         }
 
-    fun startShare(): ShareFolder.Share = shares.start()
+    override fun startShare(): ShareFolder.Share = shares.start()
 
-    fun hasView(contentKey: String): Boolean = File(dir, "${keyName(contentKey)}.view.jpg").isFile
+    override fun hasView(contentKey: String): Boolean = File(dir, "${keyName(contentKey)}.view.jpg").isFile
 
     override fun cachedBytes(): Long = (dir.listFiles()?.sumOf { it.length() } ?: 0) + shares.bytes()
 
@@ -167,7 +168,7 @@ class Originals internal constructor(
     // A motion photo whose still was viewed downloads only its clip, after the cached still.
     private suspend fun cachedOriginal(
         file: OriginalFile,
-        tracker: OwnerDownloads.Tracker?,
+        tracker: DownloadTracker?,
         stillWanted: () -> Unit = {},
     ): File {
         val name = keyName(file.contentKey)
@@ -179,7 +180,7 @@ class Originals internal constructor(
             }
             val still = File(dir, "$name.still")
             val stillBytes = file.stillBytes
-            writeAtomically(whole) { out ->
+            whole.writeAtomically { out ->
                 if (stillBytes != null && still.isFile) {
                     still.inputStream().use { it.copyTo(out) }
                     copyOriginal(file, out, from = stillBytes, tracker = tracker, stillWanted = stillWanted)
@@ -192,14 +193,14 @@ class Originals internal constructor(
         }
     }
 
-    private suspend fun cachedStill(file: OriginalFile, tracker: OwnerDownloads.Tracker?): File {
+    private suspend fun cachedStill(file: OriginalFile, tracker: DownloadTracker?): File {
         val name = keyName(file.contentKey)
         val still = File(dir, "$name.still")
         return lockFor(name).withLock {
             if (still.isFile) {
                 still.setLastModified(System.currentTimeMillis())
             } else {
-                writeAtomically(still) { copyOriginal(file, it, until = file.stillBytes, tracker = tracker) }
+                still.writeAtomically { copyOriginal(file, it, until = file.stillBytes, tracker = tracker) }
             }
             still
         }
@@ -212,7 +213,7 @@ class Originals internal constructor(
         out: OutputStream,
         from: Long = 0,
         until: Long? = null,
-        tracker: OwnerDownloads.Tracker? = null,
+        tracker: DownloadTracker? = null,
         stillWanted: () -> Unit = {},
     ) {
         val work = activity.startRead(file.assetId, file.name)
@@ -241,17 +242,6 @@ class Originals internal constructor(
         } catch (e: CancellationException) {
             work.finish(Activity.Outcome.Stopped)
             throw e
-        }
-    }
-
-    private fun writeAtomically(target: File, write: (OutputStream) -> Unit) {
-        dir.mkdirs()
-        val temp = File(dir, "${target.name}.${System.nanoTime()}.tmp")
-        try {
-            temp.outputStream().use(write)
-            if (!temp.renameTo(target)) throw IOException("Could not keep ${target.name}")
-        } finally {
-            temp.delete()
         }
     }
 
@@ -284,40 +274,13 @@ class Originals internal constructor(
     }
 }
 
-class OriginalFile(
-    val assetId: String,
-    val name: String,
-    val contentKey: String,
-    val locator: String,
-    val source: MediaSource,
-    /** Null for anything but a motion photo. */
-    val stillBytes: Long? = null,
-    val size: Long = 0,
-)
-
-sealed interface ViewResult {
-    data class Ready(val file: File, val size: Pair<Int, Int>) : ViewResult
-
-    data class Unavailable(val error: SourceError) : ViewResult
-
-    data class Undecodable(val reason: String) : ViewResult
-}
-
-sealed interface ItemExport {
-    data class Done(val path: String) : ItemExport
-
-    /** The phone's own file, shared from where it is and never copied. */
-    data class OnPhone(val uri: String, val mimeType: String?) : ItemExport
-
-    data object Hidden : ItemExport
-
-    data object Gone : ItemExport
-
-    data object WaitingForWifi : ItemExport
-
-    data object NoPreview : ItemExport
-
-    data class Failed(val cause: Cause) : ItemExport
+// Synced before the rename, so a file cut short by a power loss is never served whole under its final name.
+// The temporary name ends in .tmp, which clear() spares.
+private fun File.writeAtomically(write: (OutputStream) -> Unit) {
+    parentFile.mkdirs()
+    if (!replaceThrough(File(parentFile, "$name.${System.nanoTime()}.tmp"), write)) {
+        throw IOException("Could not keep $name")
+    }
 }
 
 internal fun SourceError.refusal(): ItemExport =

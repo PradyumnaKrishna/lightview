@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.android.notices
 
 import android.app.Notification
 import android.content.Context
+import android.icu.text.ListFormatter
 import `in`.onpy.lightview.engine.android.R
 import `in`.onpy.lightview.engine.android.work.NotificationTap
 import `in`.onpy.lightview.engine.library.connections.AccessAlert
@@ -21,19 +22,22 @@ internal class AccessAlerts(private val context: Context, private val clock: Clo
         val (title, text) =
             when (alert) {
                 AccessAlert.SignedOut -> {
-                    "Sign in to Google Drive" to "New photos and backups wait until you do."
+                    context.getString(R.string.lv_access_signed_out_title) to
+                        context.getString(R.string.lv_access_signed_out_text)
                 }
 
                 is AccessAlert.AccessLost -> {
-                    val them = if (alert.folders.size == 1) "it" else "them"
-                    "Can't open ${alert.folders.joinToString { "“$it”" }} in Drive" to
-                        "Reconnect $them to keep $them up to date."
+                    val names = alert.folders.map { context.getString(R.string.lv_access_lost_folder, it) }
+                    context.getString(R.string.lv_access_lost_title, ListFormatter.getInstance().format(names)) to
+                        context.plural(R.string.lv_access_lost_text_one, R.plurals.lv_access_lost_text, names.size)
                 }
 
                 is AccessAlert.NotChecked -> {
-                    val days = alert.since?.let { Duration.between(it, clock.instant()).toDays() }
-                    "“${alert.folder}” hasn't updated ${days?.let { "in $it days" } ?: "yet"}" to
-                        "Open Light View to see why."
+                    val days = alert.since?.let { Duration.between(it, clock.instant()).toDays().toInt() }
+                    (
+                        days?.let { context.plural(R.plurals.lv_access_not_checked_title, it, alert.folder) }
+                            ?: context.getString(R.string.lv_access_not_checked_never, alert.folder)
+                    ) to context.getString(R.string.lv_access_not_checked_text)
                 }
             }
         val open = Notifications.open(context, NotificationTap.HEALTH)
@@ -47,8 +51,8 @@ internal class AccessAlerts(private val context: Context, private val clock: Clo
             .apply {
                 val action =
                     when (alert) {
-                        AccessAlert.SignedOut -> "Sign in"
-                        is AccessAlert.AccessLost -> "Reconnect"
+                        AccessAlert.SignedOut -> context.getString(R.string.lv_access_sign_in)
+                        is AccessAlert.AccessLost -> context.getString(R.string.lv_access_reconnect)
                         is AccessAlert.NotChecked -> null
                     }
                 if (action != null && open != null) addAction(Notification.Action.Builder(null, action, open).build())

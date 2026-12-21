@@ -3,7 +3,7 @@ package `in`.onpy.lightview.engine.browse.search
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
-import `in`.onpy.lightview.engine.browse.timeline.Library
+import `in`.onpy.lightview.engine.browse.timeline.Timeline
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
 import `in`.onpy.lightview.engine.library.scan.Scanner
 import `in`.onpy.lightview.engine.media.tags.testJpeg
@@ -17,12 +17,12 @@ class MediaTypeSearchTest {
     private val catalog = TestCatalog()
     private val source = FakeMediaSource()
 
-    private val library =
-        Library(catalog.db, PreviewFiles(createTempDirectory().toFile(), createTempDirectory().toFile()))
+    private val timeline =
+        Timeline(catalog.db, PreviewFiles(createTempDirectory().toFile(), createTempDirectory().toFile()))
 
     private suspend fun search(vararg types: MediaType): Set<String> {
         val chosen = if (types.isEmpty()) emptyList() else listOf(Clause(types.map { Filter.Type(it) }))
-        return library.items(ItemQuery.Search(chosen), limit = 100).map { it.name }.toSet()
+        return timeline.items(ItemQuery.Search(chosen), limit = 100).map { it.name }.toSet()
     }
 
     private fun setMetadata(locator: String, assignments: String) =

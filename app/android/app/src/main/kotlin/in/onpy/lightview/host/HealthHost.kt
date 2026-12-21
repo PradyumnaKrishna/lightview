@@ -115,11 +115,11 @@ internal class HealthHost(
             }
 
             CheckAction.IndexNow -> {
-                return engine { now.indexNow(onMobileData) }.toMessage()
+                return engine { now.check(onMobileData) }.toMessage()
             }
 
             CheckAction.ReadNow -> {
-                return engine { now.readDetailsNow(onMobileData) }.toMessage()
+                return engine { now.readDetails(onMobileData) }.toMessage()
             }
 
             null -> {

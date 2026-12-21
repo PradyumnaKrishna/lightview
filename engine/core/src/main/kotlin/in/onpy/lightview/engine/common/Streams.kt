@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.common
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.io.InputStream
 import java.sql.SQLException
 
@@ -19,7 +18,8 @@ fun InputStream.readBytesUpTo(limit: Int): ByteArray {
 
 /**
  * sqlite-jdbc carries `SQLITE_FULL` as an error code, Android's `SQLiteFullException` has no type the JVM
- * engine can name, and Java reports a file write's `ENOSPC` only in its message.
+ * engine can name, and a file write's `ENOSPC` is only in a message: Java's `IOException`, or Android's
+ * `ErrnoException` under the one libcore rethrows.
  */
 internal fun diskFullIn(e: Throwable): Throwable? =
     generateSequence(e) { it.cause }
@@ -29,7 +29,7 @@ internal fun diskFullIn(e: Throwable): Throwable? =
 private fun Throwable.isDiskFull(): Boolean =
     (this is SQLException && errorCode == SQLITE_FULL) ||
         javaClass.simpleName == "SQLiteFullException" ||
-        (this is IOException && message.orEmpty().let { "ENOSPC" in it || "No space left" in it })
+        message.orEmpty().let { "ENOSPC" in it || "No space left" in it }
 
 private const val SQLITE_FULL = 13
 private const val MAX_CAUSES = 8

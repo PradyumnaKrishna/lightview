@@ -39,10 +39,9 @@ class SizeArchitectureTest {
         const val HOST = "app/android/app/src/main/kotlin"
         val KNOWN =
             sortedMapOf(
-                "engine.Engine" to 19,
-                "engine.android.LightViewEngine" to 19,
-                "engine.android.media.Originals" to 16,
-                "engine.android.media.OwnerReads" to 18,
+                "engine.Engine" to 11,
+                "engine.android.LightViewEngine" to 11,
+                "engine.android.media.Originals" to 15,
                 "engine.android.phone.PhoneMediaStore" to 18,
                 "engine.android.work.Schedule" to 12,
                 "engine.backup.keys.BackupKeys" to 15,
@@ -56,7 +55,6 @@ class SizeArchitectureTest {
                 "engine.backup.sync.state.Intents" to 15,
                 "engine.backup.sync.state.SyncStore" to 58,
                 "engine.browse.search.SearchIndex" to 11,
-                "engine.browse.timeline.Library" to 21,
                 "engine.data.choices.PersonChoices" to 19,
                 "engine.data.kept.KeptStore" to 22,
                 "engine.media.tags.IsoBoxes.BoxReader" to 16,

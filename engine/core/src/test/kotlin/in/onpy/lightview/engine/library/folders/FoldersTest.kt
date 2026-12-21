@@ -42,6 +42,20 @@ class FoldersTest {
         }
 
     @Test
+    fun `the folder commands ask the reader of the folder's kind`() =
+        runBlocking {
+            val asked = mutableListOf<FolderKind?>()
+            val folders = testFolders(pipeline.catalog.db, pipeline.choices.folders, askReader = { asked += it })
+
+            val phone = (folders.addPhone() as AddFolderResult.Added).sourceId
+            folders.addPhone()
+            folders.remove(phone, fromLibrary = true)
+            folders.add("test", "root", "Test")
+
+            assertEquals(listOf(FolderKind.Phone, FolderKind.Phone, FolderKind.Phone, null), asked)
+        }
+
+    @Test
     fun `the crypt config is forgotten once the last encrypted folder goes, and not for a plain folder`() =
         runBlocking {
             var deleted = 0

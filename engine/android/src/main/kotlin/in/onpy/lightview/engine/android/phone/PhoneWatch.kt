@@ -3,11 +3,10 @@ package `in`.onpy.lightview.engine.android.phone
 
 import android.content.Context
 import android.database.ContentObserver
+import `in`.onpy.lightview.engine.android.notices.PhoneAccessNotice
 import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.android.work.PhoneJobService
 import `in`.onpy.lightview.engine.library.scan.PhoneIndex
-import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.work.OwnerReadGate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
@@ -21,17 +20,22 @@ import kotlin.time.measureTimedValue
  * Runs [PhoneIndex] whenever Android's media store changes: an observer while the process lives, and
  * a content-trigger job ([PhoneJobService]) that starts the process when it doesn't. A change asked
  * for during an update stops it within one file, so the newest photo is never behind a long read.
+ * It owns the phone's access notice, cleared when the phone's photos leave the library.
  */
 internal class PhoneWatch(
     private val context: Context,
     private val index: PhoneIndex,
     private val started: suspend () -> Unit,
-    private val gate: OwnerReadGate,
-    private val updated: suspend (SourceError?) -> Unit,
+    private val updated: () -> Unit,
 ) {
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
     private val asked = AtomicBoolean()
+
+    private val notice = PhoneAccessNotice(context)
+
+    // Whether the last update found the phone's photos in the library, so their notice is cleared once, as they leave.
+    @Volatile private var hadPhone = false
 
     private val observer =
         object : ContentObserver(null) {
@@ -80,24 +84,25 @@ internal class PhoneWatch(
 
     private suspend fun update() {
         try {
-            // Before the engine starts: a library without the phone's photos needs nothing here.
+            // Before the engine starts: a library without the phone's photos needs no job, and no access notice.
             if (!index.hasPhone()) {
                 PhoneJobService.cancel(context)
+                if (hadPhone) notice.show(null)
+                hadPhone = false
                 return
             }
+            hadPhone = true
             PhoneJobService.ensureScheduled(context)
             started()
             val (failed, took) =
                 measureTimedValue {
-                    index.update {
-                        gate.awaitIdle()
-                        !asked.get()
-                    }
+                    index.update { !asked.get() }
                 }
             EngineLog.debug("phone: updated in ${took.inWholeMilliseconds} ms")
             // The next change, or access given back, tries again.
             failed?.let { EngineLog.warn("phone: a folder couldn't be read: ${it.name}") }
-            updated(failed)
+            updated()
+            notice.show(failed)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

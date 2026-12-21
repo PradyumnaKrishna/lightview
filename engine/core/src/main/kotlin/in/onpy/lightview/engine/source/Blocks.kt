@@ -9,17 +9,11 @@ import java.nio.ByteBuffer
 /** rclone crypt encrypts in independent 64 KiB chunks, so a whole block costs about as much to fetch as part of one. */
 const val CRYPT_BLOCK_SIZE = ContentCipher.BLOCK
 
-internal fun SourceFile.counting(onRead: (Int) -> Unit): SourceFile {
+fun SourceFile.counting(onRead: (Int) -> Unit): SourceFile {
     val file = this
     return object : SourceFile by file {
         override fun read(position: Long, dst: ByteBuffer): Int =
-            file.read(position, dst).also {
-                if (it >
-                    0
-                ) {
-                    onRead(it)
-                }
-            }
+            file.read(position, dst).also { if (it > 0) onRead(it) }
     }
 }
 

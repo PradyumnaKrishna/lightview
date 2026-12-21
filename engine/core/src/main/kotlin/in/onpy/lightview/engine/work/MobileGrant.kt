@@ -7,7 +7,7 @@ import java.time.Instant
  * with work needing its kinds; every such stage waiting for the daily limit, the charger or the
  * pause, which the yes doesn't lift; [until], the end of that local day.
  */
-data class MobileGrant(val kinds: Set<MobileData>, val at: Instant, val until: Instant) {
+internal data class MobileGrant(val kinds: Set<MobileData>, val at: Instant, val until: Instant) {
     fun liveAt(now: Instant): Set<MobileData> = if (now.isBefore(until)) kinds else emptySet()
 
     /**

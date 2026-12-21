@@ -5,15 +5,20 @@ import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.onpy.lightview.engine.FakeMediaSource
+import `in`.onpy.lightview.engine.browse.ItemExport
+import `in`.onpy.lightview.engine.browse.OriginalFile
+import `in`.onpy.lightview.engine.browse.ViewResult
 import `in`.onpy.lightview.engine.work.Activity
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.security.MessageDigest
 import java.time.Clock
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 
 // On a device: SELinux denies hard links to apps, which a JVM test would not see.
@@ -44,8 +49,7 @@ class OriginalsShareTest {
                 originals
                     .share(
                         listOf("2024/IMG_0001.jpg", "2025/IMG_0001.jpg").map {
-                            OriginalFile(it, "IMG_0001.jpg", contentKey = it, locator = it, source = source) to
-                                "IMG_0001.jpg"
+                            OriginalFile(it, "IMG_0001.jpg", contentKey = it, locator = it, source = source)
                         },
                     ).map { File((it as ItemExport.Done).path) }
 
@@ -62,8 +66,8 @@ class OriginalsShareTest {
             source.put("IMG_2.jpg", bytes)
             val file = OriginalFile("a", "IMG_2.jpg", contentKey = "a", locator = "IMG_2.jpg", source = source)
 
-            originals.share(listOf(file to "IMG_2.jpg"))
-            val again = File((originals.share(listOf(file to "IMG_2.jpg")).single() as ItemExport.Done).path)
+            originals.share(listOf(file))
+            val again = File((originals.share(listOf(file)).single() as ItemExport.Done).path)
 
             assertContentEquals(bytes, again.readBytes())
             assertEquals(bytes.size.toLong(), source.bytesRead, "downloaded once, into the cache")
@@ -93,10 +97,41 @@ class OriginalsShareTest {
             originals.view(motion)
             val before = source.bytesRead
 
-            val shared = File((originals.share(listOf(motion to "PXL_1.MP.jpg")).single() as ItemExport.Done).path)
+            val shared = File((originals.share(listOf(motion)).single() as ItemExport.Done).path)
 
             assertContentEquals(still + clip, shared.readBytes())
             assertEquals(clip.size.toLong(), source.bytesRead - before, "only the clip was downloaded")
             root.deleteRecursively()
         }
+
+    @Test
+    fun anOriginalThatCantBeCachedIsUnavailableNotACrash() =
+        runTest {
+            root.mkdirs()
+            File(root, "originals").writeText("not a folder")
+            source.put("IMG_3.jpg", ByteArray(1_000))
+            val file = OriginalFile("f", "IMG_3.jpg", contentKey = "f", locator = "IMG_3.jpg", source = source)
+
+            assertIs<ViewResult.Failed>(originals.view(file))
+            root.deleteRecursively()
+        }
+
+    @Test
+    fun aViewThatCantBeWrittenIsUnavailableNotACrash() =
+        runTest {
+            source.put("IMG_4.jpg", jpeg())
+            val sha = MessageDigest.getInstance("SHA-256")
+            val key = sha.digest("v".toByteArray()).joinToString("") { "%02x".format(it) }
+            // A folder where the view goes, so the original is kept but its view can't take its name.
+            File(root, "originals/$key.view.jpg/inside").apply { parentFile!!.mkdirs() }.writeText("x")
+            val file = OriginalFile("v", "IMG_4.jpg", contentKey = "v", locator = "IMG_4.jpg", source = source)
+
+            assertIs<ViewResult.Failed>(originals.view(file))
+            root.deleteRecursively()
+        }
+
+    private fun jpeg(): ByteArray =
+        ByteArrayOutputStream()
+            .also { Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            .toByteArray()
 }

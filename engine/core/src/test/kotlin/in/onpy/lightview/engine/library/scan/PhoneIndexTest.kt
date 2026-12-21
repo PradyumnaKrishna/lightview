@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.scan
 import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.library.details.MetadataProcessor
 import `in`.onpy.lightview.engine.library.folders.testFolders
 import `in`.onpy.lightview.engine.media.tags.testJpeg
@@ -12,6 +13,11 @@ import `in`.onpy.lightview.engine.source.Presence
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.testKept
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.OwnerReadGate
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import java.time.Clock
 import kotlin.test.Test
@@ -23,16 +29,24 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PhoneIndexTest {
-    private fun index(catalog: TestCatalog, media: FakePhoneMedia, changed: () -> Unit = {}) =
-        PhoneIndex(
-            catalog.db,
-            testFolders(catalog.db, catalog.choices().folders, phone = media).sources,
-            MetadataProcessor(catalog.db, testKept(), catalog.choices().marks, noZones, keeps = false),
-            Clock.systemUTC(),
-            Activity(Clock.systemUTC()),
-            changed = { changed() },
-            storageFull = {},
-        )
+    private fun index(
+        catalog: TestCatalog,
+        media: FakePhoneMedia,
+        gate: OwnerReadGate = OwnerReadGate(),
+        changed: () -> Unit = {},
+    ) = PhoneIndex(
+        catalog.db,
+        testFolders(catalog.db, catalog.choices().folders, phone = media).sources,
+        MetadataProcessor(catalog.db, testKept(), catalog.choices().marks, noZones, keeps = false),
+        Clock.systemUTC(),
+        Activity(Clock.systemUTC()),
+        gate,
+        object : PhoneIndex.Effects {
+            override fun changed(firstRead: Boolean) = changed()
+
+            override fun storageFull(cause: StorageFull) = Unit
+        },
+    )
 
     @Test
     fun `a photo added on the phone is on the timeline with its details after one update`() =
@@ -42,7 +56,7 @@ class PhoneIndexTest {
             val media = FakePhoneMedia()
             media.add("DCIM/Camera", "a.jpg", testJpeg("2024:07:14 10:00:00"))
             var changed = 0
-            val index = index(catalog, media) { changed++ }
+            val index = index(catalog, media, changed = { changed++ })
             index.update()
             changed = 0
 
@@ -57,6 +71,36 @@ class PhoneIndexTest {
                     .local_date_time,
             )
             assertTrue(changed > 0, "what derives from the catalog is due")
+        }
+
+    @Test
+    fun `an update waits while a read the user waits for runs, and goes on after it`() =
+        runTest {
+            val catalog = TestCatalog()
+            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            val media = FakePhoneMedia()
+            val added = media.add("DCIM/Camera", "a.jpg", testJpeg("2024:07:14 10:00:00"))
+            val gate = OwnerReadGate()
+            val read = CompletableDeferred<Unit>()
+            launch { gate.reading { read.await() } }
+            runCurrent()
+            val index = index(catalog, media, gate)
+            var goneOnDuringRead = false
+
+            val update =
+                launch {
+                    index.update {
+                        goneOnDuringRead = goneOnDuringRead || !read.isCompleted
+                        true
+                    }
+                }
+            // Indexing turns on just before the first file, so the update now stands before it.
+            index.indexing.first { it }
+            read.complete(Unit)
+            update.join()
+
+            assertFalse(goneOnDuringRead)
+            assertNotNull(catalog.assetAt(added.toString()))
         }
 
     @Test

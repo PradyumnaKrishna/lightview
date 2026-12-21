@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/test_network_security_config" />
+    <application android:networkSecurityConfig="@xml/test_network_security_config">
+        <!--
+          A launch intent, so notices get their tap and actions as in the app; INFO keeps it out
+          of the launcher.
+        -->
+        <activity
+            android:name="android.app.Activity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.INFO" />
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>

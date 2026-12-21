@@ -57,16 +57,16 @@ import `in`.onpy.lightview.host.viewer.ExportProgressStreamHandler
 import `in`.onpy.lightview.host.viewer.ViewerApi
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** A fragment activity, as the biometric prompt needs. */
 class MainActivity : FlutterFragmentActivity() {
     // Registered as the activity is created, before Flutter asks for any of them.
     private val requests = ActivityRequests(this)
     private val navigation = NavigationHost(lifecycleScope)
+
+    private val engine = EngineCalls { (application as EngineHost).engine }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,7 +80,7 @@ class MainActivity : FlutterFragmentActivity() {
         val prefs = getPreferences(MODE_PRIVATE)
         if (prefs.getBoolean(ASKED_NOTIFICATIONS, false)) return
         // Built off the main thread: its first use registers with system services, which can stall.
-        val status = withContext(Dispatchers.IO) { (application as EngineHost).engine.status.flow }
+        val status = engine { status.flow }
         status.first { it.folders.isNotEmpty() }
         prefs.edit().putBoolean(ASKED_NOTIFICATIONS, true).apply()
         requests.permission(Manifest.permission.POST_NOTIFICATIONS)
@@ -94,7 +94,6 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
-        val engine = EngineCalls { (application as EngineHost).engine }
         val settings = SettingsHost(lifecycleScope, engine)
         SettingsApi.setUp(messenger, settings)
         SettingsStreamHandler.register(messenger, settings)
@@ -116,7 +115,7 @@ class MainActivity : FlutterFragmentActivity() {
         val people = PeopleHost(lifecycleScope, engine)
         PeopleApi.setUp(messenger, people)
         PeopleStreamHandler.register(messenger, people)
-        ContactsApi.setUp(messenger, ContactsHost(this, requests, ::showAppSettings))
+        ContactsApi.setUp(messenger, ContactsHost(this, engine, requests, ::showAppSettings))
         SyncStatusStreamHandler.register(messenger, SyncStatusHost(lifecycleScope, engine))
         ExportProgressStreamHandler.register(messenger, ExportProgressHost(lifecycleScope, engine))
         BackupProgressStreamHandler.register(messenger, BackupProgressHost(lifecycleScope, engine))

@@ -6,12 +6,12 @@ import android.content.Intent
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
-import `in`.onpy.lightview.engine.android.media.ItemExport
-import `in`.onpy.lightview.engine.android.media.OpenResult
-import `in`.onpy.lightview.engine.android.media.OriginalResult
 import `in`.onpy.lightview.engine.android.media.OwnerDownloads
+import `in`.onpy.lightview.engine.browse.ItemExport
+import `in`.onpy.lightview.engine.browse.OriginalResult
 import `in`.onpy.lightview.engine.browse.timeline.FaceInItem
-import `in`.onpy.lightview.engine.browse.timeline.ItemDetails
+import `in`.onpy.lightview.engine.browse.viewer.ItemDetails
+import `in`.onpy.lightview.engine.browse.viewer.OpenResult
 import `in`.onpy.lightview.engine.media.tags.UnreadableCause
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.SourceError
@@ -47,14 +47,14 @@ internal class ViewerHost(
     override suspend fun open(itemId: String, fetch: Boolean): ViewerItemMessage =
         engine {
             ViewerItemMessage(
-                opened = reads.open(itemId, fetch).toMessage(),
-                details = library.details(itemId)?.toMessage(),
-                faces = facesShown(itemId)?.map { it.toMessage() },
+                opened = viewer.open(itemId, fetch).toMessage(),
+                details = viewer.details(itemId)?.toMessage(),
+                faces = viewer.faces(itemId)?.map { it.toMessage() },
             )
         }
 
     override suspend fun viewOriginal(itemId: String): OpenedMessage =
-        when (val original = engine { reads.viewOriginal(itemId) }) {
+        when (val original = engine { viewer.original(itemId) }) {
             is OriginalResult.Ready -> {
                 OpenedPhotoMessage(original.path, original.width.toLong(), original.height.toLong(), originalBytes = 0)
             }
@@ -71,6 +71,10 @@ internal class ViewerHost(
                 NotOpenedMessage(original.error.toReason())
             }
 
+            is OriginalResult.Failed -> {
+                NotOpenedMessage(NotOpenedReason.UNAVAILABLE)
+            }
+
             OriginalResult.Gone -> {
                 NotOpenedMessage(NotOpenedReason.GONE)
             }
@@ -81,28 +85,27 @@ internal class ViewerHost(
         }
 
     override suspend fun save(itemIds: List<String>): ExportMessage =
-        engine { reads.saveOriginals(itemIds) }.let { it.results.toMessage(cancelled = it.stopped, shared = false) }
+        engine { exports.saveOriginals(itemIds) }.let { it.results.toMessage(cancelled = it.stopped, shared = false) }
 
     override suspend fun share(itemIds: List<String>, originals: Boolean): ExportMessage {
         val results =
             if (originals) {
-                val run = engine { reads.shareOriginals(itemIds) }
+                val run = engine { exports.shareOriginals(itemIds) }
                 if (run.stopped) return ExportMessage(done = 0, notDone = emptyList(), cancelled = true)
                 run.results
             } else {
-                engine { reads.sharePreviews(itemIds) }
+                engine { exports.sharePreviews(itemIds) }
             }
         val shared =
             results.mapNotNull {
                 when (it) {
                     is ItemExport.Done -> {
-                        val file = File(it.path)
-                        FileProvider.getUriForFile(context, "${context.packageName}.files", file) to
-                            MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase())
+                        FileProvider.getUriForFile(context, "${context.packageName}.files", File(it.path)) to
+                            mimeOf(it.path)
                     }
 
                     is ItemExport.OnPhone -> {
-                        Uri.parse(it.uri) to it.mimeType
+                        Uri.parse(it.uri) to mimeOf(it.name)
                     }
 
                     else -> {
@@ -301,6 +304,8 @@ private fun ItemDetails.toMessage() =
 
 private fun FaceInItem.toMessage() =
     ItemFaceMessage(face.key, face.x0, face.y0, face.x1, face.y1, personId, name, atBack)
+
+private fun mimeOf(name: String) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(File(name).extension.lowercase())
 
 // The user acts differently on each: signs in again, or waits for the next check.
 private fun SourceError.toReason() =

@@ -15,9 +15,14 @@ internal class PostedOnce(private val context: Context, prefs: String, private v
         store.edit().remove(POSTED).apply()
     }
 
-    /** Posts [notification] unless [key] is the one last shown. */
-    fun post(key: String, notification: () -> Notification) {
-        if (store.getString(POSTED, null) == key) return
+    /**
+     * Posts [notification] unless [key] is the one last shown. A last shown equal to [shownAs], what an
+     * older build stored for the same notice, is the same notice: it becomes [key], and nothing posts.
+     */
+    fun post(key: String, shownAs: String? = null, notification: () -> Notification) {
+        val last = store.getString(POSTED, null)
+        if (last == key) return
+        if (shownAs != null && last == shownAs) return store.edit().putString(POSTED, key).apply()
         if (Notifications.post(context, id, notification())) store.edit().putString(POSTED, key).apply()
     }
 

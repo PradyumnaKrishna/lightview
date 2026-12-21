@@ -3,7 +3,7 @@ package `in`.onpy.lightview.engine.smart.people
 
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
-import `in`.onpy.lightview.engine.browse.timeline.Library
+import `in`.onpy.lightview.engine.browse.timeline.Timeline
 import `in`.onpy.lightview.engine.catalog.db.People_face
 import `in`.onpy.lightview.engine.catalog.db.People_person
 import `in`.onpy.lightview.engine.data.choices.Mark
@@ -74,6 +74,6 @@ class PeopleListTest {
             choices.marks.mark(setOf(Fingerprint(fingerprints.getValue("b"))), Mark.Archived, on = true)
 
             assertEquals(1, pipeline.peopleList().single().photos)
-            assertEquals(1, Library(pipeline.catalog.db, pipeline.files).count(ItemQuery.Person("asha")))
+            assertEquals(1, Timeline(pipeline.catalog.db, pipeline.files).count(ItemQuery.Person("asha")))
         }
 }

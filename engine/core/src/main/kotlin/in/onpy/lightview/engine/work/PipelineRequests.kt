@@ -14,7 +14,7 @@ import java.time.Instant
  *
  * @property choicesAt soon after a change, so a burst of changes syncs in one batch.
  */
-data class Asks(
+internal data class Asks(
     val walkSince: Instant? = null,
     val choicesAt: Instant? = null,
     val previewsNow: Boolean = false,
@@ -29,7 +29,7 @@ data class Asks(
 }
 
 /** Read on first use, so call it on an IO thread. */
-class PipelineRequests(file: File) {
+internal class PipelineRequests(file: File) {
     private val file = AtomicFile(file)
 
     @Volatile private var asks: Asks? = null

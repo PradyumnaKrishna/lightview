@@ -83,7 +83,7 @@ class PipelineWorkTest {
             runPass()
 
             // The catalog, not status, which is sampled and may still show the first pass.
-            assertEquals(1, engine.library.count(ItemQuery.Folder(folder, "2025")))
+            assertEquals(1, engine.timeline.days(ItemQuery.Folder(folder, "2025")).sumOf { it.count })
         }
 
     @Test

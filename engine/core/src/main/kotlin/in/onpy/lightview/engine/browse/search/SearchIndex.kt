@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.browse.search
-import `in`.onpy.lightview.engine.browse.timeline.Library
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.db.DAY_MILLIS
 import `in`.onpy.lightview.engine.data.db.Memo
+import `in`.onpy.lightview.engine.data.db.SHOWN_MARK
 import `in`.onpy.lightview.engine.data.db.TableChanges
 import `in`.onpy.lightview.engine.data.db.startMillis
 import `in`.onpy.lightview.engine.media.places.AreaCode
@@ -195,7 +195,7 @@ class SearchIndex(
 
     private val browseChanges by lazy {
         TableChanges(
-            db.browseQueries.days(Library.SHOWN, null, null, null, null),
+            db.browseQueries.days(SHOWN_MARK, null, null, null, null),
             db.searchQueries.vocabularyPeople(),
             db.searchQueries.vocabularyPlaces(),
         )

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.system.status
 
-import `in`.onpy.lightview.engine.browse.timeline.Library
+import `in`.onpy.lightview.engine.browse.timeline.Timeline
 import `in`.onpy.lightview.engine.common.Basics
 import `in`.onpy.lightview.engine.library.connections.DriveAccount
 import `in`.onpy.lightview.engine.source.FolderKind
@@ -24,7 +24,7 @@ import java.time.Instant
 /** @param network may emit on any change of the phone's state, not only the network's. */
 class Status internal constructor(
     private val feed: StatusFeed,
-    private val timeline: Library,
+    private val timeline: Timeline,
     private val account: Flow<DriveAccount?>,
     private val health: Health,
     private val network: Flow<NetworkClass>,

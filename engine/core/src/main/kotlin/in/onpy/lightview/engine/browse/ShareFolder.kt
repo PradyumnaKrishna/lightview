@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.browse.viewer
+package `in`.onpy.lightview.engine.browse
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream

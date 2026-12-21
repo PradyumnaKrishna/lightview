@@ -16,19 +16,19 @@ import `in`.onpy.lightview.engine.backup.sync.space.DriveAppData
 import `in`.onpy.lightview.engine.backup.sync.state.Intents
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.browse.search.Search
-import `in`.onpy.lightview.engine.browse.search.SearchAnswer
 import `in`.onpy.lightview.engine.browse.search.SearchIndex
-import `in`.onpy.lightview.engine.browse.search.SearchRequest
-import `in`.onpy.lightview.engine.browse.search.Suggestion
-import `in`.onpy.lightview.engine.browse.timeline.FaceInItem
-import `in`.onpy.lightview.engine.browse.timeline.Library
-import `in`.onpy.lightview.engine.browse.timeline.TimelineItem
+import `in`.onpy.lightview.engine.browse.timeline.PeopleFaces
+import `in`.onpy.lightview.engine.browse.timeline.PhoneItems
+import `in`.onpy.lightview.engine.browse.timeline.PhoneTrash
+import `in`.onpy.lightview.engine.browse.timeline.Timeline
+import `in`.onpy.lightview.engine.browse.viewer.Exports
+import `in`.onpy.lightview.engine.browse.viewer.OwnerReadRules
+import `in`.onpy.lightview.engine.browse.viewer.Viewer
 import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.data.choices.Choices
 import `in`.onpy.lightview.engine.data.choices.ItemsChange
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.db.Databases
-import `in`.onpy.lightview.engine.data.db.IN_CHUNK
 import `in`.onpy.lightview.engine.data.db.LocalStorage
 import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.library.LibraryWork
@@ -44,7 +44,6 @@ import `in`.onpy.lightview.engine.library.folders.LibrarySourceRows
 import `in`.onpy.lightview.engine.library.previews.KeptMasters
 import `in`.onpy.lightview.engine.library.previews.MasterReader
 import `in`.onpy.lightview.engine.library.previews.Masters
-import `in`.onpy.lightview.engine.library.previews.PreviewEstimate
 import `in`.onpy.lightview.engine.library.previews.PreviewEstimates
 import `in`.onpy.lightview.engine.library.previews.PreviewsStage
 import `in`.onpy.lightview.engine.library.previews.Thumbnails
@@ -76,21 +75,18 @@ import `in`.onpy.lightview.engine.smart.analysis.backgroundThread
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.engine.smart.photosearch.PhotoSearch
-import `in`.onpy.lightview.engine.source.MediaSource
-import `in`.onpy.lightview.engine.source.PhoneItem
-import `in`.onpy.lightview.engine.source.TrashMove
+import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.budget.DownloadBudget
-import `in`.onpy.lightview.engine.source.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.system.diagnostics.Diagnostics
 import `in`.onpy.lightview.engine.system.diagnostics.ExitLog
 import `in`.onpy.lightview.engine.system.health.Health
 import `in`.onpy.lightview.engine.system.health.HealthSettings
 import `in`.onpy.lightview.engine.system.health.Issues
-import `in`.onpy.lightview.engine.system.settings.PhoneStorage
 import `in`.onpy.lightview.engine.system.settings.Settings
 import `in`.onpy.lightview.engine.system.settings.WorkSettingsEffects
 import `in`.onpy.lightview.engine.system.status.Status
 import `in`.onpy.lightview.engine.system.status.StatusFeed
+import `in`.onpy.lightview.engine.system.storage.PhoneStorage
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Conditions
 import `in`.onpy.lightview.engine.work.Derivations
@@ -183,7 +179,7 @@ class Engine(
 
     private val budget = DownloadBudget(database, { settings.value.dailyLimit.bytes }, today)
 
-    val files = platform.system.files.previews
+    private val files = platform.system.files.previews
 
     private val derivedStore = DerivedStore(databases.derived, database, clock, log)
 
@@ -196,9 +192,9 @@ class Engine(
     private val localStorage = LocalStorage(platform.system.freeSpace)
 
     /** Reads the user waits for, which background work yields to before each next file. */
-    val ownerReads = OwnerReadGate()
+    private val ownerReads = OwnerReadGate()
 
-    private val originals = platform.system.originals
+    private val originals = platform.system.browse.originals
 
     private val thumbnails = Thumbnails(database, kept, files, platform.media.previewCodec, localStorage)
 
@@ -213,7 +209,7 @@ class Engine(
             database,
         )
 
-    val previews =
+    private val previews =
         Masters(
             database,
             keptMasters,
@@ -223,7 +219,9 @@ class Engine(
             clock,
         )
 
-    val storage = PhoneStorage(platform.system.files.root, originals, io)
+    private val previewEstimates = PreviewEstimates(database, kept, today, io)
+
+    val storage = PhoneStorage(platform.system.files.root, originals, io, previewEstimates, settings)
 
     private val backupKeys = BackupKeys(platform.backup.key, platform.backup.passphrase)
 
@@ -362,13 +360,15 @@ class Engine(
 
     private val searchIndex = SearchIndex(database, smartFeatures.people.moves)
 
-    val library: Library = Library(database, files, smartFeatures.people.moves, searchIndex)
+    val timeline: Timeline = Timeline(database, files, smartFeatures.people.moves, searchIndex, io)
+
+    val peopleFaces: PeopleFaces = PeopleFaces(database, smartFeatures.people.moves, io) { smartFeatures.peopleOn }
 
     private val places = PlaceTable(platform.media.places)
 
     private val zoneAt: (GeoPoint) -> ZoneId? = { places().zoneAt(it.latitude, it.longitude) }
 
-    private val finder = Search(searchIndex, photoSearch, clock, loadPlaces = places)
+    val search: Search = Search(searchIndex, photoSearch, clock, database, loadPlaces = places, io = io)
 
     val issues =
         Issues(database, kept, choices.problems, files, attempts.maxAttempts, keptMasters::retryMasters, laneAsks)
@@ -399,13 +399,25 @@ class Engine(
 
     private val sweep = Sweep(database, clock)
 
+    private val ownerReadRules =
+        OwnerReadRules(database, sources, budget, workPrefs, platform.work.phone, ownerReads)
+
+    val viewer: Viewer =
+        Viewer(database, files, previews, ownerReadRules, platform.system.browse, peopleFaces, io)
+
+    val exports: Exports = Exports(database, files, ownerReadRules, platform.system.browse, io)
+
+    val phoneItems: PhoneItems = PhoneItems(database, platform.library.phoneMedia, platform.system.browse.display, io)
+
+    val phoneTrash: PhoneTrash = PhoneTrash(database, sweep, io)
+
     val folders =
-        Folders(database, choices.folders, sources, crypt, sweep, changed = sync::requestSoon, walkNow = {
-            now.walkNow()
-        })
+        Folders(database, choices.folders, sources, crypt, sweep, changed = sync::requestSoon) { kind ->
+            if (kind == FolderKind.Phone) laneAsks.askPhone() else now.walk()
+        }
 
     val account: Account =
-        Account(auth, platform.library.access, database, clock, workPrefs, walkNow = { now.walkNow() })
+        Account(auth, platform.library.access, database, clock, workPrefs, walkNow = { now.walk() })
 
     private val libraryWork =
         LibraryWork(database, sources, ownerReads, budget, clock, settings::previewsSince) { storagePause.value = it }
@@ -444,8 +456,6 @@ class Engine(
     private val pipelineStages =
         sync.stages +
             listOf(walk, details, derive, PreviewsStage(libraryWork, previews), analysis, tidy)
-
-    private val previewEstimates = PreviewEstimates(database, kept, today, io)
 
     val now: NowActions =
         NowActions(
@@ -490,15 +500,10 @@ class Engine(
             keeps = false,
         )
 
-    val phoneIndex =
-        PhoneIndex(
-            database,
-            sources,
-            phoneDetails,
-            clock,
-            activity,
+    private val phoneIndexEffects =
+        object : PhoneIndex.Effects {
             // Places and search words in the open app's run; analysis in its own job, app open or not.
-            changed = { firstRead ->
+            override fun changed(firstRead: Boolean) {
                 derive.catalogChanged()
                 onDemand.launch {
                     // The phone's places and search words, local work, run through a pause once it is added.
@@ -507,8 +512,22 @@ class Engine(
                 }
                 // Its job runs every lane, so only when there is something to analyse.
                 onDemand.launch { if (analysis.pending() != null) laneAsks.ask(StageId.Analysis) }
-            },
-            storageFull = { storagePause.value = it },
+            }
+
+            override fun storageFull(cause: StorageFull) {
+                storagePause.value = cause
+            }
+        }
+
+    val phoneIndex =
+        PhoneIndex(
+            database,
+            sources,
+            phoneDetails,
+            clock,
+            activity,
+            ownerReads,
+            phoneIndexEffects,
         )
 
     val work: WorkLoop =
@@ -536,7 +555,7 @@ class Engine(
                 storagePause.map { it != null },
                 platform.basics,
             ),
-            library,
+            timeline,
             auth.account,
             health,
             platform.work.phone.map { it.network },
@@ -637,19 +656,10 @@ class Engine(
             }
         }
 
-    /**
-     * Words fill clauses with the names they read, and the rest match names and, once Photo search
-     * is ready, what is in a photo. A result's items are read with [Library.itemsOf].
-     */
-    suspend fun search(request: SearchRequest): SearchAnswer = finder.search(request)
-
-    /** Names the words being typed may be heading for; no model, so at every key. */
-    suspend fun suggest(text: String): List<Suggestion> = finder.suggest(text)
-
     /** The app is out of sight: what searches keep is given back; the image pass may be waiting for that memory. */
     fun uiHidden() {
         onDemand.launch { photoSearch.release() }
-        finder.release()
+        search.release()
     }
 
     /** The app is in the background: caches are given back too. */
@@ -661,62 +671,14 @@ class Engine(
 
     /** Call when Search opens, so the first query doesn't wait for the text tower to load. */
     fun prepareSearch() {
-        onDemand.launch { finder.prepare() }
+        onDemand.launch { search.prepare() }
     }
-
-    suspend fun facesShown(itemId: String): List<FaceInItem>? =
-        if (smartFeatures.peopleOn) library.facesIn(itemId).filterNot { it.personHidden } else null
 
     /** Never deletes anything in Drive; marks and folder choices stay. Blocks: call on IO. */
     fun deleteGone(ids: Set<Long>): GoneDeletion = retention.deleteGone(ids)
 
-    /** The tile of a phone item, in Android's trash too, as JPEG; null for anything else or when there is none. */
-    suspend fun phoneThumbnail(assetId: String, side: Int): ByteArray? =
-        withContext(io) {
-            database.sourceObjectQueries.phoneTileOf(assetId).executeAsOneOrNull()?.let {
-                platform.library.phoneMedia.thumbnail(
-                    it.locator.toLong(),
-                    side,
-                    it.orientation?.toInt(),
-                    frontCamera = it.lens?.contains("front", ignoreCase = true) == true,
-                )
-            }
-        }
-
-    /**
-     * Moves the phone's own among [assetIds] into the platform's trash or back out, once the user says yes
-     * to its dialog ([confirm], given the files); the others are left alone. The catalog follows at once.
-     *
-     * @return how many moved; 0 when the user said no.
-     */
-    suspend fun trash(assetIds: List<String>, move: TrashMove, confirm: suspend (List<PhoneItem>) -> Boolean): Int {
-        val phoneFiles =
-            withContext(io) {
-                assetIds.chunked(IN_CHUNK).flatMap { database.sourceObjectQueries.phoneFilesOf(it).executeAsList() }
-            }
-        if (phoneFiles.isEmpty() || !confirm(phoneFiles.map { PhoneItem(it.locator.toLong(), it.kind) })) return 0
-        withContext(io) { sweep.trashed(phoneFiles.map { it.id }, move) }
-        return phoneFiles.size
-    }
-
-    /** The phone's items in the platform's trash, newest first; empty when access is gone. */
-    suspend fun trashed(): List<TimelineItem> =
-        withContext(io) {
-            library.trashed(
-                platform.library.phoneMedia
-                    .trashedIds()
-                    .orEmpty()
-                    .map(Long::toString),
-            )
-        }
-
     suspend fun syncNow(onMobileData: Boolean): SyncStatus =
         now.withMobileOnce(NowAction.Sync, onMobileData) { sync.syncNow() }
-
-    suspend fun previewEstimates(): List<PreviewEstimate> = previewEstimates.all(settings.value.dailyLimit.bytes)
-
-    // Counted, never limited; background reads reserve their bytes instead.
-    fun ownerSource(sourceId: Long): MediaSource = MeteredMediaSource(sources.of(sourceId), budget)
 
     private fun conditions(): Conditions {
         val low = localStorage.check()

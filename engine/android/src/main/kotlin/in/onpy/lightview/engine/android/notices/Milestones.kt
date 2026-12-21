@@ -20,9 +20,9 @@ internal class Milestones(private val context: Context) {
     fun reached(milestone: Milestone) {
         val title =
             when (milestone) {
-                Milestone.CollectionsReady -> "Collections are ready on this phone"
-                Milestone.ContentsRestored -> "Details and previews restored from your backup"
-                Milestone.BackedUp -> "Details and previews are backed up"
+                Milestone.CollectionsReady -> R.string.lv_milestone_collections_ready
+                Milestone.ContentsRestored -> R.string.lv_milestone_contents_restored
+                Milestone.BackedUp -> R.string.lv_milestone_backed_up
             }
         post(ID_REACHED + milestone.ordinal, builder(title, Notifications.open(context, null)))
     }
@@ -30,7 +30,7 @@ internal class Milestones(private val context: Context) {
     fun deletedFromDrive() =
         post(
             ID_DELETED,
-            builder("Light View data deleted from Drive", Notifications.open(context, NotificationTap.BACKUP)),
+            builder(R.string.lv_milestone_deleted_from_drive, Notifications.open(context, NotificationTap.BACKUP)),
         )
 
     fun exported(path: String, uri: Uri, bytes: Long) {
@@ -50,21 +50,25 @@ internal class Milestones(private val context: Context) {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT,
             )
         val folder = path.substringBeforeLast('/')
+        val size = Formatter.formatShortFileSize(context, bytes)
         post(
             ID_EXPORTED,
-            builder("Backup exported", Notifications.open(context, NotificationTap.BACKUP))
-                .setContentText("In $folder · ${Formatter.formatShortFileSize(context, bytes)}")
-                .addAction(Notification.Action.Builder(null, "Share", share).build()),
+            builder(R.string.lv_milestone_exported, Notifications.open(context, NotificationTap.BACKUP))
+                .setContentText(context.getString(R.string.lv_milestone_exported_text, folder, size))
+                .addAction(
+                    Notification.Action.Builder(null, context.getString(R.string.lv_milestone_share), share).build(),
+                ),
         )
     }
 
-    fun restoredFromFile() = post(ID_FILE_RESTORED, builder("Restored from a file", Notifications.open(context, null)))
+    fun restoredFromFile() =
+        post(ID_FILE_RESTORED, builder(R.string.lv_milestone_restored_from_file, Notifications.open(context, null)))
 
-    private fun builder(title: String, tap: PendingIntent?): Notification.Builder =
+    private fun builder(title: Int, tap: PendingIntent?): Notification.Builder =
         Notification
             .Builder(context, Notifications.DONE_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(title)
+            .setContentTitle(context.getString(title))
             .setContentIntent(tap)
             .setAutoCancel(true)
 

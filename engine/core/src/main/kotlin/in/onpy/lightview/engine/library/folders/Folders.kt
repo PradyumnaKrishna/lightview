@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.data.choices.FolderRows
 import `in`.onpy.lightview.engine.data.choices.LibraryFolder
 import `in`.onpy.lightview.engine.data.choices.PHONE_KEY
 import `in`.onpy.lightview.engine.data.choices.folderKey
+import `in`.onpy.lightview.engine.data.db.onPhone
 import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.library.connections.FolderCrypt
 import `in`.onpy.lightview.engine.library.connections.Sources
@@ -22,7 +23,7 @@ import `in`.onpy.lightview.engine.source.drive.Nesting
 /**
  * The folder list is synced with the user's choices; which folders this phone shows, and what it
  * hides inside them, are its own. The catalog holds only the folders shown here. Blocks: call off the
- * main thread. Adding a folder other than the phone's, reconnecting one or showing one asks for a walk.
+ * main thread. Adding, reconnecting or showing a folder, or removing the phone's, asks its reader to look.
  */
 class Folders internal constructor(
     private val database: CatalogDatabase,
@@ -31,12 +32,19 @@ class Folders internal constructor(
     val crypt: FolderCrypt,
     private val sweep: Sweep,
     private val changed: () -> Unit,
-    private val walkNow: suspend () -> Unit,
+    // The phone's own index for the phone's folder, a walk for any other.
+    private val askReader: suspend (FolderKind?) -> Unit,
 ) {
     val subfolders = Subfolders(database, choices, sweep, changed)
 
-    /** Lists nothing until Android grants access to photos; the phone's index then finds them. */
-    suspend fun addPhone(): AddFolderResult = add(FolderKind.Phone.dbValue, root = "", name = FolderKind.Phone.dbValue)
+    /**
+     * Lists nothing until Android grants access to photos; the phone's index then finds them. It is asked to look
+     * whatever the result, so adding them again after access changed looks again.
+     */
+    suspend fun addPhone(): AddFolderResult =
+        add(FolderKind.Phone.dbValue, root = "", name = FolderKind.Phone.dbValue).also {
+            if (it !is AddFolderResult.Added) askReader(FolderKind.Phone)
+        }
 
     /**
      * Lists the folder once, so a wrong folder or crypt config fails here rather than in the
@@ -69,7 +77,7 @@ class Folders internal constructor(
                 ?: return AddFolderResult.FolderUnreadable(SourceError.NotFound)
         choices.reconnectFolder(folderKey(row.kind, row.root), kind.dbValue, folderId, crypt.checkOf(kind, folderId))
         changed()
-        walkNow()
+        askReader(kind)
         return AddFolderResult.Added(sourceId)
     }
 
@@ -87,8 +95,7 @@ class Folders internal constructor(
         val added =
             database.librarySourceQueries.byRoot(kind, root).executeAsOneOrNull()
                 ?: return AddFolderResult.FolderUnreadable(SourceError.Unknown)
-        // The phone's index, not a walk, reads the phone's photos.
-        if (FolderKind.of(kind) != FolderKind.Phone) walkNow()
+        askReader(FolderKind.of(kind))
         return AddFolderResult.Added(added)
     }
 
@@ -109,18 +116,22 @@ class Folders internal constructor(
         val shown =
             database.librarySourceQueries.byRoot(folder.kind, folder.root).executeAsOneOrNull()
                 ?: return ShowFolderResult.NotFound
-        walkNow()
+        askReader(FolderKind.of(folder.kind))
         return ShowFolderResult.Shown(shown)
     }
 
     /** Choices and backed-up data stay, keyed by content. A running pass skips removed folders. */
-    fun remove(sourceId: Long, fromLibrary: Boolean): RemoveFolderResult {
+    suspend fun remove(sourceId: Long, fromLibrary: Boolean): RemoveFolderResult {
         val folder =
             database.librarySourceQueries.byId(sourceId).executeAsOneOrNull() ?: return RemoveFolderResult.NotFound
         val key = folderKey(folder.kind, folder.root)
         if (!choices.removeFolder(key, fromLibrary)) return RemoveFolderResult.NotFound
         if (fromLibrary) changed()
-        if (FolderKind.of(folder.kind) == FolderKind.DriveCrypt) crypt.forgetUnused()
+        when (FolderKind.of(folder.kind)) {
+            FolderKind.DriveCrypt -> crypt.forgetUnused()
+            FolderKind.Phone -> askReader(FolderKind.Phone)
+            else -> Unit
+        }
         return RemoveFolderResult.Removed
     }
 
@@ -152,7 +163,7 @@ class Subfolders internal constructor(
      */
     fun subfolders(sourceId: Long, path: String): List<Subfolder> {
         val queries = database.librarySourceQueries
-        if (queries.byId(sourceId).executeAsOneOrNull()?.on_phone == 1L) {
+        if (queries.onPhone(sourceId)) {
             return if (path.isEmpty()) phoneFolders(sourceId) else emptyList()
         }
         val prefix = if (path.isEmpty()) "" else "$path/"
@@ -193,11 +204,7 @@ class Subfolders internal constructor(
 
     /** Whether [path] is one of the folders [subfolders] lists, as the phone's flat list or Drive's tree has it. */
     fun lists(sourceId: Long, path: String): Boolean {
-        val phone =
-            database.librarySourceQueries
-                .byId(sourceId)
-                .executeAsOneOrNull()
-                ?.on_phone == 1L
+        val phone = database.librarySourceQueries.onPhone(sourceId)
         return subfolders(sourceId, if (phone) "" else path.substringBeforeLast('/', "")).any { it.path == path }
     }
 

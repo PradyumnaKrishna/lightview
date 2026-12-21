@@ -8,8 +8,8 @@ import kotlin.test.assertTrue
 
 /**
  * The smart features read kept masters and the phone's own photos only, never a download: nothing under
- * `smart` imports a source, anything from the library but a kept master's result, the Android engine's
- * readers of originals, or the stages' runners.
+ * `smart` imports a source, anything from the library but a kept master's result, the viewer's reads (`browse`),
+ * the Android engine's readers of originals, or the stages' runners.
  * The names of the reads that download, and of the master files without their kept row, are a second net.
  */
 class SmartArchitectureTest {
@@ -20,6 +20,7 @@ class SmartArchitectureTest {
     private fun allowed(import: String) =
         when {
             import.startsWith("$ROOT.source.") -> false
+            import.startsWith("$ROOT.browse.") -> false
             import.startsWith("$ROOT.library.") -> import in LIBRARY
             import.startsWith("$ROOT.android.media.") -> import in ANDROID_MEDIA
             else -> RUNNERS.none { import == it || import.startsWith("$it.") }
@@ -52,8 +53,8 @@ class SmartArchitectureTest {
         val LIBRARY = setOf("$ROOT.library.previews.OpenedMaster", "$ROOT.library.previews.MASTER_KEPT")
         val ANDROID_MEDIA = setOf("$ROOT.android.media.sampleSize", "$ROOT.android.media.toPixels")
         val RUNNERS = listOf("$ROOT.work.StageRunner", "$ROOT.work.FileStage")
-        val QUALIFIED = Regex("""\bengine\.(source|library|android\.media)\.""")
+        val QUALIFIED = Regex("""\bengine\.(source|library|browse|android\.media)\.""")
         val COMMENTS = Regex("""//[^\n]*|/\*[\s\S]*?\*/""")
-        val WORDS = listOf("Masters", "openMaster", "fetchMasters", "MediaSource", "SourceFile", "ownerSource")
+        val WORDS = listOf("Masters", "openMaster", "fetchMasters", "MediaSource", "SourceFile", "OwnerReadRules")
     }
 }

@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package `in`.onpy.lightview.engine.system.settings
+package `in`.onpy.lightview.engine.system.storage
 
+import `in`.onpy.lightview.engine.browse.OriginalCache
 import `in`.onpy.lightview.engine.data.db.LocalFiles
+import `in`.onpy.lightview.engine.library.previews.PreviewEstimate
+import `in`.onpy.lightview.engine.library.previews.PreviewEstimates
+import `in`.onpy.lightview.engine.system.settings.Settings
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -10,6 +14,8 @@ class PhoneStorage internal constructor(
     private val root: File,
     private val originals: OriginalCache,
     private val io: CoroutineDispatcher,
+    private val previewEstimates: PreviewEstimates,
+    private val settings: Settings,
 ) {
     suspend fun use(): StorageUse =
         withContext(io) {
@@ -45,6 +51,8 @@ class PhoneStorage internal constructor(
         withContext(io) {
             originals.cachedBytes().also { originals.clear() }
         }
+
+    suspend fun previewEstimates(): List<PreviewEstimate> = previewEstimates.all(settings.value.dailyLimit.bytes)
 }
 
 data class StorageUse(
@@ -57,12 +65,3 @@ data class StorageUse(
     val otherBytes: Long,
     val originalCacheBytes: Long,
 )
-
-interface OriginalCache {
-    fun cachedBytes(): Long
-
-    fun clear()
-
-    /** Files past [bytes] go, oldest first, at the next file kept; none go until the engine gives a limit. */
-    fun limit(bytes: Long)
-}

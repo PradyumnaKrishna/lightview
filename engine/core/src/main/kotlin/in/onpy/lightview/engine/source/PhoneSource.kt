@@ -32,9 +32,6 @@ interface PhoneMedia {
 
     fun open(id: Long): SourceFile
 
-    /** A file's tile as JPEG, with [side] as its short side, in Android's trash too; null when there is none. */
-    fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray?
-
     /**
      * The files in Android's trash; empty once access is gone, as there is nothing to show then. Null when the store
      * refused or didn't answer.
@@ -90,12 +87,12 @@ class PhoneSource(private val media: PhoneMedia) :
             )
         }
 
-    override fun open(locator: String, pattern: ReadPattern): SourceFile = media.open(locator.toLong())
+    override fun open(locator: String, pattern: ReadPattern): SourceFile = media.open(idOf(locator))
 
     override fun probe(locator: String): Presence =
         answer(Presence::Unknown) {
             when {
-                media.find(locator.toLong()) != null -> Presence.Present
+                media.find(idOf(locator)) != null -> Presence.Present
                 media.access != PhoneAccess.Full -> Presence.Unknown(SourceError.PermissionRevoked)
                 else -> Presence.Gone
             }
@@ -131,7 +128,7 @@ class PhoneSource(private val media: PhoneMedia) :
             Changes.Read(
                 folders +
                     changed.map {
-                        Change.File(it.id.toString(), it.name, it.size, it.modifiedAt, it.mimeType, listOf(it.folder))
+                        Change.File(locatorOf(it.id), it.name, it.size, it.modifiedAt, it.mimeType, listOf(it.folder))
                     },
                 Cursor(volumes, count).text,
                 // Any changed file may be newly visible (out of the trash, no longer pending) without
@@ -144,12 +141,12 @@ class PhoneSource(private val media: PhoneMedia) :
     /** Every file's locator, a complete listing; null when the store refused. */
     fun present(): Set<String>? =
         try {
-            media.ids().mapTo(HashSet()) { it.toString() }
+            media.ids().mapTo(HashSet(), ::locatorOf)
         } catch (_: SourceException) {
             null
         }
 
-    private fun PhoneFile.entry() = SourceEntry(id.toString(), id.toString(), name, folder, size, modifiedAt, mimeType)
+    private fun PhoneFile.entry() = locatorOf(id).let { SourceEntry(it, it, name, folder, size, modifiedAt, mimeType) }
 
     private inline fun <T> answer(failed: (SourceError) -> T, read: () -> T): T =
         try {
@@ -178,5 +175,12 @@ class PhoneSource(private val media: PhoneMedia) :
                 return Cursor(volumes, count)
             }
         }
+    }
+
+    internal companion object {
+        /** A phone file's locator is its media store ID, written as a number. */
+        fun idOf(locator: String): Long = locator.toLong()
+
+        fun locatorOf(id: Long): String = id.toString()
     }
 }

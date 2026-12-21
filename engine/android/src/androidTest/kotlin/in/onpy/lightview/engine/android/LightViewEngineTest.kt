@@ -76,7 +76,7 @@ class LightViewEngineTest {
         }
 
     private suspend fun walkEveryFolder() {
-        engine.now.indexNow(onMobileData = false)
+        engine.now.check(onMobileData = false)
         engine.lanes.run(Instant.MAX)
     }
 

@@ -8,8 +8,8 @@ import `in`.onpy.lightview.engine.system.diagnostics.DiagnosticsReport.Companion
 import `in`.onpy.lightview.engine.system.diagnostics.DiagnosticsReport.Companion.time
 import `in`.onpy.lightview.engine.system.health.CheckFacts
 import `in`.onpy.lightview.engine.system.health.Health
-import `in`.onpy.lightview.engine.system.settings.PhoneStorage
 import `in`.onpy.lightview.engine.system.settings.Settings
+import `in`.onpy.lightview.engine.system.storage.PhoneStorage
 import kotlinx.coroutines.withContext
 
 /** The engine's sections of the report: its settings, the catalog, sync, storage and the health checks. */

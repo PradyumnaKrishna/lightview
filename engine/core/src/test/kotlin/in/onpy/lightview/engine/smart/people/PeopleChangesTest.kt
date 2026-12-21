@@ -3,7 +3,8 @@ package `in`.onpy.lightview.engine.smart.people
 
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
-import `in`.onpy.lightview.engine.browse.timeline.Library
+import `in`.onpy.lightview.engine.browse.timeline.PeopleFaces
+import `in`.onpy.lightview.engine.browse.timeline.Timeline
 import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.models.Component
@@ -30,7 +31,7 @@ class PeopleChangesTest {
     private val fake = FakeFaces()
     private val decoder = FakePixelDecoder(side = 256)
 
-    private suspend fun library(of: Map<String, Int>): Pair<PipelineHarness, Library> {
+    private suspend fun library(of: Map<String, Int>): Pair<PipelineHarness, Timeline> {
         val h = PipelineHarness()
         val photos = of.flatMap { (who, count) -> (0 until count).map { "$who$it.jpg" } }
         h.indexed(*photos.toTypedArray())
@@ -41,7 +42,7 @@ class PeopleChangesTest {
         val runtime = FakeRuntime().apply { faceIn = h.faces(decoder, who) }
         h.analysis(runtime, decoder).slice { true }
         h.regrouped()
-        return h to Library(h.catalog.db, h.files, h.people.moves)
+        return h to Timeline(h.catalog.db, h.files, h.people.moves)
     }
 
     @Test
@@ -120,7 +121,7 @@ class PeopleChangesTest {
     @Test
     fun `a group's photos are its person's once named, and theirs they merged into`() =
         runTest {
-            val (h, library) = library(mapOf("a" to 8))
+            val (h, timeline) = library(mapOf("a" to 8))
             val keys =
                 h.catalog.db.peopleQueries
                     .allFaces()
@@ -136,20 +137,20 @@ class PeopleChangesTest {
             assertIs<People.Undoable.Done>(h.people.commands.merge(asha, listOf(ravi)))
             h.regrouped()
 
-            assertEquals(listOf(8L, 8L), listOf(group, ravi).map { library.count(ItemQuery.Person(it)) })
+            assertEquals(listOf(8L, 8L), listOf(group, ravi).map { timeline.count(ItemQuery.Person(it)) })
         }
 
     @Test
     fun `a regroup that started before a change doesn't overwrite it`() =
         runTest {
-            val (h, library) = library(mapOf("a" to 8))
+            val (h, _) = library(mapOf("a" to 8))
             val asha =
                 assertIs<People.Undoable.Done>(
                     h.people.commands.rename(h.peopleList().single().id, DisplayName.parse("Asha")),
                 ).id
             val started = h.people.regrouping.regroup()
 
-            val face = FaceKey.parse(library.personFaces(asha).first().key)!!
+            val face = FaceKey.parse(PeopleFaces(h.catalog.db, h.people.moves).ofPerson(asha).first().key)!!
             h.people.commands.decide(asha, listOf(face), confirmed = false)
             h.people.regrouping.commit(started)
 
@@ -227,7 +228,7 @@ class PeopleChangesTest {
     @Test
     fun `a rename after a person was made shows, and a face choice after it still regroups`() =
         runTest {
-            val (h, library) = library(mapOf("a" to 8))
+            val (h, _) = library(mapOf("a" to 8))
             val asha =
                 assertIs<People.Undoable.Done>(
                     h.people.commands.rename(h.peopleList().single().id, DisplayName.parse("Asha")),
@@ -237,7 +238,7 @@ class PeopleChangesTest {
             h.people.commands.rename(asha, DisplayName.parse("Asha K"))
             h.regrouped()
             val renamed = h.peopleList().single()
-            val face = FaceKey.parse(library.personFaces(asha).first().key)!!
+            val face = FaceKey.parse(PeopleFaces(h.catalog.db, h.people.moves).ofPerson(asha).first().key)!!
             h.people.commands.decide(asha, listOf(face), confirmed = false)
             h.regrouped()
 

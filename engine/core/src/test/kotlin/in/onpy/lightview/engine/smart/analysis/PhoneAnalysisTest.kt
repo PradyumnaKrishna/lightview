@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.smart.analysis
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.data.db.openDerived
 import `in`.onpy.lightview.engine.facesOf
 import `in`.onpy.lightview.engine.imageVector
@@ -26,6 +27,7 @@ import `in`.onpy.lightview.engine.source.FakePhoneMedia
 import `in`.onpy.lightview.engine.source.PhoneAccess
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.work.Activity
+import `in`.onpy.lightview.engine.work.OwnerReadGate
 import kotlinx.coroutines.test.runTest
 import java.io.File
 import java.nio.file.Files
@@ -160,8 +162,12 @@ class PhoneAnalysisTest {
                     MetadataProcessor(h.catalog.db, h.kept, h.catalog.choices(h.user).marks, noZones, keeps = false),
                     h.clock,
                     Activity(h.clock),
-                    changed = {},
-                    storageFull = {},
+                    OwnerReadGate(),
+                    object : PhoneIndex.Effects {
+                        override fun changed(firstRead: Boolean) = Unit
+
+                        override fun storageFull(cause: StorageFull) = Unit
+                    },
                 )
             media.picked = emptySet()
             index.update()

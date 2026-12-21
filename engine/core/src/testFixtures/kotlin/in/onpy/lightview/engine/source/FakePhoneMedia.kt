@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.source
 
+import `in`.onpy.lightview.engine.browse.PhoneDisplay
+import `in`.onpy.lightview.engine.browse.PhoneShown
 import java.nio.ByteBuffer
 import java.time.Instant
 
 /** A media store on one volume, keeping generations as Android's does. */
-class FakePhoneMedia : PhoneMedia {
+class FakePhoneMedia :
+    PhoneMedia,
+    PhoneDisplay {
     private class Stored(val file: PhoneFile, val bytes: ByteArray, val modifiedIn: Long)
 
     private val stored = sortedMapOf<Long, Stored>()
@@ -21,6 +25,9 @@ class FakePhoneMedia : PhoneMedia {
 
     /** Null as a store that refuses the trash read. */
     var trashed: List<Long>? = emptyList()
+
+    /** Each file's size upright, as [shown] gives it; 4000×3000 for one not set. */
+    val sizes = mutableMapOf<Long, Pair<Int, Int>>()
 
     /** [PhoneAccess.Partial] while [picked] is set; with [PhoneAccess.None] it lists nothing, as Android does. */
     override var access = PhoneAccess.Full
@@ -70,6 +77,14 @@ class FakePhoneMedia : PhoneMedia {
     override fun find(id: Long) = visible().firstOrNull { it.file.id == id }?.file
 
     override fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray? = null
+
+    override fun shown(id: Long): PhoneShown? {
+        val file = visible().firstOrNull { it.file.id == id }?.file ?: return null
+        val (width, height) = sizes[id] ?: (4000 to 3000)
+        return PhoneShown("/phone/${file.folder}/${file.name}", width, height, video = false)
+    }
+
+    override fun link(id: Long) = "phone:$id"
 
     override fun trashedIds(): List<Long>? = if (access == PhoneAccess.Full) trashed else emptyList()
 

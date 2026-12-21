@@ -1,22 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android.media
 import android.content.res.AssetFileDescriptor
+import `in`.onpy.lightview.engine.browse.viewer.PlayableOriginal
 import `in`.onpy.lightview.engine.source.BlockFile
 import `in`.onpy.lightview.engine.source.SourceException
-import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.cause
+import `in`.onpy.lightview.engine.source.counting
 import `in`.onpy.lightview.engine.work.Activity
 import java.io.FileNotFoundException
-import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-
-internal class PlayableOriginal(
-    val name: String,
-    val size: Long,
-    val motionVideoLength: Long?,
-    val open: () -> SourceFile,
-)
 
 /**
  * Players reopen their content URI on every seek, so the last [maxOpen] originals stay open until
@@ -72,7 +65,7 @@ internal class Playback(
         val fresh =
             try {
                 Entry(
-                    original.open().counting(work).let { file ->
+                    original.open().counting(work::read).let { file ->
                         BlockFile(file.size, holdBytes = readAheadBytes) { file }
                     },
                     work,
@@ -111,12 +104,5 @@ internal class Playback(
                 }
             }
         }, idleMillis, TimeUnit.MILLISECONDS)
-    }
-}
-
-private fun SourceFile.counting(work: Activity.Work): SourceFile {
-    val file = this
-    return object : SourceFile by file {
-        override fun read(position: Long, dst: ByteBuffer): Int = file.read(position, dst).also(work::read)
     }
 }

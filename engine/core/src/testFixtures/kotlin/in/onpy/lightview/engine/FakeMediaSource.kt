@@ -39,6 +39,9 @@ class FakeMediaSource(private val ids: String = "") : MediaSource {
 
     val crashingReads = mutableSetOf<String>()
 
+    /** Runs before each read, on the reading thread. */
+    var onRead: () -> Unit = {}
+
     /**
      * Answers this many more listings, probes and opens, then throws [SimulatedCrash]: each
      * follows a commit, so this kills the process between two.
@@ -113,6 +116,7 @@ class FakeMediaSource(private val ids: String = "") : MediaSource {
             override val size = file.bytes.size.toLong()
 
             override fun read(position: Long, dst: ByteBuffer): Int {
+                onRead()
                 failingReads[locator]?.let { throw SourceException(it, "read failed") }
                 if (locator in crashingReads) throw SimulatedCrash()
                 if (position >= size) return -1

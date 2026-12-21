@@ -23,32 +23,32 @@ internal class LibraryHost(private val engine: EngineCalls, private val requests
     override suspend fun moveToTrash(itemIds: List<String>, trashed: Boolean): Long =
         engine { trash(itemIds, if (trashed) TrashMove.ToTrash else TrashMove.Restore, requests::answered) }.toLong()
 
-    override suspend fun trashed(): List<ItemMessage> = engine { trashed() }.map { it.toMessage() }
+    override suspend fun trashed(): List<ItemMessage> = engine { phoneItems.trashed() }.map { it.toMessage() }
 
     override suspend fun phoneThumbnail(itemId: String, side: Long): ByteArray? =
-        engine { phoneThumbnail(itemId, side.toInt()) }
+        engine { phoneItems.thumbnail(itemId, side.toInt()) }
 
     override suspend fun days(query: ItemQueryMessage): List<DayMessage> =
-        engine { library.days(query.toEngine()).map { it.toMessage() } }
+        engine { timeline.days(query.toEngine()).map { it.toMessage() } }
 
     override suspend fun newestDays(items: Long): List<DayMessage> =
-        engine { library.newestDays(items.toInt()).map { it.toMessage() } }
+        engine { timeline.newestDays(items.toInt()).map { it.toMessage() } }
 
     override suspend fun between(query: ItemQueryMessage, fromDay: Long, untilDay: Long): List<ItemMessage> =
         engine {
-            library
+            timeline
                 .between(LocalDate.ofEpochDay(fromDay), LocalDate.ofEpochDay(untilDay), query.toEngine())
                 .map { it.toMessage() }
         }
 
     override suspend fun summary(ids: List<String>): SummaryMessage =
         engine {
-            val s = library.summary(ids)
+            val s = timeline.summary(ids)
             SummaryMessage(s.items, s.bytes, s.favorites, s.onPhone)
         }
 
     override suspend fun itemsOf(ids: List<String>): List<ItemMessage> =
-        engine { library.itemsOf(ids).map { it.toMessage() } }
+        engine { timeline.itemsOf(ids).map { it.toMessage() } }
 
     private fun ItemQueryMessage.toEngine(): ItemQuery =
         when (this) {

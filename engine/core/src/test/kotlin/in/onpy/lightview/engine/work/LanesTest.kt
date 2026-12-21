@@ -354,8 +354,7 @@ class LanesTest {
                 Pipeline(
                     listOf(OneAtATime(StageId.Previews, 1)),
                     LaneState(StageId.Previews.lane),
-                    { rules.copy(onMobile = emptySet()) },
-                    { conditions },
+                    testContext({ rules.copy(onMobile = emptySet()) }, { conditions }),
                     Clock.systemUTC(),
                     hold = turns,
                 )

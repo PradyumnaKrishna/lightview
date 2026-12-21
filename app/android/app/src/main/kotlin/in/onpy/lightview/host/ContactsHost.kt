@@ -10,12 +10,11 @@ import android.provider.ContactsContract.Contacts
 import android.provider.ContactsContract.DisplayNameSources
 import `in`.onpy.lightview.host.people.ContactsAccessMessage
 import `in`.onpy.lightview.host.people.ContactsApi
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** Only names are read, per search; nothing about them is kept, logged or sent anywhere. */
 internal class ContactsHost(
     private val activity: Activity,
+    private val engine: EngineCalls,
     private val requests: ActivityRequests,
     private val showAppSettings: () -> Boolean,
 ) : ContactsApi {
@@ -75,8 +74,9 @@ internal class ContactsHost(
                 .buildUpon()
                 .appendQueryParameter(ContactsContract.LIMIT_PARAM_KEY, (limit * 4).toString())
                 .build()
-        return withContext(Dispatchers.IO) {
-            activity.contentResolver
+        val resolver = activity.contentResolver
+        return engine {
+            resolver
                 .query(
                     uri,
                     arrayOf(NAME),

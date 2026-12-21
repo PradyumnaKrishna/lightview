@@ -1,0 +1,290 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package `in`.onpy.lightview.engine.browse.timeline
+import app.cash.sqldelight.coroutines.asFlow
+import `in`.onpy.lightview.engine.browse.search.Clause
+import `in`.onpy.lightview.engine.browse.search.Filter
+import `in`.onpy.lightview.engine.browse.search.SearchIndex
+import `in`.onpy.lightview.engine.catalog.db.Browse_item
+import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.db.Days
+import `in`.onpy.lightview.engine.data.choices.Mark
+import `in`.onpy.lightview.engine.data.db.DAY_MILLIS
+import `in`.onpy.lightview.engine.data.db.IN_CHUNK
+import `in`.onpy.lightview.engine.data.db.SHOWN_MARK
+import `in`.onpy.lightview.engine.data.db.startMillis
+import `in`.onpy.lightview.engine.data.kept.PreviewFiles
+import `in`.onpy.lightview.engine.smart.people.PersonMoves
+import `in`.onpy.lightview.engine.source.MediaKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.withContext
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import kotlin.coroutines.CoroutineContext
+
+/**
+ * Times are wall-clock capture times, so a photo taken at 23:30 in Paris is in that evening's
+ * day wherever the phone is now.
+ */
+class Timeline internal constructor(
+    private val db: CatalogDatabase,
+    private val files: PreviewFiles,
+    private val moves: PersonMoves = PersonMoves(),
+    private val searchIndex: SearchIndex = SearchIndex(db, moves),
+    private val io: CoroutineContext = Dispatchers.IO,
+) {
+    suspend fun days(query: ItemQuery = ItemQuery.Timeline): List<DayBucket> =
+        withContext(io) {
+            when (query) {
+                is ItemQuery.Search -> {
+                    searchIndex
+                        .shown(query.chosen, tiles = true)
+                        .groupBy { it.day }
+                        .map { (day, rows) ->
+                            // Moves when a tile does (a favourite, a new thumbnail), as the SQL days do.
+                            val signature = rows.fold(0L) { h, r -> h * 31 + (r.id + r.tile).hashCode() }
+                            DayBucket(day, rows.size.toLong(), signature)
+                        }
+                }
+
+                is ItemQuery.Scope -> {
+                    scoped(query, moves) { (mark, sourceId, path, person) ->
+                        db.browseQueries
+                            .days(mark, sourceId, path, person, null)
+                            .executeAsList()
+                            .map(Days::toBucket)
+                    }
+                }
+            }
+        }
+
+    /** Enough days for a first screen, at a fraction of [days]' cost on a large library. */
+    suspend fun newestDays(items: Int): List<DayBucket> =
+        withContext(io) {
+            require(items > 0) { "items $items" }
+            // From the start of that item's day (wall-clock millis read as UTC), so every day is whole.
+            val since =
+                db.browseQueries
+                    .timelineTimeAt(items - 1L)
+                    .executeAsOneOrNull()
+                    ?.let { Math.floorDiv(it, DAY_MILLIS) * DAY_MILLIS }
+            db.browseQueries
+                .days(SHOWN_MARK, null, null, null, since)
+                .executeAsList()
+                .map(Days::toBucket)
+        }
+
+    /** Fetch on each emission: no change can fall between the fetch and the subscription. */
+    fun changes(every: Duration = Duration.ofSeconds(1)): Flow<Unit> =
+        flow {
+            // Each query's first emission is the current state, not a change, so a page loads once.
+            combine(
+                db.browseQueries.days(SHOWN_MARK, null, null, null, null).asFlow(),
+                db.peopleQueries.persons().asFlow(),
+            ) { _, _ -> }
+                .conflate()
+                .collect {
+                    emit(Unit)
+                    delay(every.toMillis())
+                }
+        }
+
+    /** [until] is excluded. */
+    suspend fun between(from: LocalDate, until: LocalDate, query: ItemQuery = ItemQuery.Timeline): List<TimelineItem> =
+        withContext(io) {
+            when (query) {
+                is ItemQuery.Search -> {
+                    if (!until.isAfter(from)) return@withContext emptyList()
+                    val window = Clause(Filter.Days(from, until.minusDays(1)))
+                    shownItems(db, files, searchIndex.shown(query.chosen + window).map { it.id })
+                }
+
+                is ItemQuery.Scope -> {
+                    scoped(query, moves) { (mark, sourceId, path, person) ->
+                        db.browseQueries
+                            .inRange(
+                                mark,
+                                sourceId,
+                                path,
+                                person,
+                                from.startMillis(),
+                                until.startMillis(),
+                            ).executeAsList()
+                            .toItems(db, files)
+                    }
+                }
+            }
+        }
+
+    suspend fun summary(ids: Collection<String>): SelectionSummary =
+        withContext(io) {
+            ids.chunked(IN_CHUNK).map { db.browseQueries.summaryOf(it).executeAsOne() }.let { parts ->
+                SelectionSummary(
+                    items = parts.sumOf { it.items },
+                    bytes = parts.sumOf { it.bytes ?: 0L },
+                    favorites = parts.sumOf { it.favorites ?: 0L },
+                    onPhone = parts.sumOf { it.on_phone ?: 0L },
+                )
+            }
+        }
+
+    internal suspend fun items(query: ItemQuery, offset: Long = 0, limit: Long = PAGE): List<TimelineItem> =
+        withContext(io) {
+            when (query) {
+                is ItemQuery.Search -> {
+                    shownItems(db, files, searchIndex.browse(query.chosen).drop(offset.toInt()).take(limit.toInt()))
+                }
+
+                is ItemQuery.Scope -> {
+                    scoped(query, moves) { (mark, sourceId, path, person) ->
+                        db.browseQueries
+                            .scoped(mark, sourceId, path, person, limit, offset)
+                            .executeAsList()
+                            .toItems(db, files)
+                    }
+                }
+            }
+        }
+
+    internal suspend fun count(query: ItemQuery): Long =
+        withContext(io) {
+            when (query) {
+                is ItemQuery.Search -> {
+                    searchIndex.browse(query.chosen).size.toLong()
+                }
+
+                is ItemQuery.Scope -> {
+                    scoped(query, moves) { (mark, sourceId, path, person) ->
+                        db.browseQueries.scopedCount(mark, sourceId, path, person).executeAsOne()
+                    }
+                }
+            }
+        }
+
+    /** In [ids]' order, leaving out items hidden, archived or gone since. */
+    suspend fun itemsOf(ids: List<String>): List<TimelineItem> = withContext(io) { shownItems(db, files, ids) }
+}
+
+private data class ScopeArgs(
+    val mark: String = SHOWN_MARK,
+    val sourceId: Long? = null,
+    val path: String? = null,
+    val person: String? = null,
+)
+
+private fun <T> scoped(query: ItemQuery.Scope, moves: PersonMoves, read: (ScopeArgs) -> T): T =
+    when (query) {
+        ItemQuery.Timeline -> read(ScopeArgs())
+        is ItemQuery.Folder -> read(ScopeArgs(sourceId = query.sourceId, path = query.path))
+        ItemQuery.Favorites -> read(ScopeArgs(Mark.Favorite.dbValue))
+        ItemQuery.Archived -> read(ScopeArgs(Mark.Archived.dbValue))
+        ItemQuery.Hidden -> read(ScopeArgs(Mark.Hidden.dbValue))
+        is ItemQuery.Person -> moves.read { moved, _ -> read(ScopeArgs(person = moved[query.id] ?: query.id)) }
+    }
+
+private const val PAGE = 256L
+
+private fun shownItems(db: CatalogDatabase, files: PreviewFiles, ids: List<String>): List<TimelineItem> {
+    val found =
+        ids
+            .chunked(IN_CHUNK)
+            .flatMap { db.browseQueries.shownWithIds(it).executeAsList() }
+            .associateBy { it.id }
+    return ids.mapNotNull { found[it] }.toItems(db, files)
+}
+
+private fun List<Browse_item>.toItems(db: CatalogDatabase, files: PreviewFiles): List<TimelineItem> {
+    val phone =
+        db.librarySourceQueries
+            .onPhone()
+            .executeAsList()
+            .toSet()
+    return map { it.toItem(onPhone = it.source_id in phone, files) }
+}
+
+private fun Browse_item.toItem(onPhone: Boolean, files: PreviewFiles) =
+    TimelineItem(
+        id = id,
+        isVideo = kind == MediaKind.Video,
+        localDateTime = wallClock(local_date_time),
+        name = name,
+        durationMs = duration_ms,
+        width = width,
+        height = height,
+        orientation = orientation,
+        isMotionPhoto = motion_video_length != null,
+        isLivePhoto = live_video,
+        thumbnailPath = thumb_tier?.let { files.thumbnail(content_key, it, thumb_version!!).path },
+        isFavorite = favorite,
+        markable = fingerprint != null,
+        onPhone = onPhone,
+    )
+
+internal fun wallClock(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC)
+
+/** [signature] moves when anything the day's tiles show changes; a collision is about one in a million. */
+data class DayBucket(val day: LocalDate, val count: Long, val signature: Long)
+
+data class SelectionSummary(
+    val items: Long,
+    val bytes: Long,
+    val favorites: Long,
+    /** The phone's own: they go to the Trash, where the others are archived. */
+    val onPhone: Long = 0,
+)
+
+internal fun turned(orientation: Long?): Boolean = (orientation ?: 1) in 5..8
+
+data class TimelineItem(
+    val id: String,
+    val isVideo: Boolean,
+    val localDateTime: LocalDateTime,
+    val name: String,
+    val durationMs: Long?,
+    val width: Long?,
+    val height: Long?,
+    val orientation: Long?,
+    val isMotionPhoto: Boolean,
+    val isLivePhoto: Boolean,
+    val thumbnailPath: String?,
+    val isFavorite: Boolean,
+    val markable: Boolean,
+    /** Read where it is on the phone: its tile and pixels come from Android, not from files of ours. */
+    val onPhone: Boolean = false,
+) {
+    val turned: Boolean get() = turned(orientation)
+
+    val shownWidth: Long? get() = if (turned) height else width
+
+    val shownHeight: Long? get() = if (turned) width else height
+}
+
+sealed interface ItemQuery {
+    sealed interface Scope : ItemQuery
+
+    data object Timeline : Scope
+
+    data class Folder(val sourceId: Long, val path: String) : Scope
+
+    data object Favorites : Scope
+
+    data object Archived : Scope
+
+    /** The app shows these only after the device credential. */
+    data object Hidden : Scope
+
+    /** An ID that was merged or named resolves to where it moved. */
+    data class Person(val id: String) : Scope
+
+    /** The photos [chosen] keep, by date: the clauses' photos, without a search's tiers. */
+    data class Search(val chosen: List<Clause>) : ItemQuery
+}
+
+private fun Days.toBucket() = DayBucket(LocalDate.parse(day!!), count, signature)

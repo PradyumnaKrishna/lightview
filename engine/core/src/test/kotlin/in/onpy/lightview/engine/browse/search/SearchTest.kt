@@ -4,7 +4,7 @@ import app.cash.sqldelight.db.QueryResult
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
-import `in`.onpy.lightview.engine.browse.timeline.Library
+import `in`.onpy.lightview.engine.browse.timeline.Timeline
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
 import `in`.onpy.lightview.engine.library.details.PlaceProcessor
 import `in`.onpy.lightview.engine.library.scan.Scanner
@@ -27,11 +27,12 @@ import kotlin.test.assertEquals
 class SearchTest {
     private val catalog = TestCatalog()
     private val source = FakeMediaSource()
-    private val library =
-        Library(catalog.db, PreviewFiles(createTempDirectory().toFile(), createTempDirectory().toFile()))
+    private val timeline =
+        Timeline(catalog.db, PreviewFiles(createTempDirectory().toFile(), createTempDirectory().toFile()))
     private val clock = Clock.fixed(Instant.parse("2026-12-08T12:00:00Z"), ZoneOffset.UTC)
 
-    private fun search(scores: PhotoScores? = null) = Search(SearchIndex(catalog.db, home = { null }), scores, clock)
+    private fun search(scores: PhotoScores? = null) =
+        Search(SearchIndex(catalog.db, home = { null }), scores, clock, catalog.db)
 
     private suspend fun add(vararg photos: Pair<String, String>) {
         photos.forEach { (name, taken) -> source.put(name, testJpeg(taken)) }
@@ -68,7 +69,7 @@ class SearchTest {
         PlaceProcessor(catalog.db, { bengaluruAndGoa() }).process()
     }
 
-    private suspend fun names(ids: List<String>) = library.itemsOf(ids).map { it.name }
+    private suspend fun names(ids: List<String>) = timeline.itemsOf(ids).map { it.name }
 
     private fun contentKey(name: String): String =
         catalog.driver
@@ -167,8 +168,8 @@ class SearchTest {
 
             fun browse(month: Month) = ItemQuery.Search(listOf(Clause(Filter.Month(month))))
 
-            assertEquals(4, library.count(browse(Month.JULY)))
-            assertEquals(0, library.count(browse(Month.AUGUST)))
+            assertEquals(4, timeline.count(browse(Month.JULY)))
+            assertEquals(0, timeline.count(browse(Month.AUGUST)))
         }
 
     @Test
@@ -254,7 +255,7 @@ class SearchTest {
             PlaceProcessor(catalog.db, { table }).process()
             var loads = 0
             val search =
-                Search(SearchIndex(catalog.db), null, Clock.systemUTC(), loadPlaces = {
+                Search(SearchIndex(catalog.db), null, Clock.systemUTC(), catalog.db, loadPlaces = {
                     loads++
                     table
                 })
@@ -282,7 +283,7 @@ class SearchTest {
                     placeLine(13, "Hampi", 19.0, 73.0, 12_000, region = "16" to "Maharashtra"),
                 )
             PlaceProcessor(catalog.db, { table }).process()
-            val search = Search(SearchIndex(catalog.db), null, clock, loadPlaces = { table })
+            val search = Search(SearchIndex(catalog.db), null, clock, catalog.db, loadPlaces = { table })
 
             val chip = search.search(SearchRequest("trip to hampi")).chips.single()
 

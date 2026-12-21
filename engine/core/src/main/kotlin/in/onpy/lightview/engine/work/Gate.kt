@@ -87,7 +87,7 @@ data class Rules(
 
     companion object {
         /** The settings screen's switches and the user's one-off asks. */
-        fun of(prefs: WorkPreferences, asks: Asks, now: Instant): Rules =
+        internal fun of(prefs: WorkPreferences, asks: Asks, now: Instant): Rules =
             Rules(
                 paused = prefs.downloadsPaused,
                 pausedUntil = prefs.pausedUntil,

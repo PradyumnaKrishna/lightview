@@ -8,8 +8,8 @@ import kotlin.concurrent.read
 import kotlin.concurrent.write
 
 /**
- * `Library` resolves a person's ID through it, so a page opened under an old ID keeps its person; group
- * IDs are never given again, so a refresh leaves it. A [read] never sees a change half made.
+ * `Timeline` and `PeopleFaces` resolve a person's ID through it, so a page opened under an old ID keeps its
+ * person; group IDs are never given again, so a refresh leaves it. A [read] never sees a change half made.
  */
 class PersonMoves {
     private val to = HashMap<String, String>()

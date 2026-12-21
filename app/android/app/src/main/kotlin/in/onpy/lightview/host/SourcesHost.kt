@@ -61,8 +61,6 @@ import `in`.onpy.lightview.host.sources.SignInOtherAccountMessage
 import `in`.onpy.lightview.host.sources.SignedInMessage
 import `in`.onpy.lightview.host.sources.SourcesApi
 import `in`.onpy.lightview.host.sources.SubfolderMessage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.IOException
 
 internal class SourcesHost(
@@ -92,7 +90,7 @@ internal class SourcesHost(
         // rclone.conf has no MIME type of its own: pickers show it as text or as bytes.
         val uri = requests.document("text/*", "application/octet-stream") ?: return CryptImportCancelledMessage()
         val text =
-            withContext(Dispatchers.IO) {
+            engine {
                 try {
                     resolver.openInputStream(uri)?.use { it.readBytesUpTo(MAX_CONFIG_BYTES) }?.decodeToString()
                 } catch (_: IOException) {
@@ -197,10 +195,10 @@ internal class SourcesHost(
         return phoneAccess()
     }
 
-    override suspend fun addPhone(): AddFolderMessage = engine { addPhone() }.toMessage()
+    override suspend fun addPhone(): AddFolderMessage = engine { folders.addPhone() }.toMessage()
 
     override suspend fun removeFolder(id: Long, fromLibrary: Boolean): Boolean =
-        engine { removeFolder(id, fromLibrary) } == RemoveFolderResult.Removed
+        engine { folders.remove(id, fromLibrary) } == RemoveFolderResult.Removed
 
     override suspend fun notShownFolders(): List<LibraryOnlyFolderMessage> =
         engine { folders.notShown() }.map {
@@ -269,7 +267,7 @@ internal class SourcesHost(
         }
 
     override suspend fun indexNow(onMobileData: Boolean): CauseMessage? =
-        when (engine { now.indexNow(onMobileData) }) {
+        when (engine { now.check(onMobileData) }) {
             Start.Started -> null
             Start.SignedOut -> CauseMessage.SIGNED_OUT
         }

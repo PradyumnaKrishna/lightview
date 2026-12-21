@@ -33,22 +33,30 @@ import kotlin.time.toKotlinDuration
  * [Slice.Done] also comes back once its count rises above what it left. An exception
  * from a stage becomes a [Slice.Problem] and holds it back with a doubling backoff across runs, so
  * one bug neither crashes the app nor takes every run's time.
- *
- * @param looked a stage whose count threw is passed as having work: what can't be counted may not
- *   be done.
  */
 class Pipeline internal constructor(
     private val stages: List<Stage>,
     private val state: LaneState,
-    private val rules: () -> Rules,
-    private val conditions: () -> Conditions,
+    private val context: Context,
     private val clock: Clock,
     private val awaitLimit: Duration = AWAIT_LIMIT,
-    private val failed: (StageId, Exception) -> Unit = { _, _ -> },
-    private val looked: (List<StageState>, Set<StageId>, Instant) -> Unit = { _, _, _ -> },
     // An own lock ignores [state]'s lane, so a test may run stages of several lanes in one pipeline.
     private val hold: LaneHold = OwnLock(),
 ) {
+    internal interface Context {
+        fun rules(): Rules
+
+        fun conditions(): Conditions
+
+        fun failed(stage: StageId, e: Exception) {}
+
+        /**
+         * After each look at the stages. A stage whose count threw is passed as having work: what can't
+         * be counted may not be done.
+         */
+        fun looked(states: List<StageState>, stalled: Set<StageId>, at: Instant) {}
+    }
+
     private val lane = state.lane
 
     init {
@@ -248,7 +256,7 @@ class Pipeline internal constructor(
         setAside: MutableMap<StageId, SetAside>,
         onSlice: (StageId, Slice) -> Unit,
     ): RunOutcome {
-        val phone = { conditions().copy(systemJob = systemJob) }
+        val phone = { context.conditions().copy(systemJob = systemJob) }
         // Stages held back until a time: a run ending with them must come back then.
         val later = mutableMapOf<StageId, Instant>()
         var last: Stage? = null
@@ -260,7 +268,7 @@ class Pipeline internal constructor(
             currentCoroutineContext().ensureActive()
             val askedNow = state.take()
             askedNow.forEach { setAside -= it }
-            val rules = rules()
+            val rules = context.rules()
             val conditions = phone()
             val states = mutableListOf<StageState>()
             // Stages whose count threw: not in the status, but work as far as a grant goes.
@@ -309,7 +317,7 @@ class Pipeline internal constructor(
                 }
             }
             shown.value = PipelineStatus(running = null, stages = states)
-            looked(states + uncounted, setAside.filterValues { it.stalled }.keys, now)
+            context.looked(states + uncounted, setAside.filterValues { it.stalled }.keys, now)
             val waits = states.mapNotNull { s -> s.waiting?.let { s.id to it } }.toMap()
             // A paused stage's backoff queues no job: resuming asks for the work again.
             later.keys.removeIf(rules::holds)
@@ -338,7 +346,7 @@ class Pipeline internal constructor(
                     state.earliest.let { it == null || it >= stage.id } &&
                     waiters.get() == 0 &&
                     !hold.outranked(lane) &&
-                    Gate.waitFor(stage.id, phone(), rules()) == null
+                    Gate.waitFor(stage.id, phone(), context.rules()) == null
             }
             if (last != null && last !== stage) moveOn(last)
             last = stage
@@ -399,7 +407,7 @@ class Pipeline internal constructor(
 
             is RunOutcome.WaitFor -> {
                 val now = clock.instant()
-                look.waits.keys.any { Gate.waitFor(it, conditions(), rules()) == null } ||
+                look.waits.keys.any { Gate.waitFor(it, context.conditions(), context.rules()) == null } ||
                     look.later.values.any { !it.isAfter(now) }
             }
 
@@ -412,14 +420,14 @@ class Pipeline internal constructor(
         try {
             stage.movedOn()
         } catch (e: Exception) {
-            failed(stage.id, e)
+            context.failed(stage.id, e)
         }
     }
 
     /** Notes only the exception's class, as its message may name the user's files. */
     private fun threw(id: StageId, e: Exception, onSlice: (StageId, Slice) -> Unit) {
         state.threw(id, clock.instant())
-        failed(id, e)
+        context.failed(id, e)
         onSlice(id, Slice.Problem(passes = false, "failed: ${e.javaClass.simpleName}"))
     }
 

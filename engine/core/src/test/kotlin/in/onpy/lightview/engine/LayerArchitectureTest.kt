@@ -55,6 +55,23 @@ class LayerArchitectureTest {
     }
 
     @Test
+    fun `inside browse, the ports, search and timeline import nothing above them`() {
+        val files = core.files.filter { browsePart(it.packagee!!.name) in BROWSE }
+        val up =
+            files
+                .flatMap { file ->
+                    val from = browsePart(file.packagee!!.name)
+                    file.imports
+                        .map { browsePart(packageOf(it.name)) }
+                        .filter { it in BROWSE && BROWSE.indexOf(it) > BROWSE.indexOf(from) }
+                        .map { "$from -> $it" }
+                }.toSortedSet()
+
+        assertEquals(BROWSE.toSet(), files.mapTo(HashSet()) { browsePart(it.packagee!!.name) })
+        assertEquals(sortedSetOf(), up)
+    }
+
+    @Test
     fun `only the platform's ports take the whole scheduler`() {
         assertEquals(setOf("WorkPorts.scheduler"), takers(Regex("""\bScheduler\b""")))
     }
@@ -78,6 +95,9 @@ class LayerArchitectureTest {
                 type.findAll(text.orEmpty()).any { !allowed(pkg.orEmpty().unquoted(), it.value) }
             }.map { it.second }
             .toSet()
+
+    // A part of browse and the packages under it count as one.
+    private fun browsePart(pkg: String) = group(pkg).split('.').take(2).joinToString(".")
 
     private fun inEngine(name: String) = name.unquoted().let { it == ROOT || it.startsWith("$ROOT.") }
 
@@ -116,6 +136,9 @@ class LayerArchitectureTest {
                 "backup",
                 "system",
             )
+
+        // The ports' package first, then each part above the ones before it.
+        val BROWSE = listOf("browse", "browse.search", "browse.timeline", "browse.viewer")
 
         // SQLDelight's generated database packages.
         val GENERATED = mapOf("catalog" to "data", "kept" to "data", "user" to "data", "derived" to "data")

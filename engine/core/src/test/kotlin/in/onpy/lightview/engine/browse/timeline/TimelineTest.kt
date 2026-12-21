@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.browse.timeline
 import `in`.onpy.lightview.engine.PipelineHarness
-import `in`.onpy.lightview.engine.catalog.db.People_face
-import `in`.onpy.lightview.engine.catalog.db.People_person
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.media.tags.testJpeg
@@ -17,13 +15,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 
-class LibraryTest {
+class TimelineTest {
     private val pipeline = PipelineHarness()
-    private val library = Library(pipeline.catalog.db, pipeline.files)
+    private val timeline = Timeline(pipeline.catalog.db, pipeline.files)
     private val july14 = LocalDate.parse("2025-07-14")
     private val july15 = LocalDate.parse("2025-07-15")
 
-    private suspend fun signatures() = library.days().associate { it.day to it.signature }
+    private suspend fun signatures() = timeline.days().associate { it.day to it.signature }
 
     @Test
     fun `a day's signature moves when its tiles change, and the change feed reports it`() =
@@ -32,7 +30,7 @@ class LibraryTest {
             pipeline.source.put("b.jpg", testJpeg("2025:07:15 10:00:00"))
             pipeline.list()
             pipeline.readDetails()
-            val changes = library.changes(Duration.ofMillis(10)).flowOn(Dispatchers.Default).produceIn(this)
+            val changes = timeline.changes(Duration.ofMillis(10)).flowOn(Dispatchers.Default).produceIn(this)
             withTimeout(5_000) { changes.receive() } // the first emission: fetch now
 
             val unthumbed = signatures()
@@ -73,9 +71,9 @@ class LibraryTest {
             pipeline.list()
             pipeline.readDetails()
 
-            val all = library.days()
-            assertEquals(all.take(2), library.newestDays(2))
-            assertEquals(all, library.newestDays(10))
+            val all = timeline.days()
+            assertEquals(all.take(2), timeline.newestDays(2))
+            assertEquals(all, timeline.newestDays(10))
         }
 
     @Test
@@ -127,35 +125,8 @@ class LibraryTest {
             pipeline.readDetails()
             pipeline.choices.marks.mark(setOf(fingerprintOf("b.jpg")), Mark.Archived, on = true)
 
-            assertEquals(listOf("a.jpg"), library.items(ItemQuery.Timeline).map { it.name })
-            assertEquals(1, library.count(ItemQuery.Folder(pipeline.catalog.sourceId, "")))
-            assertEquals(listOf("b.jpg"), library.items(ItemQuery.Archived).map { it.name })
-        }
-
-    @Test
-    fun `a small face is at the back unless it is named`() =
-        runBlocking {
-            pipeline.source.put("a.jpg", testJpeg("2025:07:14 10:00:00"))
-            pipeline.list()
-            pipeline.readDetails()
-            val id = pipeline.catalog.assetAt("a.jpg")!!.id
-            val fp =
-                pipeline.catalog.db.assetMetadataQueries
-                    .fingerprintsOf(listOf(id))
-                    .executeAsOne()
-                    .fingerprint!!
-            val people = pipeline.catalog.db.peopleQueries
-            people.putPerson(People_person("asha", "Asha", 0, null))
-
-            // Its size is unknown, so its master counts as 1440 px square: 30 thousandths are 43 px, 20 are 29.
-            fun face(x0: Long, side: Long, person: String?) {
-                val (x1, y1) = x0 + side to 100 + side
-                people.putFace(People_face("$fp:$x0,100,$x1,$y1", fp, fp, x0, 100, x1, y1, 0.9, person, null, null))
-            }
-            face(100, 30, null)
-            face(400, 20, null)
-            face(700, 20, "asha")
-
-            assertEquals(listOf(false, true, false), library.facesIn(id).map { it.atBack })
+            assertEquals(listOf("a.jpg"), timeline.items(ItemQuery.Timeline).map { it.name })
+            assertEquals(1, timeline.count(ItemQuery.Folder(pipeline.catalog.sourceId, "")))
+            assertEquals(listOf("b.jpg"), timeline.items(ItemQuery.Archived).map { it.name })
         }
 }

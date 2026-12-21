@@ -89,7 +89,7 @@ class PipelineTest {
         }
 
     private fun pipeline(vararg stages: Pipeline.Stage) =
-        Pipeline(stages.toList(), state, { rules }, { conditions }, Clock.systemUTC())
+        Pipeline(stages.toList(), state, testContext({ rules }, { conditions }), Clock.systemUTC())
 
     private val forever = Instant.MAX
 
@@ -330,10 +330,8 @@ class PipelineTest {
                 Pipeline(
                     listOf(uncountable),
                     state,
-                    { rules },
-                    { conditions },
+                    testContext({ rules }, { conditions }) { stages, _, at -> grant = grant?.after(stages, at) },
                     Clock.systemUTC(),
-                    looked = { stages, _, at -> grant = grant?.after(stages, at) },
                 )
 
             pipeline.run(forever)
@@ -413,8 +411,7 @@ class PipelineTest {
                 Pipeline(
                     listOf(details),
                     state,
-                    { rules },
-                    { conditions },
+                    testContext({ rules }, { conditions }),
                     Clock.systemUTC(),
                     awaitLimit = Duration.ofMillis(100),
                 )
@@ -455,7 +452,7 @@ class PipelineTest {
                     clock.advance(Duration.ofMinutes(1))
                     if (left == 8) dueAt = clock.instant().plus(Duration.ofMinutes(3))
                 }
-            val pipeline = Pipeline(listOf(choices, previews), state, { rules }, { conditions }, clock)
+            val pipeline = Pipeline(listOf(choices, previews), state, testContext({ rules }, { conditions }), clock)
 
             pipeline.run(forever)
 

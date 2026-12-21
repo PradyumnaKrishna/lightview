@@ -11,14 +11,15 @@ import `in`.onpy.lightview.engine.backup.sync.SyncProblem
 import `in`.onpy.lightview.engine.backup.sync.state.Milestone
 import `in`.onpy.lightview.engine.source.SourceError
 
-// Wording: "sync" only for collections, "backup" only for details and previews.
 internal class SyncNotifications(private val context: Context, private val finished: Milestones) : SyncNotices {
     private val posted = PostedOnce(context, "sync_notifications", Notifications.SYNC_PROBLEM)
 
     override fun problem(problem: SyncProblem?) {
         val text = problem?.let(::words) ?: return posted.clear()
-        // Keyed on the title, as it always was: a new key would post a problem already shown again.
-        posted.post(text.first) {
+        // A changed count is the same problem. Older builds stored the title, so it is the same one too.
+        // shownAs is in the current language: it must go before the first translation ships.
+        val key = if (problem is SyncProblem.Damaged) "damaged" else problem.wire
+        posted.post(key, shownAs = text.first) {
             Notification
                 .Builder(context, Notifications.PROBLEMS_CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
@@ -38,33 +39,35 @@ internal class SyncNotifications(private val context: Context, private val finis
     private fun words(problem: SyncProblem): Pair<String, String>? =
         when (problem) {
             SyncProblem.KeyChanged -> {
-                "Sync was restarted on another device" to "Turn Sync collections off and on here."
+                context.getString(R.string.lv_sync_problem_key_changed_title) to
+                    context.getString(R.string.lv_sync_problem_key_changed_text)
             }
 
             is SyncProblem.Damaged -> {
-                "Some sync data couldn't be read" to
-                    "${problem.files} damaged ${if (problem.files == 1) "file was" else "files were"} skipped."
+                context.getString(R.string.lv_sync_problem_damaged_title) to
+                    context.plural(R.plurals.lv_sync_problem_damaged_text, problem.files)
             }
 
             SyncProblem.DriveFull -> {
-                "Google Drive is full" to "Free up space to keep syncing and backing up."
+                context.getString(R.string.lv_sync_problem_drive_full_title) to
+                    context.getString(R.string.lv_sync_problem_drive_full_text)
             }
 
             is SyncProblem.NeedsUpdate -> {
-                "Update Light View on ${problem.device}" to "Sync waits until it is updated."
+                context.getString(R.string.lv_sync_problem_needs_update_title, problem.device) to
+                    context.getString(R.string.lv_sync_problem_needs_update_text)
             }
 
             is SyncProblem.Rollback -> {
-                "${problem.device}'s collections went back to an older state" to
-                    "Nothing was undone here; newer changes from that device may be missing."
+                context.getString(R.string.lv_sync_problem_rollback_title, problem.device) to
+                    context.getString(R.string.lv_sync_problem_rollback_text)
             }
 
             is SyncProblem.LibraryDeleted -> {
                 (
-                    problem.device?.let { "Sync data in Drive was deleted from $it" }
-                        ?: "Light View's data in Drive was deleted"
-                ) to
-                    "Collections here stay. Turn Sync collections off and on to start again."
+                    problem.device?.let { context.getString(R.string.lv_sync_problem_library_deleted_by_title, it) }
+                        ?: context.getString(R.string.lv_sync_problem_library_deleted_title)
+                ) to context.getString(R.string.lv_sync_problem_library_deleted_text)
             }
 
             is SyncProblem.Unreachable -> {
@@ -75,7 +78,8 @@ internal class SyncNotifications(private val context: Context, private val finis
                     }
 
                     SourceError.PermissionRevoked -> {
-                        "Sync can't reach Drive" to "Turn Sync collections off and on to allow it."
+                        context.getString(R.string.lv_sync_problem_unreachable_title) to
+                            context.getString(R.string.lv_sync_problem_unreachable_text)
                     }
 
                     else -> {

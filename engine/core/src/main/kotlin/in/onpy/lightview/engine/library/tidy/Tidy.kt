@@ -15,6 +15,7 @@ import `in`.onpy.lightview.engine.source.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.PhoneAccess
 import `in`.onpy.lightview.engine.source.PhoneMedia
+import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.WorkRequests
 import `in`.onpy.lightview.engine.work.askFileWorkAgain
@@ -183,7 +184,7 @@ internal class Retention(
         val rows = db.sourceObjectQueries.goneBefore(clock.instant().minus(GONE_FOR).toEpochMilli()).executeAsList()
         val trashed =
             if (rows.any { it.on_phone } && phone.access == PhoneAccess.Full) {
-                phone.trashedIds()?.mapTo(HashSet(), Long::toString)
+                phone.trashedIds()?.mapTo(HashSet(), PhoneSource::locatorOf)
             } else {
                 null
             }

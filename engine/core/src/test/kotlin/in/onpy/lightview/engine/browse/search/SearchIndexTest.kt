@@ -3,7 +3,7 @@ package `in`.onpy.lightview.engine.browse.search
 import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
-import `in`.onpy.lightview.engine.browse.timeline.Library
+import `in`.onpy.lightview.engine.browse.timeline.Timeline
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
@@ -30,13 +30,15 @@ class SearchIndexTest {
     private val choices = catalog.choices()
     private val source = FakeMediaSource()
 
-    private val library =
-        Library(catalog.db, PreviewFiles(createTempDirectory().toFile(), createTempDirectory().toFile()))
+    private val timeline =
+        Timeline(catalog.db, PreviewFiles(createTempDirectory().toFile(), createTempDirectory().toFile()))
 
     private val index = SearchIndex(catalog.db)
 
+    private val search = Search(index, null, Clock.systemUTC(), catalog.db)
+
     private suspend fun search(words: String) =
-        library.itemsOf(Search(index, null, Clock.systemUTC()).search(SearchRequest(words)).items).map { it.name }
+        timeline.itemsOf(search.search(SearchRequest(words)).items).map { it.name }
 
     private fun fingerprintOf(locator: String) =
         Fingerprint(
@@ -61,7 +63,7 @@ class SearchIndexTest {
 
             assertEquals(listOf("party.jpg", "beach.jpg"), search("goa"))
             // Hidden items are not counted among a place's photos either.
-            assertEquals(2, library.places().single { it.id == "1" }.count)
+            assertEquals(2, search.places().single { it.id == "1" }.count)
         }
 
     @Test
@@ -87,14 +89,14 @@ class SearchIndexTest {
             PlaceProcessor(catalog.db, { bengaluruAndGoa() }).process()
 
             suspend fun names(place: String) =
-                library.items(ItemQuery.Search(listOf(Clause(Filter.Place(place))))).map { it.name }.sorted()
+                timeline.items(ItemQuery.Search(listOf(Clause(Filter.Place(place))))).map { it.name }.sorted()
 
             assertEquals(listOf("goa.jpg", "north.jpg", "yelahanka.jpg"), names("IN"))
             assertEquals(listOf("north.jpg", "yelahanka.jpg"), names("IN.19"))
             // The picker names places as their chips do: two districts of one name say where they are.
             assertEquals(
                 listOf("North Goa · Karnataka", "North Goa · Goa"),
-                library.places().filter { it.id.endsWith(".627") }.map { it.name },
+                search.places().filter { it.id.endsWith(".627") }.map { it.name },
             )
         }
 

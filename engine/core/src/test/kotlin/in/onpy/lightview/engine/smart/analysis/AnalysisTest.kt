@@ -38,6 +38,7 @@ import `in`.onpy.lightview.engine.work.Rules
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.Wait
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import `in`.onpy.lightview.engine.work.testContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -870,7 +871,12 @@ class AnalysisTest {
                     budgetResetsAt = h.clock.instant(),
                 )
             val pipeline =
-                Pipeline(listOf(analysis), LaneState(StageId.Analysis.lane), { rules }, { conditions }, h.clock)
+                Pipeline(
+                    listOf(analysis),
+                    LaneState(StageId.Analysis.lane),
+                    testContext({ rules }, { conditions }),
+                    h.clock,
+                )
 
             pipeline.run(Instant.MAX, systemJob = true)
             pipeline.run(Instant.MAX, appRun = true)

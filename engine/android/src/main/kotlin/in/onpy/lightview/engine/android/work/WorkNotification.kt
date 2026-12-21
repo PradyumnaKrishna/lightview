@@ -11,15 +11,16 @@ import android.os.SystemClock
 import `in`.onpy.lightview.engine.android.R
 import `in`.onpy.lightview.engine.android.engine
 import `in`.onpy.lightview.engine.android.notices.Notifications
+import `in`.onpy.lightview.engine.android.notices.plural
 import `in`.onpy.lightview.engine.android.runAsync
 import `in`.onpy.lightview.engine.android.startedEngine
 import `in`.onpy.lightview.engine.backup.sync.state.IntentKind
+import `in`.onpy.lightview.engine.backup.sync.state.IntentState
 import `in`.onpy.lightview.engine.work.PipelineStatus
 import `in`.onpy.lightview.engine.work.StageId
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
-import java.text.NumberFormat
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -53,7 +54,18 @@ internal class WorkNotification(private val context: Context) {
         post(force = changed)
     }
 
-    fun build(): Notification = notification()
+    fun build(): Notification {
+        val status = synchronized(open) { shown }
+        // A status exists only once the engine has run, so this never builds it.
+        val deleting =
+            if (status?.running == StageId.Keys) {
+                context.engine.sync.intents.value
+                    .firstOrNull { it.kind == IntentKind.DeleteAll }
+            } else {
+                null
+            }
+        return notification(status, deleting)
+    }
 
     fun dismiss() {
         val gone =
@@ -71,47 +83,47 @@ internal class WorkNotification(private val context: Context) {
             if (!force && now - lastShown < 1_000) return
             lastShown = now
         }
-        Notifications.post(context, ID, notification())
+        Notifications.post(context, ID, build())
     }
 
     private fun manager() = context.getSystemService(NotificationManager::class.java)
 
-    private fun title(stage: StageId): String? =
+    private fun title(stage: StageId): Int? =
         when (stage) {
             StageId.Keys -> {
-                "Checking the library's keys"
+                R.string.lv_work_stage_keys
             }
 
             StageId.Choices, StageId.Copy -> {
-                "Syncing collections"
+                R.string.lv_work_stage_sync
             }
 
             StageId.Walk -> {
-                "Checking your folders"
+                R.string.lv_work_stage_walk
             }
 
             StageId.FetchDetails -> {
-                "Getting details from your backup"
+                R.string.lv_work_stage_fetch_details
             }
 
             StageId.FetchPreviews -> {
-                "Getting previews from your backup"
+                R.string.lv_work_stage_fetch_previews
             }
 
             StageId.Details -> {
-                "Reading details"
+                R.string.lv_work_stage_details
             }
 
             StageId.Derive -> {
-                "Making thumbnails"
+                R.string.lv_work_stage_derive
             }
 
             StageId.Previews -> {
-                "Downloading previews"
+                R.string.lv_work_stage_previews
             }
 
             StageId.Upload -> {
-                "Backing up details and previews"
+                R.string.lv_work_stage_upload
             }
 
             StageId.Analysis -> {
@@ -119,32 +131,23 @@ internal class WorkNotification(private val context: Context) {
             }
 
             StageId.Tidy -> {
-                "Tidying up"
+                R.string.lv_work_stage_tidy
             }
         }
 
-    private fun notification(): Notification {
-        val status = synchronized(open) { shown }
-        // A status exists only once the engine has run, so this never builds it.
-        val deleting =
-            if (status?.running == StageId.Keys) {
-                context.engine.sync.intents.value
-                    .firstOrNull { it.kind == IntentKind.DeleteAll }
-            } else {
-                null
-            }
+    internal fun notification(status: PipelineStatus?, deleting: IntentState?): Notification {
         val heading =
             when {
-                deleting != null -> "Deleting Light View data in Drive"
-                else -> status?.running?.let(::title) ?: "Updating your library"
+                deleting != null -> R.string.lv_work_deleting_drive_data
+                else -> status?.running?.let(::title) ?: R.string.lv_work_updating
             }
         val left =
             when {
                 deleting != null -> deleting.left
                 else -> status?.runningLeft?.takeIf { status.running != StageId.Analysis }
             }
-        val builder = builder(context).setContentTitle(heading).setProgress(0, 0, true)
-        left?.let { builder.setContentText("${NumberFormat.getIntegerInstance().format(it)} left") }
+        val builder = builder(context).setContentTitle(context.getString(heading)).setProgress(0, 0, true)
+        left?.let { builder.setContentText(context.plural(R.plurals.lv_work_left, it)) }
         return builder.build()
     }
 
@@ -196,7 +199,7 @@ internal class WorkNotification(private val context: Context) {
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .addAction(Notification.Action.Builder(null, "Pause", pause).build())
+                .addAction(Notification.Action.Builder(null, context.getString(R.string.lv_work_pause), pause).build())
         }
 
         private fun setUp(context: Context): Pair<PendingIntent?, PendingIntent> {

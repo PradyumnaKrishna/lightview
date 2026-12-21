@@ -55,7 +55,13 @@ internal class SearchHost(private val scope: CoroutineScope, private val engine:
 
     override suspend fun search(request: SearchRequestMessage): SearchAnswerMessage {
         searching?.cancel()
-        val call = scope.async { engine { search(request.toEngine()) } }
+        val call =
+            scope.async {
+                engine {
+                    val started = System.nanoTime()
+                    search.search(request.toEngine()).also { it.logCost(started) }
+                }
+            }
         searching = call
         // An engine that won't open, or a search that throws, leaves Search showing why, not waiting.
         val answer =
@@ -99,7 +105,7 @@ internal class SearchHost(private val scope: CoroutineScope, private val engine:
 
     override suspend fun suggest(text: String): List<SuggestionMessage> =
         engine {
-            suggest(text).map {
+            search.suggest(text).map {
                 SuggestionMessage(
                     it.pick.value.toMessage(),
                     it.pick.label,
@@ -114,21 +120,21 @@ internal class SearchHost(private val scope: CoroutineScope, private val engine:
     }
 
     override suspend fun places(): List<PlaceCountMessage> =
-        engine { library.places().map { PlaceCountMessage(it.id, it.name, it.count) } }
+        engine { search.places().map { PlaceCountMessage(it.id, it.name, it.count) } }
 
     override suspend fun cameras(): List<CameraCountMessage> =
-        engine { library.cameras().map { CameraCountMessage(it.name, it.count) } }
+        engine { search.cameras().map { CameraCountMessage(it.name, it.count) } }
 
-    override suspend fun years(): List<Long> = engine { library.years().map { it.toLong() } }
+    override suspend fun years(): List<Long> = engine { search.years().map { it.toLong() } }
 
     override suspend fun days(clauses: List<ClauseMessage>): List<SearchDayMessage> =
         engine {
-            library.days(clauses.toQuery()).map { SearchDayMessage(it.day.toEpochDay(), it.count, it.signature) }
+            timeline.days(clauses.toQuery()).map { SearchDayMessage(it.day.toEpochDay(), it.count, it.signature) }
         }
 
     override suspend fun between(clauses: List<ClauseMessage>, fromDay: Long, untilDay: Long): List<String> =
         engine {
-            library
+            timeline
                 .between(LocalDate.ofEpochDay(fromDay), LocalDate.ofEpochDay(untilDay), clauses.toQuery())
                 .map { it.id }
         }
@@ -208,4 +214,25 @@ internal class SearchHost(private val scope: CoroutineScope, private val engine:
                 MarkFilterMessage(OwnerMarkMessage.entries[mark.ordinal])
             }
         }
+}
+
+// Logcat only, and counts only, so slow searches show without filling the log file.
+private fun SearchAnswer.logCost(started: Long) {
+    val scored = if (status is PhotoStatus.Ready) "scored" else "not asked or unavailable"
+    val steps =
+        listOf(
+            "vocabulary" to cost.vocabulary,
+            "reading" to cost.reading,
+            "docs" to cost.docs,
+            "scan" to cost.scan,
+            "vector read" to cost.vectors,
+            "text encode" to cost.encode,
+            "scoring" to cost.scoring,
+        )
+    Log.i(
+        "LightView",
+        "search ${(System.nanoTime() - started) / 1_000_000} ms: ${cost.scanned} scanned, " +
+            "${items.size} found, photo search $scored; " +
+            steps.joinToString { (step, time) -> "$step ${time.inWholeMilliseconds} ms" },
+    )
 }

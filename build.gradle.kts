@@ -27,7 +27,7 @@ detekt {
 // detekt skips baseline entries that no longer match, so a fixed finding could come back unseen
 // and the baseline could only grow. Each baseline must still match every entry, and stay within
 // its count here, which only goes down.
-val detektBaselineLimits = mapOf(":" to 1, ":engine:core" to 23)
+val detektBaselineLimits = mapOf(":" to 0, ":engine:core" to 20)
 
 allprojects {
     pluginManager.withPlugin("io.gitlab.arturbosch.detekt") {
@@ -56,7 +56,9 @@ allprojects {
                         Regex("<ID>(.*?)</ID>").findAll(file.readText()).map { it.groupValues[1] }.toSet()
                     val baseline = committed.get()
                     val kept = ids(baseline)
-                    val stale = kept - ids(fresh.get().asFile)
+                    // detekt writes no file when nothing is found.
+                    val found = fresh.get().asFile
+                    val stale = kept - if (found.isFile) ids(found) else emptySet()
                     if (stale.isNotEmpty()) {
                         throw GradleException(
                             "${baseline.name} has entries that no longer match a finding, so run " +

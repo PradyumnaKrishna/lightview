@@ -36,16 +36,18 @@ class Lanes internal constructor(
 
     val pipelines: Map<Lane, Pipeline> =
         stages.sortedBy { it.id }.groupBy { it.id.lane }.mapValues { (lane, own) ->
-            Pipeline(
-                own,
-                asks.lane(lane),
-                ::rules,
-                conditions,
-                clock,
-                failed = { stage, e -> basics.log.error("stage $stage failed", e) },
-                looked = { states, stalled, at -> endOneOffs(lane, states, stalled, at) },
-                hold = if (lane.takesTurns) turns else OwnLock(),
-            )
+            val context =
+                object : Pipeline.Context {
+                    override fun rules() = this@Lanes.rules()
+
+                    override fun conditions() = conditions.invoke()
+
+                    override fun failed(stage: StageId, e: Exception) = basics.log.error("stage $stage failed", e)
+
+                    override fun looked(states: List<StageState>, stalled: Set<StageId>, at: Instant) =
+                        endOneOffs(lane, states, stalled, at)
+                }
+            Pipeline(own, asks.lane(lane), context, clock, hold = if (lane.takesTurns) turns else OwnLock())
         }
 
     val busy: Boolean get() = pipelines.values.any { it.busy }

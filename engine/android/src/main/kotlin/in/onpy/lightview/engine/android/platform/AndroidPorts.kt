@@ -6,11 +6,11 @@ import android.os.StatFs
 import android.os.SystemClock
 import `in`.onpy.lightview.engine.android.diagnostics.AndroidPhoneFacts
 import `in`.onpy.lightview.engine.android.diagnostics.AndroidProcessExits
+import `in`.onpy.lightview.engine.browse.BrowsePorts
 import `in`.onpy.lightview.engine.common.Basics
 import `in`.onpy.lightview.engine.data.db.FreeSpace
 import `in`.onpy.lightview.engine.data.db.LocalFiles
 import `in`.onpy.lightview.engine.system.SystemPorts
-import `in`.onpy.lightview.engine.system.settings.OriginalCache
 import kotlinx.coroutines.Dispatchers
 import java.time.Clock
 import java.time.ZoneId
@@ -29,7 +29,7 @@ internal fun androidSystem(
     context: Context,
     prefs: SettingsStore,
     build: AndroidBuild,
-    originals: OriginalCache,
+    browse: BrowsePorts,
 ): SystemPorts {
     val freeSpace = FreeSpace { StatFs(context.noBackupFilesDir.path).availableBytes }
     return SystemPorts(
@@ -39,6 +39,6 @@ internal fun androidSystem(
         build = build,
         facts = AndroidPhoneFacts(context, freeSpace),
         exits = AndroidProcessExits(context),
-        originals = originals,
+        browse = browse,
     )
 }

@@ -32,17 +32,17 @@ class NowActions internal constructor(
      * Call from the visible app: Android schedules a user-initiated job only then. The phone's photos are
      * looked at too, first, so a signed-out Drive doesn't hold them.
      */
-    suspend fun indexNow(onMobileData: Boolean): Start {
+    suspend fun check(onMobileData: Boolean): Start {
         work.askPhone()
         return startOwnerJob(NowAction.Check, onMobileData) { it.copy(walkSince = clock.instant()) }
     }
 
-    suspend fun readDetailsNow(onMobileData: Boolean): Start {
+    suspend fun readDetails(onMobileData: Boolean): Start {
         work.askPhone()
         return startOwnerJob(NowAction.ReadDetails, onMobileData) { it }
     }
 
-    suspend fun downloadPreviewsNow(onMobileData: Boolean): Start =
+    suspend fun downloadPreviews(onMobileData: Boolean): Start =
         startOwnerJob(NowAction.DownloadPreviews, onMobileData) {
             it.copy(previewsNow = true)
         }
@@ -85,7 +85,7 @@ class NowActions internal constructor(
         return { it.copy(mobileOnce = MobileGrant.given(it.mobileOnce, kinds, clock.instant(), until)) }
     }
 
-    internal suspend fun walkNow() {
+    internal suspend fun walk() {
         withContext(basics.io) {
             val now = clock.instant()
             requests.update { it.copy(walkSince = now).lettingThrough(NowAction.Check.unpaused, now) }

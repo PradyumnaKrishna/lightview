@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.text.NumberFormat
 import java.util.concurrent.ConcurrentHashMap
 
 /** Runs [ModelDownloads.run] as a user-initiated data transfer job, held to no quota or time limit. */
@@ -46,7 +47,7 @@ class ModelDownloadJobService : JobService() {
         fun show(notification: Notification) =
             setNotification(params, ModelNotice.ID, notification, JOB_END_NOTIFICATION_POLICY_REMOVE)
         // Android requires it before the engine, which may take seconds to start, can name the download.
-        show(notice.build(DOWNLOADING))
+        show(notice.build(notice.title(null)))
         lateinit var job: Job
         job =
             scope.launch(start = CoroutineStart.LAZY) {
@@ -113,7 +114,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters, private va
     }
 }
 
-private class ModelNotice(context: Context, private val ongoing: Boolean) {
+internal class ModelNotice(context: Context, private val ongoing: Boolean) {
     private val app = context.applicationContext
 
     fun build(title: String, percent: Int? = null): Notification {
@@ -122,25 +123,27 @@ private class ModelNotice(context: Context, private val ongoing: Boolean) {
             .Builder(app, Notifications.TRANSFERS_CHANNEL)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
-            .setContentText(percent?.let { "$it%" })
+            .setContentText(percent?.let { NumberFormat.getPercentInstance().format(it / 100.0) })
             .setContentIntent(Notifications.open(app, null))
             .setOngoing(ongoing)
             .setOnlyAlertOnce(true)
             .build()
     }
 
-    // Must match the wording the app's screens use.
-    private fun title(want: ModelDownloads.Want?) =
-        when (want) {
-            is ModelDownloads.Want.Mode -> "Downloading Most accurate"
-            is ModelDownloads.Want.Turn -> "Downloading ${name(want.component)}"
-            null -> "Downloading"
-        }
+    fun title(want: ModelDownloads.Want?): String {
+        val name =
+            when (want) {
+                is ModelDownloads.Want.Mode -> R.string.lv_models_most_accurate
+                is ModelDownloads.Want.Turn -> name(want.component)
+                null -> return app.getString(R.string.lv_models_downloading)
+            }
+        return app.getString(R.string.lv_models_downloading_title, app.getString(name))
+    }
 
     private fun name(component: Component) =
         when (component) {
-            Component.People -> "People"
-            Component.PhotoSearch -> "Photo search"
+            Component.People -> R.string.lv_models_people
+            Component.PhotoSearch -> R.string.lv_models_photo_search
         }
 
     suspend fun during(downloads: ModelDownloads, show: (Notification) -> Unit) =
@@ -169,5 +172,3 @@ private class ModelNotice(context: Context, private val ongoing: Boolean) {
         private const val SHOW_EVERY_MS = 1_000L
     }
 }
-
-private const val DOWNLOADING = "Downloading"

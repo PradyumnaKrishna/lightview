@@ -3,6 +3,8 @@ package `in`.onpy.lightview.engine
 
 import `in`.onpy.lightview.engine.backup.sync.TurnOn
 import `in`.onpy.lightview.engine.backup.sync.state.IntentKind
+import `in`.onpy.lightview.engine.browse.FakeOriginals
+import `in`.onpy.lightview.engine.browse.testBrowse
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
 import `in`.onpy.lightview.engine.data.db.LocalFiles
 import `in`.onpy.lightview.engine.library.LibraryPorts
@@ -19,12 +21,12 @@ import `in`.onpy.lightview.engine.smart.ModelWants
 import `in`.onpy.lightview.engine.smart.SmartPorts
 import `in`.onpy.lightview.engine.source.Encryption
 import `in`.onpy.lightview.engine.source.FakePhoneMedia
+import `in`.onpy.lightview.engine.source.TrashMove
 import `in`.onpy.lightview.engine.source.drive.FakeDrive
 import `in`.onpy.lightview.engine.system.SystemPorts
 import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.system.settings.FakePrefsStore
-import `in`.onpy.lightview.engine.system.settings.OriginalCache
 import `in`.onpy.lightview.engine.system.settings.Settings
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Lane
@@ -88,7 +90,7 @@ class EngineTest {
                     assertTrue(++runs < RUNS, "the lanes still had more after $RUNS runs")
                 }
 
-                assertEquals(2, engine.library.count(ItemQuery.Timeline))
+                assertEquals(2, engine.timeline.count(ItemQuery.Timeline))
             }
         }
 
@@ -103,7 +105,7 @@ class EngineTest {
 
                 val folder = engine.status.folders().single()
                 assertEquals(0L to 0L, folder.pendingMetadata to folder.pendingMasters)
-                assertEquals(1, engine.library.count(ItemQuery.Timeline))
+                assertEquals(1, engine.timeline.count(ItemQuery.Timeline))
             }
         }
 
@@ -111,7 +113,7 @@ class EngineTest {
     fun `a limit changed during start wins`() =
         runBlocking {
             val cache = RecordingCache()
-            withEngine(system = { testSystem(it, originals = cache) }) { engine ->
+            withEngine(system = { testSystem(it, browse = testBrowse(originals = cache)) }) { engine ->
                 cache.beforeFirst = {
                     runBlocking { engine.settings.update { it.copy(originalCacheBytes = CHANGED) } }
                 }
@@ -237,7 +239,7 @@ class EngineTest {
             val metered = PhoneState(online = true, metered = true, power = Power.Charging, saver = false)
             val noMobile = FakePrefsStore(EngineSettings(WorkPreferences(onMobile = emptySet())))
             withEngine(system = { testSystem(it, noMobile) }, work = testWork(phone = metered)) { engine ->
-                engine.now.indexNow(onMobileData = true)
+                engine.now.check(onMobileData = true)
                 assertEquals(emptySet(), engine.now.mobileConsentNeeded(NowAction.Check))
 
                 engine.lanes.pipelines[Lane.Indexing]!!.run(Instant.MAX)
@@ -260,7 +262,7 @@ class EngineTest {
                 engine.folders.addDrive(photosId, "Photos", Encryption.None)
                 withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Indexing]!!.run(Instant.MAX) }
 
-                engine.now.downloadPreviewsNow(onMobileData = false)
+                engine.now.downloadPreviews(onMobileData = false)
                 assertEquals(Power.Battery, engine.lanes.rules().power(StageId.Previews))
 
                 withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Media]!!.run(Instant.MAX) }
@@ -278,10 +280,10 @@ class EngineTest {
                 engine.folders.addDrive(photosId, "Photos", Encryption.None)
                 engine.settings.pause()
 
-                engine.now.indexNow(onMobileData = false)
+                engine.now.check(onMobileData = false)
                 withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Indexing]!!.run(Instant.MAX) }
 
-                assertEquals(1, engine.library.count(ItemQuery.Timeline))
+                assertEquals(1, engine.timeline.count(ItemQuery.Timeline))
                 assertTrue(engine.settings.value.work.downloadsPaused)
                 val media = withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Media]!!.run(Instant.MAX) }
                 assertIs<RunOutcome.Paused>(media)
@@ -294,7 +296,7 @@ class EngineTest {
             withDriveEngine(mapOf("notes.txt" to NOT_MEDIA)) { engine, _ ->
                 val until = clock.instant().plus(Duration.ofHours(1))
                 engine.settings.pause(until)
-                engine.now.indexNow(onMobileData = false)
+                engine.now.check(onMobileData = false)
                 assertEquals(NowAction.Check.unpaused, engine.lanes.rules().unpaused)
 
                 engine.settings.pause()
@@ -380,9 +382,52 @@ class EngineTest {
             withEngine { engine ->
                 engine.folders.addPhone()
 
-                engine.now.indexNow(onMobileData = false)
+                engine.now.check(onMobileData = false)
 
                 withTimeout(RUN_WAIT) { engine.work.phoneAsked.first() }
+            }
+        }
+
+    @Test
+    fun `adding the phone's photos asks the phone's index`() =
+        runBlocking {
+            withEngine { engine ->
+                engine.folders.addPhone()
+
+                withTimeout(RUN_WAIT) { engine.work.phoneAsked.first() }
+            }
+        }
+
+    @Test
+    fun `a phone photo moved to Android's trash leaves the timeline and shows in the trash`() =
+        runBlocking {
+            val phone = FakePhoneMedia()
+            val phoneId = phone.add("DCIM/Camera", "a.jpg", jpeg())
+            withEngine(phone = phone) { engine ->
+                engine.start()
+                engine.folders.addPhone()
+                while (engine.phoneIndex.update { true } != null) Unit
+                assertEquals(1, engine.timeline.count(ItemQuery.Timeline))
+                val id =
+                    engine.timeline
+                        .items(ItemQuery.Timeline)
+                        .single()
+                        .id
+
+                val moved = engine.phoneTrash.trash(listOf(id), TrashMove.ToTrash) { it.single().id == phoneId }
+                phone.trashed = listOf(phoneId)
+
+                assertEquals(1, moved)
+                assertEquals(listOf(id to true), engine.phoneItems.trashed().map { it.id to it.onPhone })
+                assertEquals(0, engine.timeline.count(ItemQuery.Timeline))
+            }
+        }
+
+    @Test
+    fun `an item's faces aren't shown while People is off`() =
+        runBlocking {
+            withEngine { engine ->
+                assertNull(engine.viewer.faces("any"))
             }
         }
 
@@ -395,10 +440,11 @@ class EngineTest {
         config: EngineConfig = EngineConfig.RELEASE,
         root: File = Files.createTempDirectory("engine").toFile(),
         access: AccessNotices = AccessNotices {},
+        phone: FakePhoneMedia = FakePhoneMedia(),
         body: suspend (Engine) -> Unit,
     ) {
         try {
-            val library = LibraryPorts(auth, MemorySecret(), FakePhoneMedia(), access)
+            val library = LibraryPorts(auth, MemorySecret(), phone, access)
             val platform =
                 testPlatform(root, clock, auth, system = system(root), work = work, library = library, smart = smart)
             Engine(platform, testDatabases(), Activity(clock), config).use { body(it) }
@@ -436,13 +482,9 @@ class EngineTest {
         }
     }
 
-    private class RecordingCache : OriginalCache {
+    private class RecordingCache : FakeOriginals() {
         var beforeFirst: () -> Unit = {}
         val limit = MutableStateFlow<Long?>(null)
-
-        override fun cachedBytes(): Long = 0
-
-        override fun clear() = Unit
 
         override fun limit(bytes: Long) {
             val first = beforeFirst

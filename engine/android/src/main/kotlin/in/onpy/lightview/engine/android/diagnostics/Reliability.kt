@@ -11,7 +11,7 @@ import `in`.onpy.lightview.engine.common.Placement
 import `in`.onpy.lightview.engine.system.diagnostics.ExitLog
 import `in`.onpy.lightview.engine.system.diagnostics.ExitReason
 import `in`.onpy.lightview.engine.system.diagnostics.RUNS_KEPT_PER_WORK
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.time.Clock
 
@@ -20,6 +20,7 @@ class Reliability internal constructor(
     private val context: Context,
     private val db: CatalogDatabase,
     private val clock: Clock,
+    private val io: CoroutineDispatcher,
     private val metered: () -> Boolean,
 ) {
     enum class Outcome(val dbValue: String) {
@@ -64,7 +65,7 @@ class Reliability internal constructor(
     private fun placement(): String = "${Placement.current()}, thermal ${thermalName(power.currentThermalStatus)}"
 
     suspend fun recentRuns(limit: Long = 60): List<Run_log> =
-        withContext(Dispatchers.IO) { db.runLogQueries.recent(limit).executeAsList() }
+        withContext(io) { db.runLogQueries.recent(limit).executeAsList() }
 
     private val power get() = context.getSystemService(PowerManager::class.java)
     private val usageStats get() = context.getSystemService(UsageStatsManager::class.java)

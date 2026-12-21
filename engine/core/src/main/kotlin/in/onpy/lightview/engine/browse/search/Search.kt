@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.browse.search
+import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.media.places.Places
 import `in`.onpy.lightview.engine.smart.photosearch.PhotoScores
 import `in`.onpy.lightview.engine.smart.photosearch.PhotoSearch
@@ -13,6 +14,7 @@ import java.time.Clock
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.BitSet
+import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.measureTime
@@ -34,17 +36,23 @@ import kotlin.time.measureTimedValue
  * @param loadPlaces the place table, read only when words look like a place the library has no
  *   photo of, to step up to the region or country around it
  */
-class Search(
+class Search internal constructor(
     private val index: SearchIndex,
     private val photoSearch: PhotoScores?,
     private val clock: Clock,
+    private val catalog: CatalogDatabase,
     private val loadPlaces: (() -> Places)? = null,
+    private val io: CoroutineContext = Dispatchers.IO,
 ) {
     /** Every city's names (about 12 MB), kept from its first build until [release]. */
     @Volatile private var gazetteer: Gazetteer? = null
 
+    /**
+     * Words fill clauses with the names they read, and the rest match names and, once Photo search
+     * is ready, what is in a photo. A result's items are read with `Timeline.itemsOf`.
+     */
     suspend fun search(request: SearchRequest): SearchAnswer =
-        withContext(Dispatchers.IO) {
+        withContext(io) {
             val chosen = request.chosen
             val (vocabulary, vocabularyTime) = measureTimedValue { index.vocabulary() }
             // "Today" is the owner's day, not UTC's.
@@ -166,7 +174,7 @@ class Search(
      * at every key.
      */
     suspend fun suggest(text: String, limit: Int = 8): List<Suggestion> =
-        withContext(Dispatchers.IO) {
+        withContext(io) {
             val tokens = tokens(text)
             if (tokens.isEmpty() || text.last().isWhitespace()) return@withContext emptyList()
             val entries = index.vocabulary().entries
@@ -193,20 +201,39 @@ class Search(
                 .map { it.suggestion }
         }
 
+    /** Places to pick, most photos first, counted and labelled as their search chips are. */
+    suspend fun places(): List<PlaceCount> = withContext(io) { index.places() }
+
+    suspend fun years(): List<Int> =
+        withContext(io) {
+            catalog.browseQueries
+                .years()
+                .executeAsList()
+                .mapNotNull { it?.toInt() }
+        }
+
+    suspend fun cameras(): List<CameraCount> =
+        withContext(io) {
+            catalog.browseQueries
+                .cameras()
+                .executeAsList()
+                .map { CameraCount(it.camera, it.count) }
+        }
+
     /**
      * Readies a search ahead of the words: the library's names, the text tower when Photo search
      * is ready, and the gazetteer, whose first build takes seconds on a phone, so a word that may
      * be a place with no photos doesn't wait for it.
      */
-    suspend fun prepare(): Unit =
+    internal suspend fun prepare(): Unit =
         coroutineScope {
-            launch(Dispatchers.IO) { index.vocabulary() }
-            loadPlaces?.let { load -> launch(Dispatchers.IO) { gazetteer(load) } }
+            launch(io) { index.vocabulary() }
+            loadPlaces?.let { load -> launch(io) { gazetteer(load) } }
             photoSearch?.prepare()
         }
 
     /** Gives back what searches keep between them, once nobody can search: the app is out of sight. */
-    fun release() {
+    internal fun release() {
         gazetteer = null
         index.release()
     }
