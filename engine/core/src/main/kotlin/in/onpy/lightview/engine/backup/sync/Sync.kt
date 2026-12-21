@@ -14,6 +14,7 @@ import `in`.onpy.lightview.engine.backup.sync.state.IntentState
 import `in`.onpy.lightview.engine.backup.sync.state.Intents
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.common.Logger
+import `in`.onpy.lightview.engine.common.Preference
 import `in`.onpy.lightview.engine.library.details.OtherDevices
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
@@ -46,7 +47,7 @@ class Sync internal constructor(
     /** Each user action writes an intent and asks for the stage that publishes it; none talks to Drive. */
     private val asked: Intents,
     backupKeys: BackupKeys,
-    syncBackup: () -> BackupLevel,
+    syncBackup: Preference<BackupLevel>,
     /** The earliest capture time in the preview scope; [Long.MAX_VALUE] for none. */
     previewsSince: () -> Long,
     scope: CoroutineScope,

@@ -9,7 +9,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import `in`.onpy.lightview.engine.EngineConfig
-import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.inMemoryDatabases
 import `in`.onpy.lightview.engine.android.newAppScope
@@ -17,12 +16,13 @@ import `in`.onpy.lightview.engine.android.platform.SettingsStore
 import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.FakeRuntime
-import `in`.onpy.lightview.engine.models.ModelSource
-import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.fakeModelBytes
 import `in`.onpy.lightview.engine.smart.ModelDownloads
 import `in`.onpy.lightview.engine.smart.SmartFeatures
+import `in`.onpy.lightview.engine.smart.analysis.ModelSource
 import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
+import `in`.onpy.lightview.engine.smart.analysis.fakePlans
+import `in`.onpy.lightview.engine.source.FakeMediaSource
 import `in`.onpy.lightview.engine.work.Lane
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.Wait
@@ -52,7 +52,7 @@ class SmartFeaturesTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val source = FakeMediaSource()
     private val server = ServerSocket(0, 0, InetAddress.getByName("127.0.0.1"))
-    private val catalog = fakeCatalog("http://127.0.0.1:${server.localPort}/")
+    private val plans = fakePlans("http://127.0.0.1:${server.localPort}/")
     private val runtime = FakeRuntime()
 
     init {
@@ -97,7 +97,7 @@ class SmartFeaturesTest {
                 schedule = Schedule(context, WorkManager.getInstance(context), userJobs = { _, _ -> false }),
                 config =
                     EngineConfig(
-                        models = ModelSource(catalog, hosts = setOf("127.0.0.1"), schemes = setOf("http")),
+                        models = ModelSource(plans, hosts = setOf("127.0.0.1"), schemes = setOf("http")),
                         sources = { _, _ -> source },
                     ),
                 smart =

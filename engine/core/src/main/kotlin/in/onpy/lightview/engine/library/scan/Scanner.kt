@@ -4,6 +4,7 @@ import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.KnownForSource
 import `in`.onpy.lightview.engine.catalog.db.SweepCandidates
 import `in`.onpy.lightview.engine.data.db.IN_CHUNK
+import `in`.onpy.lightview.engine.data.db.ScanStatus
 import `in`.onpy.lightview.engine.source.Change
 import `in`.onpy.lightview.engine.source.ChangeFeed
 import `in`.onpy.lightview.engine.source.Changes
@@ -817,12 +818,4 @@ data class ScanReport(
     val error: String?,
 ) {
     val changedFiles: Boolean get() = added + changed + moved + missing + reappeared > 0
-}
-
-enum class ScanStatus(val dbValue: String) {
-    Running("running"),
-    Complete("complete"),
-    Incomplete("incomplete"),
-    Failed("failed"),
-    Interrupted("interrupted"),
 }

@@ -2,12 +2,12 @@
 
 This page specifies the backup file: its levels, entries, JSON documents, encryption envelope and version rules. For
 what sync keeps in the storage service, see [App folder format](app-folder.md); for the design, see [Sync and
-backup](../architecture/sync-and-backup.md). The code is in `engine/core/.../backup/` and `user/`. A backup holds no
+backup](../architecture/sync-and-backup.md). The code is in `engine/core/.../backup/file/` and `data/choices/`. A backup holds no
 catalog, no thumbnail that can be rebuilt, no per-device setting, no rclone config and no credential.
 
 ## Fingerprint
 
-Records are keyed by a content's fingerprint (`user/Fingerprint.kt`): SHA-256 of the file's size as an 8-byte big-endian
+Records are keyed by a content's fingerprint (`data/identity/Fingerprint.kt`): SHA-256 of the file's size as an 8-byte big-endian
 integer followed by its first `min(size, 65536)` bytes of plaintext (decrypted, for rclone crypt), as 64 lower-case hex.
 
 ## Levels
@@ -69,7 +69,7 @@ A content's entries are contiguous and start with its record. A reader:
 
 Every field except `fingerprint` and `size` is optional. Unknown fields are ignored.
 
-The **tag dump** (`metadata/RawTags.kt`) is gzip of UTF-8 lines `key<TAB>value<LF>`, with backslash, tab, LF and CR
+The **tag dump** (`media/tags/RawTags.kt`) is gzip of UTF-8 lines `key<TAB>value<LF>`, with backslash, tab, LF and CR
 escaped as `\\`, `\t`, `\n`, `\r`. Values are library-neutral text (ISO 8601 instants, rationals as `n/d`).
 
 ## choices.json
@@ -103,7 +103,7 @@ The user's choices as an operation log (`backup/file/ChoiceLogFile.kt`, `data/ch
 - Person IDs are UUIDs. A **folder key** is `<backend>:<folder ID>`, the same plain or through crypt.
 - A **face box** is `x0,y0,x1,y1` in thousandths of the upright photo (`0 <= x0 < x1 <= 1000`, likewise y). A **face
   key** is `<fingerprint>:<box>`. Boxes match a detector's faces by overlap.
-- `cryptCheck` (`crypt/ConfigCheck.kt`): the first 16 bytes, hex, of HMAC-SHA256 keyed by rclone's data key ‖ name key ‖
+- `cryptCheck` (`source/crypt/ConfigCheck.kt`): the first 16 bytes, hex, of HMAC-SHA256 keyed by rclone's data key ‖ name key ‖
   name tweak, over `lightview-crypt-check`, the folder ID, name mode, name encoding, whether directory names are
   encrypted, and the suffix, joined by 0x00. An unencrypted backup leaves every `cryptCheck` out.
 
@@ -133,7 +133,7 @@ An encrypted file starts with `LVBACKUP`; anything else is read as a plain ZIP (
 
 Each JSON document carries `format`, `version` (the format the writer followed) and `readVersion` (the lowest version a
 reader must implement to read it; absent means `version`). A reader at version `current` that reads back to `oldest`
-(`io/DocumentVersion.kt`) refuses a document as **newer** when `readVersion > current` (the user is told to update) and
+(`backup/DocumentVersion.kt`) refuses a document as **newer** when `readVersion > current` (the user is told to update) and
 as **older** when `version < oldest`; otherwise it reads it, ignoring unknown fields.
 
 | Document | Writes | Reads |

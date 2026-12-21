@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.people
 
-import `in`.onpy.lightview.engine.models.mbfProfile
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality.Tier
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
+import `in`.onpy.lightview.engine.smart.analysis.mbfProfile
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals

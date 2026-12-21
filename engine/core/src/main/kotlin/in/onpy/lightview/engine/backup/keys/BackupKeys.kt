@@ -1,17 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.keys
 
+import `in`.onpy.lightview.engine.backup.randomBytes
 import `in`.onpy.lightview.engine.common.SecretStore
 import `in`.onpy.lightview.engine.common.UnlockedSecretStore
-import `in`.onpy.lightview.engine.common.b64
 import `in`.onpy.lightview.engine.common.optText
-import `in`.onpy.lightview.engine.common.randomBytes
-import `in`.onpy.lightview.engine.common.unb64
 import org.bouncycastle.crypto.generators.SCrypt
 import org.json.JSONObject
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
+import kotlin.io.encoding.Base64
 
 /**
  * Two entries, because they need different protection: the derived key in [store], readable in
@@ -105,7 +104,7 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
 
     private fun keyEntry(key: BackupKey, id: String?, replaced: Boolean = false) =
         JSONObject()
-            .put("key", b64(key.encode()))
+            .put("key", Base64.encode(key.encode()))
             .apply {
                 if (id != null) put("id", id)
                 if (replaced) put("replaced", true)
@@ -114,7 +113,7 @@ internal class BackupKeys(private val store: SecretStore, private val passphrase
     private fun decode(text: String): Kept {
         val o = JSONObject(text)
         return Kept(
-            BackupKey.decode(unb64(o.getString("key"))),
+            BackupKey.decode(Base64.decode(o.getString("key"))),
             o.optString("id").ifEmpty { null },
             o.optBoolean("replaced"),
         )
@@ -209,13 +208,13 @@ class BackupKey internal constructor(internal val bytes: ByteArray, val salt: By
 class NewPassphrase internal constructor(internal val key: BackupKey, val passphrase: Passphrase?) {
     internal fun toJson(): JSONObject =
         JSONObject()
-            .put("passphraseKey", b64(key.encode()))
+            .put("passphraseKey", Base64.encode(key.encode()))
             .apply { passphrase?.let { put("passphrase", it.text) } }
 
     companion object {
         fun fromJson(o: JSONObject): NewPassphrase =
             NewPassphrase(
-                BackupKey.decode(unb64(o.getString("passphraseKey"))),
+                BackupKey.decode(Base64.decode(o.getString("passphraseKey"))),
                 o.optText("passphrase")?.let(Passphrase::parse),
             )
     }

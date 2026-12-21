@@ -7,8 +7,8 @@ import `in`.onpy.lightview.engine.data.choices.PersonChoices
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.models.Component
-import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.ModelKey
+import `in`.onpy.lightview.engine.smart.analysis.AnalysisPlans
 import `in`.onpy.lightview.engine.smart.analysis.FaceProfile
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
@@ -18,7 +18,7 @@ internal class PeopleRefresh(
     private val store: DerivedStore,
     private val catalog: CatalogDatabase,
     private val choices: PersonChoices,
-    private val plans: ModelCatalog,
+    private val plans: AnalysisPlans,
     private val log: Logger,
 ) {
     private val q = catalog.peopleQueries
@@ -127,7 +127,7 @@ internal class PeopleRefresh(
     /** A comparer no pack knows is a bug. */
     private fun profileOf(comparer: ModelKey?): FaceProfile =
         if (comparer == null) {
-            checkNotNull(plans.plan(Component.People, PeopleMode.Standard).comparer?.profile)
+            checkNotNull(plans.plan(Component.People, PeopleMode.Standard).comparer?.let { plans.profileOf(it.key) })
         } else {
             plans.profileOf(comparer) ?: error("No pack knows comparer ${comparer.value}")
         }

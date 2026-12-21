@@ -22,7 +22,6 @@ import `in`.onpy.lightview.engine.media.tags.TagReader
 import `in`.onpy.lightview.engine.source.BlockFile
 import `in`.onpy.lightview.engine.source.CRYPT_BLOCK_SIZE
 import `in`.onpy.lightview.engine.source.MediaSource
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.FileStage
@@ -31,6 +30,7 @@ import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.StageRunner
 import `in`.onpy.lightview.engine.work.StopReason
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import java.time.Clock

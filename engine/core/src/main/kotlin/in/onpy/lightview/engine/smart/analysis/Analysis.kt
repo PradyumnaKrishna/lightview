@@ -6,18 +6,19 @@ import `in`.onpy.lightview.engine.catalog.db.AnalysisCountsByPass
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.DueForPass
 import `in`.onpy.lightview.engine.common.Logger
+import `in`.onpy.lightview.engine.common.Preference
 import `in`.onpy.lightview.engine.data.db.phoneIdOf
 import `in`.onpy.lightview.engine.library.previews.OpenedMaster
 import `in`.onpy.lightview.engine.models.AnalysisKind
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.Model
-import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.ModelPack
 import `in`.onpy.lightview.engine.models.ModelRuntime
 import `in`.onpy.lightview.engine.models.Models
 import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PixelDecoder
 import `in`.onpy.lightview.engine.models.Pixels
+import `in`.onpy.lightview.engine.smart.SmartPreferences
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Pipeline
@@ -65,7 +66,7 @@ import kotlin.coroutines.EmptyCoroutineContext
 class Analysis internal constructor(
     private val catalog: CatalogDatabase,
     private val store: DerivedStore,
-    private val plans: ModelCatalog,
+    private val plans: AnalysisPlans,
     private val models: Models,
     private val runtime: ModelRuntime,
     private val pixels: PhotoPixels,
@@ -76,13 +77,15 @@ class Analysis internal constructor(
     private val phone: PhoneLoad = PhoneLoad.Idle,
     private val log: Logger = Logger.None,
     private val batch: Int = BATCH,
-    private val mode: () -> PeopleMode,
+    private val prefs: Preference<SmartPreferences>,
     private val work: CoroutineContext = EmptyCoroutineContext,
     private val towers: Towers = Towers(),
 ) : Pipeline.Stage {
     override val id = StageId.Analysis
 
     internal val counts = AnalysisCounts(catalog) { pixels.phoneReadable }
+
+    private val mode: PeopleMode get() = prefs.value.peopleMode
 
     private class Target(val pass: Pass, val files: Map<Model, File>, val installs: List<Long>)
 
@@ -149,7 +152,7 @@ class Analysis internal constructor(
 
     private fun sliceNow(keepGoing: () -> Boolean): Pipeline.Slice {
         restNow()?.let { return Pipeline.Slice.Waiting(it.why) }
-        val started = mode()
+        val started = mode
         val targets = recordTargets().toMutableMap()
         switchSets()
         released = false
@@ -231,13 +234,13 @@ class Analysis internal constructor(
     private fun switchSets() {
         switchComparer()
         plans.components
-            .flatMap { plans.plan(it, mode()).passes }
+            .flatMap { plans.plan(it, mode).passes }
             .filterIsInstance<Pass.Encode>()
             .forEach { store.images.switch(it) }
     }
 
     private fun switchComparer() {
-        val comparer = plans.plan(Component.People, mode()).comparer?.key ?: return
+        val comparer = plans.plan(Component.People, mode).comparer?.key ?: return
         val active = store.activeComparer() ?: return
         val first = plans.plan(Component.People, PeopleMode.Standard).comparer?.key
         val switched = store.switchComparer(comparer, fallback = first)
@@ -251,7 +254,7 @@ class Analysis internal constructor(
     private var comparersDropped = false
 
     private fun dropUnusedComparers() {
-        store.dropComparersBut(plans.components.flatMapTo(HashSet()) { plans.plan(it, mode()).comparers })
+        store.dropComparersBut(plans.components.flatMapTo(HashSet()) { plans.plan(it, mode).comparers })
         comparersDropped = true
     }
 
@@ -276,7 +279,7 @@ class Analysis internal constructor(
         var work: Activity.Work? = null
         try {
             for (item in due) {
-                if (!keepGoing() || mode() != started) {
+                if (!keepGoing() || mode != started) {
                     report.stop = PassReport.Stop.KeepGoing
                     return Batch.Stopped
                 }
@@ -344,7 +347,7 @@ class Analysis internal constructor(
             work?.finish(Activity.Outcome.Stopped)
             // Under the lock a mode change drops comparers under: one committed before it keeps none
             // of what the old mode's comparer gave, one after it drops what was kept.
-            kept = store.locked { if (mode() == started) store.record(records) else 0 }
+            kept = store.locked { if (mode == started) store.record(records) else 0 }
             report.kept += kept
             if (kept > 0) savedNow.update { Saved(it.batches + 1, settled = false) }
         }
@@ -396,7 +399,7 @@ class Analysis internal constructor(
     private fun recordTargetsNow(): Map<PassId, Target> {
         val targets =
             plans.components
-                .flatMap { plans.plan(it, mode()).passes }
+                .flatMap { plans.plan(it, mode).passes }
                 .mapNotNull(::target)
                 .associateBy { it.pass.id }
         val wanted = targets.mapValues { it.value.row() }
@@ -435,7 +438,7 @@ class Analysis internal constructor(
     private fun target(pass: Pass): Target? {
         val states =
             pass.models
-                .map { plans.packOf(it) }
+                .map { plans.catalog.packOf(it) }
                 .distinct()
                 .map { models.state(it) }
         val installed = states.filterIsInstance<Models.State.On>()
@@ -444,7 +447,7 @@ class Analysis internal constructor(
         if (heldBack[pass.id] == installs) return null
         val files =
             pass.models.associateWith { model ->
-                installed.single { it.pack == plans.packOf(model) }.files.getValue(model.role)
+                installed.single { it.pack == plans.catalog.packOf(model) }.files.getValue(model.role)
             }
         return Target(pass, files, installs)
     }
@@ -477,7 +480,7 @@ class Analysis internal constructor(
     private fun holdBack(target: Target, outcome: PassResult.Unloadable) {
         heldBack[target.pass.id] = target.installs
         catalog.analysisQueries.dropAnalysisTarget(target.pass.id.value)
-        unloadable(plans.packOf(outcome.model), outcome.detail)
+        unloadable(plans.catalog.packOf(outcome.model), outcome.detail)
     }
 
     companion object {

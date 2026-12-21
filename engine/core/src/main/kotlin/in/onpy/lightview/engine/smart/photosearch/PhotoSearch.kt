@@ -4,13 +4,13 @@ package `in`.onpy.lightview.engine.smart.photosearch
 import `in`.onpy.lightview.engine.common.Logger
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.Inferred
-import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.ModelRuntime
 import `in`.onpy.lightview.engine.models.Models
 import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.models.TextEncoder
 import `in`.onpy.lightview.engine.models.orElse
 import `in`.onpy.lightview.engine.smart.SmartFeatures
+import `in`.onpy.lightview.engine.smart.analysis.AnalysisPlans
 import `in`.onpy.lightview.engine.smart.analysis.ImageSet
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.Query
@@ -53,7 +53,7 @@ interface PhotoScores {
  * @param scope where the idle close waits
  */
 class PhotoSearch internal constructor(
-    private val catalog: ModelCatalog,
+    private val plans: AnalysisPlans,
     private val models: Models,
     private val runtime: ModelRuntime,
     private val features: SmartFeatures,
@@ -143,7 +143,7 @@ class PhotoSearch internal constructor(
             if (unavailable() != null) return@withContext
             val set = images.activeSet() ?: return@withContext
             launch { images.vectors(set) }
-            val query = catalog.queryFor(set) ?: return@withContext
+            val query = plans.queryFor(set) ?: return@withContext
             lock.withLock {
                 closeLater()
                 session(query)
@@ -170,9 +170,9 @@ class PhotoSearch internal constructor(
 
     private fun textUnavailable(): Why? {
         val query =
-            images.activeSet()?.let { catalog.queryFor(it) ?: return Why.CantLoad }
-                ?: checkNotNull(catalog.plan(Component.PhotoSearch, PeopleMode.Standard).query)
-        val pack = catalog.packOf(query.encoder)
+            images.activeSet()?.let { plans.queryFor(it) ?: return Why.CantLoad }
+                ?: checkNotNull(plans.plan(Component.PhotoSearch, PeopleMode.Standard).query)
+        val pack = plans.catalog.packOf(query.encoder)
         return when (models.state(pack)) {
             Models.State.Off -> Why.NeedsDownload
             is Models.State.Broken -> Why.CantLoad
@@ -182,7 +182,7 @@ class PhotoSearch internal constructor(
 
     /** Null when the text tower won't open or run. */
     private suspend fun encode(set: ImageSet, words: String): UnitVector? {
-        val query = catalog.queryFor(set) ?: return null
+        val query = plans.queryFor(set) ?: return null
         val raw =
             lock.withLock {
                 closeLater()
@@ -199,7 +199,7 @@ class PhotoSearch internal constructor(
 
     /** Call under [lock]. */
     private suspend fun session(query: Query): Open? {
-        val pack = catalog.packOf(query.encoder)
+        val pack = plans.catalog.packOf(query.encoder)
         val installed = models.state(pack) as? Models.State.On ?: return null
         open?.let { if (it.query == query && it.installedAt == installed.installedAt) return it }
         close()
@@ -230,7 +230,7 @@ class PhotoSearch internal constructor(
 
     private fun unloadable(query: Query, detail: String) {
         log.warn("search: ${query.encoder.name} won't run: $detail")
-        features.unloadable(catalog.packOf(query.encoder), detail)
+        features.unloadable(plans.catalog.packOf(query.encoder), detail)
     }
 
     /** Call under [lock]. */

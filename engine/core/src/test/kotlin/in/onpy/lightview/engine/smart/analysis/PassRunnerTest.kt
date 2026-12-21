@@ -6,7 +6,6 @@ import `in`.onpy.lightview.engine.models.Detection
 import `in`.onpy.lightview.engine.models.FaceEmbedder
 import `in`.onpy.lightview.engine.models.FakeRuntime
 import `in`.onpy.lightview.engine.models.Inferred
-import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.models.fakeFace
@@ -22,7 +21,7 @@ import kotlin.test.assertTrue
 class PassRunnerTest {
     @Test
     fun `a photo with many faces is embedded in small batches and keeps every vector in order`() {
-        val pack = ModelCatalog.RELEASE.packFor(Component.People)
+        val pack = AnalysisPlans.RELEASE.packFor(Component.People)
         val finder = pack.model(Role.FaceDetector)
         val comparer = pack.model(Role.FaceEmbedder)
         val pass = Pass.Find(PassId.Faces, 10, 1, finder, comparer, Select.Every)

@@ -5,8 +5,8 @@ import `in`.onpy.lightview.engine.common.MemoryPreference
 import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.media.tags.testJpeg
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.testBasics
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import java.time.Duration

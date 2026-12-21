@@ -8,14 +8,12 @@ import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.onpy.lightview.engine.models.Acceleration
-import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.DetectedFace
 import `in`.onpy.lightview.engine.models.Detection
 import `in`.onpy.lightview.engine.models.Inferred
 import `in`.onpy.lightview.engine.models.Model
 import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.Pixels
-import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.smart.analysis.Align
 import `in`.onpy.lightview.engine.smart.analysis.Faces
 import org.json.JSONArray
@@ -34,9 +32,8 @@ import kotlin.test.assertTrue
 /** Skipped unless the photo, a desktop reference answer and the model files were pushed to [DIR]. */
 @RunWith(AndroidJUnit4::class)
 class PeopleRunnersTest {
-    private val pack = ModelCatalog.RELEASE.packFor(Component.People)
-    private val finder = pack.model(Role.FaceDetector)
-    private val comparer = pack.model(Role.FaceEmbedder)
+    private val finder = ModelCatalog.RELEASE.model(ModelCatalog.SCRFD_500M)
+    private val comparer = ModelCatalog.RELEASE.model(ModelCatalog.ARCFACE_MBF)
 
     @Test
     fun findsAndMatchesAFaceAsTheMacDoes() {
@@ -109,9 +106,7 @@ class PeopleRunnersTest {
         val file = File(DIR, "w600k_r50.onnx")
         assumeTrue("Push w600k_r50.onnx to $DIR first", file.isFile && File(DIR, "face.jpg").isFile)
         val r50 =
-            ModelCatalog.RELEASE.packs
-                .flatMap { it.models }
-                .single { it.name == "arcface-r50" }
+            ModelCatalog.RELEASE.model(ModelCatalog.ARCFACE_R50)
         val image = decode(File(DIR, "face.jpg"))
         val chips =
             listOf(
@@ -157,9 +152,8 @@ class PeopleRunnersTest {
         val file = File(DIR, "w600k_r50.onnx")
         assumeTrue("Push w600k_r50.onnx to $DIR first", file.isFile)
         val contract =
-            ModelCatalog.RELEASE.packs
-                .flatMap { it.models }
-                .single { it.name == "arcface-r50" }
+            ModelCatalog.RELEASE
+                .model(ModelCatalog.ARCFACE_R50)
                 .image
         val profiles = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         val env = OrtEnvironment.getEnvironment()

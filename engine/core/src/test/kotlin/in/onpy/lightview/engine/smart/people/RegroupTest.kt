@@ -4,9 +4,9 @@ package `in`.onpy.lightview.engine.smart.people
 import `in`.onpy.lightview.engine.NoFaceImages
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.models.AnalysisKind
-import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.smart.FaceImages
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
+import `in`.onpy.lightview.engine.smart.analysis.fakePlans
 import `in`.onpy.lightview.engine.work.FakeWorkRequests
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -47,7 +47,7 @@ class RegroupTest {
     ): Regrouped {
         val h = PipelineHarness()
         val regrouped = Regrouped { testScheduler.currentTime }
-        People(h.store, h.catalog.db, h.choices.people, fakeCatalog(), regrouped)
+        People(h.store, h.catalog.db, h.choices.people, fakePlans(), regrouped)
             .start(
                 FakeWorkRequests(inFront),
                 testScheduler.timeSource,

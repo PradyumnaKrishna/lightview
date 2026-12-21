@@ -17,14 +17,9 @@ class NoticeWordingArchitectureTest {
     @Test
     fun `notices hold no sentence or label literal`() {
         val files =
-            listOf("engine/android/src/main/kotlin", "app/android/app/src/main/kotlin")
-                .flatMap {
-                    root
-                        .resolve(it)
-                        .walk()
-                        .filter { file -> file.extension == "kt" }
-                        .toList()
-                }.filter { NOTICE.containsMatchIn(it.readText()) }
+            Sources
+                .kotlin("engine/android/src/main/kotlin", Sources.HOST)
+                .filter { NOTICE.containsMatchIn(it.readText()) }
         val found =
             files.flatMap { file ->
                 val code =

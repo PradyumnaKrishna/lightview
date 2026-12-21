@@ -3,10 +3,10 @@ package `in`.onpy.lightview.engine.smart.derived
 
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.models.Component
-import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.smart.analysis.Pass
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
+import `in`.onpy.lightview.engine.smart.analysis.fakePlans
 import kotlinx.coroutines.test.runTest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit.SECONDS
@@ -21,13 +21,13 @@ class DerivedLockTest {
             val h =
                 PipelineHarness().apply {
                     indexed("a.jpg", "b.jpg")
-                    Component.entries.forEach { models.installFake(fakeCatalog().packFor(it)) }
+                    Component.entries.forEach { models.installFake(fakePlans().packFor(it)) }
                 }
             h.analysis().slice { true }
             val store = h.store
             val comparer = checkNotNull(store.activeComparer())
             val set = checkNotNull(store.images.activeSet())
-            val pass = fakeCatalog().plan(Component.PhotoSearch, PeopleMode.Standard).passes.single() as Pass.Encode
+            val pass = fakePlans().plan(Component.PhotoSearch, PeopleMode.Standard).passes.single() as Pass.Encode
             val held = CountDownLatch(1)
             val release = CountDownLatch(1)
             thread { store.locked { held.countDown().also { release.await() } } }

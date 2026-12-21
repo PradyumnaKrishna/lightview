@@ -16,4 +16,12 @@ dependencyResolutionManagement {
     }
 }
 
-include(":engine:core", ":engine:ml", ":engine:android")
+include(
+    ":engine:common",
+    ":engine:source",
+    ":engine:media",
+    ":engine:models",
+    ":engine:core",
+    ":engine:ml",
+    ":engine:android",
+)

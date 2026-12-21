@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.browse
 
-import `in`.onpy.lightview.engine.source.FakePhoneMedia
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.readUpTo
 import java.io.File

@@ -8,11 +8,11 @@ import `in`.onpy.lightview.engine.backup.file.BackupLevel
 import `in`.onpy.lightview.engine.library.previews.PreviewScope
 import `in`.onpy.lightview.engine.smart.SmartPreferences
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
-import `in`.onpy.lightview.engine.source.budget.DailyLimit
 import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.work.MobileData
 import `in`.onpy.lightview.engine.work.WorkPreferences
+import `in`.onpy.lightview.engine.work.budget.DailyLimit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

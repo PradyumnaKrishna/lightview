@@ -17,16 +17,17 @@ import `in`.onpy.lightview.engine.backup.sync.state.Membership
 import `in`.onpy.lightview.engine.backup.sync.state.Milestone
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.common.Logger
+import `in`.onpy.lightview.engine.common.Preference
 import `in`.onpy.lightview.engine.data.choices.Choices
 import `in`.onpy.lightview.engine.data.db.Memo
 import `in`.onpy.lightview.engine.library.details.OtherDevices
 import `in`.onpy.lightview.engine.source.SourceException
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.PipelineRequests
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.Wait
 import `in`.onpy.lightview.engine.work.WorkRequests
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.flow.update
 import java.time.Clock
 import java.time.Duration
@@ -429,12 +430,12 @@ internal class FetchStage(
 internal class UploadStage(
     private val shared: SyncShared,
     private val others: OtherDevices,
-    private val syncBackup: () -> BackupLevel,
+    private val syncBackup: Preference<BackupLevel>,
 ) : Pipeline.Stage {
     override val id = StageId.Upload
 
     override suspend fun pending(): Pipeline.Pending? {
-        val level = syncBackup()
+        val level = syncBackup.value
         if (level == BackupLevel.Data || shared.store.stream().isEmpty() || shared.store.writesStopped) return null
         val joining = shared.joined.membership() ?: return null
         return shared.engines
@@ -448,7 +449,7 @@ internal class UploadStage(
         // Packing by an old view may send what another device just sent.
         others.freshen()
         return shared.transfer(keepGoing) { library, contents, keepCopying ->
-            val level = syncBackup()
+            val level = syncBackup.value
             if (level == BackupLevel.Data) {
                 ContentSync.Report()
             } else {
@@ -469,7 +470,7 @@ internal class UploadStage(
 internal class CopyStage(
     private val shared: SyncShared,
     private val keysStage: KeysStage,
-    private val syncBackup: () -> BackupLevel,
+    private val syncBackup: Preference<BackupLevel>,
 ) : Pipeline.Stage {
     override val id = StageId.Copy
 
@@ -488,7 +489,7 @@ internal class CopyStage(
                     val copies = shared.engines.copySync(joining, keysStage.roster(joining))
                     copies.finishDeletes()
                     if (!copies.due()) return@soon Pipeline.Slice.Done
-                    when (copies.commit(syncBackup())) {
+                    when (copies.commit(syncBackup.value)) {
                         is CopySync.Outcome.Committed -> {
                             null
                         }

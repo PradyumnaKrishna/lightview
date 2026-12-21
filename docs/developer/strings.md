@@ -42,4 +42,4 @@ Notifications, their channels and actions, and the diagnostics share subject are
 4. Escape `'` as `\'`. Curly quotes need nothing.
 5. Read it with `context.getString(R.string.…)`, or the `plural` helpers.
 
-If a sentence also shows in the Flutter UI, keep the English the same in both files. A notice posted once is keyed by what it is about, never by its text. `NoticeWordingArchitectureTest` fails on a sentence or label left as a Kotlin literal in a file that builds a notification or a share. The diagnostics report stays English, for support.
+If a sentence also shows in the Flutter UI, keep the English the same in both files. A notice posted once is keyed by what it is about, never by its text. `PostedOnce` still takes the text an older build stored as the same notice (`shownAs`, for sync's notice); remove that comparison before the first translation ships, as the text then follows the language. `NoticeWordingArchitectureTest` fails on a sentence or label left as a Kotlin literal in a file that builds a notification or a share. The diagnostics report stays English, for support.

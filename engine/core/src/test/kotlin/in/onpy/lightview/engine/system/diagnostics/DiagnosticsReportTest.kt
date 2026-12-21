@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.system.diagnostics
-import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.backup.sync.TestSyncDevice
@@ -9,6 +8,7 @@ import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
 import `in`.onpy.lightview.engine.library.scan.Scanner
 import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.readDetails
+import `in`.onpy.lightview.engine.source.FakeMediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import kotlinx.coroutines.test.runTest

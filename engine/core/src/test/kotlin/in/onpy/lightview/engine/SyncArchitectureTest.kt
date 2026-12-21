@@ -17,14 +17,7 @@ class SyncArchitectureTest {
     private val main = "engine/core/src/main/kotlin/in/onpy/lightview/engine"
     private val android = "engine/android/src/main/kotlin"
 
-    private fun sources(vararg dirs: String) =
-        dirs.flatMap { dir ->
-            root
-                .resolve(dir)
-                .walk()
-                .filter { it.isFile && it.extension == "kt" }
-                .toList()
-        }
+    private fun sources(vararg dirs: String) = Sources.kotlin(*dirs)
 
     private fun found(files: List<File>, pattern: Regex) =
         files.flatMap { file -> pattern.findAll(file.readText()).map { "${file.relativeTo(root)}: ${it.value}" } }
@@ -66,11 +59,11 @@ class SyncArchitectureTest {
     @Test
     fun `download budget is reserved only where reads are metered`() {
         val reserves = Regex("""\.reserve\(|\bspend\(""")
-        val allowed = listOf("$main/source/budget/", "$main/work/StageRunner.kt")
+        val allowed = listOf("$main/work/budget/", "$main/work/StageRunner.kt")
         val outside =
-            sources(main, android).filterNot { file ->
-                allowed.any { file.relativeTo(root).path.startsWith(it) }
-            }
+            Sources.modules
+                .flatMap { module -> root.resolve("$module/src/main/kotlin").walk().filter { it.extension == "kt" } }
+                .filterNot { file -> allowed.any { file.relativeTo(root).path.startsWith(it) } }
 
         assertTrue(outside.size >= 100, "scanned only ${outside.size} files")
         assertEquals(emptyList(), found(outside, reserves))

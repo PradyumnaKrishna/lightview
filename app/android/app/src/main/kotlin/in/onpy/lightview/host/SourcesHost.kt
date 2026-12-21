@@ -8,12 +8,12 @@ import android.content.Context
 import android.os.Build
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
 import `in`.onpy.lightview.engine.common.readBytesUpTo
+import `in`.onpy.lightview.engine.data.db.ScanStatus
 import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.library.connections.SignInResult
 import `in`.onpy.lightview.engine.library.folders.AddFolderResult
 import `in`.onpy.lightview.engine.library.folders.RemoveFolderResult
 import `in`.onpy.lightview.engine.library.folders.ShowFolderResult
-import `in`.onpy.lightview.engine.library.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.Encryption
 import `in`.onpy.lightview.engine.source.FolderKind

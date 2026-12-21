@@ -16,9 +16,7 @@ import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.FakeRuntime
 import `in`.onpy.lightview.engine.models.ModelFetcher
 import `in`.onpy.lightview.engine.models.Role
-import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.installFake
-import `in`.onpy.lightview.engine.models.textPack
 import `in`.onpy.lightview.engine.smart.ModelWants
 import `in`.onpy.lightview.engine.smart.SmartFeatures
 import `in`.onpy.lightview.engine.smart.SmartPreferences
@@ -26,6 +24,8 @@ import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.Pass
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.Towers
+import `in`.onpy.lightview.engine.smart.analysis.fakePlans
+import `in`.onpy.lightview.engine.smart.analysis.textPack
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.derived.UnitVector
 import `in`.onpy.lightview.engine.work.FakeWorkRequests
@@ -39,7 +39,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import java.io.File
 import java.nio.file.Files
 import kotlin.math.sqrt
@@ -50,7 +49,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 
 class PhotoSearchTest {
-    private val plans = fakeCatalog()
+    private val plans = fakePlans()
     private val pass = plans.plan(Component.PhotoSearch, PeopleMode.Standard).passes.single() as Pass.Encode
     private val text = plans.textPack.model(Role.TextEncoder)
 
@@ -98,8 +97,8 @@ class PhotoSearchTest {
         models,
         runtime,
         SmartFeatures(
-            models,
-            ModelFetcher(models, { Long.MAX_VALUE }, OkHttpClient(), floorBytes = 0),
+            plans,
+            ModelFetcher(models, { Long.MAX_VALUE }, floorBytes = 0),
             store,
             MemoryPreference(SmartPreferences(setOf(Component.PhotoSearch.id))),
             FakeWorkRequests(),

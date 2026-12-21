@@ -11,7 +11,6 @@ android {
         // Android 12: expedited work without foreground notifications.
         minSdk = 31
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        consumerProguardFiles("consumer-rules.pro")
     }
 
     compileOptions {

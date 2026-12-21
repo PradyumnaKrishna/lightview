@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.browse.search
-import `in`.onpy.lightview.engine.common.APOSTROPHES
-import `in`.onpy.lightview.engine.common.POSSESSIVE
-import `in`.onpy.lightview.engine.common.fold
-import `in`.onpy.lightview.engine.common.matchKey
+import `in`.onpy.lightview.engine.data.text.APOSTROPHES
+import `in`.onpy.lightview.engine.data.text.POSSESSIVE
+import `in`.onpy.lightview.engine.data.text.fold
+import `in`.onpy.lightview.engine.data.text.matchKey
 import java.util.Locale
 
 /**

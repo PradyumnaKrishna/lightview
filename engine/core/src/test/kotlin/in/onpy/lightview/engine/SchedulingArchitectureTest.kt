@@ -12,15 +12,13 @@ import kotlin.test.assertTrue
  */
 class SchedulingArchitectureTest {
     private val root = File("../..").canonicalFile
-    private val android = root.resolve("engine/android/src/main/kotlin/in/onpy/lightview/engine/android")
 
     @Test
     fun `only the scheduler names WorkManager or JobScheduler`() {
         val code = Regex("""\b(WorkManager|JobScheduler)\b""")
         val (work, others) =
-            android
-                .walk()
-                .filter { it.isFile && it.extension == "kt" }
+            Sources
+                .kotlin("engine/android/src/main/kotlin/in/onpy/lightview/engine/android")
                 .partition { it.parentFile.name == "work" }
         val found =
             others.flatMap { file ->

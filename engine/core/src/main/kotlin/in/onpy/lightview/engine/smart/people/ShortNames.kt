@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.people
 
-import `in`.onpy.lightview.engine.common.matchKey
+import `in`.onpy.lightview.engine.data.text.matchKey
 
 /**
  * What each of [names], the visible named people's, is shown as where space is short: its first

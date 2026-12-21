@@ -7,7 +7,7 @@ import `in`.onpy.lightview.engine.data.db.LocalStorage
 import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.library.scan.Scanner
 import `in`.onpy.lightview.engine.library.scan.folderWalks
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import java.time.Duration

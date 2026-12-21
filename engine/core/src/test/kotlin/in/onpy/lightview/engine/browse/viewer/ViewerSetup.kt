@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.browse.BrowsePorts
 import `in`.onpy.lightview.engine.browse.FakeDownloads
 import `in`.onpy.lightview.engine.browse.FakeOriginals
+import `in`.onpy.lightview.engine.browse.FakePhoneMedia
 import `in`.onpy.lightview.engine.browse.FakePlayers
 import `in`.onpy.lightview.engine.browse.Players
 import `in`.onpy.lightview.engine.browse.timeline.PeopleFaces
@@ -12,13 +13,12 @@ import `in`.onpy.lightview.engine.common.MemoryPreference
 import `in`.onpy.lightview.engine.library.connections.FolderSources
 import `in`.onpy.lightview.engine.library.folders.testFolders
 import `in`.onpy.lightview.engine.media.tags.testJpeg
-import `in`.onpy.lightview.engine.source.FakePhoneMedia
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.work.MobileData
 import `in`.onpy.lightview.engine.work.OwnerReadGate
 import `in`.onpy.lightview.engine.work.PhoneState
 import `in`.onpy.lightview.engine.work.Power
 import `in`.onpy.lightview.engine.work.WorkPreferences
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking

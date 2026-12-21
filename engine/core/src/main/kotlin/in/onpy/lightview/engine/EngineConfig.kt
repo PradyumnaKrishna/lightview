@@ -2,7 +2,7 @@
 package `in`.onpy.lightview.engine
 
 import `in`.onpy.lightview.engine.library.connections.FolderSources
-import `in`.onpy.lightview.engine.models.ModelSource
+import `in`.onpy.lightview.engine.smart.analysis.ModelSource
 import `in`.onpy.lightview.engine.source.drive.DRIVE_API
 
 /**

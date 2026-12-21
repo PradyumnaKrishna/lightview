@@ -15,8 +15,8 @@ class SizeArchitectureTest {
     @Test
     fun `classes declare at most ten functions`() {
         val scope =
-            MODULES.map { Konsist.scopeFromProduction(it) }.reduce { all, module -> all + module } +
-                Konsist.scopeFromDirectory(HOST)
+            Sources.modules.map { Konsist.scopeFromProduction(it) }.reduce { all, module -> all + module } +
+                Konsist.scopeFromDirectory(Sources.HOST)
         val types =
             scope.classes(includeNested = true, includeLocal = false) + scope.objects(includeNested = true) +
                 scope.interfaces(includeNested = true)
@@ -35,8 +35,6 @@ class SizeArchitectureTest {
     private companion object {
         const val ROOT = "in.onpy.lightview"
         const val LIMIT = 10
-        val MODULES = listOf("engine/core", "engine/ml", "engine/android")
-        const val HOST = "app/android/app/src/main/kotlin"
         val KNOWN =
             sortedMapOf(
                 "engine.Engine" to 11,
@@ -60,7 +58,7 @@ class SizeArchitectureTest {
                 "engine.media.tags.IsoBoxes.BoxReader" to 16,
                 "engine.media.tags.Parser" to 17,
                 "engine.models.ModelFetcher" to 14,
-                "engine.models.Models" to 15,
+                "engine.models.Models" to 14,
                 "engine.smart.ModelDownloads" to 15,
                 "engine.smart.SmartFeatures" to 18,
                 "engine.smart.analysis.Analysis" to 21,
@@ -68,10 +66,10 @@ class SizeArchitectureTest {
                 "engine.smart.derived.DerivedStore" to 24,
                 "engine.smart.people.FaceGroups.Sets" to 11,
                 "engine.smart.photosearch.PhotoSearch" to 12,
-                "engine.source.budget.DownloadBudget" to 14,
                 "engine.source.crypt.NameCipher" to 12,
                 "engine.source.drive.DriveSource" to 14,
                 "engine.system.health.Issues" to 11,
+                "engine.work.budget.DownloadBudget" to 14,
                 "host.BackupHost" to 13,
                 "host.HealthHost" to 20,
                 "host.PeopleHost" to 24,

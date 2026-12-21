@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.browse.search
 import app.cash.sqldelight.db.QueryResult
-import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
 import `in`.onpy.lightview.engine.browse.timeline.Timeline
@@ -15,6 +14,7 @@ import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.smart.photosearch.PhotoScores
 import `in`.onpy.lightview.engine.smart.photosearch.PhotoSearch
+import `in`.onpy.lightview.engine.source.FakeMediaSource
 import kotlinx.coroutines.test.runTest
 import java.time.Clock
 import java.time.Instant

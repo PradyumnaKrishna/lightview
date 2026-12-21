@@ -22,7 +22,6 @@ import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.SourceFile
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.source.readUpTo
 import `in`.onpy.lightview.engine.work.Activity
@@ -33,6 +32,7 @@ import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.StageRunner
 import `in`.onpy.lightview.engine.work.StopReason
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.CompletableDeferred
 import java.io.File
 import java.time.Clock

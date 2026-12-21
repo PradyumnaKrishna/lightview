@@ -11,8 +11,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * The cloud library is only ever read. The one exception is `sync/`, which creates and lists
- * files only in Drive's hidden app-data folder; `ml/` only GETs pinned model files.
+ * The cloud library is only ever read. The one exception is `backup/sync/`, which creates and lists
+ * files only in Drive's hidden app-data folder; the model fetcher only GETs pinned model files.
  */
 class ReadOnlyArchitectureTest {
     private val root = File("../..").canonicalFile
@@ -32,14 +32,11 @@ class ReadOnlyArchitectureTest {
 
     @Test
     fun `nothing that reaches the user's media calls a write`() {
-        val mediaCode =
-            // The budget only counts bytes; it writes nothing but its own catalog rows.
-            root
-                .resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/source")
-                .walk()
-                .filterNot { "/source/budget/" in it.path } +
-                root.resolve("engine/android/src/main/kotlin/in/onpy/lightview/engine/android/phone/PhoneMediaStore.kt")
-        val files = mediaCode.filter { it.isFile }.toList()
+        val files =
+            Sources.kotlin(
+                "engine/source/src/main/kotlin",
+                "engine/android/src/main/kotlin/in/onpy/lightview/engine/android/phone/PhoneMediaStore.kt",
+            )
         val writes =
             Regex(
                 // A request body (every OkHttp write but DELETE needs one), DELETE, a method by
@@ -110,10 +107,8 @@ class ReadOnlyArchitectureTest {
     @Test
     fun `sync writes only to the app data folder`() {
         val sync =
-            root
-                .resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/backup/sync")
-                .walk()
-                .filter { it.isFile }
+            Sources
+                .kotlin("engine/core/src/main/kotlin/in/onpy/lightview/engine/backup/sync")
                 .joinToString("\n") { it.readText() }
         // Every query that lists files or changes; uploads name their parent instead.
         val listings =
@@ -133,10 +128,11 @@ class ReadOnlyArchitectureTest {
     @Test
     fun `models come only from their publishers' pinned hosts, by GET`() {
         val code =
-            listOf("models", "smart")
-                .flatMap { root.resolve("engine/core/src/main/kotlin/in/onpy/lightview/engine/$it").walk() }
-                .filter { it.isFile }
-                .joinToString("\n") { it.readText() }
+            Sources
+                .kotlin(
+                    "engine/models/src/main/kotlin",
+                    "engine/core/src/main/kotlin/in/onpy/lightview/engine/smart",
+                ).joinToString("\n") { it.readText() }
         // Local files are written and deleted on the phone; only HTTP requests matter here.
         val writes = Regex("""RequestBody|\.(post|patch|method)\(""")
 

@@ -34,6 +34,9 @@ done
 
 step() { printf '\n== %s\n' "$*"; }
 
+# The engine's plain JVM modules, each checked with its own tests.
+module_checks=(:engine:core:check :engine:common:check :engine:source:check :engine:media:check :engine:models:check)
+
 onnxruntime() {
   step "ONNX Runtime AAR: built from the current operators.config"
   [[ -f engine/ml/libs/onnxruntime-android.aar ]] ||
@@ -50,7 +53,7 @@ if [[ $mode != changed ]]; then
   trap stop_daemons EXIT
 
   step "Kotlin: format, design limits, engine tests, migrations, lint"
-  nice -n 10 ./gradlew -q spotlessCheck detekt :engine:core:check :engine:ml:testDebugUnitTest \
+  nice -n 10 ./gradlew -q spotlessCheck detekt "${module_checks[@]}" :engine:ml:testDebugUnitTest \
     :engine:ml:lintDebug :engine:android:lintDebug
 
   if [[ $mode == device ]]; then
@@ -110,7 +113,7 @@ for file in "${changed[@]}"; do
       app/android/gradle/* | app/android/gradle.properties | app/android/*.gradle.kts)
       all_core_tests=true
       host=true
-      tasks+=(:engine:core:check :engine:ml:testDebugUnitTest :engine:android:compileDebugKotlin)
+      tasks+=("${module_checks[@]}" :engine:ml:testDebugUnitTest :engine:android:compileDebugKotlin)
       device_tests=true
       ;;
     "$core"/main/* | "$core"/test/* | "$core"/testFixtures/*)
@@ -131,6 +134,22 @@ for file in "${changed[@]}"; do
       esac
       ;;
     engine/core/*) all_core_tests=true ;;
+    # The crypt cases the core's tests read.
+    engine/source/src/test/crypt/*) all_core_tests=true ;;
+    engine/common/* | engine/source/* | engine/media/* | engine/models/*)
+      module="${file#engine/}"
+      module="${module%%/*}"
+      tasks+=(":engine:$module:test")
+      # The core, the ML and Android engines and the host compile against it, as against the core's own.
+      core_main=true
+      architecture=true
+      [[ $file == engine/"$module"/src/testFixtures/* ]] && all_core_tests=true
+      # The core's tests of the same package still cover it: a media/tags change runs GroundTruthTest.
+      rest="${file#engine/"$module"/src/*/"$pkg_root"/}"
+      if [[ $rest != "$file" && $rest == */* ]]; then
+        packages+=("${rest%%/*}")
+      fi
+      ;;
     # The architecture tests also hold the ML and Android engines' and the host's classes, and the
     # Android engine's public surface.
     engine/ml/*) tasks+=(:engine:ml:testDebugUnitTest); architecture=true device_tests=true ;;

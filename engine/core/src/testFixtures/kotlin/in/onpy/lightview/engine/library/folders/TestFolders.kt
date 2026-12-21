@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.folders
 
+import `in`.onpy.lightview.engine.browse.FakePhoneMedia
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.common.SecretStore
 import `in`.onpy.lightview.engine.data.choices.FolderChoices
@@ -8,7 +9,6 @@ import `in`.onpy.lightview.engine.library.connections.FolderCrypt
 import `in`.onpy.lightview.engine.library.connections.FolderSources
 import `in`.onpy.lightview.engine.library.connections.Sources
 import `in`.onpy.lightview.engine.library.scan.Sweep
-import `in`.onpy.lightview.engine.source.FakePhoneMedia
 import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.PhoneMedia
 import `in`.onpy.lightview.engine.source.drive.DRIVE_API

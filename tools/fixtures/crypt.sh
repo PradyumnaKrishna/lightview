@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Encrypts known files with real rclone crypt, in each name mode, for the engine's crypt
-# tests (engine/core/src/test/resources/crypt). Each case holds rclone.conf (the crypt
+# tests (engine/source/src/test/crypt). Each case holds rclone.conf (the crypt
 # section, passwords obscured as rclone stores them), the encrypted tree under cipher/,
 # and manifest.tsv: plain path, size, SHA-256. Rerunning gives new nonces, same plaintext.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-out="$root/engine/core/src/test/resources/crypt"
+out="$root/engine/source/src/test/crypt"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 

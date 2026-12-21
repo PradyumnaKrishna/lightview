@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.tidy
 import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.browse.FakePhoneMedia
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.choices.folderKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.library.scan.Scanner
 import `in`.onpy.lightview.engine.media.tags.testJpeg
-import `in`.onpy.lightview.engine.source.FakePhoneMedia
 import `in`.onpy.lightview.engine.source.PhoneAccess
 import kotlinx.coroutines.runBlocking
 import java.time.Duration

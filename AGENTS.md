@@ -15,7 +15,7 @@ Only **bug fixes** and **performance improvements** are accepted for now. Don't 
 1. **The user's media is never modified.** No upload, write, rename, move, delete or mkdir path in any layer. `MediaSource` has no write operations by design, files open in mode `"r"`, and the media token has read-only scope.
    - The one place the app writes is the storage service's hidden app folder (Drive's `appDataFolder`), from `engine/core/.../backup/sync/` only, with a token of its own limited to that folder. Everything written there is sealed with the library's key first.
    - The one exception for the phone's own photos: the user moves them to Android's trash, and back, only through `MediaStore.createTrashRequest`, whose dialog asks the user each time; Android empties its trash itself. No other media store write exists. `ReadOnlyArchitectureTest` enforces all three.
-2. **No personal data.** Never ask for anyone's photos, account, `rclone.conf` or phone. Use public samples and generated fixtures (`tools/fixtures/build.sh`, `tools/fixtures/crypt.sh`), the emulator and the fake Drive in the core's test fixtures (`FakeDrive`). Reproduce a real-world bug with a new generated fixture.
+2. **No personal data.** Never ask for anyone's photos, account, `rclone.conf` or phone. Use public samples and generated fixtures (`tools/fixtures/build.sh`, `tools/fixtures/crypt.sh`), the emulator and the fake Drive in the source module's test fixtures (`FakeDrive`). Reproduce a real-world bug with a new generated fixture.
 3. **Download once, rebuild locally.** What cost bandwidth and is needed again lives in the kept stores (tag dumps, master previews, and the thumbnail embedded in the original), keyed by the file rather than by catalog IDs. Schema, rule, thumbnail and model changes must re-derive from kept data with no downloads. A reader change is the one routine exception: it reads the headers of the file types it affects again. Any change that needs a re-download must be explicit and stay within the daily data limit.
 4. **Never infer deletion from one listing.** Only a complete walk can mark files missing. Missing files are hidden, never deleted by inference: they leave the phone, with kept data no present file uses, only when the user deletes them or 30 days after a complete walk found them gone. Archiving is the user's choice too: 30 days after it, an archived item's preview leaves the phone, and unarchiving downloads it again. The user's choices always stay.
 
@@ -35,8 +35,12 @@ Only **bug fixes** and **performance improvements** are accepted for now. Don't 
 
 | Path | Role | Depends on |
 |---|---|---|
-| `engine/core` | Plain Kotlin on the JVM: the source contract, Drive client, the phone's media source, rclone crypt, catalog (SQLDelight), scanner, download budget, metadata extraction (`TagReader`, `IsoBoxes`) and rules (`MediaRules`), kept stores, browsing (`Timeline`, `Search`, `Viewer`), folders, the pipeline's stages, sync (`Sync`), settings, status and model downloads, and `Engine`, which builds them all from the ports of a `Platform`; Android sits behind those ports | nothing Android |
-| `engine/ml` | Inference with ONNX Runtime (People, Photo search's text tower) and LiteRT (Photo search's image tower) behind the core's model ports; the only native code in the engine | `engine/core` |
+| `engine/common` | Plain Kotlin on the JVM, like the next four: what every engine module uses (`Basics`, logging, JSON, bytes, files, preferences, `EngineInternal`) | nothing |
+| `engine/source` | The read-only source contract (`MediaSource`), the phone's media source, rclone crypt and the Drive client | `engine/common` |
+| `engine/media` | Metadata extraction (`TagReader`, `IsoBoxes`) and rules (`MediaRules`), the preview parsers and the place table | `engine/source` |
+| `engine/models` | The model packs, their pinned downloads (`ModelFetcher`) and the ports the inference runtimes implement | `engine/common` |
+| `engine/core` | The databases (SQLDelight) and kept stores, the scanner, the pipeline and its download budget, smart features, browsing, folders, sync and backups, settings and status, and `Engine`, which builds them from the ports of a `Platform`; Android sits behind those ports | the four modules above; nothing Android |
+| `engine/ml` | Inference with ONNX Runtime (People, Photo search's text tower) and LiteRT (Photo search's image tower) behind the models' ports; the only native code in the engine | `engine/models` |
 | `engine/android` | `LightViewEngine` (the Android platform and the app's lifecycle), Android databases, the media store, the Keystore, background work (`work/` owns WorkManager and JobScheduler), notifications, settings storage | `engine/core`, `engine/ml` |
 | `app/android` | Hosts Flutter and the Pigeon hosts (`host/`); the application owns the engine for background work | `engine/android` |
 | `app/lib` | The Flutter UI: `domain`, `infrastructure` (the Pigeon engine client, and a fake engine for tests and `--dart-define=ENGINE=fake`), `providers` (per-area notifiers that own state and commands), `presentation`, `ui` (design system), `routing` | the engine client |
@@ -68,6 +72,7 @@ tools/check.sh --changed                                  # what the last commit
 tools/check.sh                                            # every check that needs no device; once a series is ready
 ANDROID_SERIAL=emulator-5554 tools/check.sh --device      # also the instrumented engine tests, on an emulator
 ./gradlew :engine:core:test                               # fast; GroundTruthTest needs the fixtures
+./gradlew :engine:source:test                             # one module's own tests: common, source, media or models
 ./gradlew spotlessApply                                   # format Kotlin
 ./gradlew detektBaseline                                  # rewrite detekt's baselines, e.g. after a rename in a listed class
 tools/fixtures/build.sh                                   # public samples, generated fixtures and ExifTool ground truth

@@ -19,14 +19,7 @@ class DispatcherArchitectureTest {
 
     @Test
     fun `only the owners name a dispatcher`() {
-        val files =
-            ROOTS.flatMap { dir ->
-                root
-                    .resolve(dir)
-                    .walk()
-                    .filter { it.isFile && it.extension == "kt" }
-                    .toList()
-            }
+        val files = Sources.kotlin(*ROOTS.toTypedArray())
         val uses =
             files
                 .filterNot { it.nameWithoutExtension in OWNERS }

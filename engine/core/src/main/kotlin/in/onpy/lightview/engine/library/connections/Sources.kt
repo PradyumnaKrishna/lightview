@@ -69,7 +69,7 @@ class Sources internal constructor(
 
             Encryption.RcloneCrypt -> {
                 crypt.keys()?.let { (config, keys) ->
-                    DriveFolders(drive, config.location, NameCipher(keys, config)::decryptFolder)
+                    DriveFolders(drive, config.wraps?.let(DriveLocation::of), NameCipher(keys, config)::decryptFolder)
                 }
             }
         }

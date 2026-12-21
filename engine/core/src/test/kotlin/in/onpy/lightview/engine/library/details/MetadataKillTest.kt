@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.details
 
-import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.PipelineHarness.Tuning
 import `in`.onpy.lightview.engine.media.tags.testJpeg
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import `in`.onpy.lightview.engine.source.FakeMediaSource
 import `in`.onpy.lightview.engine.work.StopReason
 import `in`.onpy.lightview.engine.work.WorkAttempts
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
 import kotlin.test.Test

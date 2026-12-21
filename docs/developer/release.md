@@ -41,7 +41,7 @@ printf 'storeFile=%s\nstorePassword=throwaway\nkeyAlias=throwaway\nkeyPassword=t
 
 ## Shrinking
 
-Release builds always run R8 and shrink resources; Flutter's Gradle plugin turns both on, with its own keep rules. Code that native libraries or reflection reach by name is kept by the engine modules' `consumer-rules.pro`: ONNX Runtime's and LiteRT's Java classes, the WorkManager workers whose class names are stored with queued work, and the directory constructors metadata-extractor calls reflectively. Pigeon's bridge and SQLDelight's generated code use no reflection and need no rules. A new library that loads classes by name needs its rule there.
+Release builds always run R8 and shrink resources; Flutter's Gradle plugin turns both on, with its own keep rules. Code that native libraries or reflection reach by name is kept by a rule in the module that needs it: ONNX Runtime's and LiteRT's Java classes by `engine/ml/consumer-rules.pro`, and the directory constructors metadata-extractor calls reflectively by `engine/media/src/main/resources/META-INF/proguard/metadata-extractor.pro`, which travels in the media module's jar. WorkManager's own rules keep the workers whose class names are stored with queued work. Pigeon's bridge and SQLDelight's generated code use no reflection and need no rules. A new library that loads classes by name needs its rule in the module that uses it.
 
 R8 writes the mapping that turns an obfuscated stack trace back into names to `app/build/app/outputs/mapping/release/mapping.txt`. Keep it with each release.
 

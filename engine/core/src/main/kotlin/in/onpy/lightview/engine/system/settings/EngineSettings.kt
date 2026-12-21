@@ -3,9 +3,9 @@ package `in`.onpy.lightview.engine.system.settings
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
 import `in`.onpy.lightview.engine.library.previews.PreviewScope
 import `in`.onpy.lightview.engine.smart.SmartPreferences
-import `in`.onpy.lightview.engine.source.budget.DailyLimit
 import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.work.WorkPreferences
+import `in`.onpy.lightview.engine.work.budget.DailyLimit
 
 /**
  * Kept outside the catalog, which is rebuildable and must never hold the only copy

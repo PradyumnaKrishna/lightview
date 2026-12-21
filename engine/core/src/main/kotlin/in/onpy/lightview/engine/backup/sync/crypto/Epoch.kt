@@ -1,19 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.sync.crypto
 
+import `in`.onpy.lightview.engine.backup.DocumentVersion
 import `in`.onpy.lightview.engine.backup.keys.BackupKey
 import `in`.onpy.lightview.engine.backup.keys.NewPassphrase
 import `in`.onpy.lightview.engine.backup.sync.space.AppData
 import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
-import `in`.onpy.lightview.engine.common.DocumentVersion
-import `in`.onpy.lightview.engine.common.b64
 import `in`.onpy.lightview.engine.common.hmac
 import `in`.onpy.lightview.engine.common.objects
 import `in`.onpy.lightview.engine.common.optText
 import `in`.onpy.lightview.engine.common.parsedOrNull
 import `in`.onpy.lightview.engine.common.strings
 import `in`.onpy.lightview.engine.common.toHex
-import `in`.onpy.lightview.engine.common.unb64
 import `in`.onpy.lightview.engine.data.choices.ClockTime
 import org.json.JSONException
 import org.json.JSONObject
@@ -23,6 +21,7 @@ import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlin.io.encoding.Base64
 
 class Member(val stream: String, val signKey: ByteArray, val boxKey: ByteArray)
 
@@ -173,7 +172,7 @@ class Epoch private constructor(
             return parsedOrNull {
                 val file = JSONObject(String(bytes))
                 val bodyText = file.getString("body")
-                val signature = file.optText("sig")?.let(::unb64)
+                val signature = file.optText("sig")?.let { Base64.decode(it) }
                 val o = JSONObject(bodyText)
                 if (o.optString("format") != FORMAT ||
                     DocumentVersion.of(o, VERSION, oldest = VERSION) != DocumentVersion.Readable
@@ -181,7 +180,7 @@ class Epoch private constructor(
                     return null
                 }
                 val scrypt = o.getJSONObject("scrypt")
-                val salt = unb64(scrypt.getString("salt"))
+                val salt = Base64.decode(scrypt.getString("salt"))
                 if (scrypt.getInt("logN") != BackupKey.LOG_N || salt.size != SALT_BYTES) return null
                 val keys = o.getJSONArray("keys")
                 val members = o.getJSONArray("members")
@@ -195,7 +194,7 @@ class Epoch private constructor(
                     return null
                 }
                 val wraps =
-                    keys.objects().map { k -> k.getString("id") to unb64(k.getString("wrapped")) }
+                    keys.objects().map { k -> k.getString("id") to Base64.decode(k.getString("wrapped")) }
                 val keyId = o.getString("key")
                 val library = o.getString("library")
                 if (wraps.any { !KEY_ID.matches(it.first) || it.second.size != NONCE_BYTES + DataKey.KEY_BYTES + 16 } ||
@@ -219,13 +218,17 @@ class Epoch private constructor(
                     removed = removed.strings().toSet(),
                     members =
                         members.objects().map { m ->
-                            Member(m.getString("stream"), unb64(m.getString("signKey")), unb64(m.getString("boxKey")))
+                            Member(
+                                m.getString("stream"),
+                                Base64.decode(m.getString("signKey")),
+                                Base64.decode(m.getString("boxKey")),
+                            )
                         },
                     keyId = keyId,
                     at = o.optJSONArray("at")?.let { ClockTime(it.getLong(0), it.getLong(1)) },
                     salt = salt,
                     wraps = wraps,
-                    boxes = boxes.strings().map(::unb64),
+                    boxes = boxes.strings().map { Base64.decode(it) },
                 )
             }
         }
@@ -255,7 +258,7 @@ class Epoch private constructor(
             val file =
                 buildString {
                     append("{\"body\":").append(JSONObject.quote(body))
-                    signature?.let { append(",\"sig\":").append(JSONObject.quote(b64(it))) }
+                    signature?.let { append(",\"sig\":").append(JSONObject.quote(Base64.encode(it))) }
                     append("}")
                 }.toByteArray()
             return checkNotNull(parse(PREFIX + sha256(file), file)) { "An epoch made here reads back" }
@@ -285,7 +288,10 @@ class Epoch private constructor(
                 append(",\"members\":[")
                 append(
                     members.sortedBy { it.stream }.joinToString(",") {
-                        "{\"stream\":${q(it.stream)},\"signKey\":${q(b64(it.signKey))},\"boxKey\":${q(b64(it.boxKey))}}"
+                        val stream = q(it.stream)
+                        val sign = q(Base64.encode(it.signKey))
+                        val box = q(Base64.encode(it.boxKey))
+                        "{\"stream\":$stream,\"signKey\":$sign,\"boxKey\":$box}"
                     },
                 )
                 append("]")
@@ -293,13 +299,13 @@ class Epoch private constructor(
                 at?.let { append(",\"at\":[${it.at},${it.n}]") }
                 append(
                     ",\"scrypt\":{\"salt\":${q(
-                        b64(passphraseKey.salt),
+                        Base64.encode(passphraseKey.salt),
                     )},\"logN\":${passphraseKey.logN},\"r\":8,\"p\":1}",
                 )
                 append(",\"keys\":[")
-                append(wraps.joinToString(",") { (id, w) -> "{\"id\":${q(id)},\"wrapped\":${q(b64(w))}}" })
+                append(wraps.joinToString(",") { (id, w) -> "{\"id\":${q(id)},\"wrapped\":${q(Base64.encode(w))}}" })
                 append("]")
-                append(",\"boxes\":[").append(boxes.joinToString(",") { q(b64(it)) }).append("]")
+                append(",\"boxes\":[").append(boxes.joinToString(",") { q(Base64.encode(it)) }).append("]")
                 append("}")
             }
         }
@@ -356,8 +362,8 @@ object EpochCard {
                 .put("readVersion", VERSION)
                 .put("stream", stream)
                 .put("epoch", epoch.id)
-                .put("signKey", b64(signer.signKey))
-                .put("boxKey", b64(signer.boxKey))
+                .put("signKey", Base64.encode(signer.signKey))
+                .put("boxKey", Base64.encode(signer.boxKey))
                 .toString()
                 .toByteArray()
         val sealed = key.seal(logical(stream, epoch.id), plain)
@@ -370,7 +376,12 @@ object EpochCard {
         if (opened.keyId != epoch.keyId) return null
         return parsedOrNull {
             val o = JSONObject(String(opened.plain))
-            val member = Member(o.getString("stream"), unb64(o.getString("signKey")), unb64(o.getString("boxKey")))
+            val member =
+                Member(
+                    o.getString("stream"),
+                    Base64.decode(o.getString("signKey")),
+                    Base64.decode(o.getString("boxKey")),
+                )
             member.takeIf {
                 o.optString("format") == FORMAT &&
                     DocumentVersion.of(o, VERSION, oldest = VERSION) == DocumentVersion.Readable &&

@@ -7,12 +7,12 @@ import `in`.onpy.lightview.engine.common.Preference
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.ModelFetcher
 import `in`.onpy.lightview.engine.models.Models
-import `in`.onpy.lightview.engine.models.comparerAddOn
-import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.fakeModelBytes
-import `in`.onpy.lightview.engine.models.finderAddOn
 import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
+import `in`.onpy.lightview.engine.smart.analysis.comparerAddOn
+import `in`.onpy.lightview.engine.smart.analysis.fakePlans
+import `in`.onpy.lightview.engine.smart.analysis.finderAddOn
 import `in`.onpy.lightview.engine.work.FakeWorkRequests
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.WorkRequests
@@ -29,7 +29,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
@@ -114,14 +113,14 @@ class ModelDownloadsTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val jobs: MutableList<Job> = Collections.synchronizedList(mutableListOf())
-    private val catalog = fakeCatalog("http://127.0.0.1:${server.address.port}/")
-    private val comparer = catalog.comparerAddOn
+    private val plans = fakePlans("http://127.0.0.1:${server.address.port}/")
+    private val comparer = plans.comparerAddOn
     private val comparerFile = comparer.models.single().file
     private val wantsFile = File(Files.createTempDirectory("wants").toFile(), "model-downloads")
     private val h =
-        PipelineHarness(models = Models(Files.createTempDirectory("models").toFile(), catalog)).also {
-            it.models.installFake(catalog.packFor(Component.People))
-            it.models.installFake(catalog.finderAddOn)
+        PipelineHarness(plans = plans).also {
+            it.models.installFake(plans.packFor(Component.People))
+            it.models.installFake(plans.finderAddOn)
         }
 
     @AfterTest
@@ -136,11 +135,10 @@ class ModelDownloadsTest {
         val wants = ModelWants(wantsFile)
         val features =
             SmartFeatures(
-                h.models,
+                h.plans,
                 ModelFetcher(
                     h.models,
                     { Long.MAX_VALUE },
-                    OkHttpClient(),
                     hosts = setOf("127.0.0.1"),
                     schemes = setOf("http"),
                     floorBytes = 0,
@@ -307,7 +305,7 @@ class ModelDownloadsTest {
 
             assertIs<ModelDownloads.Outcome.Failed>(change)
             withTimeout(10_000) { while (ModelWants(wantsFile).all().isNotEmpty()) delay(10) }
-            assertIs<Models.State.On>(h.models.state(Component.PhotoSearch))
+            assertIs<Models.State.On>(h.models.state(fakePlans().packFor(Component.PhotoSearch)))
         }
 
     @Test

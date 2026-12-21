@@ -3,12 +3,12 @@ package `in`.onpy.lightview.engine.library.details
 
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.browse.FakePhoneMedia
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.library.scan.Scanner
 import `in`.onpy.lightview.engine.library.scan.SweepGuard
 import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.noZones
-import `in`.onpy.lightview.engine.source.FakePhoneMedia
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.testKept
 import kotlinx.coroutines.test.runTest

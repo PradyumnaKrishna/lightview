@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.sync
 
-import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
@@ -14,7 +13,8 @@ import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import `in`.onpy.lightview.engine.source.FakeMediaSource
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.test.runTest
 import java.time.Duration
 import kotlin.test.Test

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.sync
 
-import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.MutableClock
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
@@ -16,6 +15,7 @@ import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.library.scan.Scanner
+import `in`.onpy.lightview.engine.source.FakeMediaSource
 import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.crypt.ConfigCheck
 import `in`.onpy.lightview.engine.source.crypt.CryptConfig
@@ -235,7 +235,7 @@ class FolderSyncTest {
     }
 
     private fun config(remote: String): CryptConfig {
-        val text = File(javaClass.getResource("/crypt/$remote/rclone.conf")!!.toURI()).readText()
+        val text = File(System.getProperty("lightview.crypt"), "$remote/rclone.conf").readText()
         return assertIs<CryptConfig.Parsed.Valid>(CryptConfig.parse(text)).config
     }
 

@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
 import `in`.onpy.lightview.engine.backup.sync.state.IntentSecrets
 import `in`.onpy.lightview.engine.backup.sync.state.Milestone
 import `in`.onpy.lightview.engine.browse.BrowsePorts
+import `in`.onpy.lightview.engine.browse.FakePhoneMedia
 import `in`.onpy.lightview.engine.browse.testBrowse
 import `in`.onpy.lightview.engine.common.Basics
 import `in`.onpy.lightview.engine.common.Logger
@@ -32,7 +33,6 @@ import `in`.onpy.lightview.engine.smart.FaceImages
 import `in`.onpy.lightview.engine.smart.ModelJobs
 import `in`.onpy.lightview.engine.smart.SmartPorts
 import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
-import `in`.onpy.lightview.engine.source.FakePhoneMedia
 import `in`.onpy.lightview.engine.system.SystemPorts
 import `in`.onpy.lightview.engine.system.diagnostics.BuildInfo
 import `in`.onpy.lightview.engine.system.health.DeviceFacts

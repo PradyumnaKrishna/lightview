@@ -4,15 +4,14 @@ package `in`.onpy.lightview.engine.backup.sync.state
 import `in`.onpy.lightview.engine.backup.keys.NewPassphrase
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
 import `in`.onpy.lightview.engine.backup.sync.crypto.DeviceKeys
-import `in`.onpy.lightview.engine.common.b64
 import `in`.onpy.lightview.engine.common.objects
 import `in`.onpy.lightview.engine.common.optText
 import `in`.onpy.lightview.engine.common.strings
-import `in`.onpy.lightview.engine.common.unb64
 import `in`.onpy.lightview.engine.data.choices.ClockTime
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
+import kotlin.io.encoding.Base64
 
 /**
  * Kept until it has stood in the head's chain for the grace period: one that lost a fork is
@@ -76,7 +75,7 @@ data class Membership(
                 head?.let { put("head", it) }
                 headAt?.let { put("headAt", it.toEpochMilli()) }
                 recovery?.let { put("recovery", it.toJson()) }
-                pending?.let { put("pending", b64(it)) }
+                pending?.let { put("pending", Base64.encode(it)) }
                 if (authored.isNotEmpty()) put("authored", JSONArray(authored.map { it.toJson() }))
                 root?.let { put("root", it) }
                 chosen?.let { put("chosen", it) }
@@ -93,7 +92,7 @@ data class Membership(
                     head = it.optText("head"),
                     headAt = it.optLong("headAt", -1).takeIf { at -> at >= 0 }?.let(Instant::ofEpochMilli),
                     recovery = it.optJSONObject("recovery")?.let(NewPassphrase::fromJson),
-                    pending = it.optText("pending")?.let(::unb64),
+                    pending = it.optText("pending")?.let { Base64.decode(it) },
                     authored =
                         it
                             .optJSONArray("authored")

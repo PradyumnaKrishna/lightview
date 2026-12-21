@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.scan
-import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
+import `in`.onpy.lightview.engine.data.db.ScanStatus
+import `in`.onpy.lightview.engine.source.FakeMediaSource
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.crypt.CryptConfig
 import `in`.onpy.lightview.engine.source.crypt.CryptKeys
@@ -149,7 +150,7 @@ class ChangeFeedTest {
     @Test
     fun `a crypt library places a change by its folder's ID and decrypts its name`() =
         runTest {
-            val case = File(javaClass.getResource("/crypt/standard")!!.toURI())
+            val case = File(System.getProperty("lightview.crypt"), "standard")
             val config =
                 assertIs<CryptConfig.Parsed.Valid>(
                     CryptConfig.parse(case.resolve("rclone.conf").readText()),

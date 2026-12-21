@@ -4,12 +4,10 @@ package `in`.onpy.lightview.engine.ml.onnx
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.onpy.lightview.engine.models.Acceleration
-import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.Inferred
 import `in`.onpy.lightview.engine.models.Model
 import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.Pixels
-import `in`.onpy.lightview.engine.models.Role
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -21,7 +19,7 @@ import kotlin.test.assertIs
 class OnnxModelTest {
     private val context = InstrumentationRegistry.getInstrumentation().context
     private val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
-    private val embedder = ModelCatalog.RELEASE.packFor(Component.People).model(Role.FaceEmbedder)
+    private val embedder = ModelCatalog.RELEASE.model(ModelCatalog.ARCFACE_MBF)
 
     private fun asset(name: String): File =
         File(dir, name).also { file ->

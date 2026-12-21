@@ -5,9 +5,9 @@ import `in`.onpy.lightview.engine.data.choices.PersonChoices
 import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
-import `in`.onpy.lightview.engine.models.mbfProfile
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
+import `in`.onpy.lightview.engine.smart.analysis.mbfProfile
 import java.io.File
 import kotlin.random.Random
 import kotlin.test.Test

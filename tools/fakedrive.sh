@@ -40,4 +40,4 @@ if [[ $HOST == 127.0.0.1 ]]; then
 fi
 adb shell "run-as $APP sh -c 'mkdir -p no_backup && echo http://$HOST:$PORT/drive/v3 > no_backup/fake-drive'"
 adb shell am force-stop "$APP"
-cd "$ROOT" && ./gradlew -q :engine:core:runFakeDrive --args="$FOLDER $PORT"
+cd "$ROOT" && ./gradlew -q :engine:source:runFakeDrive --args="$FOLDER $PORT"

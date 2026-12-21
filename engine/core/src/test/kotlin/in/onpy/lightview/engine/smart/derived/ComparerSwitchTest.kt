@@ -16,16 +16,17 @@ import `in`.onpy.lightview.engine.models.Models
 import `in`.onpy.lightview.engine.models.PixelDecoder
 import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.Role
-import `in`.onpy.lightview.engine.models.comparerAddOn
-import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.models.sha256
 import `in`.onpy.lightview.engine.smart.ModelWants
 import `in`.onpy.lightview.engine.smart.SmartFeatures
 import `in`.onpy.lightview.engine.smart.SmartPreferences
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
+import `in`.onpy.lightview.engine.smart.analysis.AnalysisPlans
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
+import `in`.onpy.lightview.engine.smart.analysis.comparerAddOn
+import `in`.onpy.lightview.engine.smart.analysis.fakePlans
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.FakeWorkRequests
@@ -34,7 +35,6 @@ import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import okhttp3.OkHttpClient
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -45,8 +45,8 @@ import kotlin.test.assertIs
 
 class ComparerSwitchTest {
     private val fake = FakeFaces()
-    private val mbf = fakeCatalog().packFor(Component.People).model(Role.FaceEmbedder)
-    private val r50 = fakeCatalog().comparerAddOn.models.single()
+    private val mbf = fakePlans().packFor(Component.People).model(Role.FaceEmbedder)
+    private val r50 = fakePlans().comparerAddOn.models.single()
 
     /** What the second comparer gives every face: one person, whoever the first says it is. */
     private val alike = fake.person().let { v -> FloatArray(v.size) { v[it] * 30f } }
@@ -66,8 +66,8 @@ class ComparerSwitchTest {
                     Pixels(256, 256, ByteArray(256 * 256 * 3) { digest[it % digest.size] })
                 }
             }
-        h.models.installFake(fakeCatalog().packFor(Component.People))
-        h.models.installFake(fakeCatalog().comparerAddOn)
+        h.models.installFake(fakePlans().packFor(Component.People))
+        h.models.installFake(fakePlans().comparerAddOn)
         val centres = of.keys.associateWith { fake.person() }
         var id = 0L
         val who = people.associate { (photo, person) -> photo to fake.face(++id, centres.getValue(person)) }
@@ -117,8 +117,8 @@ class ComparerSwitchTest {
         runTest {
             val h = PipelineHarness()
             h.indexed("a.jpg", "b.jpg")
-            h.models.installFake(fakeCatalog().packFor(Component.People))
-            h.models.installFake(fakeCatalog().comparerAddOn)
+            h.models.installFake(fakePlans().packFor(Component.People))
+            h.models.installFake(fakePlans().comparerAddOn)
             val runtime = FakeRuntime().apply { faceIn = { null } }
             h.analysis(runtime, batch = 1, mode = PeopleMode.MostAccurate).slice { runtime.detected < 1 }
 
@@ -151,8 +151,8 @@ class ComparerSwitchTest {
             val prefs = MemoryPreference(SmartPreferences(setOf(Component.People.id), PeopleMode.MostAccurate))
             val features =
                 SmartFeatures(
-                    h.models,
-                    ModelFetcher(h.models, { Long.MAX_VALUE }, OkHttpClient(), floorBytes = 0),
+                    h.plans,
+                    ModelFetcher(h.models, { Long.MAX_VALUE }, floorBytes = 0),
                     h.store,
                     prefs,
                     FakeWorkRequests(),
@@ -164,7 +164,7 @@ class ComparerSwitchTest {
 
             assertEquals(mbf.key, h.store.activeComparer())
             assertEquals(4, h.store.facesLacking(r50.key))
-            assertEquals(Models.State.Off, h.models.state(fakeCatalog().comparerAddOn))
+            assertEquals(Models.State.Off, h.models.state(fakePlans().comparerAddOn))
         }
 
     @Test
@@ -175,8 +175,8 @@ class ComparerSwitchTest {
             val prefs = MemoryPreference(SmartPreferences(setOf(Component.People.id), PeopleMode.MostAccurate))
             val features =
                 SmartFeatures(
-                    h.models,
-                    ModelFetcher(h.models, { Long.MAX_VALUE }, OkHttpClient(), floorBytes = 0),
+                    h.plans,
+                    ModelFetcher(h.models, { Long.MAX_VALUE }, floorBytes = 0),
                     h.store,
                     prefs,
                     FakeWorkRequests(),
@@ -187,7 +187,7 @@ class ComparerSwitchTest {
                 Analysis(
                     h.catalog.db,
                     h.store,
-                    fakeCatalog(),
+                    fakePlans(),
                     h.models,
                     lib.runtime,
                     h.pixels(lib.decoder),
@@ -195,7 +195,7 @@ class ComparerSwitchTest {
                     Activity(h.clock),
                     h.clock,
                     { _, _ -> },
-                    mode = { prefs.value.peopleMode },
+                    prefs = prefs,
                 )
             val first = lib.runtime.embedCalls.size + 1
 
@@ -285,22 +285,24 @@ class ComparerSwitchTest {
             val lib = library(mapOf("a" to 4))
             val hash = "0".repeat(64)
             val rehashed =
-                ModelCatalog(
-                    fakeCatalog().packs.map { pack ->
-                        pack.copy(
-                            downloads =
-                                pack.downloads.map {
-                                    if (it is ModelPack.Download.File &&
-                                        it.file == mbf.file
-                                    ) {
-                                        it.copy(sha256 = hash)
-                                    } else {
-                                        it
-                                    }
-                                },
-                            models = pack.models.map { if (it == mbf) it.copy(sha256 = hash) else it },
-                        )
-                    },
+                AnalysisPlans(
+                    ModelCatalog(
+                        fakePlans().catalog.packs.map { pack ->
+                            pack.copy(
+                                downloads =
+                                    pack.downloads.map {
+                                        if (it is ModelPack.Download.File &&
+                                            it.file == mbf.file
+                                        ) {
+                                            it.copy(sha256 = hash)
+                                        } else {
+                                            it
+                                        }
+                                    },
+                                models = pack.models.map { if (it == mbf) it.copy(sha256 = hash) else it },
+                            )
+                        },
+                    ),
                     emptyList(),
                 )
 

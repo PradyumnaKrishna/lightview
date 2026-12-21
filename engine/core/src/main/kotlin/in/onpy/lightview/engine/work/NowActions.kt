@@ -3,7 +3,7 @@ package `in`.onpy.lightview.engine.work
 
 import `in`.onpy.lightview.engine.common.Basics
 import `in`.onpy.lightview.engine.common.Preference
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException

@@ -6,7 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** ONNX Runtime and LiteRT live in `engine/ml` alone, behind the core's model ports. */
+/** ONNX Runtime and LiteRT live in `engine/ml` alone, behind the model ports. */
 class RuntimeArchitectureTest {
     private val root = File("../..").canonicalFile
 
@@ -14,7 +14,7 @@ class RuntimeArchitectureTest {
     fun `only engine ml names an inference runtime`() {
         val runtimes = Regex("""\b(ai\.onnxruntime|com\.google\.ai\.edge\.litert|libs\.(onnxruntime|litert))\b""")
         val (ml, others) =
-            listOf("engine", "app/android")
+            (Sources.modules + "app/android")
                 .flatMap { dir ->
                     root
                         .resolve(dir)

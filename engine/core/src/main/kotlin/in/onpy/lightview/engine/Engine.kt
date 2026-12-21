@@ -76,7 +76,6 @@ import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.engine.smart.photosearch.PhotoSearch
 import `in`.onpy.lightview.engine.source.FolderKind
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.system.diagnostics.Diagnostics
 import `in`.onpy.lightview.engine.system.diagnostics.ExitLog
 import `in`.onpy.lightview.engine.system.health.Health
@@ -100,6 +99,7 @@ import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.StageRunner
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import `in`.onpy.lightview.engine.work.WorkLoop
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -177,7 +177,8 @@ class Engine(
             s.copy(ignoredHealth = h.ignored)
         }
 
-    private val budget = DownloadBudget(database, { settings.value.dailyLimit.bytes }, today)
+    private val budget =
+        DownloadBudget(database, settings.part({ it.dailyLimit }) { s, limit -> s.copy(dailyLimit = limit) }, today)
 
     private val files = platform.system.files.previews
 
@@ -269,7 +270,7 @@ class Engine(
             SyncShared(syncStore, joined, syncState, syncEngines, requests, laneAsks, clock),
             Intents(databases.user, platform.backup.intents, clock),
             backupKeys,
-            syncBackup = { settings.value.syncBackup },
+            syncBackup = settings.part({ it.syncBackup }) { s, level -> s.copy(syncBackup = level) },
             previewsSince = settings::previewsSince,
             scope = onDemand,
             log = log,
@@ -279,13 +280,13 @@ class Engine(
 
     private val runtime = platform.smart.runtimes.open(device)
 
-    private val models = Models(platform.system.files.models, config.models.catalog)
+    private val models = Models(platform.system.files.models, config.models.plans.catalog.packs)
 
     private val wants = ModelWants(platform.system.files.modelWants)
 
     private val features =
         SmartFeatures(
-            models,
+            config.models.plans,
             ModelFetcher(
                 models,
                 freeBytes = platform.system.freeSpace::availableBytes,
@@ -310,7 +311,7 @@ class Engine(
         Analysis(
             database,
             derivedStore,
-            config.models.catalog,
+            config.models.plans,
             models,
             runtime,
             photoPixels,
@@ -320,14 +321,14 @@ class Engine(
             unloadable = features::unloadable,
             phone = device,
             log = log,
-            mode = { smartPrefs.value.peopleMode },
+            prefs = smartPrefs,
             work = analysisThread,
             towers = towers,
         )
 
     private val photoSearch =
         PhotoSearch(
-            config.models.catalog,
+            config.models.plans,
             models,
             runtime,
             features,
@@ -347,7 +348,7 @@ class Engine(
                 derivedStore,
                 database,
                 choices.people,
-                config.models.catalog,
+                config.models.plans,
                 platform.smart.faceImages,
                 changed = sync::requestSoon,
                 log = log,

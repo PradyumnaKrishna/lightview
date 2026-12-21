@@ -9,12 +9,12 @@ import `in`.onpy.lightview.engine.data.db.TableChanges
 import `in`.onpy.lightview.engine.library.connections.Sources
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.work.OwnerReadGate
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.StopReason
 import `in`.onpy.lightview.engine.work.Wait
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import java.time.Clock
 
 /** What the library's stages share: the folders in the cloud, what is left, how a slice ends. Blocks: call on IO. */

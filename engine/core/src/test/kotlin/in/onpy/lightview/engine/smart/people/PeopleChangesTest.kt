@@ -10,9 +10,9 @@ import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.FakePixelDecoder
 import `in`.onpy.lightview.engine.models.FakeRuntime
-import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
+import `in`.onpy.lightview.engine.smart.analysis.fakePlans
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -35,7 +35,7 @@ class PeopleChangesTest {
         val h = PipelineHarness()
         val photos = of.flatMap { (who, count) -> (0 until count).map { "$who$it.jpg" } }
         h.indexed(*photos.toTypedArray())
-        h.models.installFake(fakeCatalog().packFor(Component.People))
+        h.models.installFake(fakePlans().packFor(Component.People))
         val centres = of.keys.associateWith { fake.person() }
         var id = 0L
         val who = photos.associateWith { fake.face(++id, centres.getValue(it.take(1))) }

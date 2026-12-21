@@ -12,7 +12,6 @@ import `in`.onpy.lightview.engine.catalog.db.Scan_run
 import `in`.onpy.lightview.engine.catalog.db.Source_object
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
-import `in`.onpy.lightview.engine.library.scan.ScanStatus
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.user.db.UserDatabase

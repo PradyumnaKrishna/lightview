@@ -8,12 +8,12 @@ import `in`.onpy.lightview.engine.common.Preference
 import `in`.onpy.lightview.engine.data.db.onPhone
 import `in`.onpy.lightview.engine.library.connections.Sources
 import `in`.onpy.lightview.engine.source.MediaSource
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
-import `in`.onpy.lightview.engine.source.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.work.MobileData
 import `in`.onpy.lightview.engine.work.OwnerReadGate
 import `in`.onpy.lightview.engine.work.PhoneState
 import `in`.onpy.lightview.engine.work.WorkPreferences
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
+import `in`.onpy.lightview.engine.work.budget.MeteredMediaSource
 import kotlinx.coroutines.flow.StateFlow
 
 /**

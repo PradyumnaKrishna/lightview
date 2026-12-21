@@ -8,10 +8,10 @@ import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
-import `in`.onpy.lightview.engine.models.mbfProfile
 import `in`.onpy.lightview.engine.smart.analysis.FaceProfile
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
+import `in`.onpy.lightview.engine.smart.analysis.mbfProfile
 import `in`.onpy.lightview.engine.testUser
 import kotlin.test.Test
 import kotlin.test.assertEquals

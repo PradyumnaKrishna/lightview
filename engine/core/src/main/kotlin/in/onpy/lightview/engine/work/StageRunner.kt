@@ -6,12 +6,12 @@ import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
-import `in`.onpy.lightview.engine.source.budget.Reservation
 import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.source.counting
 import `in`.onpy.lightview.engine.work.FileStage.Fetched
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
+import `in`.onpy.lightview.engine.work.budget.Reservation
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async

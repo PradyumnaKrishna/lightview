@@ -1,39 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import io.gitlab.arturbosch.detekt.Detekt
-import io.gitlab.arturbosch.detekt.DetektCreateBaselineTask
 
 // Platform-independent engine: source contract, catalog, scanner, download budget.
 // Plain JVM so it is tested on the development machine; Android-specific pieces
 // (WorkManager, decoders, the Keystore) live in a separate module that depends on it.
+// The root build adds what every JVM module shares: test fixtures, detekt with types, JUnit.
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.sqldelight)
-    // Fakes, fixture media and the pipeline harness, shared by this module's tests and,
-    // through testFixtures(project(":engine:core")), by the Android engine's.
-    `java-test-fixtures`
-    alias(libs.plugins.detekt)
-}
-
-// The core alone is plain JVM, so only its analysis can resolve types, which InjectDispatcher needs.
-detekt {
-    buildUponDefaultConfig = false
-    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-    baseline = rootProject.file("config/detekt/core-baseline.xml")
-    source.setFrom("src/main/kotlin")
-}
-
-tasks.withType<Detekt>().configureEach {
-    classpath.setFrom(sourceSets.main.map { it.compileClasspath + it.output.classesDirs })
-    jvmTarget = "17"
-}
-
-tasks.withType<DetektCreateBaselineTask>().configureEach {
-    classpath.setFrom(sourceSets.main.map { it.compileClasspath + it.output.classesDirs })
-    jvmTarget = "17"
-}
-
-kotlin {
-    jvmToolchain(17)
 }
 
 sqldelight {
@@ -81,6 +54,11 @@ sqldelight {
 }
 
 dependencies {
+    // Core's own surface hands out their types: the platform's ports, the connections, the models.
+    api(project(":engine:common"))
+    api(project(":engine:source"))
+    api(project(":engine:media"))
+    api(project(":engine:models"))
     implementation(libs.coroutines.core)
     implementation(libs.sqldelight.coroutines)
     implementation(libs.metadata.extractor)
@@ -89,37 +67,28 @@ dependencies {
     // Export files are JSON; Android ships org.json, so only tests need the library itself.
     compileOnly(libs.org.json)
 
+    testFixturesApi(testFixtures(project(":engine:common")))
+    testFixturesApi(testFixtures(project(":engine:source")))
+    testFixturesApi(testFixtures(project(":engine:media")))
+    testFixturesApi(testFixtures(project(":engine:models")))
     testFixturesImplementation(libs.coroutines.core)
     testFixturesImplementation(libs.sqldelight.sqlite.driver)
     testFixturesImplementation(libs.org.json)
 
-    testImplementation(kotlin("test"))
-    testImplementation(platform(libs.junit.bom))
-    testImplementation(libs.junit.jupiter)
-    testImplementation(libs.coroutines.test)
     testImplementation(libs.sqldelight.sqlite.driver)
     testImplementation(libs.org.json)
     testImplementation(libs.konsist)
-    testRuntimeOnly(libs.junit.launcher)
 }
 
 tasks.test {
-    useJUnitPlatform()
-    // A test JUnit can't run (one returning a value, say) fails the build instead of being dropped.
-    systemProperty("junit.platform.discovery.issue.severity.critical", "WARNING")
-    // Fixture-based tests read .cache/fixtures and skip themselves when it is absent.
-    systemProperty("lightview.fixtures", rootProject.file(".cache/fixtures").absolutePath)
-    // The bundled place table, so fixture dates get time zones from their positions.
-    systemProperty("lightview.places", rootProject.file("engine/android/src/main/assets/places.tsv.gzip").absolutePath)
-    inputs.file(rootProject.file(".cache/fixtures/ground-truth.json")).optional().withPropertyName("groundTruth")
     // The simulation tests run 20 seeds each; -Pseeds=200 runs more.
     providers.gradleProperty("seeds").orNull?.let { systemProperty("lightview.seeds", it) }
-    // SyncArchitectureTest reads the Android engine's sources too.
-    inputs.dir(rootProject.file("engine/android/src/main/kotlin")).withPropertyName("androidSources")
-}
-
-// The fake Drive for the app on the emulator: ./gradlew :engine:core:runFakeDrive --args="<folder> [port]"
-tasks.register<JavaExec>("runFakeDrive") {
-    classpath = sourceSets["testFixtures"].runtimeClasspath
-    mainClass.set("in.onpy.lightview.engine.source.drive.FakeDriveMainKt")
+    // The architecture tests read every module's sources, the host's and the build files by path.
+    val scanned =
+        rootProject.fileTree(".") {
+            include("settings.gradle.kts", "engine/*/build.gradle.kts", "engine/*/src/**/*.kt")
+            include("app/android/**/*.kt", "app/android/**/*.kts")
+            exclude("**/build/**", "**/.*/**")
+        }
+    inputs.files(scanned).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("scannedSources")
 }

@@ -19,11 +19,11 @@ import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.ReadPattern
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceFile
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
-import `in`.onpy.lightview.engine.source.budget.MeteredMediaSource
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Derivations
 import `in`.onpy.lightview.engine.work.StopReason
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
+import `in`.onpy.lightview.engine.work.budget.MeteredMediaSource
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import java.nio.ByteBuffer

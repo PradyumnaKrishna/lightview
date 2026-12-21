@@ -12,16 +12,16 @@ import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.FakeRuntime
 import `in`.onpy.lightview.engine.models.ModelFetcher
 import `in`.onpy.lightview.engine.models.Models
-import `in`.onpy.lightview.engine.models.comparerAddOn
-import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.fakeModelBytes
-import `in`.onpy.lightview.engine.models.finderAddOn
 import `in`.onpy.lightview.engine.models.installFake
-import `in`.onpy.lightview.engine.models.textPack
 import `in`.onpy.lightview.engine.smart.analysis.Pass
 import `in`.onpy.lightview.engine.smart.analysis.PassId
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
+import `in`.onpy.lightview.engine.smart.analysis.comparerAddOn
+import `in`.onpy.lightview.engine.smart.analysis.fakePlans
+import `in`.onpy.lightview.engine.smart.analysis.finderAddOn
 import `in`.onpy.lightview.engine.smart.analysis.left
+import `in`.onpy.lightview.engine.smart.analysis.textPack
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.derived.UnitVector
 import `in`.onpy.lightview.engine.smart.people.People
@@ -34,7 +34,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
@@ -73,32 +72,24 @@ class SmartFeaturesTest {
     fun stopServer() = server.stop(0)
 
     // Its models install from the test's server.
-    private fun served() =
-        PipelineHarness(
-            models =
-                Models(
-                    Files.createTempDirectory("models").toFile(),
-                    fakeCatalog("http://127.0.0.1:${server.address.port}/"),
-                ),
-        )
+    private fun served() = PipelineHarness(plans = fakePlans("http://127.0.0.1:${server.address.port}/"))
 
     private fun PipelineHarness.downloading(): SmartFeatures {
         val fetcher =
             ModelFetcher(
                 models,
                 { Long.MAX_VALUE },
-                OkHttpClient(),
                 hosts = setOf("127.0.0.1"),
                 schemes = setOf("http"),
                 floorBytes = 0,
             )
-        return SmartFeatures(models, fetcher, store, prefs, FakeWorkRequests(), { true }, wants())
+        return SmartFeatures(plans, fetcher, store, prefs, FakeWorkRequests(), { true }, wants())
     }
 
     private fun PipelineHarness.features(prefs: Preference<SmartPreferences> = this@SmartFeaturesTest.prefs) =
         SmartFeatures(
-            models,
-            ModelFetcher(models, { Long.MAX_VALUE }, OkHttpClient(), floorBytes = 0),
+            plans,
+            ModelFetcher(models, { Long.MAX_VALUE }, floorBytes = 0),
             store,
             prefs,
             FakeWorkRequests(),
@@ -111,13 +102,13 @@ class SmartFeaturesTest {
     private fun SmartFeatures.people() = features.value.first { it.component == Component.People }
 
     private fun PipelineHarness.peopleOn() {
-        val plans = fakeCatalog()
+        val plans = fakePlans()
         models.installFake(plans.packFor(Component.People))
         models.installFake(plans.finderAddOn)
     }
 
     private val secondComparer =
-        fakeCatalog()
+        fakePlans()
             .comparerAddOn.models
             .single()
             .file
@@ -138,18 +129,18 @@ class SmartFeaturesTest {
     fun `a pack only a mode not committed uses is removed`() =
         runTest {
             val h = PipelineHarness().apply { peopleOn() }
-            h.models.installFake(fakeCatalog().comparerAddOn)
+            h.models.installFake(fakePlans().comparerAddOn)
 
             h.features().tidy()
 
-            assertEquals(Models.State.Off, h.models.state(fakeCatalog().comparerAddOn))
+            assertEquals(Models.State.Off, h.models.state(fakePlans().comparerAddOn))
         }
 
     @Test
     fun `in Most accurate People's size counts Standard's packs as well as the mode's`() =
         runTest {
             val h = PipelineHarness().apply { peopleOn() }
-            val plans = fakeCatalog()
+            val plans = fakePlans()
             h.models.installFake(plans.comparerAddOn)
             prefs.update { it.copy(peopleMode = PeopleMode.MostAccurate) }
 
@@ -177,19 +168,19 @@ class SmartFeaturesTest {
                 SmartFeatures.Download.NeedsConsent,
                 h.features(MemoryPreference(SmartPreferences())).download(Component.People),
             )
-            assertEquals(Models.State.Off, h.models.state(Component.People))
+            assertEquals(Models.State.Off, h.models.state(fakePlans().packFor(Component.People)))
         }
 
     @Test
     fun `removing Photo search deletes its model and the vectors it made`() =
         runTest {
             val h = PipelineHarness().apply { indexed("a.jpg") }
-            h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
             h.analysis().slice { true }
 
             h.features().remove(Component.PhotoSearch)
 
-            assertEquals(Models.State.Off, h.models.state(Component.PhotoSearch))
+            assertEquals(Models.State.Off, h.models.state(fakePlans().packFor(Component.PhotoSearch)))
             assertNull(h.store.images.activeSet())
             assertNull(h.imageVector(h.contentKey("a.jpg")))
             assertNull(h.analysis().pending())
@@ -221,7 +212,7 @@ class SmartFeaturesTest {
     fun `what a batch found before its component was removed is not written back`() =
         runTest {
             val h = PipelineHarness().apply { indexed("a.jpg") }
-            val plans = fakeCatalog()
+            val plans = fakePlans()
             h.models.installFake(plans.packFor(Component.PhotoSearch))
             h.analysis().pending()
             val key = h.contentKey("a.jpg")
@@ -244,7 +235,7 @@ class SmartFeaturesTest {
     fun `removing People during a pass leaves nothing of it behind`() =
         runTest {
             val h = PipelineHarness().apply { indexed("a.jpg", "b.jpg") }
-            val plans = fakeCatalog()
+            val plans = fakePlans()
             h.models.installFake(plans.packFor(Component.People))
             h.models.installFake(plans.finderAddOn)
             val features = h.features()
@@ -273,7 +264,7 @@ class SmartFeaturesTest {
     fun `a medium finder that won't load leaves People on, a base model that won't is broken`() =
         runTest {
             val h = PipelineHarness()
-            val plans = fakeCatalog()
+            val plans = fakePlans()
             h.models.installFake(plans.packFor(Component.People))
             h.models.installFake(plans.finderAddOn)
             val features = h.features()
@@ -294,7 +285,7 @@ class SmartFeaturesTest {
     fun `turning People on installs the base pack and the medium finder, and removing it removes both`() =
         runBlocking<Unit> {
             val h = served()
-            val plans = fakeCatalog()
+            val plans = fakePlans()
 
             val features = h.downloading()
 
@@ -311,7 +302,7 @@ class SmartFeaturesTest {
     fun `Photo search's size counts its text pack, and turning it on installs both packs`() =
         runBlocking<Unit> {
             val h = served()
-            val plans = fakeCatalog()
+            val plans = fakePlans()
             val features = h.downloading()
             val packs = listOf(plans.packFor(Component.PhotoSearch), plans.textPack)
 
@@ -329,7 +320,7 @@ class SmartFeaturesTest {
     fun `a medium finder that is broken shows as one more file, and downloading it again makes refining due`() =
         runBlocking<Unit> {
             val h = served().apply { indexed("a.jpg") }
-            val plans = fakeCatalog()
+            val plans = fakePlans()
             h.models.installFake(plans.packFor(Component.People))
             h.models.installFake(plans.finderAddOn)
             val features = h.downloading()
@@ -355,7 +346,7 @@ class SmartFeaturesTest {
     fun `a medium finder that fails to download leaves People on and says why, and again fetches only it`() =
         runBlocking<Unit> {
             val h = served()
-            val plans = fakeCatalog()
+            val plans = fakePlans()
             val features = h.downloading()
             refused +=
                 plans.finderAddOn.models

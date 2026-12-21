@@ -4,10 +4,10 @@ package `in`.onpy.lightview.engine.android.media
 import android.graphics.Bitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.browse.ItemExport
 import `in`.onpy.lightview.engine.browse.OriginalFile
 import `in`.onpy.lightview.engine.browse.ViewResult
+import `in`.onpy.lightview.engine.source.FakeMediaSource
 import `in`.onpy.lightview.engine.work.Activity
 import kotlinx.coroutines.test.runTest
 import org.junit.Test

@@ -21,7 +21,7 @@
 # places are stored by column, with sorted latitudes as differences, because alike values side by
 # side compress to a fifth less.
 # When a rebuild changes what photos are given, bump Places.VERSION (PlacesTest pins the table to
-# it) and MediaRules.RULES_VERSION in engine/core, so places and capture times are derived again
+# it) and MediaRules.RULES_VERSION in engine/media, so places and capture times are derived again
 # (locally; no downloads).
 #
 # Usage: tools/geonames/build.sh   (GEONAMES_CACHE=<dir> reads the downloads from another folder)

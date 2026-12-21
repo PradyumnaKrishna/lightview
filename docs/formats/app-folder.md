@@ -2,7 +2,7 @@
 
 This page specifies the files sync keeps in the storage service's hidden app folder. For the backup file, see [Backup
 file format](backup-file.md); for the design, see [Sync and backup](../architecture/sync-and-backup.md). The code is in
-`engine/core/.../sync/`. On Drive the folder is `appDataFolder`, reached with a token of its own that has only the
+`engine/core/.../backup/sync/`. On Drive the folder is `appDataFolder`, reached with a token of its own that has only the
 `drive.appdata` scope (`DriveAppData`).
 
 ## Files
@@ -164,6 +164,6 @@ within the daily limit; choices, entries and epochs don't.
 ## Versions
 
 Every app-folder reader accepts only its current version: it checks documents with `oldest` equal to `current`
-(`io/DocumentVersion.kt`). A document with a lower `version` is passed over as if absent. One with a higher
+(`backup/DocumentVersion.kt`). A document with a lower `version` is passed over as if absent. One with a higher
 `readVersion` is never written over; for a choice batch, device entry or epoch, the user is told to update. A new item
 kind in an index, or a new copy level in an entry, is skipped.

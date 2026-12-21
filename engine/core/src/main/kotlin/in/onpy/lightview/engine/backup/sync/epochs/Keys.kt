@@ -27,12 +27,12 @@ import `in`.onpy.lightview.engine.backup.sync.state.KeyIntent
 import `in`.onpy.lightview.engine.backup.sync.state.KeyIntents
 import `in`.onpy.lightview.engine.backup.sync.state.Membership
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
-import `in`.onpy.lightview.engine.common.b64
 import `in`.onpy.lightview.engine.data.choices.ClockTime
 import `in`.onpy.lightview.engine.source.SourceException
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import kotlin.io.encoding.Base64
 
 interface LocalKeys {
     fun membership(): Membership?
@@ -266,7 +266,7 @@ class Keys(
             ordered
                 .map {
                     it.salt
-                }.distinctBy { b64(it) }
+                }.distinctBy { Base64.encode(it) }
                 .take(MOST_DERIVED)
                 .firstNotNullOfOrNull { opened(derive(text, it), text) }
         // A key the user typed now comes first: where the library is contested, its branch is the one followed.

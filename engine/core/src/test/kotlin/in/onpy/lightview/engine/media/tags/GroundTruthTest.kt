@@ -7,7 +7,7 @@ import `in`.onpy.lightview.engine.media.preview.EmbeddedPreview
 import `in`.onpy.lightview.engine.readDetails
 import `in`.onpy.lightview.engine.source.LocalFolderSource
 import `in`.onpy.lightview.engine.source.MediaKind
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.jupiter.api.Assumptions.assumeTrue

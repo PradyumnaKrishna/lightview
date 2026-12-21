@@ -19,7 +19,6 @@ class DeviceTest {
         r50.copy(
             role = Role.ImageEncoder,
             name = "image",
-            profile = null,
             accelerator = Accelerator.Gpu,
         )
 

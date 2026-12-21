@@ -22,7 +22,7 @@ import `in`.onpy.lightview.engine.backup.sync.space.AppData
 import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.data.choices.Choices
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant

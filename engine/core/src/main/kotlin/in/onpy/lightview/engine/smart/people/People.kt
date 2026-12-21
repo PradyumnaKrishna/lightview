@@ -5,16 +5,16 @@ import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.People_person
 import `in`.onpy.lightview.engine.common.Logger
-import `in`.onpy.lightview.engine.common.START_GRACE
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
 import `in`.onpy.lightview.engine.data.db.phoneIdOf
 import `in`.onpy.lightview.engine.data.identity.FaceKey
-import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.smart.FaceImages
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
+import `in`.onpy.lightview.engine.smart.analysis.AnalysisPlans
 import `in`.onpy.lightview.engine.smart.analysis.FaceProfile
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
+import `in`.onpy.lightview.engine.work.START_GRACE
 import `in`.onpy.lightview.engine.work.WorkRequests
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
@@ -49,7 +49,7 @@ class People internal constructor(
     private val store: DerivedStore,
     private val catalog: CatalogDatabase,
     private val choices: PersonChoices,
-    plans: ModelCatalog,
+    plans: AnalysisPlans,
     private val crops: FaceImages,
     changed: () -> Unit = {},
     private val log: Logger = Logger.None,

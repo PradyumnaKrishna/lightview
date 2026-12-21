@@ -15,9 +15,7 @@ class ChoiceLogArchitectureTest {
     private val main = "engine/core/src/main/kotlin/in/onpy/lightview/engine"
     private val choices = "$main/data/choices/"
 
-    private val sources =
-        listOf(main, "engine/android/src/main/kotlin")
-            .flatMap { dir -> root.resolve(dir).walk().filter { it.extension == "kt" } }
+    private val sources = Sources.kotlin(main, "engine/android/src/main/kotlin")
 
     private fun found(files: List<File>, pattern: Regex) =
         files.flatMap { file -> pattern.findAll(file.readText()).map { "${file.relativeTo(root)}: ${it.value}" } }

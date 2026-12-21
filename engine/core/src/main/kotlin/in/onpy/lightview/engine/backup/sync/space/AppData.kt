@@ -9,18 +9,12 @@ import `in`.onpy.lightview.engine.common.readBytesUpTo
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.drive.DRIVE_API
+import `in`.onpy.lightview.engine.source.drive.DriveHttp
 import `in`.onpy.lightview.engine.source.drive.DrivePacer
-import `in`.onpy.lightview.engine.source.drive.DriveSource
-import `in`.onpy.lightview.engine.source.drive.REASON_BYTES
 import `in`.onpy.lightview.engine.source.drive.TokenProvider
-import `in`.onpy.lightview.engine.source.drive.bearer
-import `in`.onpy.lightview.engine.source.drive.driveFailure
-import `in`.onpy.lightview.engine.source.drive.driveJson
-import `in`.onpy.lightview.engine.source.drive.offlineOnDrop
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -121,26 +115,14 @@ interface AppData {
 }
 
 /** [tokens] have the `drive.appdata` scope only, never the media token. */
-class DriveAppData(
-    private val tokens: TokenProvider,
-    private val api: String = DRIVE_API,
-    log: Logger = Logger.None,
-    client: OkHttpClient = DriveSource.SHARED,
-    pacer: DrivePacer = DrivePacer.DRIVE,
-) : AppData {
-    private val http =
-        client
-            .newBuilder()
-            .authenticator(DriveSource.TokenRefresh(tokens))
-            .addInterceptor(RequestLog(log))
-            .addInterceptor(pacer)
-            .build()
+class DriveAppData(tokens: TokenProvider, private val api: String = DRIVE_API, log: Logger = Logger.None) : AppData {
+    private val drive = DriveHttp(tokens, RequestLog(log, DrivePacer.DRIVE))
 
     /**
-     * No names or IDs, so the user's data never reaches the log. It runs outside the pacer, so its
+     * No names or IDs, so the user's data never reaches the log. It runs around [pacer], so its
      * waits are included.
      */
-    private class RequestLog(private val log: Logger) : Interceptor {
+    private class RequestLog(private val log: Logger, private val pacer: Interceptor) : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
             val segments = request.url.pathSegments
@@ -169,7 +151,7 @@ class DriveAppData(
             val took = { (System.nanoTime() - started) / 1_000_000 }
             val response =
                 try {
-                    chain.proceed(request)
+                    pacer.intercept(chain)
                 } catch (e: IOException) {
                     log.debug("drive ${request.method} $endpoint failed ${e.javaClass.simpleName} ${took()} ms")
                     throw e
@@ -378,34 +360,26 @@ class DriveAppData(
                         ?.plus(1) ?: 0,
                 )
             } else {
-                Chunked.Done(driveJson(r.body.bytes()).getString("id"))
+                Chunked.Done(drive.json(r.body.bytes()).getString("id"))
             }
         }
 
     /** A 308 (more of a resumable upload wanted) counts as taken; a full Drive throws [DriveFull]. */
     private fun send(builder: Request.Builder): Response {
-        val request = builder.header("Authorization", "Bearer ${tokens.bearer()}").build()
-        val response = offlineOnDrop { http.newCall(request).execute() }
+        val response = drive.send(builder)
         if (response.isSuccessful || response.code == RESUME_INCOMPLETE) return response
-        val full =
-            response.code == 403 &&
-                try {
-                    STORAGE_FULL in response.peekBody(REASON_BYTES).string()
-                } catch (_: IOException) {
-                    false
-                }
-        if (full) {
+        if (response.code == 403 && STORAGE_FULL in drive.reason(response)) {
             response.close()
             throw DriveFull()
         }
-        throw driveFailure(response)
+        throw drive.failure(response)
     }
 
     private fun <T> call(builder: Request.Builder, read: (Response) -> T): T =
-        send(builder).use { offlineOnDrop { read(it) } }
+        send(builder).use { offline("No connection") { read(it) } }
 
     private fun answer(url: String, method: (Request.Builder) -> Request.Builder = { it.get() }): JSONObject =
-        call(method(Request.Builder().url(url))) { driveJson(it.body.bytes()) }
+        call(method(Request.Builder().url(url))) { drive.json(it.body.bytes()) }
 
     private inline fun <T> unlessGone(block: () -> T): T? =
         try {
@@ -512,9 +486,17 @@ private class RangeStream(private val response: Response, private var left: Long
 
     override fun close() = response.close()
 
-    private inline fun <T> io(read: () -> T): T = offlineOnDrop("Connection lost", read)
+    private inline fun <T> io(read: () -> T): T = offline("Connection lost", read)
 
     private companion object {
         const val SKIP_BUFFER = 64 shl 10
     }
 }
+
+/** A connection that drops while an answer is read is offline, as one that drops before it. */
+private inline fun <T> offline(message: String, read: () -> T): T =
+    try {
+        read()
+    } catch (e: IOException) {
+        throw SourceException(SourceError.Offline, e.message ?: message, e)
+    }

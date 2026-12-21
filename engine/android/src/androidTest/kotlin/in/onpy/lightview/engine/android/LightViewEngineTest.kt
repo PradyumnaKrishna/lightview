@@ -7,11 +7,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import `in`.onpy.lightview.engine.EngineConfig
-import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.android.platform.SettingsStore
 import `in`.onpy.lightview.engine.android.platform.bundledPlaces
 import `in`.onpy.lightview.engine.android.work.Schedule
-import `in`.onpy.lightview.engine.library.scan.ScanStatus
+import `in`.onpy.lightview.engine.data.db.ScanStatus
+import `in`.onpy.lightview.engine.source.FakeMediaSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob

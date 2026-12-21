@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine
 
+import `in`.onpy.lightview.engine.browse.FakePhoneMedia
+import `in`.onpy.lightview.engine.common.MemoryPreference
 import `in`.onpy.lightview.engine.data.choices.Choices
 import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.data.db.LocalStorage
@@ -27,29 +29,29 @@ import `in`.onpy.lightview.engine.media.tags.GeoPoint
 import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.models.FakePixelDecoder
 import `in`.onpy.lightview.engine.models.FakeRuntime
-import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.ModelPack
 import `in`.onpy.lightview.engine.models.ModelRuntime
 import `in`.onpy.lightview.engine.models.Models
 import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PixelDecoder
 import `in`.onpy.lightview.engine.models.Pixels
-import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.testDerived
+import `in`.onpy.lightview.engine.smart.SmartPreferences
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
+import `in`.onpy.lightview.engine.smart.analysis.AnalysisPlans
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
 import `in`.onpy.lightview.engine.smart.analysis.PhotoPixels
 import `in`.onpy.lightview.engine.smart.analysis.Towers
+import `in`.onpy.lightview.engine.smart.analysis.fakePlans
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.engine.smart.people.PersonSummary
 import `in`.onpy.lightview.engine.smart.people.peopleNow
-import `in`.onpy.lightview.engine.source.FakePhoneMedia
+import `in`.onpy.lightview.engine.source.FakeMediaSource
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.PhoneSource
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.system.health.Issues
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import `in`.onpy.lightview.engine.work.Activity
@@ -60,6 +62,7 @@ import `in`.onpy.lightview.engine.work.StageRunner
 import `in`.onpy.lightview.engine.work.StopReason
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import `in`.onpy.lightview.engine.work.WorkRequests
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.Dispatchers
 import java.io.File
 import java.nio.file.Files
@@ -83,7 +86,8 @@ class PipelineHarness internal constructor(
             PreviewFiles(File(it, "masters"), File(it, "thumbs"))
         },
     val derived: DerivedDatabase = testDerived(),
-    internal val models: Models = Models(Files.createTempDirectory("models").toFile(), fakeCatalog()),
+    val plans: AnalysisPlans = fakePlans(),
+    internal val models: Models = Models(Files.createTempDirectory("models").toFile(), plans.catalog.packs),
 ) {
     data class Tuning(
         val derivations: Derivations = Derivations(),
@@ -106,13 +110,13 @@ class PipelineHarness internal constructor(
     data class ThumbnailResult(val fromPreviews: Int, val fromEmbedded: Int)
 
     fun rebuilt(): PipelineHarness =
-        PipelineHarness(source, TestCatalog(), kept, user, codec, clock, files, derived, models)
+        PipelineHarness(source, TestCatalog(), kept, user, codec, clock, files, derived, plans, models)
 
     internal val store: DerivedStore by lazy { DerivedStore(derived, catalog.db, clock) }
 
     val choices: Choices by lazy { testChoices(user, catalog.db, clock).also { it.syncMirror() } }
 
-    val people: People by lazy { People(store, catalog.db, choices.people, fakeCatalog(), NoFaceImages) }
+    val people: People by lazy { People(store, catalog.db, choices.people, plans, NoFaceImages) }
 
     fun regrouped(): Boolean = people.regrouping.refresh()
 
@@ -131,7 +135,7 @@ class PipelineHarness internal constructor(
         runtime: ModelRuntime = FakeRuntime(),
         decoder: PixelDecoder = FakePixelDecoder(),
         tuning: Tuning = Tuning(),
-        plans: ModelCatalog = fakeCatalog(),
+        plans: AnalysisPlans = this.plans,
         batch: Int = Analysis.BATCH,
         unloadable: (ModelPack, String) -> Unit = { pack, reason -> models.markBrokenIfDamaged(pack, reason) },
         phone: PhoneLoad = PhoneLoad.Idle,
@@ -152,7 +156,7 @@ class PipelineHarness internal constructor(
             unloadable,
             phone = phone,
             batch = batch,
-            mode = { mode },
+            prefs = MemoryPreference(SmartPreferences(peopleMode = mode)),
             towers = towers,
         )
 

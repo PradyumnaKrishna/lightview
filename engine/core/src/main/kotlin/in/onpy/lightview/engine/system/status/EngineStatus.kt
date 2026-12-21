@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.system.status
 
-import `in`.onpy.lightview.engine.library.scan.ScanStatus
+import `in`.onpy.lightview.engine.data.db.ScanStatus
 import `in`.onpy.lightview.engine.source.Encryption
 import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.SourceError

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.scan
 import `in`.onpy.lightview.engine.TestCatalog
-import `in`.onpy.lightview.engine.source.FakePhoneMedia
+import `in`.onpy.lightview.engine.browse.FakePhoneMedia
+import `in`.onpy.lightview.engine.data.db.ScanStatus
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.source.TrashMove
 import kotlinx.coroutines.test.runTest

@@ -13,8 +13,8 @@ class CallbackArchitectureTest {
     @Test
     fun `classes take at most two function-typed constructor parameters`() {
         val over =
-            MODULES
-                .flatMap { Konsist.scopeFromProduction(it).classes(includeNested = true, includeLocal = false) }
+            (Sources.modules.map { Konsist.scopeFromProduction(it) } + Konsist.scopeFromDirectory(Sources.HOST))
+                .flatMap { it.classes(includeNested = true, includeLocal = false) }
                 .associate { cls ->
                     cls.fullyQualifiedName!!.replace("`", "").removePrefix("$ROOT.") to
                         cls.primaryConstructor
@@ -30,6 +30,5 @@ class CallbackArchitectureTest {
     private companion object {
         const val ROOT = "in.onpy.lightview.engine"
         const val LIMIT = 2
-        val MODULES = listOf("engine/core", "engine/ml", "engine/android")
     }
 }

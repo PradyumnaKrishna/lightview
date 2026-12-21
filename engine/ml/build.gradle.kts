@@ -28,7 +28,7 @@ kotlin {
 }
 
 dependencies {
-    api(project(":engine:core"))
+    api(project(":engine:models"))
     // ONNX Runtime built with only the operators our models use: tools/onnxruntime/build.sh.
     implementation(files("libs/onnxruntime-android.aar"))
     // litert-api's manifest declares the vendor OpenCL libraries the GPU needs as optional.
@@ -43,4 +43,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(kotlin("test"))
+    // PeopleRunnersTest aligns faces as the analysis does.
+    androidTestImplementation(project(":engine:core"))
 }

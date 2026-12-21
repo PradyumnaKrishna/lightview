@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.browse.search
-import `in`.onpy.lightview.engine.FakeMediaSource
 import `in`.onpy.lightview.engine.TestCatalog
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
 import `in`.onpy.lightview.engine.browse.timeline.Timeline
@@ -14,6 +13,7 @@ import `in`.onpy.lightview.engine.media.places.placeLine
 import `in`.onpy.lightview.engine.media.places.placesTable
 import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.readDetails
+import `in`.onpy.lightview.engine.source.FakeMediaSource
 import kotlinx.coroutines.test.runTest
 import java.time.Clock
 import java.time.Duration

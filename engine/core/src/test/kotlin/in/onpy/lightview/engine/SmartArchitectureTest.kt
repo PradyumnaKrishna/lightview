@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 class SmartArchitectureTest {
     private val root = File("../..").canonicalFile
 
-    private fun sources(dir: String) = File(root, dir).walk().filter { it.isFile && it.extension == "kt" }.toList()
+    private fun sources(dir: String) = Sources.kotlin(dir)
 
     private fun allowed(import: String) =
         when {

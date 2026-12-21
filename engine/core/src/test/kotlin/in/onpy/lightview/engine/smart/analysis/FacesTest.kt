@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.smart.analysis
 
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.DetectedFace
-import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.models.Scrfd
@@ -20,7 +19,7 @@ class FacesTest {
     private val photo = Pixels(640, 480, ByteArray(640 * 480 * 3))
     private val scrfd =
         Scrfd(
-            ModelCatalog.RELEASE
+            AnalysisPlans.RELEASE
                 .packFor(Component.People)
                 .model(Role.FaceDetector)
                 .image,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.backup.sync
 
+import `in`.onpy.lightview.engine.backup.DocumentVersion
 import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
 import `in`.onpy.lightview.engine.backup.sync.crypto.DeviceKeys
 import `in`.onpy.lightview.engine.backup.sync.crypto.Epoch
@@ -18,7 +19,6 @@ import `in`.onpy.lightview.engine.backup.sync.format.read
 import `in`.onpy.lightview.engine.backup.sync.space.AppData
 import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
-import `in`.onpy.lightview.engine.common.DocumentVersion
 import `in`.onpy.lightview.engine.common.parsedOrNull
 import `in`.onpy.lightview.engine.data.choices.Choices
 import `in`.onpy.lightview.engine.data.choices.LoggedOp

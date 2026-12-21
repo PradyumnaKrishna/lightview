@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.ModelFetcher
 import `in`.onpy.lightview.engine.models.ModelPack
 import `in`.onpy.lightview.engine.models.Models
+import `in`.onpy.lightview.engine.smart.analysis.AnalysisPlans
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.people.People
@@ -29,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
  * @param wants downloads the user asked for that have not ended: what they fetched is kept for them.
  */
 class SmartFeatures internal constructor(
-    private val models: Models,
+    private val plans: AnalysisPlans,
     private val fetcher: ModelFetcher,
     private val store: DerivedStore,
     private val prefs: Preference<SmartPreferences>,
@@ -37,7 +38,7 @@ class SmartFeatures internal constructor(
     private val capable: Capable,
     private val wants: ModelWants,
 ) {
-    private val catalog get() = models.catalog
+    private val models get() = fetcher.models
     private val mode get() = prefs.value.peopleMode
     private val accepted get() = prefs.value.licencesAccepted
 
@@ -146,7 +147,9 @@ class SmartFeatures internal constructor(
     }
 
     private fun forgetUnloadable(component: Component) =
-        catalog.packs.filter { it.component == component }.forEach { unloadable -= it.id }
+        plans.catalog.packs
+            .filter { it.component == component }
+            .forEach { unloadable -= it.id }
 
     /** On, and not refused by the runtime in this process. */
     internal fun usable(pack: ModelPack) = models.state(pack) is Models.State.On && !unloadable.containsKey(pack.id)
@@ -155,7 +158,7 @@ class SmartFeatures internal constructor(
 
     /** Standard's packs too, so going back to it fetches nothing. */
     private fun kept(component: Component): List<ModelPack> =
-        (catalog.packsFor(component) + catalog.packsFor(component, mode)).distinct()
+        (plans.packsFor(component) + plans.packsFor(component, mode)).distinct()
 
     /** Why [download] would not start now, if it wouldn't. */
     internal fun downloadRefusal(component: Component): Download? =
@@ -212,7 +215,7 @@ class SmartFeatures internal constructor(
 
     /** Why [setMode] would not start now, if it wouldn't. */
     internal fun modeRefusal(to: PeopleMode): ModeChange? {
-        val packs = catalog.packsFor(Component.People, to)
+        val packs = plans.packsFor(Component.People, to)
         return when {
             to == PeopleMode.MostAccurate && !capable.capable() -> ModeChange.NotOffered
             packs.any { it.licence.needsConsent } && Component.People.id !in accepted -> ModeChange.NeedsConsent
@@ -230,7 +233,7 @@ class SmartFeatures internal constructor(
     internal suspend fun setMode(to: PeopleMode, gate: CommitGate = CommitGate.Open): ModeChange {
         val people = Component.People
         modeRefusal(to)?.let { return it }
-        val packs = catalog.packsFor(people, to)
+        val packs = plans.packsFor(people, to)
         if (!busy.add(people)) return ModeChange.Busy
         try {
             // Again once busy: a removal may have ended in between.
@@ -253,7 +256,7 @@ class SmartFeatures internal constructor(
                 gate.enter(final = true) {
                     withContext(NonCancellable) {
                         prefs.update { it.copy(peopleMode = to) }
-                        val plan = catalog.plan(people, to)
+                        val plan = plans.plan(people, to)
                         store.locked {
                             plan.comparer?.let { store.switchComparer(it.key) }
                             store.dropComparersBut(plan.comparers)
@@ -278,8 +281,8 @@ class SmartFeatures internal constructor(
 
     /** Call when the engine opens, after [Models.cleanUp]. */
     internal fun tidy() {
-        val used = (catalog.components.flatMap(::kept) + wants.all().flatMap(::packs)).toSet()
-        catalog.packs.filterNot { it in used }.forEach { pack ->
+        val used = (plans.components.flatMap(::kept) + wants.all().flatMap(::packs)).toSet()
+        plans.catalog.packs.filterNot { it in used }.forEach { pack ->
             models.remove(pack)
             unloadable -= pack.id
         }
@@ -289,7 +292,7 @@ class SmartFeatures internal constructor(
     internal fun packs(want: ModelWant<*>): List<ModelPack> =
         when (want) {
             is ModelWant.Turn -> kept(want.component)
-            is ModelWant.Mode -> catalog.packsFor(Component.People, want.to) - kept(Component.People).toSet()
+            is ModelWant.Mode -> plans.packsFor(Component.People, want.to) - kept(Component.People).toSet()
         }
 
     /** Call only while nothing fetches [want]. */
@@ -309,9 +312,11 @@ class SmartFeatures internal constructor(
             // between the files going and its results going.
             store.locked {
                 models.remove(component)
-                store.forget(catalog.kindOf(component))
+                store.forget(plans.kindOf(component))
             }
-            catalog.packs.filter { it.component == component }.forEach(models::discard)
+            plans.catalog.packs
+                .filter { it.component == component }
+                .forEach(models::discard)
             failures -= component
             forgetUnloadable(component)
         } finally {
@@ -323,8 +328,8 @@ class SmartFeatures internal constructor(
     }
 
     private fun read(): List<Feature> =
-        catalog.components.map { component ->
-            val packs = catalog.packsFor(component, mode)
+        plans.components.map { component ->
+            val packs = plans.packsFor(component, mode)
             val kept = kept(component)
             val state =
                 progress[component]?.let { State.Downloading(it) }
@@ -335,7 +340,7 @@ class SmartFeatures internal constructor(
                     }
             Feature(
                 component,
-                catalog.kindOf(component),
+                plans.kindOf(component),
                 packs,
                 kept.sumOf(models::bytesOnDisk),
                 state,
@@ -349,12 +354,12 @@ class SmartFeatures internal constructor(
         }
 
     private fun accurateOnly() =
-        catalog.packsFor(Component.People, PeopleMode.MostAccurate) - catalog.packsFor(Component.People).toSet()
+        plans.packsFor(Component.People, PeopleMode.MostAccurate) - plans.packsFor(Component.People).toSet()
 
     private fun changing(packs: List<ModelPack>): Changing? {
         modeDownload?.let { return it }
         val committed = mode
-        val comparer = catalog.plan(Component.People, committed).comparer?.key
+        val comparer = plans.plan(Component.People, committed).comparer?.key
         val active = store.activeComparer()
         if (comparer != null && active != null && active != comparer && packs.all(::usable)) {
             return Changing.Switching(

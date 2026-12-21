@@ -15,16 +15,12 @@ import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.Detection
 import `in`.onpy.lightview.engine.models.FakePixelDecoder
 import `in`.onpy.lightview.engine.models.FakeRuntime
-import `in`.onpy.lightview.engine.models.ModelCatalog
 import `in`.onpy.lightview.engine.models.Models
 import `in`.onpy.lightview.engine.models.PixelDecoder
 import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.models.SimulatedModelCrash
-import `in`.onpy.lightview.engine.models.comparerAddOn
-import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.fakeFace
-import `in`.onpy.lightview.engine.models.finderAddOn
 import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.people.People
@@ -63,7 +59,7 @@ class AnalysisTest {
     private suspend fun library(): PipelineHarness =
         PipelineHarness().apply {
             indexed(*photos)
-            Component.entries.forEach { models.installFake(fakeCatalog().packFor(it)) }
+            Component.entries.forEach { models.installFake(fakePlans().packFor(it)) }
         }
 
     private fun PipelineHarness.keys() = photos.map(::contentKey)
@@ -101,10 +97,10 @@ class AnalysisTest {
     private suspend fun searching(): PipelineHarness =
         PipelineHarness().apply {
             indexed(*photos)
-            models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+            models.installFake(fakePlans().packFor(Component.PhotoSearch))
         }
 
-    private fun imagePass(plans: ModelCatalog = fakeCatalog()) =
+    private fun imagePass(plans: AnalysisPlans = fakePlans()) =
         plans.plan(Component.PhotoSearch, PeopleMode.Standard).passes.single() as Pass.Encode
 
     @Test
@@ -125,7 +121,7 @@ class AnalysisTest {
         runTest {
             val h = searching()
             h.analysis().slice { true }
-            val bumped = fakeCatalog(imageVersion = Analysis.IMAGE_VERSION + 1)
+            val bumped = fakePlans(imageVersion = Analysis.IMAGE_VERSION + 1)
             val even = FakeRuntime().apply { encodes = { FloatArray(768) { 0.5f } } }
 
             fun evens() = h.keys().count { key -> h.imageVector(key)!!.let { v -> v.all { abs(it - v[0]) < 0.001f } } }
@@ -148,7 +144,7 @@ class AnalysisTest {
             h.analysis().slice { true }
             val opens = h.source.opens
             val runtime = FakeRuntime()
-            val bumped = fakeCatalog(facesVersion = Analysis.FACES_VERSION + 1)
+            val bumped = fakePlans(facesVersion = Analysis.FACES_VERSION + 1)
 
             val again = h.analysis(runtime, plans = bumped)
             assertEquals(photos.size, again.pending()?.left)
@@ -178,7 +174,7 @@ class AnalysisTest {
                     .faceRows()
                     .map { it.id }
                     .toSet()
-            val bumped = fakeCatalog(facesVersion = Analysis.FACES_VERSION + 1)
+            val bumped = fakePlans(facesVersion = Analysis.FACES_VERSION + 1)
 
             h.analysis(FakeRuntime(), plans = bumped).slice { true }
             h.regrouped()
@@ -203,7 +199,7 @@ class AnalysisTest {
     fun `a photo that keeps crashing a model is set aside after its last attempt`() =
         runTest {
             val h = PipelineHarness().apply { indexed("a.jpg") }
-            h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
             val runtime = FakeRuntime().apply { crashOn = { true } }
             val attempts = WorkAttempts(h.catalog.db, h.clock)
 
@@ -238,12 +234,17 @@ class AnalysisTest {
     fun `a model whose files changed on the phone is marked broken`() =
         runTest {
             val h = library()
-            val file = (h.models.state(Component.People) as Models.State.On).files.getValue(Role.FaceDetector)
+            val file =
+                (
+                    h.models.state(
+                        fakePlans().packFor(Component.People),
+                    ) as Models.State.On
+                ).files.getValue(Role.FaceDetector)
             file.writeBytes(file.readBytes().reversedArray())
 
             h.analysis(FakeRuntime().apply { broken = { it.role == Role.FaceDetector } }).slice { true }
 
-            assertIs<Models.State.Broken>(h.models.state(Component.People))
+            assertIs<Models.State.Broken>(h.models.state(fakePlans().packFor(Component.People)))
         }
 
     @Test
@@ -381,7 +382,7 @@ class AnalysisTest {
 
     private suspend fun crashedOnC(): PipelineHarness {
         val h = PipelineHarness().apply { indexed(*photos) }
-        h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+        h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
         val side = imagePass().encoder.image.width
         val crashing = Pixels(8, 8, h.pixelsOf("c.jpg")).stretchedTo(side, side).rgb
         val runtime = FakeRuntime().apply { crashOn = { it.rgb.contentEquals(crashing) } }
@@ -441,8 +442,8 @@ class AnalysisTest {
     private suspend fun refining(addOn: Boolean = true): PipelineHarness =
         PipelineHarness().apply {
             indexed(*photos)
-            models.installFake(fakeCatalog().packFor(Component.People))
-            if (addOn) models.installFake(fakeCatalog().finderAddOn)
+            models.installFake(fakePlans().packFor(Component.People))
+            if (addOn) models.installFake(fakePlans().finderAddOn)
         }
 
     /**
@@ -599,7 +600,7 @@ class AnalysisTest {
             h.analysis(runtime, h.named()).slice { true }
             val first = h.store.faceRows().map { it.id }
 
-            h.models.installFake(fakeCatalog().finderAddOn)
+            h.models.installFake(fakePlans().finderAddOn)
             h.analysis(runtime, h.named()).slice { true }
 
             val after = h.store.faceRows().map { it.id }
@@ -618,7 +619,7 @@ class AnalysisTest {
                     ("scrfd-2.5g" to "a.jpg") to Detection(listOf(middle, extra), 0.9f),
                 )
             h.analysis(seeing(*script), h.named()).slice { true }
-            val bumped = fakeCatalog(facesVersion = Analysis.FACES_VERSION + 1)
+            val bumped = fakePlans(facesVersion = Analysis.FACES_VERSION + 1)
             val runtime = seeing(*script)
 
             // Stopped after the first pass has been over every photo.
@@ -654,9 +655,9 @@ class AnalysisTest {
                 h.analysis(runtime, unloadable = { pack, _ -> heard += pack.id }).slice { true },
             )
 
-            assertEquals(listOf(fakeCatalog().finderAddOn.id), heard)
+            assertEquals(listOf(fakePlans().finderAddOn.id), heard)
             assertTrue(h.keys().all { h.facesOf(it).size == 1 })
-            assertIs<Models.State.On>(h.models.state(Component.People))
+            assertIs<Models.State.On>(h.models.state(fakePlans().packFor(Component.People)))
         }
 
     @Test
@@ -670,9 +671,9 @@ class AnalysisTest {
                     ("scrfd-2.5g" to "a.jpg") to Detection(listOf(middle, extra), 0.9f),
                 )
             h.analysis(seeing(*script), h.named()).slice { true }
-            val addOn = fakeCatalog().finderAddOn
+            val addOn = fakePlans().finderAddOn
             (h.models.state(addOn) as Models.State.On).files.values.forEach { it.delete() }
-            val bumped = fakeCatalog(facesVersion = Analysis.FACES_VERSION + 1)
+            val bumped = fakePlans(facesVersion = Analysis.FACES_VERSION + 1)
 
             h.analysis(seeing(*script), h.named(), plans = bumped).slice { true }
             assertEquals(1, h.facesOf(h.contentKey("a.jpg")).size)
@@ -697,7 +698,7 @@ class AnalysisTest {
                     ),
                     h.named(),
                 ).slice { true }
-            val bumped = fakeCatalog(facesVersion = Analysis.FACES_VERSION + 1)
+            val bumped = fakePlans(facesVersion = Analysis.FACES_VERSION + 1)
 
             h
                 .analysis(
@@ -715,11 +716,11 @@ class AnalysisTest {
     @Test
     fun `a face-set write makes the photo due for compare`() =
         runTest {
-            val h = refining(addOn = false).apply { models.installFake(fakeCatalog().comparerAddOn) }
+            val h = refining(addOn = false).apply { models.installFake(fakePlans().comparerAddOn) }
             h.analysis(mode = PeopleMode.MostAccurate).slice { true }
             assertEquals(emptyMap(), h.analysis(mode = PeopleMode.MostAccurate).left())
 
-            h.models.installFake(fakeCatalog().finderAddOn)
+            h.models.installFake(fakePlans().finderAddOn)
             val runtime = FakeRuntime()
             // Stopped once the medium finder has restated every photo's faces.
             h.analysis(runtime, mode = PeopleMode.MostAccurate).slice { runtime.ran.size < photos.size }
@@ -730,7 +731,7 @@ class AnalysisTest {
     @Test
     fun `a photo the medium finder failed on is due for compare on the first pass's faces`() =
         runTest {
-            val h = refining().apply { models.installFake(fakeCatalog().comparerAddOn) }
+            val h = refining().apply { models.installFake(fakePlans().comparerAddOn) }
             val broken = fakeFace(0.25f, 0.25f, 0.75f, 0.75f, score = Float.NaN)
             h
                 .analysis(
@@ -754,9 +755,9 @@ class AnalysisTest {
             h.analysis(seeing(unsure, ("scrfd-2.5g" to "a.jpg") to Detection(listOf(middle), 0.9f)), h.named()).slice {
                 true
             }
-            h.models.installFake(fakeCatalog().comparerAddOn)
+            h.models.installFake(fakePlans().comparerAddOn)
             val broken = fakeFace(0.25f, 0.25f, 0.75f, 0.75f, score = Float.NaN)
-            val bumped = fakeCatalog(refineVersion = Analysis.FACES_VERSION + 1)
+            val bumped = fakePlans(refineVersion = Analysis.FACES_VERSION + 1)
             val runtime = seeing(unsure, ("scrfd-2.5g" to "a.jpg") to Detection(listOf(broken), 0.9f))
 
             // Stopped once the refining finder has failed, before anything else runs.
@@ -774,10 +775,10 @@ class AnalysisTest {
     @Test
     fun `compare's vectors of faces restated meanwhile are not kept`() =
         runTest {
-            val h = refining(addOn = false).apply { models.installFake(fakeCatalog().comparerAddOn) }
+            val h = refining(addOn = false).apply { models.installFake(fakePlans().comparerAddOn) }
             h.analysis(mode = PeopleMode.MostAccurate).slice { true }
             val key = h.contentKey("a.jpg")
-            val passes = fakeCatalog().plan(Component.People, PeopleMode.MostAccurate).passes
+            val passes = fakePlans().plan(Component.People, PeopleMode.MostAccurate).passes
             val find = passes.filterIsInstance<Pass.Find>().first()
             val compare = passes.filterIsInstance<Pass.Compare>().single()
             val face = h.facesOf(key).single()
@@ -822,7 +823,7 @@ class AnalysisTest {
     fun `low memory between photos closes every port before the next photo, and the stage waits`() =
         runTest {
             val h = PipelineHarness().apply { indexed(*photos) }
-            h.models.installFake(fakeCatalog().packFor(Component.People))
+            h.models.installFake(fakePlans().packFor(Component.People))
             var low = false
             val runtime = FakeRuntime().apply { sees = { _, _ -> null.also { low = true } } }
             val analysis = h.analysis(runtime, phone = phone { Memory(low, Long.MAX_VALUE) })
@@ -837,7 +838,7 @@ class AnalysisTest {
     fun `memory still short after a rest rests longer`() =
         runTest {
             val h = PipelineHarness().apply { indexed(*photos) }
-            h.models.installFake(fakeCatalog().packFor(Component.People))
+            h.models.installFake(fakePlans().packFor(Component.People))
             val analysis = h.analysis(phone = phone { Memory(low = true, Long.MAX_VALUE) })
 
             analysis.slice { true }
@@ -851,7 +852,7 @@ class AnalysisTest {
     fun `the open app's run shows the memory analysis's job is waiting for`() =
         runTest {
             val h = PipelineHarness().apply { indexed(*photos) }
-            h.models.installFake(fakeCatalog().packFor(Component.People))
+            h.models.installFake(fakePlans().packFor(Component.People))
             val analysis = h.analysis(phone = phone { Memory(low = true, Long.MAX_VALUE) })
             val rules =
                 Rules(
@@ -889,7 +890,7 @@ class AnalysisTest {
     fun `a slice stopped with work left keeps its models open until the pipeline moves on`() =
         runTest {
             val h = PipelineHarness().apply { indexed(*photos) }
-            h.models.installFake(fakeCatalog().packFor(Component.People))
+            h.models.installFake(fakePlans().packFor(Component.People))
             val runtime = FakeRuntime()
             val analysis = h.analysis(runtime)
             var photosLeft = 1
@@ -905,7 +906,7 @@ class AnalysisTest {
     fun `the next slice reuses the models a stopped slice kept open`() =
         runTest {
             val h = PipelineHarness().apply { indexed(*photos) }
-            h.models.installFake(fakeCatalog().packFor(Component.People))
+            h.models.installFake(fakePlans().packFor(Component.People))
             val runtime = FakeRuntime()
             val analysis = h.analysis(runtime)
             var photosLeft = 1
@@ -921,7 +922,7 @@ class AnalysisTest {
     fun `memory asked back during a slice closes its models as it ends`() =
         runTest {
             val h = PipelineHarness().apply { indexed(*photos) }
-            h.models.installFake(fakeCatalog().packFor(Component.People))
+            h.models.installFake(fakePlans().packFor(Component.People))
             val runtime = FakeRuntime()
             val analysis = h.analysis(runtime)
             var photosLeft = 1
@@ -935,9 +936,9 @@ class AnalysisTest {
     fun `once a pass's models are loaded, headroom just above the margin keeps going`() =
         runTest {
             val h = PipelineHarness().apply { indexed(*photos) }
-            h.models.installFake(fakeCatalog().packFor(Component.People))
+            h.models.installFake(fakePlans().packFor(Component.People))
             val need =
-                fakeCatalog()
+                fakePlans()
                     .plan(Component.People, PeopleMode.Standard)
                     .passes
                     .first()

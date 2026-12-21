@@ -2,8 +2,6 @@
 package `in`.onpy.lightview.engine.backup.sync.crypto
 
 import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
-import `in`.onpy.lightview.engine.common.b64
-import `in`.onpy.lightview.engine.common.unb64
 import org.bouncycastle.crypto.agreement.X25519Agreement
 import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.generators.HKDFBytesGenerator
@@ -19,6 +17,7 @@ import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlin.io.encoding.Base64
 
 /** Made on the phone and never sent anywhere. */
 class DeviceKeys private constructor(private val signing: ByteArray, private val boxing: ByteArray) {
@@ -37,7 +36,7 @@ class DeviceKeys private constructor(private val signing: ByteArray, private val
         }
 
     fun signFile(driveName: String, bytes: ByteArray): Map<String, String> =
-        mapOf(SIGNATURE to b64(sign(fileMessage(driveName, bytes))))
+        mapOf(SIGNATURE to Base64.encode(sign(fileMessage(driveName, bytes))))
 
     fun openBox(box: ByteArray, associated: ByteArray): ByteArray? {
         if (box.size < KEY_BYTES + NONCE_BYTES + TAG_BITS / 8) return null
@@ -59,7 +58,7 @@ class DeviceKeys private constructor(private val signing: ByteArray, private val
         }
     }
 
-    fun encode(): String = "${b64(signing)}:${b64(boxing)}"
+    fun encode(): String = "${Base64.encode(signing)}:${Base64.encode(boxing)}"
 
     companion object {
         const val SIGNATURE = "s"
@@ -76,7 +75,7 @@ class DeviceKeys private constructor(private val signing: ByteArray, private val
             )
 
         fun decode(kept: String): DeviceKeys =
-            DeviceKeys(unb64(kept.substringBefore(':')), unb64(kept.substringAfter(':')))
+            DeviceKeys(Base64.decode(kept.substringBefore(':')), Base64.decode(kept.substringAfter(':')))
 
         /**
          * What a file's signature covers: `lightview-file 0x00 <Drive name> 0x00 SHA-256(bytes)`.
@@ -97,7 +96,7 @@ class DeviceKeys private constructor(private val signing: ByteArray, private val
         fun verifyFile(signKey: ByteArray, file: AppDataFile, bytes: ByteArray): Boolean {
             val signature =
                 try {
-                    file.properties[SIGNATURE]?.let(::unb64)
+                    file.properties[SIGNATURE]?.let { Base64.decode(it) }
                 } catch (_: IllegalArgumentException) {
                     null
                 } ?: return false

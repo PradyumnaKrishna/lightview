@@ -10,11 +10,10 @@ import kotlin.test.assertTrue
 /**
  * The core's groups depend downward only: a package imports from its own group or a lower one. The
  * root package, which builds the engine, sits above them all.
- * The imports that still point up are listed in [KNOWN]; the list may only shrink, so a new one
- * fails and so does one that is gone but still listed.
  */
 class LayerArchitectureTest {
     private val core = Konsist.scopeFromProduction("engine/core")
+    private val source = Konsist.scopeFromProduction("engine/source")
 
     // Each constructor parameter, function parameter and property, as (package, owner.name, type).
     private val typed by lazy {
@@ -51,7 +50,7 @@ class LayerArchitectureTest {
                 .toSortedSet()
 
         assertTrue(files.size >= 150, "scanned only ${files.size} files")
-        assertEquals(KNOWN, up)
+        assertEquals(sortedSetOf(), up)
     }
 
     @Test
@@ -69,6 +68,24 @@ class LayerArchitectureTest {
 
         assertEquals(BROWSE.toSet(), files.mapTo(HashSet()) { browsePart(it.packagee!!.name) })
         assertEquals(sortedSetOf(), up)
+    }
+
+    @Test
+    fun `inside source, the contract imports neither crypt nor Drive, and they don't import each other`() {
+        val files = source.files.toList()
+        val crossing =
+            files
+                .flatMap { file ->
+                    val from = group(file.packagee!!.name)
+                    file.imports
+                        .map { group(packageOf(it.name)) }
+                        .filter { it in SOURCE_PROVIDERS && it != from }
+                        .map { "$from -> $it" }
+                }.toSortedSet()
+
+        assertTrue(files.size >= 15, "scanned only ${files.size} files")
+        assertEquals(setOf("source") + SOURCE_PROVIDERS, files.mapTo(HashSet()) { group(it.packagee!!.name) })
+        assertEquals(sortedSetOf(), crossing)
     }
 
     @Test
@@ -137,18 +154,12 @@ class LayerArchitectureTest {
                 "system",
             )
 
+        val SOURCE_PROVIDERS = setOf("source.crypt", "source.drive")
+
         // The ports' package first, then each part above the ones before it.
         val BROWSE = listOf("browse", "browse.search", "browse.timeline", "browse.viewer")
 
         // SQLDelight's generated database packages.
         val GENERATED = mapOf("catalog" to "data", "kept" to "data", "user" to "data", "derived" to "data")
-
-        val KNOWN =
-            sortedSetOf(
-                "data.db -> library.scan",
-                "models -> smart.analysis",
-                "source.budget -> catalog.db",
-                "source.budget -> data.db",
-            )
     }
 }

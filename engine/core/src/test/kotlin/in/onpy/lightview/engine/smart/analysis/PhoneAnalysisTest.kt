@@ -3,6 +3,7 @@ package `in`.onpy.lightview.engine.smart.analysis
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.browse.FakePhoneMedia
 import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.data.db.openDerived
 import `in`.onpy.lightview.engine.facesOf
@@ -20,10 +21,8 @@ import `in`.onpy.lightview.engine.models.FakeRuntime
 import `in`.onpy.lightview.engine.models.ModelRuntime
 import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PhoneOriginals.Original
-import `in`.onpy.lightview.engine.models.fakeCatalog
 import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.noZones
-import `in`.onpy.lightview.engine.source.FakePhoneMedia
 import `in`.onpy.lightview.engine.source.PhoneAccess
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.work.Activity
@@ -94,7 +93,7 @@ class PhoneAnalysisTest {
     @Test
     fun `a photo on the phone gets faces and an image vector from its original, with no preview kept`() =
         runTest {
-            Component.entries.forEach { h.models.installFake(fakeCatalog().packFor(it)) }
+            Component.entries.forEach { h.models.installFake(fakePlans().packFor(it)) }
             val key = contentOf(onPhone(testJpeg("2025:07:10 10:00:00")))
 
             analysis().slice { true }
@@ -107,7 +106,7 @@ class PhoneAnalysisTest {
     @Test
     fun `a photo both on the phone and in Drive is analysed once`() =
         runTest {
-            h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
             h.indexed("a.jpg")
             val phone = onPhone(testJpeg("2025:07:10 10:00:00"))
             val runtime = FakeRuntime()
@@ -122,7 +121,7 @@ class PhoneAnalysisTest {
     @Test
     fun `a photo on the phone whose kept preview failed is read from its original`() =
         runTest {
-            Component.entries.forEach { h.models.installFake(fakeCatalog().packFor(it)) }
+            Component.entries.forEach { h.models.installFake(fakePlans().packFor(it)) }
             val key = contentOf(onPhone(testJpeg("2025:07:10 10:00:00")))
             h.kept.putMaster(Master(key, 1, null, null, null, 0, 0, failure = "undecodable", decoder_version = 1))
 
@@ -134,7 +133,7 @@ class PhoneAnalysisTest {
     @Test
     fun `with no photo access phone photos aren't tried, Drive's are`() =
         runTest {
-            h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
             h.indexed("a.jpg")
             onPhone(testJpeg("2025:07:10 10:00:00"))
             onPhone(testJpeg("2025:07:11 10:00:00"))
@@ -153,7 +152,7 @@ class PhoneAnalysisTest {
     @Test
     fun `a phone photo Android can't read now is tried again once access is back`() =
         runTest {
-            h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
             val key = contentOf(onPhone(testJpeg("2025:07:10 10:00:00")))
             val index =
                 PhoneIndex(
@@ -194,7 +193,7 @@ class PhoneAnalysisTest {
     @Test
     fun `a phone photo Android can't decode is recorded failed`() =
         runTest {
-            h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
             val key = contentOf(onPhone(testJpeg("2025:07:10 10:00:00")))
 
             analysis { _, _ -> Original.Undecodable }.slice { true }
@@ -205,7 +204,7 @@ class PhoneAnalysisTest {
     @Test
     fun `failed phone photos are tried once more, Drive's stay`() =
         runTest {
-            h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
             h.indexed("a.jpg")
             val drive = h.contentKey("a.jpg")
             val phone = contentOf(onPhone(testJpeg("2025:07:11 10:00:00")))
@@ -230,7 +229,7 @@ class PhoneAnalysisTest {
     @Test
     fun `a catalog rebuilt at the open keeps the retry until the phone is walked again`() =
         runTest {
-            h.models.installFake(fakeCatalog().packFor(Component.PhotoSearch))
+            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
             val phone = contentOf(onPhone(testJpeg("2025:07:11 10:00:00")))
             analysis { _, _ -> Original.Undecodable }.slice { true }
             derived.execute(

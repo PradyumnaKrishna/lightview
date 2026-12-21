@@ -18,7 +18,7 @@ import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.common.readBytesUpTo
 import `in`.onpy.lightview.engine.common.toHex
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream

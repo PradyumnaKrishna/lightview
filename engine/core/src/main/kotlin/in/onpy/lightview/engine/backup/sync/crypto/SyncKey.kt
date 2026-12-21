@@ -3,11 +3,9 @@ package `in`.onpy.lightview.engine.backup.sync.crypto
 
 import `in`.onpy.lightview.engine.backup.sync.format.FileKind
 import `in`.onpy.lightview.engine.backup.sync.space.AppDataFile
-import `in`.onpy.lightview.engine.common.b64
 import `in`.onpy.lightview.engine.common.hmac
 import `in`.onpy.lightview.engine.common.readBytesUpTo
 import `in`.onpy.lightview.engine.common.toHex
-import `in`.onpy.lightview.engine.common.unb64
 import org.json.JSONException
 import org.json.JSONObject
 import java.nio.ByteBuffer
@@ -19,6 +17,7 @@ import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlin.io.encoding.Base64
 
 /**
  * Never stored unwrapped outside the phone's Keystore. Each key epoch adds one.
@@ -213,14 +212,14 @@ class DataKey internal constructor(keys: List<Generation>, currentId: String = k
     fun sameAs(other: DataKey): Boolean =
         id == other.id && generations.size == other.generations.size && holdsAllOf(other)
 
-    fun encode(): String = "@$id;" + generations.joinToString(";") { "${it.id}:${b64(it.bytes)}" }
+    fun encode(): String = "@$id;" + generations.joinToString(";") { "${it.id}:${Base64.encode(it.bytes)}" }
 
     companion object {
         fun random(): DataKey = DataKey(listOf(Generation(UUID.randomUUID().toString(), randomKey())))
 
         fun decode(kept: String): DataKey {
             val parts = kept.split(';')
-            val keys = parts.drop(1).map { it.split(':') }.map { Generation(it[0], unb64(it[1])) }
+            val keys = parts.drop(1).map { it.split(':') }.map { Generation(it[0], Base64.decode(it[1])) }
             return DataKey(keys, parts.first().removePrefix("@"))
         }
 

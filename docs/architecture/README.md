@@ -8,13 +8,17 @@ Light View is a Flutter UI over a Kotlin engine. The engine indexes a library ke
 
 | Path | Role | Depends on |
 |---|---|---|
-| `engine/core` | Plain Kotlin on the JVM: every rule, store and pipeline stage, and `Engine`, which builds them from the platform's ports | nothing Android |
-| `engine/ml` | ONNX Runtime and LiteRT behind the core's model ports; the only native code | `engine/core` |
+| `engine/common` | Plain Kotlin on the JVM: what every engine module uses (logging, JSON, bytes, files, preferences) | nothing |
+| `engine/source` | The read-only source contract, the phone's media source, rclone crypt over any source, and the Drive client | `engine/common` |
+| `engine/media` | Tags, previews and places, read from a source's bytes; no database | `engine/source` |
+| `engine/models` | The model packs, their downloads, and the ports the inference runtimes implement | `engine/common` |
+| `engine/core` | Every store, rule and pipeline stage, and `Engine`, which builds them from the platform's ports | the four modules above; nothing Android |
+| `engine/ml` | ONNX Runtime and LiteRT behind the models' ports; the only native code | `engine/models` |
 | `engine/android` | `LightViewEngine` (the Android platform for `Engine`), Android databases, the Keystore, sign-in, notifications, background work | `engine/core`, `engine/ml` |
 | `app/android` | `LightViewApplication`, which owns the engine, and the Pigeon hosts in `host/` | `engine/android` |
 | `app/lib` | The Flutter UI | the engine, only through Pigeon |
 
-Everything that can be plain Kotlin lives in `engine/core`, so most behaviour is tested on the JVM against `FakeDrive`. Android sits behind small ports that `engine/android` implements. There is one engine per process because the catalog has a single writer; Android components that start themselves (workers, job services, the content provider) reach it through `EngineHost`. [engine.md](engine.md) goes package by package.
+Everything that can be plain Kotlin lives in the JVM modules, so most behaviour is tested on the JVM against `FakeDrive` (in `engine/source`'s test fixtures). Android sits behind small ports that `engine/android` implements. There is one engine per process because the catalog has a single writer; Android components that start themselves (workers, job services, the content provider) reach it through `EngineHost`. [engine.md](engine.md) goes module by module, and through the core's groups.
 
 ## From a file in the cloud to a tile on screen
 
@@ -35,7 +39,7 @@ Drive ──list──▶ Scanner ──▶ catalog.db (source_object, asset)
 
 **Previews.** `Masters` makes a *master* (a large preview) from the original, or from only the byte range of a full-size JPEG the camera embedded (`LargePreview`). Masters are kept; thumbnails derive from them. Analysis reads kept masters only and never downloads ([smart-features.md](smart-features.md)).
 
-**Browsing.** Each screen reads through its own object, from the catalog: `Timeline` every scope of items (timeline, folders, marks, a search's clauses, a person), `Search` searches and their pickers, `PeopleFaces` People's faces, `PhoneItems` the phone's tiles and Android's trash, which it reads from Android, `Viewer` an item's details. Each day carries a signature that changes when anything its tiles show changes, so the app reloads only the months that moved.
+**Browsing.** Each screen reads through its own object, from the catalog: `Timeline` every scope of items (timeline, folders, marks, a search's clauses, a person), `Search` searches and their pickers, `PeopleFaces` People's faces, `PhoneItems` the phone's tiles, in Android's trash too, which it reads from Android, `Viewer` an item's details. Each day carries a signature that changes when anything its tiles show changes, so the app reloads only the months that moved.
 
 Kept data is always written before catalog data, so a crash between the two costs no download. Kept data is keyed by the file as first kept (`locator|size|modified_at`), and content found again under another key is matched by `Fingerprint` (SHA-256 of the size and the first 64 KiB of plaintext), so a moved or renamed file is never downloaded twice. [databases.md](databases.md) describes each store.
 
@@ -53,7 +57,7 @@ Background work runs in five `Lane`s, grouped by what they consume, each run by 
 
 Work lives in the stores, not in a queue: each stage computes what is due from the databases, so a paused or killed run leaves its work for the next. `StageRunner` owns what every downloading stage must get right. Each read reserves its bytes in `DownloadBudget` first, so parallel reads never overshoot the daily limit. Each attempt ends in exactly one of finish, fail, refund or defer (`WorkAttempts`), the last when the content can't be read now, so an outage costs no file anything, while content that crashes the process still uses up its attempts.
 
-**The gate.** Each stage (`StageId`) says what it needs: the network or not, the mobile-data switch that allows it (`MobileData`), the least power it waits for (`Power`: a battery that isn't low, the charger, or nothing), whether it counts against the daily limit (`DailyLimit`), and whether only a scheduler job runs it. The user's switches (`Rules.of`) raise or lower a few of those: which kinds of data may use mobile data, and what waits for the charger. Before each slice and each file, `Gate.waitFor` checks the user's pause, low storage, then each of those for the stage. What the user starts (a now action, a sync command, adding the phone, unarchiving) runs its own stages through the pause once (`PauseGrant`); the rest waits. The user's own reads are counted but never refused, and background work yields to them, since every read shares one Drive rate limit (`DrivePacer`).
+**The gate.** Each stage (`StageId`) says what it needs: the network or not, the mobile-data switch that allows it (`MobileData`), the least power it waits for (`Power`: a battery that isn't low, the charger, or nothing), whether it counts against the daily limit (`dailyLimited`), and whether only a scheduler job runs it. The user's switches (`Rules.of`) raise or lower a few of those: which kinds of data may use mobile data, and what waits for the charger. Before each slice and each file, `Gate.waitFor` checks the user's pause, low storage, then each of those for the stage. What the user starts (a now action, a sync command, adding the phone, unarchiving) runs its own stages through the pause once (`PauseGrant`); the rest waits. The user's own reads are counted but never refused, and background work yields to them, since every read shares one Drive rate limit (`DrivePacer`).
 
 **The phone's own photos** are not in the pipeline. `PhoneIndex` keeps them in step with Android's media store, following its generations and walking when they can't tell what changed, and once a day; details are read from the files where they are. It downloads nothing, so it runs whenever the store changes, whatever the network, battery or pause, and never waits for the pipeline or holds it. `PhoneWatch` runs it from a media store observer while the process lives and from a content-trigger job (`PhoneJobService`) when it doesn't, then asks for `Derive`, and for `Analysis` when it has work, whose own job analyses the new photos in the background as soon as its conditions hold.
 
@@ -82,10 +86,10 @@ A command runs through `Ref.command` (`providers/command.dart`), which invalidat
 
 | Rule | Enforced by |
 |---|---|
-| The user's media is never modified | `MediaSource` has no write operation; the media token is `drive.readonly`; the phone's photos move only to Android's trash and back, through its own dialog (`PhoneMediaStore.trashRequest`); `ReadOnlyArchitectureTest` |
-| The only write outside the phone is to the app folder, sealed with the library's key | `sync/AppData` with a `drive.appdata` token; `ReadOnlyArchitectureTest` |
+| The user's media is never modified | `MediaSource` has no write operation; the media token is `drive.readonly`; the phone's photos move only to Android's trash and back, through its own dialog (`PhoneMediaStore.trashRequest`), recorded by `PhoneTrash`, which only `LightViewEngine.trash` reaches; `ReadOnlyArchitectureTest` |
+| The only write outside the phone is to the app folder, sealed with the library's key | `backup/sync/space/AppData` with a `drive.appdata` token; `ReadOnlyArchitectureTest` |
 | Models come only from their publishers' pinned hosts, by GET | `ModelFetcher`, `ModelCatalog.HOSTS`; `ReadOnlyArchitectureTest` |
-| Background downloads never pass the daily limit | `DownloadBudget`, reserved only in `budget/` and `StageRunner`; `SyncArchitectureTest` |
+| Background downloads never pass the daily limit | `DownloadBudget`, reserved only in `work/budget/` and `StageRunner`; `SyncArchitectureTest` |
 | Only the scheduler names WorkManager or JobScheduler | `work/Schedule`; `SchedulingArchitectureTest` |
 | Only a complete walk hides files | `Scanner`, `Sweep`, `SweepGuard`; `ReadOnlyArchitectureTest` |
 | Kept data and gone files' rows leave only through tidy | `Retention`, `ArchivedPreviews`; `ReadOnlyArchitectureTest` |

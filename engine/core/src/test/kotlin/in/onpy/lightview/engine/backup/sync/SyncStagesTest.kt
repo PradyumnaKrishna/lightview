@@ -19,16 +19,17 @@ import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
 import `in`.onpy.lightview.engine.backup.sync.state.Intents
 import `in`.onpy.lightview.engine.backup.sync.state.Membership
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
+import `in`.onpy.lightview.engine.common.MemoryPreference
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.SourceException
-import `in`.onpy.lightview.engine.source.budget.DownloadBudget
 import `in`.onpy.lightview.engine.work.FakeWorkRequests
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.PipelineRequests
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.Wait
+import `in`.onpy.lightview.engine.work.budget.DownloadBudget
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
@@ -77,7 +78,7 @@ class SyncStagesTest {
                 SyncShared(store, joined, state, engines, requests, FakeWorkRequests(), clock),
                 intents,
                 backupKeys,
-                { BackupLevel.Details },
+                MemoryPreference(BackupLevel.Details),
                 { Long.MIN_VALUE },
                 scope,
             )

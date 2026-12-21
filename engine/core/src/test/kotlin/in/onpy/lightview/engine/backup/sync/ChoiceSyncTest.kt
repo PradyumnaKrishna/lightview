@@ -20,8 +20,8 @@ import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
-import `in`.onpy.lightview.engine.models.mbfProfile
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
+import `in`.onpy.lightview.engine.smart.analysis.mbfProfile
 import `in`.onpy.lightview.engine.smart.people.ChoiceCheck
 import `in`.onpy.lightview.engine.smart.people.FaceGroups
 import `in`.onpy.lightview.engine.smart.people.People
