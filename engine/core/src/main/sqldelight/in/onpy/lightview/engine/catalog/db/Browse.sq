@@ -129,7 +129,13 @@ WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'archived' THEN hidden = 0 A
   AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId));
 
 cameras:
-SELECT trim(coalesce(make, '') || ' ' || coalesce(model, '')) AS camera, count(*) AS count
+-- A model that starts with its make's first word (Canon EOS 80D, NIKON D750) is named alone. Search.sq
+-- names cameras the same way, so a camera picked here is found there.
+SELECT CASE WHEN model IS NOT NULL AND make IS NOT NULL AND trim(make) != ''
+              AND lower(substr(trim(model), 1, length(substr(trim(make) || ' ', 1, instr(trim(make) || ' ', ' ') - 1)))) = lower(substr(trim(make) || ' ', 1, instr(trim(make) || ' ', ' ') - 1))
+         THEN trim(coalesce(model, ''))
+         ELSE trim(coalesce(make, '') || ' ' || coalesce(model, '')) END AS camera,
+       count(*) AS count
 FROM asset_metadata
 WHERE (make IS NOT NULL OR model IS NOT NULL) AND asset_id NOT IN (SELECT id FROM unshown_asset)
 GROUP BY camera

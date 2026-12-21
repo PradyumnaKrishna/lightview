@@ -96,7 +96,11 @@ SELECT c.id, c.content_key, c.local_date_time,
        c.matches_words, c.matches_as_words
 FROM (
   SELECT s.*, pl.country_code, pl.admin1, pl.admin2, pl.place_id,
-         trim(coalesce(s.make, '') || ' ' || coalesce(s.model, '')) AS camera,
+         -- Named as Browse.sq's cameras names it.
+         CASE WHEN s.model IS NOT NULL AND s.make IS NOT NULL AND trim(s.make) != ''
+                     AND lower(substr(trim(s.model), 1, length(substr(trim(s.make) || ' ', 1, instr(trim(s.make) || ' ', ' ') - 1)))) = lower(substr(trim(s.make) || ' ', 1, instr(trim(s.make) || ' ', ' ') - 1))
+                THEN trim(coalesce(s.model, ''))
+                ELSE trim(coalesce(s.make, '') || ' ' || coalesce(s.model, '')) END AS camera,
          (CASE WHEN :typeBits & 1 THEN s.kind = 'image' ELSE 0 END)
          | (CASE WHEN :typeBits & 2 THEN (s.kind = 'video') << 1 ELSE 0 END)
          | (CASE WHEN :typeBits & 4 THEN (s.motion_video_length IS NOT NULL) << 2 ELSE 0 END)

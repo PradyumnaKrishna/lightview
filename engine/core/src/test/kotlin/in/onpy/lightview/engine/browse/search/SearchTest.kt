@@ -162,6 +162,29 @@ class SearchTest {
         }
 
     @Test
+    fun `a camera whose model starts with its make is named once, and found by that name`() =
+        runTest {
+            add("canon.jpg" to "2025:07:14 18:32:10", "nikon.jpg" to "2025:07:13 18:32:10")
+            for ((name, make, model) in listOf(
+                Triple("canon.jpg", "Canon", "Canon EOS 80D"),
+                Triple("nikon.jpg", "NIKON CORPORATION", "NIKON D750"),
+            )) {
+                catalog.driver.execute(
+                    null,
+                    "UPDATE asset_metadata SET make = '$make', model = '$model' " +
+                        "WHERE asset_id = '${catalog.assetAt(name)!!.id}'",
+                    0,
+                )
+            }
+
+            val cameras = search().cameras().map { it.name }
+            val canon = SearchRequest("", chosen = listOf(Clause(Filter.Camera("Canon EOS 80D"))))
+
+            assertEquals(listOf("Canon EOS 80D", "NIKON D750"), cameras.sorted())
+            assertEquals(listOf("canon.jpg"), names(search().search(canon).items))
+        }
+
+    @Test
     fun `browsing clauses by date holds seasons and months as a search does`() =
         runTest {
             placed()
