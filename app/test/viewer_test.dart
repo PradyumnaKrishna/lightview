@@ -166,6 +166,28 @@ void main() {
     expect(await favorite(), was);
   });
 
+  testWidgets('a favorite set in the viewer is kept once the app is hidden, with the viewer still open', (
+    tester,
+  ) async {
+    final engine = FakeEngine(itemCount: 2000);
+    await pumpApp(tester, engine);
+    await tester.pumpAndSettle();
+    final id = _firstId(tester);
+    Future<bool> favorite() async => (await engine.open(id, fetch: false)).details!.isFavorite;
+    final was = await favorite();
+    await tester.tap(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Favorite'));
+    await tester.pumpAndSettle();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pumpAndSettle();
+
+    expect(await favorite(), !was);
+    expect(find.byType(ViewerPage), findsOneWidget);
+  });
+
   test('a photo zooms on to 1.5 screen pixels per image pixel, and at least 2.5×', () {
     const box = Size(400, 800);
     expect(ZoomableImage.maxScale(box: box, image: const Size(1440, 1080), devicePixelRatio: 3), 2.5);

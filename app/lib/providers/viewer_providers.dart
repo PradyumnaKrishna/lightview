@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../domain/library_index.dart';
@@ -140,7 +141,9 @@ final class ViewerVisit {
 
 /// The marks set in a viewer, by item and mark, applied once it closes: applied at once, an
 /// item hidden, archived or unfavorited in Favorites would leave the list and the viewer
-/// would jump. One call per mark and direction; a mark set back to how it was changes nothing.
+/// would jump. They are applied too when the app is hidden, as Android may end it there with
+/// the viewer still open. One call per mark and direction; a mark set back to how it was
+/// changes nothing, so applying again on close is harmless.
 final viewerMarksProvider = NotifierProvider.autoDispose.family<ViewerMarks, Map<(String, Mark), bool>, ViewerVisit>(
   ViewerMarks.new,
 );
@@ -160,7 +163,11 @@ class ViewerMarks extends Notifier<Map<(String, Mark), bool>> {
   @override
   Map<(String, Mark), bool> build() {
     _marks = ref.read(marksProvider.notifier);
-    ref.onDispose(_apply);
+    final hidden = AppLifecycleListener(onHide: _apply);
+    ref.onDispose(() {
+      hidden.dispose();
+      _apply();
+    });
     return _set;
   }
 
@@ -180,7 +187,8 @@ class ViewerMarks extends Notifier<Map<(String, Mark), bool>> {
       byChange.putIfAbsent((mark, on), () => {}).add(id);
     }
     for (final MapEntry(key: (mark, on), value: ids) in byChange.entries) {
-      _applied[(mark, on)] = _marks
+      final before = _applied[(mark, on)] ?? Future.value(<String>{});
+      final now = _marks
           .set(ids, mark, on: on)
           .then(
             (r) => r.changed,
@@ -189,6 +197,7 @@ class ViewerMarks extends Notifier<Map<(String, Mark), bool>> {
               return <String>{};
             },
           );
+      _applied[(mark, on)] = Future.wait([before, now]).then((both) => {...both[0], ...both[1]});
     }
   }
 }
