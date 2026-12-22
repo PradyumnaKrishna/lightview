@@ -180,4 +180,24 @@ class PhoneIndexTest {
 
             assertEquals(SourceError.Unavailable, index.update())
         }
+
+    @Test
+    fun `reselecting under partial access discovers newly authorized older photos`() =
+        runTest {
+            val catalog = TestCatalog()
+            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            val media = FakePhoneMedia()
+            val older = media.add("DCIM/Camera", "old.jpg", testJpeg("2024:01:01 10:00:00"))
+            val newer = media.add("DCIM/Camera", "new.jpg", testJpeg("2024:07:14 10:00:00"))
+            media.access = PhoneAccess.Partial
+            media.picked = setOf(newer)
+            val index = index(catalog, media)
+            index.update()
+            assertNull(catalog.assetAt(older.toString()))
+
+            media.picked = setOf(older, newer)
+            index.update(reselected = true)
+
+            assertNotNull(catalog.assetAt(older.toString()))
+        }
 }

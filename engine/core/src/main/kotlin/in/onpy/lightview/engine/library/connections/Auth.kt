@@ -25,6 +25,9 @@ interface Auth : TokenProvider {
     /** A grant of its own, so the media tokens stay read-only. */
     val appData: TokenProvider
 
+    /** Persists [email] as the library's expected account once [Account.signIn] accepts it. */
+    fun rememberAccount(email: String) = Unit
+
     suspend fun signOut()
 }
 
@@ -47,6 +50,7 @@ class Account internal constructor(
             auth.signOut()
             return SignInResult.OtherAccount(expected)
         }
+        result.email?.let(auth::rememberAccount)
         if (hasDriveFolders) walkNow()
         return result
     }

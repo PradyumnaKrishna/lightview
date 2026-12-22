@@ -191,7 +191,7 @@ internal class SourcesHost(
 
     override suspend fun askForPhotos(): PhoneAccessMessage {
         if (phoneAccess() == PhoneAccessMessage.SETTINGS) showAppSettings() else requests.permissions(PHOTOS)
-        engine { phoneChanged() }
+        engine { phoneChanged(reselected = true) }
         return phoneAccess()
     }
 

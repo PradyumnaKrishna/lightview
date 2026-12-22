@@ -109,17 +109,23 @@ internal class ProblemKind(user: UserDatabase, catalog: CatalogDatabase) : Choic
 }
 
 /**
- * Copies the problems ignored in [oldCatalog], a catalog about to be replaced, into [user]. Older builds kept
- * them only there; the rebuilt catalog's mirror is refilled from them when it opens. Repeating it adds nothing,
- * and a catalog without the table had none.
+ * Reads the problems ignored in [oldCatalog], a catalog about to be replaced. Older builds kept
+ * them only there; a catalog without the table had none.
  */
-fun keepIgnoredProblems(user: UserDatabase, oldCatalog: SqlDriver) {
+fun readIgnoredProblems(oldCatalog: SqlDriver): List<Pair<String, String>> {
     val table = "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'problem_ignored'"
-    if (!oldCatalog.executeQuery(null, table, { QueryResult.Value(it.next().value) }, 0).value) return
+    if (!oldCatalog.executeQuery(null, table, { QueryResult.Value(it.next().value) }, 0).value) return emptyList()
     val rows = mutableListOf<Pair<String, String>>()
     oldCatalog.executeQuery(null, "SELECT stage, content_key FROM problem_ignored", { cursor ->
         while (cursor.next().value) rows += cursor.getString(0)!! to cursor.getString(1)!!
         QueryResult.Unit
     }, 0)
+    return rows
+}
+
+/** Copies the problems ignored in [oldCatalog] into [user]. */
+fun keepIgnoredProblems(user: UserDatabase, oldCatalog: SqlDriver) {
+    val rows = readIgnoredProblems(oldCatalog)
+    if (rows.isEmpty()) return
     user.transaction { rows.forEach { (stage, key) -> user.userQueries.ignoreProblem(stage, key) } }
 }

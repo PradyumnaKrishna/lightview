@@ -32,6 +32,8 @@ internal class PhoneWatch(
 
     private val asked = AtomicBoolean()
 
+    private val reselected = AtomicBoolean()
+
     private val notice = PhoneAccessNotice(context)
 
     // Whether the last update found the phone's photos in the library, so their notice is cleared once, as they leave.
@@ -43,7 +45,8 @@ internal class PhoneWatch(
         }
 
     /** After the phone's media or the app's access to it changed. */
-    fun changed() {
+    fun changed(reselected: Boolean = false) {
+        if (reselected) this.reselected.set(true)
         asked.set(true)
         wake.trySend(Unit)
     }
@@ -96,7 +99,7 @@ internal class PhoneWatch(
             started()
             val (failed, took) =
                 measureTimedValue {
-                    index.update { !asked.get() }
+                    index.update(reselected = reselected.getAndSet(false)) { !asked.get() }
                 }
             EngineLog.debug("phone: updated in ${took.inWholeMilliseconds} ms")
             // The next change, or access given back, tries again.

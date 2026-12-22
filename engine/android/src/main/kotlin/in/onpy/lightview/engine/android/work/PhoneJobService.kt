@@ -36,7 +36,8 @@ class PhoneJobService : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         // Recorded before it starts, so its own finally always finds itself.
-        val job =
+        lateinit var job: Job
+        job =
             scope.launch(start = CoroutineStart.LAZY) {
                 // Kept when the engine can't start, as only it can say the job is no longer needed.
                 var keep = true
@@ -55,7 +56,7 @@ class PhoneJobService : JobService() {
                         keep = it.wanted()
                     }
                 } finally {
-                    if (running.remove(params.jobId) != null) {
+                    if (running.remove(params.jobId, job)) {
                         jobFinished(params, false)
                         if (keep) schedule(applicationContext)
                     }

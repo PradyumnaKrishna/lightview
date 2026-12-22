@@ -73,7 +73,7 @@ class PhoneIndex internal constructor(
      *   [SourceError.PermissionRevoked] only when the app can't see the phone's photos at all: a file
      *   refused while it sees some of them is [SourceError.Unavailable].
      */
-    suspend fun update(keepGoing: suspend () -> Boolean = { true }): SourceError? =
+    suspend fun update(reselected: Boolean = false, keepGoing: suspend () -> Boolean = { true }): SourceError? =
         running.withLock {
             var catalogChanged = false
             var firstRead = false
@@ -88,10 +88,19 @@ class PhoneIndex internal constructor(
                 for (sourceId in database.librarySourceQueries.onPhone().executeAsList()) {
                     val source = sources.phone()
                     val now = source.access
-                    if (now == PhoneAccess.Full && access != PhoneAccess.Full) {
+                    val expanded = now == PhoneAccess.Full && access != PhoneAccess.Full
+                    if (expanded) {
                         // Originals deferred while they couldn't be read are due at once, not after their backoff.
                         database.workQueries.dropDeferredPhoneAnalysis()
                         catalogChanged = true
+                    }
+                    // Newly granted or reselected older photos keep their old generation; force a walk to see them.
+                    if (reselected || (expanded && access != null)) {
+                        database.scanRunQueries.feedRead(
+                            cursor = null,
+                            now = clock.millis(),
+                            sourceId = sourceId,
+                        )
                     }
                     access = now
                     if (now == PhoneAccess.None) return@withLock SourceError.PermissionRevoked

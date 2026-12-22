@@ -55,12 +55,16 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
                 if (granted(Manifest.permission.READ_EXTERNAL_STORAGE)) PhoneAccess.Full else PhoneAccess.None
             }
 
-            granted(Manifest.permission.READ_MEDIA_IMAGES) || granted(Manifest.permission.READ_MEDIA_VIDEO) -> {
+            granted(Manifest.permission.READ_MEDIA_IMAGES) && granted(Manifest.permission.READ_MEDIA_VIDEO) -> {
                 PhoneAccess.Full
             }
 
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED) -> {
+            granted(Manifest.permission.READ_MEDIA_IMAGES) ||
+                granted(Manifest.permission.READ_MEDIA_VIDEO) ||
+                (
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                        granted(Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
+                ) -> {
                 PhoneAccess.Partial
             }
 
@@ -283,8 +287,10 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
         read: (Cursor) -> T,
     ): T =
         refusal {
-            resolver.query(uri, projection, selection, args, null)?.use(read)
-                ?: throw SourceException(SourceError.Unavailable, "The media store did not answer")
+            val cursor =
+                resolver.query(uri, projection, selection, args, null)
+                    ?: throw SourceException(SourceError.Unavailable, "The media store did not answer")
+            cursor.use(read)
         }
 
     private inline fun <T> refusal(block: () -> T): T =

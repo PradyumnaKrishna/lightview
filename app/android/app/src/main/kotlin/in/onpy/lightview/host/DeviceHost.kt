@@ -77,10 +77,6 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         }
     }
 
-    private var pendingClear: Pair<ClipboardManager.OnPrimaryClipChangedListener, Runnable>? = null
-
-    private val main = Handler(Looper.getMainLooper())
-
     override fun copySecret(text: String) {
         // The application context, so no screen is held for the minute.
         val clipboard = activity.applicationContext.getSystemService(ClipboardManager::class.java)
@@ -93,27 +89,7 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
                         putString(SECRET_TOKEN, token)
                     }
             }
-        pendingClear?.let { (watch, clear) ->
-            clipboard.removePrimaryClipChangedListener(watch)
-            main.removeCallbacks(clear)
-        }
-        clipboard.setPrimaryClip(clip)
-        // A change is posted later and may be this very copy, so it counts only once the clipboard no longer holds
-        // it. In the background the clipboard can't be read (Android 10+): a change then is someone else's copy.
-        var replaced = false
-        val watch =
-            ClipboardManager.OnPrimaryClipChangedListener {
-                if (clipboard.primaryClipDescription?.extras?.getString(SECRET_TOKEN) != token) replaced = true
-            }
-        val clear =
-            Runnable {
-                clipboard.removePrimaryClipChangedListener(watch)
-                pendingClear = null
-                if (!replaced) clipboard.clearPrimaryClip()
-            }
-        clipboard.addPrimaryClipChangedListener(watch)
-        pendingClear = watch to clear
-        main.postDelayed(clear, SECRET_KEPT_MS)
+        clearSecretLater(clipboard, clip, token)
     }
 
     override fun appVersion(): String =
@@ -181,5 +157,32 @@ internal class DeviceHost(private val activity: FragmentActivity, private val en
         const val SECRET_TOKEN = "in.onpy.lightview.secret"
 
         const val LOCKS = BIOMETRIC_STRONG or DEVICE_CREDENTIAL
+
+        private val main = Handler(Looper.getMainLooper())
+        private var pendingClear: Pair<ClipboardManager.OnPrimaryClipChangedListener, Runnable>? = null
+
+        private fun clearSecretLater(clipboard: ClipboardManager, clip: ClipData, token: String) {
+            pendingClear?.let { (watch, clear) ->
+                clipboard.removePrimaryClipChangedListener(watch)
+                main.removeCallbacks(clear)
+            }
+            clipboard.setPrimaryClip(clip)
+            // A change is posted later and may be this very copy, so it counts only once the clipboard no longer holds
+            // it. In the background the clipboard can't be read (Android 10+): a change then is someone else's copy.
+            var replaced = false
+            val watch =
+                ClipboardManager.OnPrimaryClipChangedListener {
+                    if (clipboard.primaryClipDescription?.extras?.getString(SECRET_TOKEN) != token) replaced = true
+                }
+            val clear =
+                Runnable {
+                    clipboard.removePrimaryClipChangedListener(watch)
+                    pendingClear = null
+                    if (!replaced) clipboard.clearPrimaryClip()
+                }
+            clipboard.addPrimaryClipChangedListener(watch)
+            pendingClear = watch to clear
+            main.postDelayed(clear, SECRET_KEPT_MS)
+        }
     }
 }

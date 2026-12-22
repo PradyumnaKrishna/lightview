@@ -157,8 +157,8 @@ private fun writeCrop(bitmap: Bitmap, out: File): File? =
         out.parentFile.mkdirs()
         val partial = File.createTempFile("crop", PART, out.parentFile)
         try {
-            partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
-            if (partial.renameTo(out)) out else null
+            val ok = partial.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, QUALITY, it) }
+            if (ok && partial.renameTo(out)) out else null
         } finally {
             partial.delete()
         }

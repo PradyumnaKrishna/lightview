@@ -4,6 +4,7 @@ import android.content.res.AssetFileDescriptor
 import `in`.onpy.lightview.engine.browse.viewer.PlayableOriginal
 import `in`.onpy.lightview.engine.source.BlockFile
 import `in`.onpy.lightview.engine.source.SourceException
+import `in`.onpy.lightview.engine.source.SourceFile
 import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.source.counting
 import `in`.onpy.lightview.engine.work.Activity
@@ -23,11 +24,12 @@ internal class Playback(
     private val idleMillis: Long = 15_000,
     private val readAheadBytes: Int = 8 shl 20,
 ) {
-    private class Entry(val file: BlockFile, val work: Activity.Work) {
+    private class Entry(val file: BlockFile, private val raw: SourceFile, val work: Activity.Work) {
         var readers = 0
 
         fun close() {
             file.close()
+            raw.close()
             work.finish(Activity.Outcome.Done)
         }
     }
@@ -64,12 +66,8 @@ internal class Playback(
         val work = activity.startRead(assetId, original.name, totalBytes = original.size)
         val fresh =
             try {
-                Entry(
-                    original.open().counting(work::read).let { file ->
-                        BlockFile(file.size, holdBytes = readAheadBytes) { file }
-                    },
-                    work,
-                )
+                val raw = original.open().counting(work::read)
+                Entry(BlockFile(raw.size, holdBytes = readAheadBytes) { raw }, raw, work)
             } catch (e: SourceException) {
                 work.finish(Activity.Outcome.Failed, Activity.Why.Source(e.error.cause))
                 throw FileNotFoundException("Cannot open $assetId: ${e.error}").apply { initCause(e) }

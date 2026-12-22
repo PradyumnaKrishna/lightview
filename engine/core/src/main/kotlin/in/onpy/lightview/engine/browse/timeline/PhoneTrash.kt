@@ -28,9 +28,19 @@ class PhoneTrash internal constructor(
             withContext(io) {
                 assetIds.chunked(IN_CHUNK).flatMap { db.sourceObjectQueries.phoneFilesOf(it).executeAsList() }
             }
-        val items = phoneFiles.map { PhoneItem(PhoneSource.idOf(it.locator), it.kind) }
-        if (items.isEmpty() || !confirm(items)) return 0
-        withContext(io) { sweep.trashed(phoneFiles.map { it.id }, move) }
-        return phoneFiles.size
+        if (phoneFiles.isEmpty()) return 0
+        // Android 16 (API 36) enforces a 2,000-URI cap per trash request.
+        var moved = 0
+        for (batch in phoneFiles.chunked(TRASH_BATCH)) {
+            val items = batch.map { PhoneItem(PhoneSource.idOf(it.locator), it.kind) }
+            if (!confirm(items)) break
+            withContext(io) { sweep.trashed(batch.map { it.id }, move) }
+            moved += batch.size
+        }
+        return moved
+    }
+
+    private companion object {
+        const val TRASH_BATCH = 1_000
     }
 }

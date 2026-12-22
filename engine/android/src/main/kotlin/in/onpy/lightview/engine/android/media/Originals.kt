@@ -63,14 +63,15 @@ class Originals internal constructor(
                 view.setLastModified(System.currentTimeMillis())
                 return@withContext ViewResult.Ready(view, sizeOf(view))
             }
+            val job = coroutineContext.job
             val original =
                 try {
                     if (file.stillBytes == null ||
                         File(dir, "$name.orig").isFile
                     ) {
-                        cachedOriginal(file, tracker)
+                        cachedOriginal(file, tracker) { job.ensureActive() }
                     } else {
-                        cachedStill(file, tracker)
+                        cachedStill(file, tracker) { job.ensureActive() }
                     }
                 } catch (e: SourceException) {
                     return@withContext ViewResult.Unavailable(e.error)
@@ -193,14 +194,20 @@ class Originals internal constructor(
         }
     }
 
-    private suspend fun cachedStill(file: OriginalFile, tracker: DownloadTracker?): File {
+    private suspend fun cachedStill(
+        file: OriginalFile,
+        tracker: DownloadTracker?,
+        stillWanted: () -> Unit = {},
+    ): File {
         val name = keyName(file.contentKey)
         val still = File(dir, "$name.still")
         return lockFor(name).withLock {
             if (still.isFile) {
                 still.setLastModified(System.currentTimeMillis())
             } else {
-                still.writeAtomically { copyOriginal(file, it, until = file.stillBytes, tracker = tracker) }
+                still.writeAtomically {
+                    copyOriginal(file, it, until = file.stillBytes, tracker = tracker, stillWanted = stillWanted)
+                }
             }
             still
         }
@@ -241,6 +248,9 @@ class Originals internal constructor(
             throw e
         } catch (e: CancellationException) {
             work.finish(Activity.Outcome.Stopped)
+            throw e
+        } catch (e: IOException) {
+            work.finish(Activity.Outcome.Failed, Activity.Why.Source(e.ownerCause()))
             throw e
         }
     }

@@ -24,4 +24,32 @@ class AccountTest {
             assertEquals(SignInResult.OtherAccount("user@example.com"), result)
             assertNull(auth.account.value)
         }
+
+    @Test
+    fun `rememberAccount is called only after sign-in is accepted, not on a rejected account`() =
+        runTest {
+            val catalog = TestCatalog()
+            catalog.db.librarySourceQueries.insert("drive", "root", "Photos", 0)
+            val remembered = mutableListOf<String>()
+            val base = FakeAuth("token", email = "user@example.com")
+            val auth =
+                object : Auth by base {
+                    override fun rememberAccount(email: String) {
+                        remembered += email
+                    }
+                }
+            val account = Account(auth, {}, catalog.db, Clock.systemUTC(), MemoryPreference(WorkPreferences())) {}
+
+            assertEquals(
+                SignInResult.OtherAccount("user@example.com"),
+                account.signIn { SignInResult.SignedIn("wrong@example.com") },
+            )
+            assertEquals(emptyList(), remembered)
+
+            assertEquals(
+                SignInResult.SignedIn("user@example.com"),
+                account.signIn { SignInResult.SignedIn("user@example.com") },
+            )
+            assertEquals(listOf("user@example.com"), remembered)
+        }
 }

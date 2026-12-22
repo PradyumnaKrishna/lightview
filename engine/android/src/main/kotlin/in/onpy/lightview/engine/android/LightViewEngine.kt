@@ -219,8 +219,8 @@ class LightViewEngine internal constructor(
     fun deleteGone(ids: Set<Long>): GoneDeletion = engine.deleteGone(ids)
 
     /** After the phone's media or the app's access to it changed. */
-    fun phoneChanged() {
-        phoneWatch.changed()
+    fun phoneChanged(reselected: Boolean = false) {
+        phoneWatch.changed(reselected)
     }
 
     /** [PhoneTrash.trash], with [confirm] showing Android's trash dialog: the only way the app moves them. */

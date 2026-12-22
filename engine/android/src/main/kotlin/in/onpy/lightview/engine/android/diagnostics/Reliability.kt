@@ -45,22 +45,29 @@ class Reliability internal constructor(
         }
     }
 
-    fun begin(trigger: RunTrigger, foreground: Boolean): Run =
-        db.transactionWithResult {
+    fun begin(trigger: RunTrigger, foreground: Boolean): Run {
+        // Capture binder and sticky-broadcast facts before taking the catalog write lock.
+        val startedAt = clock.millis()
+        val standby = usageStats.appStandbyBucket.toLong()
+        val exempt = power.isIgnoringBatteryOptimizations(context.packageName).asLong()
+        val onPower = context.isOnPower().asLong()
+        val isMetered = metered().asLong()
+        return db.transactionWithResult {
             db.runLogQueries.begin(
                 WORK,
                 trigger.dbValue,
-                clock.millis(),
-                usageStats.appStandbyBucket.toLong(),
-                power.isIgnoringBatteryOptimizations(context.packageName).asLong(),
-                context.isOnPower().asLong(),
-                metered().asLong(),
+                startedAt,
+                standby,
+                exempt,
+                onPower,
+                isMetered,
                 foreground.asLong(),
             )
             val id = db.runLogQueries.lastInsertedId().executeAsOne()
             db.runLogQueries.prune(WORK, RUNS_KEPT_PER_WORK)
             Run(id)
         }
+    }
 
     private fun placement(): String = "${Placement.current()}, thermal ${thermalName(power.currentThermalStatus)}"
 
@@ -118,6 +125,7 @@ class Reliability internal constructor(
                 13 -> "stopped by the user"
                 14 -> "system processing"
                 15 -> "launch time estimate changed"
+                16 -> "timeout abandoned"
                 -128 -> "foreground service time limit"
                 else -> "reason $reason"
             }

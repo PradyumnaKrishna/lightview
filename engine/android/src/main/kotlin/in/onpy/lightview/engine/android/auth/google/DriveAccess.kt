@@ -91,24 +91,23 @@ class DriveAuth internal constructor(
     override val account: StateFlow<DriveAccount?> = signedIn.asStateFlow()
     override val lastAccount: String? get() = prefs.getString(LAST_ACCOUNT, null)
 
+    private data class CachedToken(val email: String?, val token: String, val at: Instant)
+
     private inner class ScopedTokens(private val scope: Scope, private val withdrawn: () -> Unit) : TokenProvider {
-        @Volatile var cached: Pair<String, Instant>? = null
+        @Volatile var cached: CachedToken? = null
 
         /** Blocks on Play services; never call on the main thread. */
         override fun token(): Token {
             val email = (signedIn.value ?: return Token.SignInNeeded).email
-            cached?.let { (token, at) ->
-                if (Duration.between(at, clock.instant()) <
-                    TOKEN_LIFE
-                ) {
-                    return Token.Granted(token)
+            cached?.let { entry ->
+                if (entry.email == email && Duration.between(entry.at, clock.instant()) < TOKEN_LIFE) {
+                    return Token.Granted(entry.token)
                 }
             }
             return when (val authorized = authorize(email, scope)) {
                 is Authorized.Granted -> {
                     Token.Granted(authorized.token).also {
-                        cached =
-                            authorized.token to clock.instant()
+                        cached = CachedToken(email, authorized.token, clock.instant())
                     }
                 }
 
@@ -123,7 +122,7 @@ class DriveAuth internal constructor(
         }
 
         override fun invalidate(token: String) {
-            if (cached?.first == token) cached = null
+            if (cached?.token == token) cached = null
             clear(token)
         }
     }
@@ -131,11 +130,13 @@ class DriveAuth internal constructor(
     // Consent withdrawn for the media: signed out until the user grants it again.
     private val media = ScopedTokens(DRIVE_READONLY) { forget() }
 
+    private val appDataTokens = ScopedTokens(DRIVE_APPDATA) {}
+
     override fun token(): Token = media.token()
 
     override fun invalidate(token: String) = media.invalidate(token)
 
-    override val appData: TokenProvider = ScopedTokens(DRIVE_APPDATA) {}
+    override val appData: TokenProvider = appDataTokens
 
     override suspend fun allowAppData(consent: suspend (IntentSender) -> Intent?): SignInResult {
         val email = (signedIn.value ?: return SignInResult.Failed(SourceError.AuthExpired)).email
@@ -201,23 +202,28 @@ class DriveAuth internal constructor(
                 }
             }
         val email = withContext(Dispatchers.IO) { DriveSource("root", fixed(token)).accountEmail() }?.ifEmpty { null }
-        media.cached = token to clock.instant()
-        prefs
-            .edit()
-            .putString(ACCOUNT, email.orEmpty())
-            .apply { if (email != null) putString(LAST_ACCOUNT, email) }
-            .apply()
+        appDataTokens.cached = null
+        media.cached = CachedToken(email, token, clock.instant())
+        prefs.edit().putString(ACCOUNT, email.orEmpty()).apply()
         signedIn.value = DriveAccount(email)
         return SignInResult.SignedIn(email)
     }
 
+    override fun rememberAccount(email: String) {
+        prefs.edit().putString(LAST_ACCOUNT, email).apply()
+    }
+
     override suspend fun signOut() {
-        withContext(Dispatchers.IO) { media.cached?.first?.let(::invalidate) }
+        withContext(Dispatchers.IO) {
+            media.cached?.token?.let(media::invalidate)
+            appDataTokens.cached?.token?.let(appDataTokens::invalidate)
+        }
         forget()
     }
 
     private fun forget() {
         media.cached = null
+        appDataTokens.cached = null
         prefs.edit().remove(ACCOUNT).apply()
         signedIn.value = null
     }
@@ -251,19 +257,6 @@ class DriveAuth internal constructor(
         class Failed(val error: SourceError) : Authorized
     }
 
-    private fun ApiException.toSourceError() =
-        when (statusCode) {
-            CommonStatusCodes.NETWORK_ERROR, CommonStatusCodes.TIMEOUT -> SourceError.Offline
-            else -> SourceError.Unknown
-        }
-
-    private fun fixed(token: String) =
-        object : TokenProvider {
-            override fun token() = Token.Granted(token)
-
-            override fun invalidate(token: String) = Unit
-        }
-
     private companion object {
         const val PREFS = "drive_auth"
         const val ACCOUNT = "account"
@@ -281,3 +274,16 @@ class DriveAuth internal constructor(
         val DRIVE_APPDATA = Scope("https://www.googleapis.com/auth/drive.appdata")
     }
 }
+
+private fun ApiException.toSourceError() =
+    when (statusCode) {
+        CommonStatusCodes.NETWORK_ERROR, CommonStatusCodes.TIMEOUT -> SourceError.Offline
+        else -> SourceError.Unknown
+    }
+
+private fun fixed(token: String) =
+    object : TokenProvider {
+        override fun token() = Token.Granted(token)
+
+        override fun invalidate(token: String) = Unit
+    }

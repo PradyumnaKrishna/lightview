@@ -41,22 +41,24 @@ class NowActions internal constructor(
      */
     suspend fun check(onMobileData: Boolean): Start {
         work.askPhone()
-        if (!remote.present()) {
-            if (prefs.value.downloadsPaused) {
-                withContext(basics.io) {
-                    requests.update { it.lettingThrough(setOf(StageId.Derive), clock.instant()) }
-                }
-                work.wakeUp()
-            }
-            return Start.Started
-        }
+        if (!remote.present()) return runPhoneOnly()
         return startOwnerJob(NowAction.Check, onMobileData) { it.copy(walkSince = clock.instant()) }
     }
 
     suspend fun readDetails(onMobileData: Boolean): Start {
         work.askPhone()
-        if (!remote.present()) return Start.Started
+        if (!remote.present()) return runPhoneOnly()
         return startOwnerJob(NowAction.ReadDetails, onMobileData) { it }
+    }
+
+    private suspend fun runPhoneOnly(): Start {
+        if (prefs.value.downloadsPaused) {
+            withContext(basics.io) {
+                requests.update { it.lettingThrough(setOf(StageId.Derive), clock.instant()) }
+            }
+            work.wakeUp()
+        }
+        return Start.Started
     }
 
     suspend fun downloadPreviews(onMobileData: Boolean): Start {

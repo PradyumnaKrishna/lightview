@@ -41,22 +41,39 @@ internal class AndroidProcessExits(private val context: Context) : ProcessExits 
     private fun reason(reason: Int): ExitReason =
         when (reason) {
             ApplicationExitInfo.REASON_LOW_MEMORY -> ExitReason.Known.LowMemory
+
             ApplicationExitInfo.REASON_CRASH -> ExitReason.Known.Crash
+
             ApplicationExitInfo.REASON_CRASH_NATIVE -> ExitReason.Known.NativeCrash
+
             ApplicationExitInfo.REASON_ANR -> ExitReason.Known.NotResponding
+
             ApplicationExitInfo.REASON_SIGNALED -> ExitReason.Known.Signaled
+
             ApplicationExitInfo.REASON_OTHER -> ExitReason.Known.Other
+
             ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> ExitReason.Known.ExcessiveResourceUse
+
             ApplicationExitInfo.REASON_FREEZER -> ExitReason.Known.Frozen
+
             ApplicationExitInfo.REASON_USER_REQUESTED -> ExitReason.Known.StoppedByUser
+
             ApplicationExitInfo.REASON_USER_STOPPED -> ExitReason.Known.ForceStopped
+
             ApplicationExitInfo.REASON_PACKAGE_UPDATED -> ExitReason.Known.Updated
+
             ApplicationExitInfo.REASON_PERMISSION_CHANGE -> ExitReason.Known.PermissionChanged
+
             ApplicationExitInfo.REASON_EXIT_SELF -> ExitReason.Known.ExitedSelf
+
+            // Android 17 QPR2 introduces REASON_MEMORY_LIMITER (17) without requiring the description marker.
+            REASON_MEMORY_LIMITER -> ExitReason.Known.MemoryLimit
+
             else -> ExitReason.Unknown(reason)
         }
 
     private companion object {
         const val MAX_EXITS = 20
+        const val REASON_MEMORY_LIMITER = 17
     }
 }

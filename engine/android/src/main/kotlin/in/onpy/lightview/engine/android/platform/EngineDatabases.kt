@@ -10,7 +10,7 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
-import `in`.onpy.lightview.engine.data.choices.keepIgnoredProblems
+import `in`.onpy.lightview.engine.data.choices.readIgnoredProblems
 import `in`.onpy.lightview.engine.data.db.CatalogSchema
 import `in`.onpy.lightview.engine.data.db.Databases
 import `in`.onpy.lightview.engine.data.db.DerivedSchema
@@ -57,12 +57,17 @@ internal object EngineDatabases {
                     vararg callbacks: AfterVersion,
                 ) = QueryResult.Unit
             }
-        try {
-            AndroidSqliteDriver(asItIs, context, old.name, useNoBackupDirectory = true).use {
-                keepIgnoredProblems(user, it)
+        val rows =
+            try {
+                AndroidSqliteDriver(asItIs, context, old.name, useNoBackupDirectory = true).use {
+                    readIgnoredProblems(it)
+                }
+            } catch (_: SQLiteException) {
+                return
             }
-        } catch (_: SQLiteException) {
-        }
+        if (rows.isEmpty()) return
+        // Destination write failures (e.g. disk full) must propagate so the old catalog is not discarded.
+        user.transaction { rows.forEach { (stage, key) -> user.userQueries.ignoreProblem(stage, key) } }
     }
 
     private fun storedVersion(file: File): Long? =

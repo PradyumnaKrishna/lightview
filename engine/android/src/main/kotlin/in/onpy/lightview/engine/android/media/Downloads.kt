@@ -40,15 +40,24 @@ internal fun <T> ContentResolver.saveToDownloads(
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
     val uri =
-        insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: return DownloadsWrite.Failed("Downloads is not available")
+        try {
+            insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        } catch (e: Exception) {
+            if (e !is IOException && e !is IllegalStateException && e !is SecurityException) throw e
+            return DownloadsWrite.Failed(e.message ?: "Downloads is not available")
+        } ?: return DownloadsWrite.Failed("Downloads is not available")
     return try {
-        val out = Counting(openOutputStream(uri, "w")!!)
+        val raw = openOutputStream(uri, "w") ?: throw IOException("Downloads did not open a stream")
+        val out = Counting(raw)
         val value = out.use(write)
-        update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        val published = update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        if (published < 1) throw IOException("Could not publish file in Downloads")
         DownloadsWrite.Saved("$DOWNLOADS_FOLDER/$name", uri, out.bytes, value)
     } catch (e: Exception) {
-        delete(uri, null, null)
+        try {
+            delete(uri, null, null)
+        } catch (_: Exception) {
+        }
         if (e !is IOException) throw e
         DownloadsWrite.Failed(e.message ?: "Could not write the file", e.ownerCause())
     }
