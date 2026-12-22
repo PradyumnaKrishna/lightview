@@ -88,12 +88,6 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                 onTap: () => chooseBackupLevel(context, ref),
               ),
           ],
-          _driveSpace(
-            ref.watch(driveSpaceProvider),
-            onDelete: canDelete
-                ? () => _follow(deleteDriveData(context, ref).then((deleted) => deleted ? false : null))
-                : null,
-          ),
           if (deleting != null)
             ListRow(
               title: l10n.backupDeleting,
@@ -117,6 +111,13 @@ class _BackupPageState extends ConsumerState<BackupPage> {
                   ),
                 ],
               ),
+            )
+          else
+            _driveSpace(
+              ref.watch(driveSpaceProvider),
+              onDelete: canDelete
+                  ? () => _follow(deleteDriveData(context, ref).then((deleted) => deleted ? false : null))
+                  : null,
             ),
           const Divider(height: Space.xxl),
           ListRow(

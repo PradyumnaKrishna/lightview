@@ -346,9 +346,11 @@ void main() {
     expect(engine.driveDataDeleted, isTrue);
     expect(engine.choiceSync.on, isFalse);
     expect(find.text('Deleting Light View data in Drive'), findsOneWidget);
+    expect(find.text('Space in Drive'), findsNothing);
 
     await tester.pumpAndSettle(engine.deleteTakes);
     expect(find.text('Deleting Light View data in Drive'), findsNothing);
+    expect(find.text('Space in Drive'), findsOneWidget);
   });
 
   testWidgets('a deletion under way can be cancelled, and sync stays off', (tester) async {

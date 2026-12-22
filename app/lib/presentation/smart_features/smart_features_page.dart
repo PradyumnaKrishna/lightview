@@ -11,7 +11,6 @@ import '../../l10n/l10n.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/smart_features_providers.dart';
 import '../../routing/routes.dart';
-import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
@@ -20,6 +19,7 @@ import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/switch_row.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
+import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import 'download_dialog.dart';
 import 'smart_features_text.dart';
@@ -68,15 +68,12 @@ class SmartFeaturesPage extends ConsumerWidget {
                   FeatureOn() when f.left > 0 => fractionDone(f.left, f.total),
                   _ => null,
                 },
-                trailing: f.state is FeatureOff
-                    ? AppButton(
-                        emphasis: ButtonEmphasis.tonal,
-                        label: l10n.commonTurnOn,
-                        onPressed: () => unawaited(turnOn(context, f.feature)),
-                      )
-                    : null,
-                chevron: f.state is! FeatureOff,
-                onTap: () => context.push(Routes.smartFeature(f.feature)),
+                trailing: f.state is FeatureOff ? Icon(Icons.download_outlined, color: context.palette.muted) : null,
+                chevron: f.state is FeatureOn || f.state is FeatureCantLoad,
+                onTap: () => switch (f.state) {
+                  FeatureOff() || FeatureDownloading() => unawaited(turnOn(context, f.feature)),
+                  FeatureOn() || FeatureCantLoad() => context.push(Routes.smartFeature(f.feature)),
+                },
               ),
             GroupTitle(l10n.smartFeaturesWhenItRuns),
             SwitchRow(

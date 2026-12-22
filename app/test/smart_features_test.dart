@@ -26,7 +26,7 @@ void main() {
 
   Finder row(String title) => find.widgetWithText(ListTile, title);
 
-  Finder turnOnIn(String title) => find.descendant(of: row(title), matching: find.text('Turn on'));
+  Finder turnOnIn(String title) => row(title);
 
   Finder licence() =>
       find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('non-commercial research purposes'));
