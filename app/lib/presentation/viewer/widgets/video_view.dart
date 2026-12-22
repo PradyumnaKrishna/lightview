@@ -38,14 +38,15 @@ class _VideoViewState extends State<VideoView> {
   }
 
   void _open() {
-    _controller = VideoPlayerController.contentUri(Uri.parse(widget.uri));
+    final controller = VideoPlayerController.contentUri(Uri.parse(widget.uri));
+    _controller = controller;
     _failed = false;
-    _controller.initialize().then(
+    controller.initialize().then(
       (_) {
-        if (mounted) setState(() {});
+        if (mounted && identical(_controller, controller)) setState(() {});
       },
       onError: (Object _) {
-        if (mounted) setState(() => _failed = true);
+        if (mounted && identical(_controller, controller)) setState(() => _failed = true);
       },
     );
   }

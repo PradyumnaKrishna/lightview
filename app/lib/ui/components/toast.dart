@@ -69,6 +69,7 @@ void showToastOver(
         },
       ),
     );
+    if (!overlay.mounted) return;
     _showing = entry;
     _held = held;
     _toastShowing.value = true;

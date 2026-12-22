@@ -36,6 +36,7 @@ class _MotionClipState extends State<MotionClip> {
   Future<void> _start() async {
     try {
       await _controller.initialize();
+      if (!mounted) return;
       await _controller.play();
     } on Exception {
       _end();

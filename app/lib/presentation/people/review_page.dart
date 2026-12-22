@@ -142,7 +142,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
           label: _marked.isEmpty ? l10n.peopleYes : l10n.peopleYesToTheRest,
         ),
       ],
-      onSkip: () => setState(() => _ask(_at + 1)),
+      onSkip: _answering ? null : () => setState(() => _ask(_at + 1)),
     );
   }
 
@@ -236,7 +236,7 @@ class _QuestionCard extends StatelessWidget {
   final String? hint;
   final Widget grid;
   final List<Widget> answers;
-  final VoidCallback onSkip;
+  final VoidCallback? onSkip;
 
   @override
   Widget build(BuildContext context) {

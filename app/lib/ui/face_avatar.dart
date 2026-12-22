@@ -23,17 +23,20 @@ class FaceAvatar extends StatelessWidget {
     final palette = context.palette;
     final placeholder = ColoredBox(color: palette.placeholder);
     final path = this.path;
+    final ring = ringed ? size * 0.04 + 1 : 0.0;
+    final inset = ringed ? ring * 2 : 0.0;
+    final faceSize = math.max(0.0, size - 2 * inset);
     final face = ClipRRect(
-      borderRadius: BorderRadius.circular(faceRadius(size)),
+      borderRadius: BorderRadius.circular(faceRadius(faceSize)),
       child: SizedBox.square(
-        dimension: size,
+        dimension: faceSize,
         child: path == null
             ? placeholder
             : Image.file(
                 File(path),
                 fit: BoxFit.cover,
                 // Decoded at the size shown, not the crop's.
-                cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
+                cacheWidth: (faceSize * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 4096),
                 gaplessPlayback: true,
                 frameBuilder: (_, child, frame, wasSynchronouslyLoaded) =>
                     wasSynchronouslyLoaded || frame != null ? child : placeholder,
@@ -42,21 +45,16 @@ class FaceAvatar extends StatelessWidget {
       ),
     );
     if (!ringed) return face;
-    // The ring sits outside the face with a gap of the page's colour, so the face keeps its size.
-    final ring = size * 0.04 + 1;
-    return DecoratedBox(
-      position: DecorationPosition.foreground,
+    // The ring sits outside the face with an equal-width gap of the page's colour.
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(ring),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(faceRadius(size)),
         border: Border.all(color: palette.accent, width: ring),
       ),
-      child: Padding(
-        padding: EdgeInsets.all(ring),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(faceRadius(size - 2 * ring)),
-          child: SizedBox.square(dimension: size - 2 * ring, child: face),
-        ),
-      ),
+      child: face,
     );
   }
 }

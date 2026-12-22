@@ -363,7 +363,6 @@ class SearchController extends Notifier<SearchState> {
     final draft = state.draft;
     final words = draft.text.trim().isNotEmpty;
     void byDate() => state = state.copyWith(
-      draft: draft,
       view: draft.chosen.isEmpty && !all
           ? const SearchStart()
           : SearchByDate(

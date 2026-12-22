@@ -47,6 +47,7 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
       ..keepFor(viewerItemKeep)
       ..onDispose(_forgetFaces);
     final item = await ref.watch(viewerClientProvider).open(id, fetch: false);
+    if (!ref.mounted) return item;
     _readyFaces(item);
     return item;
   }
@@ -56,7 +57,10 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
     _fetching = true;
     try {
       final item = await ref.read(viewerClientProvider).open(id);
-      if (ref.mounted) state = AsyncData(item);
+      if (ref.mounted) {
+        _readyFaces(item);
+        state = AsyncData(item);
+      }
     } catch (error, stack) {
       if (ref.mounted) state = AsyncError(error, stack);
     } finally {

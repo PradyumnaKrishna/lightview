@@ -313,6 +313,24 @@ void main() {
       expect(shown(group.group), isTrue);
       expect((await engine.people.suggestions(asha)).map((s) => s.group), contains(group.group));
     });
+
+    testWidgets('Skip is disabled while an answer is still recording', (tester) async {
+      await openReview(tester);
+      final position = find.textContaining(RegExp(r'^\d+ of \d+$'));
+      final before = tester.widget<Text>(position).data;
+      final hold = Completer<void>();
+      engine.people.holdAnswer = hold;
+
+      await tester.tap(find.text('Yes'));
+      await tester.pump();
+      await tester.tap(find.text('Skip'));
+      await tester.pump();
+      expect(tester.widget<Text>(position).data, before);
+
+      hold.complete();
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(position).data, startsWith('2 of '));
+    });
   });
 
   group('Not Asha', () {

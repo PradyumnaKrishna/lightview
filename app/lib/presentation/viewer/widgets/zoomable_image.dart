@@ -37,6 +37,7 @@ class ZoomableImage extends StatefulWidget {
 class _ZoomableImageState extends State<ZoomableImage> with SingleTickerProviderStateMixin {
   final _transform = TransformationController();
   late final _zoom = AnimationController(vsync: this, duration: Motion.normal);
+  late final _zoomCurve = CurvedAnimation(parent: _zoom, curve: Motion.enter);
   Animation<Matrix4>? _zoomTween;
   Offset _doubleTapAt = Offset.zero;
 
@@ -59,6 +60,7 @@ class _ZoomableImageState extends State<ZoomableImage> with SingleTickerProvider
 
   @override
   void dispose() {
+    _zoomCurve.dispose();
     _zoom.dispose();
     _transform.dispose();
     super.dispose();
@@ -103,10 +105,7 @@ class _ZoomableImageState extends State<ZoomableImage> with SingleTickerProvider
         ..translateByDouble(-_doubleTapAt.dx * (scale - 1), -_doubleTapAt.dy * (scale - 1), 0, 1)
         ..scaleByDouble(scale, scale, 1, 1);
     }
-    _zoomTween = Matrix4Tween(
-      begin: _transform.value,
-      end: target,
-    ).animate(CurvedAnimation(parent: _zoom, curve: Motion.enter));
+    _zoomTween = Matrix4Tween(begin: _transform.value, end: target).animate(_zoomCurve);
     _zoom.forward(from: 0);
   }
 

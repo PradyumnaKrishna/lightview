@@ -300,6 +300,7 @@ private fun ItemDetails.toMessage() =
         isArchived = isArchived,
         isHidden = isHidden,
         markable = item.markable,
+        onPhone = item.onPhone,
     )
 
 private fun FaceInItem.toMessage() =

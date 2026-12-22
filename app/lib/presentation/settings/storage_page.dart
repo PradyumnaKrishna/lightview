@@ -40,6 +40,7 @@ class StoragePage extends ConsumerWidget {
       body: AsyncBody(
         values: [settings, storage, estimates],
         onRetry: () => ref
+          ..invalidate(settingsProvider)
           ..invalidate(storageProvider)
           ..invalidate(previewEstimatesProvider),
         builder: (context) {

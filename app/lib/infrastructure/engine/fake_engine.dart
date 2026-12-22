@@ -1330,6 +1330,7 @@ class FakeEngine
       isArchived: f.archived,
       isHidden: f.hidden,
       isMarkable: item.isMarkable,
+      onPhone: item.onPhone,
       unreadable:
           unreadable[itemId] ?? (_problems[ProblemGroup.unreadable]!.contains(f) ? UnreadableCause.damaged : null),
     );

@@ -2,10 +2,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/item_details.dart';
 import 'package:light_view/domain/models/opened.dart';
+import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
+import 'package:light_view/l10n/l10n.dart';
 import 'package:light_view/presentation/search/search_page.dart';
 import 'package:light_view/presentation/viewer/details/details_panel.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
@@ -13,8 +16,10 @@ import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 import 'package:light_view/presentation/viewer/widgets/download_pill.dart';
 import 'package:light_view/presentation/viewer/widgets/viewer_bottom_bar.dart';
 import 'package:light_view/presentation/viewer/widgets/zoomable_image.dart';
+import 'package:light_view/providers/engine_providers.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/components/toast_box.dart';
+import 'package:light_view/ui/theme.dart';
 
 import 'pump_app.dart';
 
@@ -426,6 +431,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(engine.exportCancelled, isTrue);
     expect(find.byType(ToastBox), findsNothing);
+  });
+
+  testWidgets('a phone photo opened on its own shows Trash and omits cloud actions', (tester) async {
+    final engine = FakeEngine(itemCount: 20)..putOnPhone(1);
+    final id = (await engine.itemsBetween(timelineScope, DateTime.utc(2000), DateTime.utc(2100))).first.id;
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: fakeEngineOverrides(engine),
+        child: MaterialApp(
+          theme: appTheme(Brightness.light),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: ViewerPage.single(id: id),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Trash'), findsOneWidget);
+    expect(find.text('Archive'), findsNothing);
+    expect(find.text('Original'), findsNothing);
+    expect(find.text('Download'), findsNothing);
+    expect(find.text('Repair'), findsNothing);
+    expect(find.text('More'), findsNothing);
   });
 }
 

@@ -163,8 +163,11 @@ class FakePeople implements PeopleClient {
   @override
   Future<List<Question>> questions() async => _questionsNow();
 
+  Completer<void>? holdAnswer;
+
   @override
   Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) async {
+    await holdAnswer?.future;
     final person = _find(id);
     if (person == null) return const PersonNotFound();
     _own(person);

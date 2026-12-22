@@ -69,6 +69,23 @@ class _Viewer extends ViewerApi {
   @override
   Future<ViewerItemMessage> open(String itemId, bool fetch) async => ViewerItemMessage(
     opened: OpenedPhotoMessage(path: '/$itemId.jpg', width: 1080, height: 1440, originalBytes: 6200000),
+    details: ItemDetailsMessage(
+      name: '$itemId.jpg',
+      folderId: 1,
+      folderPath: 'DCIM/Camera',
+      sizeBytes: 6200000,
+      isVideo: false,
+      takenAt: DateTime.utc(2024, 10, 4, 9, 30).millisecondsSinceEpoch,
+      dateFromFile: false,
+      rotated: false,
+      isMotionPhoto: false,
+      isLivePhoto: false,
+      isFavorite: false,
+      isArchived: false,
+      isHidden: false,
+      markable: true,
+      onPhone: true,
+    ),
   );
 
   @override
@@ -201,9 +218,10 @@ void main() {
   });
 
   test('a photo opens at its preview\'s size, which the catalog may not know yet', () async {
-    final opened = (await PigeonViewer(_Viewer()).open('p1')).opened;
+    final item = await PigeonViewer(_Viewer()).open('p1');
 
-    expect(opened, isA<OpenedPhoto>().having((p) => (p.width, p.height), 'size', (1080, 1440)));
+    expect(item.opened, isA<OpenedPhoto>().having((p) => (p.width, p.height), 'size', (1080, 1440)));
+    expect(item.details?.onPhone, isTrue);
   });
 
   test('a share says why each item that didn\'t go was left out', () async {

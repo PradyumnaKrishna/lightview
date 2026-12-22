@@ -89,6 +89,7 @@ class PigeonViewer implements ViewerClient {
     isArchived: m.isArchived,
     isHidden: m.isHidden,
     isMarkable: m.markable,
+    onPhone: m.onPhone,
   );
 
   static ExportOutcome _export(pigeon.ExportMessage m) => ExportOutcome(

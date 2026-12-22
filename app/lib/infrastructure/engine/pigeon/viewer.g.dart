@@ -426,6 +426,7 @@ class ItemDetailsMessage {
     required this.isArchived,
     required this.isHidden,
     required this.markable,
+    required this.onPhone,
   });
 
   String name;
@@ -500,6 +501,8 @@ class ItemDetailsMessage {
 
   bool markable;
 
+  bool onPhone;
+
   List<Object?> _toList() {
     return <Object?>[
       name,
@@ -537,6 +540,7 @@ class ItemDetailsMessage {
       isArchived,
       isHidden,
       markable,
+      onPhone,
     ];
   }
 
@@ -582,6 +586,7 @@ class ItemDetailsMessage {
       isArchived: result[32]! as bool,
       isHidden: result[33]! as bool,
       markable: result[34]! as bool,
+      onPhone: result[35]! as bool,
     );
   }
 
@@ -628,7 +633,8 @@ class ItemDetailsMessage {
         _deepEquals(isFavorite, other.isFavorite) &&
         _deepEquals(isArchived, other.isArchived) &&
         _deepEquals(isHidden, other.isHidden) &&
-        _deepEquals(markable, other.markable);
+        _deepEquals(markable, other.markable) &&
+        _deepEquals(onPhone, other.onPhone);
   }
 
   @override
@@ -637,7 +643,7 @@ class ItemDetailsMessage {
 
   @override
   String toString() {
-    return 'ItemDetailsMessage(name: $name, folderId: $folderId, folderPath: $folderPath, sizeBytes: $sizeBytes, mimeType: $mimeType, isVideo: $isVideo, takenAt: $takenAt, utcOffsetMinutes: $utcOffsetMinutes, dateFromFile: $dateFromFile, width: $width, height: $height, rotated: $rotated, durationMs: $durationMs, camera: $camera, lens: $lens, fNumber: $fNumber, exposureTime: $exposureTime, iso: $iso, focalLength: $focalLength, city: $city, region: $region, country: $country, placeId: $placeId, latitude: $latitude, longitude: $longitude, description: $description, rating: $rating, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, burstId: $burstId, unreadable: $unreadable, isFavorite: $isFavorite, isArchived: $isArchived, isHidden: $isHidden, markable: $markable)';
+    return 'ItemDetailsMessage(name: $name, folderId: $folderId, folderPath: $folderPath, sizeBytes: $sizeBytes, mimeType: $mimeType, isVideo: $isVideo, takenAt: $takenAt, utcOffsetMinutes: $utcOffsetMinutes, dateFromFile: $dateFromFile, width: $width, height: $height, rotated: $rotated, durationMs: $durationMs, camera: $camera, lens: $lens, fNumber: $fNumber, exposureTime: $exposureTime, iso: $iso, focalLength: $focalLength, city: $city, region: $region, country: $country, placeId: $placeId, latitude: $latitude, longitude: $longitude, description: $description, rating: $rating, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, burstId: $burstId, unreadable: $unreadable, isFavorite: $isFavorite, isArchived: $isArchived, isHidden: $isHidden, markable: $markable, onPhone: $onPhone)';
   }
 }
 

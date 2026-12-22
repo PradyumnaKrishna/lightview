@@ -18,6 +18,7 @@ final class ItemDetails {
     required this.isArchived,
     required this.isHidden,
     required this.isMarkable,
+    this.onPhone = false,
     this.mimeType,
     this.utcOffset,
     this.width,
@@ -93,6 +94,7 @@ final class ItemDetails {
   final bool isHidden;
 
   final bool isMarkable;
+  final bool onPhone;
 
   /// Its thumbnail is not known here, so the preview loads without one under it.
   MediaItem toMediaItem(String id) => MediaItem(
@@ -106,6 +108,7 @@ final class ItemDetails {
     isMotionPhoto: isMotionPhoto,
     isLivePhoto: isLivePhoto,
     isMarkable: isMarkable,
+    onPhone: onPhone,
   );
 }
 

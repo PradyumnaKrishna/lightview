@@ -18,4 +18,10 @@ void main() {
     }
     expect(cache.containsKey(thumbnail), isTrue);
   });
+
+  test('ViewerImage keys distinguish the decode size', () {
+    expect(ViewerImage('a.jpg', maxSide: 1024), isNot(ViewerImage('a.jpg')));
+    expect(ViewerImage('a.jpg', maxSide: 1024), ViewerImage('a.jpg', maxSide: 1024));
+    expect(ViewerImage('a.jpg', maxSide: 1024).hashCode, ViewerImage('a.jpg', maxSide: 1024).hashCode);
+  });
 }

@@ -115,6 +115,7 @@ class ItemDetailsMessage {
     required this.isArchived,
     required this.isHidden,
     required this.markable,
+    required this.onPhone,
   });
 
   String name;
@@ -156,6 +157,7 @@ class ItemDetailsMessage {
   bool isArchived;
   bool isHidden;
   bool markable;
+  bool onPhone;
 }
 
 /// Box in thousandths of the upright photo; [atBack] for a small face nobody named.

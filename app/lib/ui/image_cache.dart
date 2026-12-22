@@ -61,6 +61,13 @@ class ViewerImage extends FileImage {
       ),
     );
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ViewerImage && other.file.path == file.path && other.scale == scale && other.maxSide == maxSide;
+
+  @override
+  int get hashCode => Object.hash(file.path, scale, maxSide);
 }
 
 /// The viewer's photos get a small cache of their own, so they can't push out a screen of grid
