@@ -3,7 +3,7 @@
 -- Rebuildable: dropping it only forgets failed attempts, so set-aside files are tried again.
 
 -- Each stage records the versions it produces before it works, so the *_due views need no
--- parameters and work queries and status counts share one definition of "needs work".
+-- parameters. Keep folderProgress below in sync with these views (it computes them in one pass).
 CREATE TABLE work_target (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 0),
     extractor_version INTEGER NOT NULL,
@@ -26,7 +26,7 @@ WHERE (ps.asset_id IS NULL OR ps.content_size != ac.size OR ps.content_modified_
        OR ps.fingerprint IS NULL)
   AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'metadata' AND i.content_key = ac.content_key)
   AND ac.content_key NOT IN (SELECT content_key FROM preview_state WHERE master = 'cleaned')
-  AND ac.asset_id NOT IN (SELECT a.id FROM asset a JOIN skipped_object s ON s.id = a.source_object_id);
+  AND ac.asset_id NOT IN (SELECT a.id FROM skipped_object s CROSS JOIN asset a ON a.source_object_id = s.id);
 
 -- Later stages wait for this: it keeps the embedded thumbnail tiles come from and the capture
 -- date they are ordered by.
@@ -35,7 +35,7 @@ SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.name, ac.content_key, 
 FROM asset_content ac
 JOIN processing_state ps ON ps.asset_id = ac.asset_id
     AND ps.content_size = ac.size AND ps.content_modified_at = ac.modified_at
-WHERE ac.asset_id NOT IN (SELECT a.id FROM asset a JOIN skipped_object s ON s.id = a.source_object_id);
+WHERE ac.asset_id NOT IN (SELECT a.id FROM skipped_object s CROSS JOIN asset a ON a.source_object_id = s.id);
 
 -- A tile archiving cleaned up stays as it is: nothing is left to make another from.
 CREATE VIEW thumbnail_due AS
@@ -104,24 +104,24 @@ WHERE w.error IS NOT NULL AND so.id NOT IN (SELECT id FROM skipped_object)
           ELSE w.content_key IN (SELECT content_key FROM analysis_due)
       END
 UNION ALL
-SELECT 'metadata', 'unreadable', d.asset_id, d.content_key, so.name, so.parent_path, so.size, d.kind,
+SELECT 'metadata', 'unreadable', a.id, ps.content_key, so.name, so.parent_path, so.size, a.kind,
        NULL, NULL, ps.error, ps.updated_at, NULL,
-       EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'metadata' AND i.content_key = d.content_key),
+       EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'metadata' AND i.content_key = ps.content_key),
        EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'hidden')
-FROM metadata_done d
-JOIN processing_state ps ON ps.asset_id = d.asset_id
+FROM processing_state ps
 JOIN work_target t
-JOIN asset a ON a.id = d.asset_id
+JOIN asset a ON a.id = ps.asset_id
 JOIN source_object so ON so.id = a.source_object_id
 WHERE ps.error IS NOT NULL AND ps.extractor_version >= t.extractor_version
-  AND so.id NOT IN (SELECT id FROM skipped_object)
+  AND ps.content_size = so.size AND ps.content_modified_at = so.modified_at
+  AND so.missing_since IS NULL AND so.id NOT IN (SELECT id FROM skipped_object)
 UNION ALL
 SELECT 'master', 'undecodable', ac.asset_id, ac.content_key, so.name, so.parent_path, so.size, ac.kind,
        NULL, NULL, NULL, NULL, NULL,
        EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = ac.content_key),
        EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'hidden')
-FROM asset_content ac
-JOIN preview_state p ON p.content_key = ac.content_key
+FROM preview_state p
+CROSS JOIN asset_content ac ON ac.content_key = p.content_key
 JOIN asset a ON a.id = ac.asset_id
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
@@ -253,24 +253,60 @@ SELECT
        )) AS masters;
 
 -- tiles_waiting: nothing to make a tile from (no embedded preview) until a master is downloaded.
+-- Computed in a single pass over present non-skipped objects instead of per-row view subqueries.
 folderProgress:
 SELECT s.id AS source_id,
        CAST(coalesce(d.pending, 0) AS INTEGER) AS pending,
        CAST(coalesce(d.unreadable, 0) AS INTEGER) AS unreadable,
-       (SELECT count(*) FROM thumbnail_due t WHERE t.source_id = s.id) AS pending_thumbnails,
-       (SELECT count(*) FROM master_due m WHERE m.source_id = s.id AND m.local_date_time >= :since) AS pending_masters,
-       (SELECT count(*) FROM master_due m JOIN preview_state p ON p.content_key = m.content_key
-        WHERE m.source_id = s.id AND p.thumb_tier IS NULL) AS tiles_waiting
+       CAST(coalesce(d.pending_thumbnails, 0) AS INTEGER) AS pending_thumbnails,
+       CAST(coalesce(d.pending_masters, 0) AS INTEGER) AS pending_masters,
+       CAST(coalesce(d.tiles_waiting, 0) AS INTEGER) AS tiles_waiting
 FROM library_source s
 LEFT JOIN (
-    SELECT ac.source_id,
-           sum(EXISTS (SELECT 1 FROM metadata_due md WHERE md.asset_id = ac.asset_id)) AS pending,
-           sum(ps.error IS NOT NULL AND ps.extractor_version >= t.extractor_version) AS unreadable
-    FROM asset_content ac
+    SELECT so.source_id,
+           sum(CASE WHEN (ps.asset_id IS NULL OR ps.content_size != so.size OR ps.content_modified_at != so.modified_at
+                          OR ps.extractor_version < t.extractor_version OR ps.rules_version < t.rules_version
+                          OR ps.fingerprint IS NULL)
+                     AND p.master IS NOT 'cleaned'
+                     AND NOT EXISTS (
+                         SELECT 1 FROM problem_ignored i
+                         WHERE i.stage = 'metadata'
+                           AND i.content_key = coalesce(
+                               CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
+                               so.locator || '|' || so.size || '|' || so.modified_at))
+                    THEN 1 ELSE 0 END) AS pending,
+           sum(CASE WHEN ps.error IS NOT NULL AND ps.extractor_version >= t.extractor_version THEN 1 ELSE 0 END) AS unreadable,
+           sum(CASE WHEN ls.on_phone = 0
+                     AND ps.asset_id IS NOT NULL AND ps.content_size = so.size AND ps.content_modified_at = so.modified_at
+                     AND p.master IS NOT 'cleaned'
+                     AND (p.content_key IS NULL OR p.thumb_version IS NULL OR p.thumb_version < t.thumb_version
+                          OR (p.master = 'kept' AND (p.thumb_tier IS NULL OR p.thumb_tier != 'master')))
+                    THEN 1 ELSE 0 END) AS pending_thumbnails,
+           sum(CASE WHEN ls.on_phone = 0
+                     AND ps.asset_id IS NOT NULL AND ps.content_size = so.size AND ps.content_modified_at = so.modified_at
+                     AND a.local_date_time >= :since
+                     AND (p.master IS NULL OR ps.content_key IN (SELECT content_key FROM master_again))
+                     AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = ps.content_key)
+                     AND NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived')
+                    THEN 1 ELSE 0 END) AS pending_masters,
+           sum(CASE WHEN ls.on_phone = 0
+                     AND ps.asset_id IS NOT NULL AND ps.content_size = so.size AND ps.content_modified_at = so.modified_at
+                     AND p.content_key IS NOT NULL AND p.thumb_tier IS NULL
+                     AND (p.master IS NULL OR ps.content_key IN (SELECT content_key FROM master_again))
+                     AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = ps.content_key)
+                     AND NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived')
+                    THEN 1 ELSE 0 END) AS tiles_waiting
+    FROM source_object so
+    JOIN library_source ls ON ls.id = so.source_id
+    JOIN asset a ON a.source_object_id = so.id
     JOIN work_target t
-    LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
-    WHERE ac.asset_id NOT IN (SELECT a.id FROM asset a JOIN skipped_object k ON k.id = a.source_object_id)
-    GROUP BY ac.source_id
+    LEFT JOIN processing_state ps ON ps.asset_id = a.id
+    LEFT JOIN preview_state p ON p.content_key = coalesce(
+        CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
+        so.locator || '|' || so.size || '|' || so.modified_at)
+    WHERE so.missing_since IS NULL
+      AND so.id NOT IN (SELECT id FROM skipped_object)
+    GROUP BY so.source_id
 ) d ON d.source_id = s.id;
 
 workableDetailKeys:

@@ -136,5 +136,64 @@ class FoldersTest {
 
             assertEquals(listOf("DCIM/Camera", "Images", "Pictures/Camera"), listed.map { it.name })
             assertTrue(folders.subfolders.lists(catalog.sourceId, "Pictures/WhatsApp/Media/Images"))
+            assertFalse(folders.subfolders.lists(catalog.sourceId, ""))
+            assertFalse(folders.subfolders.lists(catalog.sourceId, "Pictures"))
+            assertFalse(folders.subfolders.lists(catalog.sourceId, "Pictures/WhatsApp/Media"))
+        }
+
+    @Test
+    fun `lists matches Drive folders and prefixes without false positives on siblings or empty paths`() =
+        runBlocking {
+            pipeline.indexed("2024/Trip/a.jpg", "2024/Trip2/b.jpg")
+            val id = pipeline.catalog.sourceId
+
+            assertTrue(folders.subfolders.lists(id, "2024"))
+            assertTrue(folders.subfolders.lists(id, "2024/Trip"))
+            assertFalse(folders.subfolders.lists(id, ""))
+            assertFalse(folders.subfolders.lists(id, "202"))
+            assertFalse(folders.subfolders.lists(id, "2024/Tri"))
+            assertFalse(folders.subfolders.lists(id, "2025"))
+
+            folders.subfolders.show(id, "2024/Trip", shown = false, everywhere = false)
+            assertTrue(folders.subfolders.lists(id, "2024/Trip"))
+        }
+
+    @Test
+    fun `toggling a phone folder diffs only the changed source's skipped rows`() =
+        runBlocking {
+            val driveId = (folders.add("drive-plain", "root-2", "Drive") as AddFolderResult.Added).sourceId
+            folders.subfolders.show(driveId, "2024", shown = false, everywhere = false)
+
+            val phoneId = (folders.addPhone() as AddFolderResult.Added).sourceId
+            val media = FakePhoneMedia().apply { add("DCIM/Camera", "p.jpg") }
+            Scanner(pipeline.catalog.db).scan(phoneId, PhoneSource(media))
+
+            folders.subfolders.show(phoneId, "DCIM/Camera", shown = false, everywhere = false)
+            assertEquals(
+                listOf("2024"),
+                pipeline.catalog.db.librarySourceQueries
+                    .skippedPaths(driveId)
+                    .executeAsList(),
+            )
+            assertEquals(
+                listOf("DCIM/Camera"),
+                pipeline.catalog.db.librarySourceQueries
+                    .skippedPaths(phoneId)
+                    .executeAsList(),
+            )
+
+            folders.subfolders.show(phoneId, "DCIM/Camera", shown = true, everywhere = false)
+            assertEquals(
+                listOf("2024"),
+                pipeline.catalog.db.librarySourceQueries
+                    .skippedPaths(driveId)
+                    .executeAsList(),
+            )
+            assertEquals(
+                emptyList(),
+                pipeline.catalog.db.librarySourceQueries
+                    .skippedPaths(phoneId)
+                    .executeAsList(),
+            )
         }
 }

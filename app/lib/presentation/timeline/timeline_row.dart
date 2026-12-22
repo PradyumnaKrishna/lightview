@@ -127,9 +127,9 @@ class _TileRow extends ConsumerWidget {
       }
       final items = loaded?[layout.days[day].day];
       final item = items != null && index < items.length ? items[index] : null;
-      if (tiles.isNotEmpty) tiles.add(const SizedBox(width: Space.gap));
       tiles.add(
         SizedBox.square(
+          key: item == null ? null : ValueKey(item.id),
           dimension: layout.tileExtent,
           child: item == null
               ? Semantics(
@@ -137,7 +137,6 @@ class _TileRow extends ConsumerWidget {
                   child: ColoredBox(color: context.palette.placeholder),
                 )
               : _FadeIn(
-                  key: ValueKey(item.id),
                   fresh: arrivals.take(chunk!, item.id),
                   child: ItemTile(
                     scope: scope,
@@ -153,7 +152,7 @@ class _TileRow extends ConsumerWidget {
     }
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.gap),
-      child: Row(children: tiles),
+      child: Row(spacing: Space.gap, children: tiles),
     );
   }
 }
@@ -187,19 +186,32 @@ class TimelineArrivals {
   bool take(DayChunk chunk, String id) => _fresh[chunk]?.remove(id) ?? false;
 }
 
-/// Later builds keep what the first chose: the tween's start counts only when it begins.
-class _FadeIn extends StatelessWidget {
-  const _FadeIn({super.key, required this.fresh, required this.child});
+/// Fades in newly arrived tiles without allocating a ticker for already-present tiles.
+class _FadeIn extends StatefulWidget {
+  const _FadeIn({required this.fresh, required this.child});
 
   final bool fresh;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-    tween: Tween(begin: fresh ? 0 : 1, end: 1),
-    duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Motion.normal,
-    curve: Motion.standard,
-    builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
-    child: child,
-  );
+  State<_FadeIn> createState() => _FadeInState();
+}
+
+class _FadeInState extends State<_FadeIn> {
+  late bool _fading = widget.fresh;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_fading || MediaQuery.disableAnimationsOf(context)) return widget.child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: Motion.normal,
+      curve: Motion.standard,
+      onEnd: () {
+        if (mounted) setState(() => _fading = false);
+      },
+      builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
+      child: widget.child,
+    );
+  }
 }

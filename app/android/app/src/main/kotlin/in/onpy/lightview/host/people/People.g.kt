@@ -449,7 +449,9 @@ data class PeopleMessage (
   /** Read with [people], so the two agree. */
   val moves: Map<String, String>,
   /** A change answered with [PersonOutcomeMessage.change] shows once this reaches it. */
-  val changes: Long
+  val changes: Long,
+  /** Review questions ready from the last regroup; 0 until the first regroup finishes. */
+  val questionCount: Long
 )
  {
   companion object {
@@ -457,7 +459,8 @@ data class PeopleMessage (
       val people = pigeonVar_list[0] as List<PersonMessage>
       val moves = pigeonVar_list[1] as Map<String, String>
       val changes = pigeonVar_list[2] as Long
-      return PeopleMessage(people, moves, changes)
+      val questionCount = pigeonVar_list[3] as Long
+      return PeopleMessage(people, moves, changes, questionCount)
     }
   }
   fun toList(): List<Any?> {
@@ -465,6 +468,7 @@ data class PeopleMessage (
       people,
       moves,
       changes,
+      questionCount,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -475,7 +479,7 @@ data class PeopleMessage (
       return true
     }
     val other = other as PeopleMessage
-    return PeoplePigeonUtils.deepEquals(this.people, other.people) && PeoplePigeonUtils.deepEquals(this.moves, other.moves) && PeoplePigeonUtils.deepEquals(this.changes, other.changes)
+    return PeoplePigeonUtils.deepEquals(this.people, other.people) && PeoplePigeonUtils.deepEquals(this.moves, other.moves) && PeoplePigeonUtils.deepEquals(this.changes, other.changes) && PeoplePigeonUtils.deepEquals(this.questionCount, other.questionCount)
   }
 
   override fun hashCode(): Int {
@@ -483,10 +487,11 @@ data class PeopleMessage (
     result = 31 * result + PeoplePigeonUtils.deepHash(this.people)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.moves)
     result = 31 * result + PeoplePigeonUtils.deepHash(this.changes)
+    result = 31 * result + PeoplePigeonUtils.deepHash(this.questionCount)
     return result
   }
   override fun toString(): String {
-    return "PeopleMessage(people=$people, moves=$moves, changes=$changes)"
+    return "PeopleMessage(people=$people, moves=$moves, changes=$changes, questionCount=$questionCount)"
   }
 }
 
@@ -776,7 +781,6 @@ interface PeopleApi {
   suspend fun suggestions(personId: String): List<SuggestionMessage>
   /** The one that would place most faces first. */
   suspend fun questions(): List<QuestionMessage>
-  suspend fun questionCount(): Long
   /** [id] may be a group, which becomes a person. */
   suspend fun answer(id: String, yes: List<String>, no: List<String>): PersonOutcomeMessage
   /** Most alike first, at most 5. */
@@ -834,23 +838,6 @@ interface PeopleApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.questions())
-              } catch (exception: Throwable) {
-                PeoplePigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.PeopleApi.questionCount$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.questionCount())
               } catch (exception: Throwable) {
                 PeoplePigeonUtils.wrapError(exception)
               }

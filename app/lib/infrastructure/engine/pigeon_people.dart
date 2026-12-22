@@ -12,8 +12,14 @@ class PigeonPeople implements PeopleClient {
   final pigeon.ContactsApi _contacts;
 
   @override
-  Stream<PeopleShown> people() =>
-      pigeon.people().map((m) => (people: [for (final p in m.people) _person(p)], moves: m.moves, changes: m.changes));
+  Stream<PeopleShown> people() => pigeon.people().map(
+    (m) => (
+      people: [for (final p in m.people) _person(p)],
+      moves: m.moves,
+      changes: m.changes,
+      questionCount: m.questionCount,
+    ),
+  );
 
   @override
   Future<List<Suggestion>> suggestions(String personId) async => [
@@ -24,9 +30,6 @@ class PigeonPeople implements PeopleClient {
   Future<List<Question>> questions() async => [
     for (final q in await _api.questions()) (personId: q.personId, suggestion: _suggestion(q.suggestion)),
   ];
-
-  @override
-  Future<int> questionCount() => _api.questionCount();
 
   @override
   Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) async =>

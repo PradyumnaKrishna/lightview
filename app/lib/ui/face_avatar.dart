@@ -35,6 +35,8 @@ class FaceAvatar extends StatelessWidget {
                 // Decoded at the size shown, not the crop's.
                 cacheWidth: (size * MediaQuery.devicePixelRatioOf(context)).round(),
                 gaplessPlayback: true,
+                frameBuilder: (_, child, frame, wasSynchronouslyLoaded) =>
+                    wasSynchronouslyLoaded || frame != null ? child : placeholder,
                 errorBuilder: (_, _, _) => placeholder,
               ),
       ),

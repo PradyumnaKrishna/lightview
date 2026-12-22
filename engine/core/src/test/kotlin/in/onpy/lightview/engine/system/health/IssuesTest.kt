@@ -42,4 +42,36 @@ class IssuesTest {
             issues.retry(listOf(onPhone))
             assertEquals(1, work.phoneAsks)
         }
+
+    @Test
+    fun `unreadable and undecodable problems exclude skipped folders`() =
+        runBlocking {
+            pipeline.source.put("ok/bad.jpg", ByteArray(32) { 0x42 })
+            pipeline.source.put("skip/bad.jpg", ByteArray(32) { 0x42 })
+            pipeline.list()
+            pipeline.readDetails()
+            pipeline.catalog.db.librarySourceQueries
+                .skip(pipeline.catalog.sourceId, "skip")
+            val okKey =
+                pipeline.catalog.db.previewQueries
+                    .contentOf(
+                        pipeline.catalog.assetAt("ok/bad.jpg")!!.id,
+                    ).executeAsOne()
+                    .content_key
+            val skipKey =
+                pipeline.catalog.db.previewQueries
+                    .contentOf(
+                        pipeline.catalog.assetAt("skip/bad.jpg")!!.id,
+                    ).executeAsOne()
+                    .content_key
+            pipeline.catalog.db.previewQueries
+                .setMaster(okKey, "undecodable")
+            pipeline.catalog.db.previewQueries
+                .setMaster(skipKey, "undecodable")
+
+            val counts = pipeline.issues().counts()
+
+            assertEquals(1, counts[ProblemGroup.Unreadable]?.files)
+            assertEquals(1, counts[ProblemGroup.NoPreview]?.files)
+        }
 }

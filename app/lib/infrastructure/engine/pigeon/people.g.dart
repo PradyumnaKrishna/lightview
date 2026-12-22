@@ -328,7 +328,7 @@ class QuestionMessage {
 }
 
 class PeopleMessage {
-  PeopleMessage({required this.people, required this.moves, required this.changes});
+  PeopleMessage({required this.people, required this.moves, required this.changes, required this.questionCount});
 
   /// Named people first, then the rest, each by most photos; hidden ones included and marked.
   List<PersonMessage> people;
@@ -339,8 +339,11 @@ class PeopleMessage {
   /// A change answered with [PersonOutcomeMessage.change] shows once this reaches it.
   int changes;
 
+  /// Review questions ready from the last regroup; 0 until the first regroup finishes.
+  int questionCount;
+
   List<Object?> _toList() {
-    return <Object?>[people, moves, changes];
+    return <Object?>[people, moves, changes, questionCount];
   }
 
   Object encode() {
@@ -353,6 +356,7 @@ class PeopleMessage {
       people: (result[0]! as List<Object?>).cast<PersonMessage>(),
       moves: (result[1]! as Map<Object?, Object?>).cast<String, String>(),
       changes: result[2]! as int,
+      questionCount: result[3]! as int,
     );
   }
 
@@ -365,7 +369,10 @@ class PeopleMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(people, other.people) && _deepEquals(moves, other.moves) && _deepEquals(changes, other.changes);
+    return _deepEquals(people, other.people) &&
+        _deepEquals(moves, other.moves) &&
+        _deepEquals(changes, other.changes) &&
+        _deepEquals(questionCount, other.questionCount);
   }
 
   @override
@@ -374,7 +381,7 @@ class PeopleMessage {
 
   @override
   String toString() {
-    return 'PeopleMessage(people: $people, moves: $moves, changes: $changes)';
+    return 'PeopleMessage(people: $people, moves: $moves, changes: $changes, questionCount: $questionCount)';
   }
 }
 
@@ -627,25 +634,6 @@ class PeopleApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<QuestionMessage>();
-  }
-
-  Future<int> questionCount() async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.light_view.PeopleApi.questionCount$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as int;
   }
 
   /// [id] may be a group, which becomes a person.

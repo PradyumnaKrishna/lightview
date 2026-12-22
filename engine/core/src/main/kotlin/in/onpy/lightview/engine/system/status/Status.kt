@@ -33,14 +33,8 @@ class Status internal constructor(
 ) {
     /** Shared among collectors, at most once a second. */
     val flow: Flow<EngineStatus> =
-        flow {
-            // Waiting here instead of conflating holds the status queries back too: each
-            // catalog flow coalesces its notifications until the next status is wanted.
-            feed.flow().distinctUntilChanged().collect {
-                emit(it)
-                delay(1_000)
-            }
-        }.shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+        pace(feed.changes(), feed::read)
+            .shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
     /** Each call is its own stream: it counts the library's changes for its collector. */
     fun library(): Flow<LibraryStatus> {
@@ -68,43 +62,53 @@ class Status internal constructor(
                 checkedAt = basics.clock.instant()
             }
             val (phone, drive) = s.folders.partition { FolderKind.of(it.kind) == FolderKind.Phone }
-            withContext(basics.io) {
-                LibraryStatus.of(
-                    StatusFacts(
-                        signedIn = account != null,
-                        driveFolders = drive.isNotEmpty(),
-                        paused = s.settings.work.downloadsPaused,
-                        storagePaused = s.storagePaused,
-                        indexing = s.indexing,
-                        detailsLeft = s.folders.sumOf { it.pendingMetadata },
-                        downloadingPreviews = s.downloadingPreviews,
-                        previewsLeft = s.folders.sumOf { it.pendingMasters },
-                        thumbnailsLeft = s.folders.sumOf { it.pendingThumbnails },
-                        tilesWaiting = s.folders.sumOf { it.tilesWaitingForMaster },
-                        network = network,
-                        lastCheck = s.folders.mapNotNull { it.lastScan?.finishedAt }.maxOrNull(),
-                        nextCheck = s.nextDailyRunAt,
-                        usedTodayBytes = s.downloadedTodayBytes,
-                        needsOwner = failingChecks + s.unlistedFolders.toInt() + s.folders.count { it.heldMissing > 0 },
-                        libraryGeneration = generation,
-                        pipeline = s.pipeline,
-                        phoneIndexing = s.phoneIndexing,
-                        phoneDetailsLeft = phone.sumOf { it.pendingMetadata },
-                    ),
-                )
-            }
+            LibraryStatus.of(
+                StatusFacts(
+                    signedIn = account != null,
+                    driveFolders = drive.isNotEmpty(),
+                    paused = s.settings.work.downloadsPaused,
+                    storagePaused = s.storagePaused,
+                    indexing = s.indexing,
+                    detailsLeft = s.folders.sumOf { it.pendingMetadata },
+                    downloadingPreviews = s.downloadingPreviews,
+                    previewsLeft = s.folders.sumOf { it.pendingMasters },
+                    thumbnailsLeft = s.folders.sumOf { it.pendingThumbnails },
+                    tilesWaiting = s.folders.sumOf { it.tilesWaitingForMaster },
+                    network = network,
+                    lastCheck = s.folders.mapNotNull { it.lastScan?.finishedAt }.maxOrNull(),
+                    nextCheck = s.nextDailyRunAt,
+                    usedTodayBytes = s.downloadedTodayBytes,
+                    needsOwner = failingChecks + s.unlistedFolders.toInt() + s.folders.count { it.heldMissing > 0 },
+                    libraryGeneration = generation,
+                    pipeline = s.pipeline,
+                    phoneIndexing = s.phoneIndexing,
+                    phoneDetailsLeft = phone.sumOf { it.pendingMetadata },
+                ),
+            )
         }
     }
 
     /** Read directly, so current right after a change, unlike [flow]. */
     suspend fun folders(): List<FolderStatus> = withContext(basics.io) { feed.folders() }
 
-    private companion object {
+    internal companion object {
         val CHECKS_EVERY: Duration = Duration.ofMinutes(1)
 
         /** Keeps grids from refetching too often while a pass runs. */
         val LIBRARY_EVERY: Duration = Duration.ofSeconds(3)
 
         val RESAMPLE: Duration = Duration.ofSeconds(30)
+
+        /**
+         * Reads on each conflated trigger and waits after every read, even an unchanged one, so
+         * rapid table writes collapse into one read per interval instead of queueing stale queries.
+         */
+        fun <I, T> pace(triggers: Flow<I>, read: suspend (I) -> T, everyMs: Long = 1_000): Flow<T> =
+            flow {
+                triggers.collect {
+                    emit(read(it))
+                    delay(everyMs)
+                }
+            }.distinctUntilChanged()
     }
 }

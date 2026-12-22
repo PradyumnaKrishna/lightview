@@ -102,7 +102,12 @@ class FakePeople implements PeopleClient {
     };
   }
 
-  PeopleShown get _shown => (people: now, moves: {for (final id in _moves.keys) id: _resolve(id)}, changes: _version);
+  PeopleShown get _shown => (
+    people: now,
+    moves: {for (final id in _moves.keys) id: _resolve(id)},
+    changes: _version,
+    questionCount: _questionsNow().length,
+  );
 
   var _version = 0;
 
@@ -112,8 +117,7 @@ class FakePeople implements PeopleClient {
     yield* _changes.stream;
   }
 
-  @override
-  Future<List<Suggestion>> suggestions(String personId) async {
+  List<Suggestion> _suggestionsNow(String personId) {
     final person = _find(personId);
     if (person == null) return [];
     final refused = _refused[personId] ?? const <String>{};
@@ -137,12 +141,11 @@ class FakePeople implements PeopleClient {
     ];
   }
 
-  @override
-  Future<List<Question>> questions() async {
+  List<Question> _questionsNow() {
     final asked = <Question>[];
     for (final p in now) {
       if (p.name == null || p.hidden) continue;
-      for (final s in await suggestions(p.id)) {
+      for (final s in _suggestionsNow(p.id)) {
         asked.add((personId: p.id, suggestion: s));
       }
     }
@@ -155,7 +158,10 @@ class FakePeople implements PeopleClient {
   }
 
   @override
-  Future<int> questionCount() async => (await questions()).length;
+  Future<List<Suggestion>> suggestions(String personId) async => _suggestionsNow(personId);
+
+  @override
+  Future<List<Question>> questions() async => _questionsNow();
 
   @override
   Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) async {

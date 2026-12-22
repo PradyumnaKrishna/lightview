@@ -4,7 +4,10 @@
 -- live_video: the still's Live Photo video is present, so it can play. A still whose video was
 -- never added carries the ID but is a plain photo.
 CREATE VIEW timeline_asset AS
-SELECT a.id, a.kind, a.local_date_time, so.source_id, so.parent_path, so.name, so.size, m.*,
+SELECT a.id, a.source_object_id, a.kind, a.local_date_time, so.source_id, so.parent_path, so.name, so.size,
+       coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
+                so.locator || '|' || so.size || '|' || so.modified_at) AS content_key,
+       m.*,
        ps.fingerprint,
        EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'favorite') AS favorite,
        EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived') AS archived,
@@ -26,32 +29,33 @@ WHERE so.missing_since IS NULL AND so.id NOT IN (SELECT id FROM skipped_object)
   ));
 
 CREATE VIEW browse_item AS
-SELECT t.*, ac.content_key, p.thumb_tier, p.thumb_version
+SELECT t.*, p.thumb_tier, p.thumb_version
 FROM timeline_asset t
-JOIN asset_content ac ON ac.asset_id = t.id
-LEFT JOIN preview_state p ON p.content_key = ac.content_key;
+LEFT JOIN preview_state p ON p.content_key = t.content_key;
 
 -- The photos search and its names leave out: missing, skipped, the video half of a Live Photo,
 -- hidden, archived. Usually few, so a query that only counts can drop them from every row rather
--- than build each photo shown.
+-- than build each photo shown. Each branch drives from its small table or index.
 CREATE VIEW unshown_asset AS
 SELECT a.id FROM source_object so JOIN asset a ON a.source_object_id = so.id WHERE so.missing_since IS NOT NULL
-UNION ALL SELECT a.id FROM asset a WHERE a.source_object_id IN (SELECT id FROM skipped_object)
+UNION ALL SELECT a.id FROM skipped_object s CROSS JOIN asset a ON a.source_object_id = s.id
 UNION ALL SELECT vm.asset_id FROM asset_metadata vm CROSS JOIN asset va ON va.id = vm.asset_id
-  WHERE vm.live_photo_id IS NOT NULL AND va.kind = 'video' AND EXISTS (
+  WHERE vm.live_photo_id > '' AND va.kind = 'video' AND EXISTS (
     SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
     WHERE still.live_photo_id = vm.live_photo_id AND sa.kind = 'image'
   )
-UNION ALL SELECT ps.asset_id FROM user_mark um JOIN processing_state ps ON ps.fingerprint = um.fingerprint
+UNION ALL SELECT ps.asset_id FROM user_mark um CROSS JOIN processing_state ps ON ps.fingerprint = um.fingerprint
   WHERE um.kind IN ('hidden', 'archived');
 
 -- What search reads: the timeline's photos, from the base tables alone, so neither previews nor
 -- a pass's progress move it.
 CREATE VIEW shown_asset AS
-SELECT a.id, a.kind, a.local_date_time, so.name, so.parent_path, ac.content_key, ps.fingerprint,
+SELECT a.id, a.kind, a.local_date_time, so.name, so.parent_path,
+       coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
+                so.locator || '|' || so.size || '|' || so.modified_at) AS content_key,
+       ps.fingerprint,
        m.width, m.height, m.make, m.model, m.latitude, m.motion_video_length, m.live_photo_id
 FROM asset a
-JOIN asset_content ac ON ac.asset_id = a.id
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN asset_metadata m ON m.asset_id = a.id
 LEFT JOIN processing_state ps ON ps.asset_id = a.id
@@ -61,14 +65,13 @@ WHERE a.id NOT IN (SELECT id FROM unshown_asset);
 -- each row weighted by a number of its own so opposite changes on two items do not cancel.
 days:
 SELECT date(b.local_date_time / 1000.0, 'unixepoch') AS day, count(*) AS count,
-       sum((a.source_object_id * 40503 % 65521 + 1) * ((b.local_date_time % 1000003)
+       sum((b.source_object_id * 40503 % 65521 + 1) * ((b.local_date_time % 1000003)
          + 3 * coalesce(b.width, 0) + 5 * coalesce(b.height, 0) + 7 * coalesce(b.orientation, 0)
          + 11 * (coalesce(b.duration_ms, 0) % 1000003) + 13 * (b.motion_video_length IS NOT NULL)
          + 17 * b.live_video + 19 * b.favorite + 23 * (b.fingerprint IS NOT NULL)
          + 29 * coalesce(b.thumb_version, 0) + 31 * coalesce(unicode(b.thumb_tier) + 7 * length(b.thumb_tier), 0)
          ) % 1000003) AS signature
 FROM browse_item b
-JOIN asset a ON a.id = b.id
 WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'archived' THEN b.hidden = 0 AND b.archived = 1
                  ELSE b.hidden = 0 AND b.archived = 0 END
   AND (:mark IS NOT 'favorite' OR b.favorite = 1)
@@ -102,8 +105,7 @@ SELECT * FROM browse_item WHERE id IN ? AND hidden = 0 AND archived = 0;
 details:
 SELECT t.*, so.locator, so.modified_at, ps.error, pl.city, pl.region, pl.country, pl.place_id
 FROM timeline_asset t
-JOIN asset a ON a.id = t.id
-JOIN source_object so ON so.id = a.source_object_id
+JOIN source_object so ON so.id = t.source_object_id
 LEFT JOIN processing_state ps ON ps.asset_id = t.id
 LEFT JOIN asset_place pl ON pl.asset_id = t.id
 WHERE t.id = ?;

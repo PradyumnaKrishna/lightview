@@ -72,7 +72,7 @@ class SizeArchitectureTest {
                 "engine.work.budget.DownloadBudget" to 14,
                 "host.BackupHost" to 13,
                 "host.HealthHost" to 20,
-                "host.PeopleHost" to 24,
+                "host.PeopleHost" to 23,
                 "host.SearchHost" to 15,
                 "host.SourcesHost" to 28,
                 "host.SyncHost" to 13,

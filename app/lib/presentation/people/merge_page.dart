@@ -11,6 +11,7 @@ import '../../ui/components/faces.dart';
 import '../../ui/components/page_note.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
+import '../../ui/tokens.dart';
 import 'people_actions.dart';
 import 'people_gate.dart';
 import 'people_text.dart';
@@ -73,6 +74,7 @@ class _MergePageState extends ConsumerState<MergePage> {
                 mark: (p) => _picked.contains(p.id) ? FaceMark.picked : FaceMark.none,
                 onTap: _toggle,
               ),
+              SliverPadding(padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + Space.l)),
             ],
           );
         },

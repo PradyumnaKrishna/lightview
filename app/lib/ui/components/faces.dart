@@ -370,6 +370,40 @@ class FaceStrip<T> extends StatelessWidget {
   }
 }
 
+/// Steady-height stand-in for [FaceStrip] while people are still arriving, so the page below never jumps.
+class FaceStripPlaceholder extends StatelessWidget {
+  const FaceStripPlaceholder({
+    super.key,
+    required this.size,
+    this.captioned = false,
+    this.count = 5,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final double size;
+  final bool captioned;
+  final int count;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      height: size + (captioned ? _captionHeight(context) : 0),
+      child: ListView.separated(
+        physics: const NeverScrollableScrollPhysics(),
+        scrollDirection: Axis.horizontal,
+        padding: padding,
+        itemCount: count,
+        separatorBuilder: (_, _) => SizedBox(width: captioned ? Space.l : Space.s),
+        itemBuilder: (_, _) => Align(
+          alignment: Alignment.topCenter,
+          child: FaceAvatar(path: null, size: size),
+        ),
+      ),
+    ),
+  );
+}
+
 /// As many of [items] as fit in [maxRows] rows of [size] faces; when some are left out, the last cell
 /// is [more] with how many. [hidden] counts others that only that cell stands for.
 class FaceRow<T> extends StatelessWidget {

@@ -57,33 +57,39 @@ class _OwnPhotosSectionState extends ConsumerState<OwnPhotosSection> {
     return SliverMainAxisGroup(
       slivers: [
         if (widget.titled) SliverToBoxAdapter(child: GroupTitle(context.l10n.foldersPhotos, divider: widget.divider)),
-        SliverGrid.builder(
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: TimelineView.defaultTile,
-            mainAxisSpacing: Space.gap,
-            crossAxisSpacing: Space.gap,
-          ),
-          itemCount: index.itemCount,
-          // Each tile watches its month: the builder runs after this build.
-          itemBuilder: (context, number) => Consumer(
-            builder: (context, ref, _) {
-              final (day, at) = index.locate(number);
-              final items = ref.watch(chunkProvider((scope, index.chunks[index.chunkOfDay[day]]))).value;
-              final item = items?[index.days[day].day]?.elementAtOrNull(at);
-              if (item == null) return ColoredBox(color: context.palette.placeholder);
-              return LayoutBuilder(
-                builder: (context, box) => ItemTile(
-                  scope: scope,
-                  item: item,
-                  number: number,
-                  extent: box.maxWidth,
-                  thumbnails: _thumbnails,
-                  thisYear: thisYear,
-                  selectable: false,
-                ),
-              );
-            },
-          ),
+        SliverLayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.crossAxisExtent;
+            final columns = ((width + Space.gap) / (TimelineView.defaultTile + Space.gap)).ceil().clamp(1, 100);
+            final extent = (width - Space.gap * (columns - 1)) / columns;
+            return SliverGrid.builder(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisSpacing: Space.gap,
+                crossAxisSpacing: Space.gap,
+              ),
+              itemCount: index.itemCount,
+              // Each tile watches its month: the builder runs after this build.
+              itemBuilder: (context, number) => Consumer(
+                builder: (context, ref, _) {
+                  final (day, at) = index.locate(number);
+                  final items = ref.watch(chunkProvider((scope, index.chunks[index.chunkOfDay[day]]))).value;
+                  final item = items?[index.days[day].day]?.elementAtOrNull(at);
+                  if (item == null) return ColoredBox(color: context.palette.placeholder);
+                  return ItemTile(
+                    key: ValueKey(item.id),
+                    scope: scope,
+                    item: item,
+                    number: number,
+                    extent: extent,
+                    thumbnails: _thumbnails,
+                    thisYear: thisYear,
+                    selectable: false,
+                  );
+                },
+              ),
+            );
+          },
         ),
       ],
     );

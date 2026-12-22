@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/people.dart';
@@ -17,9 +20,12 @@ import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 import 'package:light_view/presentation/viewer/widgets/face_menu.dart';
 import 'package:light_view/presentation/viewer/widgets/face_targets.dart';
+import 'package:light_view/providers/folders_providers.dart';
 import 'package:light_view/providers/people_providers.dart';
+import 'package:light_view/providers/smart_features_providers.dart';
 import 'package:light_view/ui/components/faces.dart';
 import 'package:light_view/ui/components/media_tile.dart';
+import 'package:light_view/ui/components/tile_grid.dart';
 
 import 'pump_app.dart';
 
@@ -606,6 +612,70 @@ void main() {
       expect(engine.people.now.where((p) => p.name == 'Rahul Sharma'), hasLength(1));
     });
   });
+
+  testWidgets('HomeShell warms Library, Folders and People after the first frame', (tester) async {
+    final features = FakeSmartFeatures(stepTime: Duration.zero);
+    await features.acceptLicence(Feature.people);
+    await tester.runAsync(() => features.download(Feature.people));
+    engine = FakeEngine(itemCount: 400, smartFeatures: features, namedPeople: 6);
+    await pumpApp(tester, engine);
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(tester.element(find.byType(MaterialApp)));
+    expect(container.read(smartFeaturesProvider).hasValue, isTrue);
+    expect(container.read(libraryFoldersProvider).hasValue, isTrue);
+    expect(container.read(peopleProvider).value?.people, isNotEmpty);
+  });
+
+  testWidgets('Library reserves the People strip height while people are loading', (tester) async {
+    final features = FakeSmartFeatures(stepTime: Duration.zero);
+    await features.acceptLicence(Feature.people);
+    await tester.runAsync(() => features.download(Feature.people));
+    engine = FakeEngine(itemCount: 400, smartFeatures: features, namedPeople: 6);
+    final controller = StreamController<PeopleShown>();
+    addTearDown(controller.close);
+    await pumpApp(tester, engine, overrides: [peopleProvider.overrideWith(() => _ControlledPeople(controller.stream))]);
+    await tester.pumpAndSettle();
+    await tap(tester, find.bySemanticsLabel('Library'));
+
+    expect(find.byType(FaceStripPlaceholder), findsOneWidget);
+    final tilesBefore = tester.getTopLeft(find.byType(TileGrid)).dy;
+
+    controller.add(await engine.people.people().first);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FaceStripPlaceholder), findsNothing);
+    expect(find.byType(FaceStrip<Person>), findsOneWidget);
+    expect(tester.getTopLeft(find.byType(TileGrid)).dy, tilesBefore);
+  });
+
+  testWidgets('Review pre-warms the next question faces while showing the first', (tester) async {
+    final asked = <String>{};
+    await openPeople(
+      tester,
+      overrides: [
+        faceImageProvider.overrideWith((ref, face) async {
+          asked.add(face.key);
+          return null;
+        }),
+      ],
+    );
+    final questions = await engine.people.questions();
+    expect(questions.length, greaterThanOrEqualTo(2));
+
+    await tap(tester, find.textContaining('Review all'));
+
+    expect(asked, contains(questions[1].suggestion.faces.first.key));
+  });
+}
+
+class _ControlledPeople extends People {
+  _ControlledPeople(this._stream);
+
+  final Stream<PeopleShown> _stream;
+
+  @override
+  Stream<PeopleShown> build() => _stream;
 }
 
 class _FirstPeopleOnly extends People {

@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/intl.dart';
 import 'package:light_view/domain/models/drive_folders.dart';
@@ -8,6 +11,7 @@ import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/presentation/folders/add_folder_page.dart';
+import 'package:light_view/presentation/folders/phone_folder_tile.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 import 'pump_app.dart';
@@ -333,4 +337,82 @@ void main() {
     expect(find.text('IMG_0412.jpg'), findsNothing);
     expect(find.text('IMG_0413.jpg'), findsOneWidget);
   });
+
+  testWidgets('hiding a phone folder flips optimistically and rolls back with a toast on failure', (tester) async {
+    final pending = Completer<ShowSubfolderResult>();
+    final fake = _SlowPhoneFolders(itemCount: 2000, onShow: () => pending.future);
+    await fake.removeFolder(1, fromLibrary: true);
+    await fake.addPhone();
+    await start(tester, fake);
+    await tap(tester, find.bySemanticsLabel('Library'));
+    await tap(tester, find.text('Folders'));
+    await tap(tester, find.text('On this phone').last);
+    await tap(tester, find.byTooltip('Choose folders'));
+
+    final tile = find.byType(PhoneFolderTile).first;
+    expect(
+      tester.widget<SelectionTick>(find.descendant(of: tile, matching: find.byType(SelectionTick))).selected,
+      isTrue,
+    );
+
+    await tester.tap(tile);
+    await tester.pump();
+
+    // Flipped immediately while the engine call is still in flight.
+    expect(
+      tester.widget<SelectionTick>(find.descendant(of: tile, matching: find.byType(SelectionTick))).selected,
+      isFalse,
+    );
+    expect(find.descendant(of: tile, matching: find.text('Hidden on this phone')), findsOneWidget);
+
+    pending.completeError(PlatformException(code: 'io'));
+    await tester.pumpAndSettle();
+
+    expect(
+      tester.widget<SelectionTick>(find.descendant(of: tile, matching: find.byType(SelectionTick))).selected,
+      isTrue,
+    );
+    expect(find.text("Couldn't hide this folder"), findsOneWidget);
+  });
+
+  testWidgets('hiding a phone folder from its own page flips optimistically and rolls back on failure', (tester) async {
+    final pending = Completer<ShowSubfolderResult>();
+    final fake = _SlowPhoneFolders(itemCount: 2000, onShow: () => pending.future);
+    await fake.removeFolder(1, fromLibrary: true);
+    await fake.addPhone();
+    await start(tester, fake);
+    await tap(tester, find.bySemanticsLabel('Library'));
+    await tap(tester, find.text('Folders'));
+    await tap(tester, find.text('On this phone').last);
+    await tap(tester, find.byType(PhoneFolderTile).first);
+
+    expect(find.byTooltip('Hide this folder'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Hide this folder'));
+    await tester.pump();
+
+    // Flipped immediately while the engine call is still in flight.
+    expect(find.byTooltip('Show on this phone'), findsOneWidget);
+    expect(find.text('Hidden on this phone'), findsOneWidget);
+
+    pending.completeError(PlatformException(code: 'io'));
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Hide this folder'), findsOneWidget);
+    expect(find.text("Couldn't hide this folder"), findsOneWidget);
+  });
+}
+
+class _SlowPhoneFolders extends FakeEngine {
+  _SlowPhoneFolders({required super.itemCount, required this.onShow});
+
+  final Future<ShowSubfolderResult> Function() onShow;
+
+  @override
+  Future<ShowSubfolderResult> showSubfolder(
+    int folderId,
+    String path, {
+    required bool shown,
+    bool everywhere = false,
+  }) => onShow();
 }

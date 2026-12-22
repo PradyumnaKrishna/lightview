@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/library_status.dart';
-import '../../domain/models/people.dart';
 import '../../domain/models/settings.dart';
 import '../../domain/models/smart_features.dart';
 import '../../l10n/l10n.dart';
@@ -48,11 +47,15 @@ class LibraryPage extends ConsumerWidget {
       );
     }
     // The last folders read, while they are read again; neither tile is lost when they can't be.
-    final (fromDrive, onPhone) = switch (ref.watch(libraryFoldersProvider)) {
-      AsyncValue(value: final folders?) => (folders.any((f) => !f.onPhone), folders.any((f) => f.onPhone)),
-      AsyncError() => (true, true),
-      _ => (false, false),
-    };
+    final (fromDrive, onPhone) = ref.watch(
+      libraryFoldersProvider.select(
+        (v) => switch (v) {
+          AsyncValue(value: final folders?) => (folders.any((f) => !f.onPhone), folders.any((f) => f.onPhone)),
+          AsyncError() => (true, true),
+          _ => (false, false),
+        },
+      ),
+    );
     final needsOwner =
         ref.watch(statusProvider.select((s) => s.requireValue.needsOwner)) +
         (ref.watch(syncProblemProvider) == null ? 0 : 1);
@@ -117,12 +120,12 @@ class _Card extends ConsumerWidget {
 
   static Widget? _card(BuildContext context, WidgetRef ref) {
     final state = ref.watch(statusProvider.select((s) => s.value?.state));
-    final settings = ref.watch(settingsProvider).value;
-    if (state == null || settings == null) return null;
-    if (settings.pause is! Running) {
+    final pause = ref.watch(settingsProvider.select((s) => s.value?.pause));
+    if (state == null || pause == null) return null;
+    if (pause is! Running) {
       return StatusCard(
         icon: Icons.pause_circle_outline,
-        text: _paused(context.l10n, settings.pause),
+        text: _paused(context.l10n, pause),
         action: AppButton(
           emphasis: ButtonEmphasis.tonal,
           onPressed: () => ref.read(settingsProvider.notifier).change(const SetPause(Running())),
@@ -154,7 +157,7 @@ class _People extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final people = ref.watch(visiblePeopleProvider) ?? const <Person>[];
+    final people = ref.watch(visiblePeopleProvider);
     final finding = ref.watch(peopleFeatureProvider)?.firstPassFraction;
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.l),
@@ -167,7 +170,13 @@ class _People extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(Space.l, Space.l, Space.l, 0),
             action: (label: context.l10n.libraryPeopleViewAll, onPressed: () => context.push(Routes.people)),
           ),
-          if (people.isNotEmpty)
+          if (people == null)
+            const FaceStripPlaceholder(
+              size: FaceSizes.strip,
+              captioned: true,
+              padding: EdgeInsets.symmetric(horizontal: Space.l),
+            )
+          else if (people.isNotEmpty)
             FaceStrip(
               items: [...people.where((p) => p.name != null), ...people.where((p) => p.name == null)],
               face: (p) => p.cover,

@@ -12,6 +12,9 @@ import `in`.onpy.lightview.engine.smart.analysis.AnalysisPlans
 import `in`.onpy.lightview.engine.smart.analysis.FaceProfile
 import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /** Its monitor is People's changes' lock: [commit] and every person command write under it. */
 internal class PeopleRefresh(
@@ -23,8 +26,16 @@ internal class PeopleRefresh(
 ) {
     private val q = catalog.peopleQueries
 
-    @Volatile var state: People.State? = null
-        private set
+    internal class Snapshot(val state: People.State, val questions: List<People.Question>)
+
+    @Volatile private var current: Snapshot? = null
+
+    val state: People.State? get() = current?.state
+
+    val questions: List<People.Question> get() = current?.questions.orEmpty()
+
+    private val refreshed = MutableStateFlow(0L)
+    val refreshes: StateFlow<Long> = refreshed.asStateFlow()
 
     private var lastFaces = -1L
 
@@ -33,10 +44,16 @@ internal class PeopleRefresh(
 
     fun refresh(): Boolean = synchronized(refreshing) { commit(regroup()) }
 
-    class Regrouped(val chosen: PersonChoices.Folded, val changesAt: Long, val grouped: Grouped?)
+    class Regrouped(
+        val chosen: PersonChoices.Folded,
+        val changesAt: Long,
+        val grouped: Grouped?,
+        val updated: Snapshot? = null,
+    )
 
     class Grouped(
         val state: People.State,
+        val questions: List<People.Question>,
         val facesAt: Long,
         val previous: FaceGroups.Grouping,
         val started: Long,
@@ -53,9 +70,12 @@ internal class PeopleRefresh(
         // Read before the fold: a change landing between them only costs [commit] a fold of its own.
         val changesAt = choices.changes
         val chosen = choices.folded()
-        val before = state
-        if (before != null && facesAt == lastFaces && before.chosen.places() == chosen.places()) {
-            return Regrouped(chosen, changesAt, null)
+        val before = current
+        if (before != null && facesAt == lastFaces && before.state.chosen.places() == chosen.places()) {
+            val updated = before.state.withPersons(chosen)
+            val updatedSnapshot =
+                if (updated === before.state) before else Snapshot(updated, updated.questions())
+            return Regrouped(chosen, changesAt, null, updatedSnapshot)
         }
         val content = q.faceContent().executeAsList().associateBy { it.content_key }
         val snapshot = store.faces()
@@ -75,9 +95,11 @@ internal class PeopleRefresh(
             }
         val previous = store.grouping()
         val state = People.assign(faces, snapshot.lists, snapshot.vectors, chosen, previous, profile)
+        // Computed here on the regroup thread so opening People or Review never stalls on it.
+        val questions = state.questions()
         val about =
             "comparer ${snapshot.comparer?.value} with ${snapshot.vectors.ids.size} vectors and ${snapshot.lists.size} lists"
-        return Regrouped(chosen, changesAt, Grouped(state, facesAt, previous, started, about))
+        return Regrouped(chosen, changesAt, Grouped(state, questions, facesAt, previous, started, about))
     }
 
     /**
@@ -89,11 +111,18 @@ internal class PeopleRefresh(
         val now = if (choices.changes == regrouped.changesAt) regrouped.chosen else choices.folded()
         val grouped = regrouped.grouped
         if (grouped == null) {
-            val before = state ?: return false
-            if (now.places() != before.chosen.places()) return false
-            val state = before.withPersons(now)
-            this.state = state
-            write(state.mirror, faces = false)
+            val before = current ?: return false
+            if (now.places() != before.state.chosen.places()) return false
+            val next =
+                if (now.persons == regrouped.chosen.persons && regrouped.updated != null) {
+                    regrouped.updated
+                } else {
+                    val state = before.state.withPersons(now)
+                    if (state === before.state) before else Snapshot(state, before.questions)
+                }
+            current = next
+            write(next.state.mirror, faces = false)
+            refreshed.value++
             return false
         }
         if (now.places() != grouped.state.chosen.places()) {
@@ -104,9 +133,10 @@ internal class PeopleRefresh(
         }
         val state = grouped.state.withPersons(now)
         store.keep(grouped.previous, state.grouping)
-        this.state = state
+        current = Snapshot(state, grouped.questions)
         lastFaces = grouped.facesAt
         write(state.mirror, faces = true)
+        refreshed.value++
         val mirror = state.mirror
         log.debug(
             "people: regrouped ${(System.nanoTime() - grouped.started) / 1_000_000} ms: ${mirror.faces.size} faces, " +

@@ -5,26 +5,54 @@ import 'package:go_router/go_router.dart';
 
 import '../../domain/models/scope.dart';
 import '../../l10n/l10n.dart';
+import '../../providers/folders_providers.dart';
+import '../../providers/people_providers.dart';
 import '../../providers/selection_provider.dart';
+import '../../providers/smart_features_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/floating_pill.dart';
 import '../../ui/components/nav_pill.dart';
 import '../../ui/tokens.dart';
 
-class HomeShell extends ConsumerWidget {
+class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key, required this.shell});
 
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends ConsumerState<HomeShell> {
+  bool _warm = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _warm = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_warm) {
+      // Kept subscribed after the first frame so Library, People and Folders open from warm
+      // state without competing with the timeline's first paint on cold start.
+      ref
+        ..listen(smartFeaturesProvider, (_, _) {})
+        ..listen(libraryFoldersProvider, (_, _) {});
+      if (ref.watch(peopleOnProvider) == true) {
+        ref.listen(peopleProvider, (_, _) {});
+      }
+    }
     final media = MediaQuery.of(context);
-    final selecting = ref.watch(selectionProvider(timelineScope)).isNotEmpty;
+    final selecting = ref.watch(selectionProvider(timelineScope).select((s) => s.isNotEmpty));
     final pillTop = selecting ? 0.0 : Space.l + NavPill.height;
     return PopScope(
-      canPop: shell.currentIndex == 0,
+      canPop: widget.shell.currentIndex == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) shell.goBranch(0);
+        if (!didPop) widget.shell.goBranch(0);
       },
       child: _body(context, media, selecting, pillTop),
     );
@@ -37,7 +65,7 @@ class HomeShell extends ConsumerWidget {
         // scroll views keep content clear of it on any navigation bar.
         MediaQuery(
           data: media.copyWith(padding: media.padding.copyWith(bottom: media.padding.bottom + pillTop)),
-          child: shell,
+          child: widget.shell,
         ),
         Positioned(
           left: 0,
@@ -59,8 +87,8 @@ class HomeShell extends ConsumerWidget {
                         (icon: Icons.photo_outlined, label: context.l10n.shellPhotos),
                         (icon: Icons.photo_library_outlined, label: context.l10n.shellLibrary),
                       ],
-                      selected: shell.currentIndex,
-                      onSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+                      selected: widget.shell.currentIndex,
+                      onSelected: (i) => widget.shell.goBranch(i, initialLocation: i == widget.shell.currentIndex),
                     ),
                   ),
                   FloatingPill(

@@ -73,12 +73,11 @@ String _days(AppLocalizations l10n, DateTime from, DateTime to) {
   return formatDays(l10n, from, to);
 }
 
-/// A sheet's **Clear**, above its choices, giving back [cleared].
+/// A sheet's **Clear**, above its choices, giving back [Cleared].
 class _ClearRow extends StatelessWidget {
-  const _ClearRow({this.trailing, this.cleared = const Cleared()});
+  const _ClearRow({this.trailing});
 
   final Widget? trailing;
-  final Picked cleared;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -89,7 +88,7 @@ class _ClearRow extends StatelessWidget {
       children: [
         AppButton(
           emphasis: ButtonEmphasis.plain,
-          onPressed: () => Navigator.pop(context, cleared),
+          onPressed: () => Navigator.pop(context, const Cleared()),
           label: context.l10n.searchClear,
         ),
         ?trailing,
@@ -293,7 +292,6 @@ Future<Picked?> pickMarks(BuildContext context, {required Set<SearchFilter> curr
               ),
             ),
             _ClearRow(
-              cleared: const Cleared(),
               trailing: AppButton(
                 onPressed: () => Navigator.pop(
                   context,

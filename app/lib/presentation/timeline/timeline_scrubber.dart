@@ -97,10 +97,7 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
   }
 
   bool _onScroll(ScrollNotification notification) {
-    if (notification.depth == 0 && notification is ScrollUpdateNotification) {
-      _show();
-      setState(() {});
-    }
+    if (notification.depth == 0 && notification is ScrollUpdateNotification) _show();
     return false;
   }
 
@@ -108,6 +105,19 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
   bool _onMetrics(ScrollMetricsNotification notification) {
     if (notification.depth == 0) setState(() {});
     return false;
+  }
+
+  int? _cachedDay;
+  String? _cachedLabel;
+  int? _cachedYear;
+
+  @override
+  void didUpdateWidget(TimelineScrubber old) {
+    super.didUpdateWidget(old);
+    if (!identical(widget.layout, old.layout)) {
+      _cachedDay = null;
+      _cachedLabel = null;
+    }
   }
 
   double _track(BoxConstraints constraints, EdgeInsets padding) =>
@@ -173,7 +183,18 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
     widget.controller.jumpTo(offset.clamp(0.0, widget.controller.position.maxScrollExtent));
   }
 
-  String _label(int day) => formatWeekday(context.l10n, widget.layout.days[day].day, thisYear: DateTime.now().year);
+  String _label(int day) {
+    final year = DateTime.now().year;
+    if (_cachedDay == day && _cachedYear == year && _cachedLabel != null) return _cachedLabel!;
+    final text = formatWeekday(context.l10n, widget.layout.days[day].day, thisYear: year);
+    _cachedDay = day;
+    _cachedYear = year;
+    _cachedLabel = text;
+    return text;
+  }
+
+  String _otherLabel(int day) =>
+      formatWeekday(context.l10n, widget.layout.days[day].day, thisYear: DateTime.now().year);
 
   int _dayIndexAt(double offset) => widget.layout.locate(widget.layout.itemAt(0, offset).$1).$1;
 
@@ -191,12 +212,6 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
           builder: (context, constraints) {
             final track = _track(constraints, padding);
             final controller = widget.controller;
-            // Shown only when the timeline is long enough to need it: three screens or more.
-            final ready =
-                controller.hasClients &&
-                controller.position.maxScrollExtent > 2 * controller.position.viewportDimension &&
-                track > 0;
-            final fraction = ready ? (controller.offset / controller.position.maxScrollExtent).clamp(0.0, 1.0) : 0.0;
             return Stack(
               children: [
                 widget.child,
@@ -206,97 +221,113 @@ class _TimelineScrubberState extends State<TimelineScrubber> with SingleTickerPr
                     right: Space.s,
                     child: widget.pinned ? trailing : _Fading(shown: _shown, child: trailing),
                   ),
-                if (ready || (widget.pinned && controller.hasClients && widget.layout.itemCount > 0))
-                  Positioned(
-                    top: padding.top + Space.xs,
-                    left: 0,
-                    right: 0,
-                    child: IgnorePointer(
-                      child: FadeTransition(
-                        opacity: widget.pinned ? kAlwaysCompleteAnimation : _shown,
-                        child: Center(
-                          child: FloatingPill(
-                            label: Text(
-                              formatWeekday(context.l10n, _dayAt(controller.offset), thisYear: DateTime.now().year),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                if (ready) ...[
-                  Positioned(
-                    top: padding.top + TimelineScrubber.topRow + fraction * track,
-                    right: 0,
-                    child: FadeTransition(
-                      opacity: _shown,
-                      // Faded out, it takes no touches: the right edge belongs to the tiles.
-                      child: ListenableBuilder(
-                        listenable: _shown,
-                        builder: (context, child) => IgnorePointer(ignoring: _shown.isDismissed, child: child),
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onVerticalDragStart: (details) {
-                            widget.scrubbing.value = true;
-                            _grab = details.localPosition.dy;
-                            _lastMonth = null;
-                            _movedAt = details.sourceTimeStamp;
-                            _speed = 0;
-                            _show();
-                          },
-                          onVerticalDragUpdate: (details) {
-                            final box = context.findRenderObject()! as RenderBox;
-                            _drag(
-                              box.globalToLocal(details.globalPosition).dy,
-                              track,
-                              padding,
-                              details.sourceTimeStamp,
-                            );
-                          },
-                          onVerticalDragEnd: (_) {
-                            _rest?.cancel();
-                            widget.scrubbing.value = false;
-                            widget.skipping.value = false;
-                            _show();
-                          },
-                          onVerticalDragCancel: () {
-                            _rest?.cancel();
-                            widget.scrubbing.value = false;
-                            widget.skipping.value = false;
-                          },
-                          child: Semantics(
-                            label: context.l10n.timelineScrubberLabel,
-                            value: formatWeekday(
-                              context.l10n,
-                              _dayAt(controller.offset),
-                              thisYear: DateTime.now().year,
-                            ),
-                            increasedValue: _label(_monthFrom(-1)),
-                            decreasedValue: _label(_monthFrom(1)),
-                            onIncrease: () => _jumpTo(_monthFrom(-1)),
-                            onDecrease: () => _jumpTo(_monthFrom(1)),
-                            child: SizedBox(
-                              width: minTouchTarget,
-                              height: TimelineScrubber.thumbHeight,
-                              child: Align(
-                                alignment: Alignment.centerRight,
-                                child: Container(
-                                  width: Space.l,
-                                  height: TimelineScrubber.thumbHeight,
-                                  decoration: BoxDecoration(
-                                    color: palette.raised,
-                                    borderRadius: const BorderRadius.horizontal(left: Radius.circular(Radii.m)),
-                                  ),
-                                  child: Icon(Icons.unfold_more, size: IconSizes.small, color: palette.muted),
+                Positioned.fill(
+                  child: ListenableBuilder(
+                    listenable: controller,
+                    builder: (context, _) {
+                      // Shown only when the timeline is long enough to need it: three screens or more.
+                      final hasDimensions = controller.hasClients && controller.position.hasContentDimensions;
+                      final ready =
+                          hasDimensions &&
+                          controller.position.maxScrollExtent > 2 * controller.position.viewportDimension &&
+                          track > 0;
+                      final showPill = ready || (widget.pinned && hasDimensions && widget.layout.itemCount > 0);
+                      if (!showPill && !ready) return const SizedBox.shrink();
+                      final dayIndex = _dayIndexAt(controller.offset);
+                      final dayLabel = _label(dayIndex);
+                      final fraction = ready
+                          ? (controller.offset / controller.position.maxScrollExtent).clamp(0.0, 1.0)
+                          : 0.0;
+                      return Stack(
+                        children: [
+                          if (showPill)
+                            Positioned(
+                              top: padding.top + Space.xs,
+                              left: 0,
+                              right: 0,
+                              child: IgnorePointer(
+                                child: FadeTransition(
+                                  opacity: widget.pinned ? kAlwaysCompleteAnimation : _shown,
+                                  child: Center(child: FloatingPill(label: Text(dayLabel))),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                      ),
-                    ),
+                          if (ready)
+                            Positioned(
+                              top: padding.top + TimelineScrubber.topRow + fraction * track,
+                              right: 0,
+                              child: FadeTransition(
+                                opacity: _shown,
+                                // Faded out, it takes no touches: the right edge belongs to the tiles.
+                                child: ListenableBuilder(
+                                  listenable: _shown,
+                                  builder: (context, child) =>
+                                      IgnorePointer(ignoring: _shown.isDismissed, child: child),
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onVerticalDragStart: (details) {
+                                      widget.scrubbing.value = true;
+                                      _grab = details.localPosition.dy;
+                                      _lastMonth = null;
+                                      _movedAt = details.sourceTimeStamp;
+                                      _speed = 0;
+                                      _show();
+                                    },
+                                    onVerticalDragUpdate: (details) {
+                                      final box = context.findRenderObject()! as RenderBox;
+                                      _drag(
+                                        box.globalToLocal(details.globalPosition).dy,
+                                        track,
+                                        padding,
+                                        details.sourceTimeStamp,
+                                      );
+                                    },
+                                    onVerticalDragEnd: (_) {
+                                      _rest?.cancel();
+                                      widget.scrubbing.value = false;
+                                      widget.skipping.value = false;
+                                      _show();
+                                    },
+                                    onVerticalDragCancel: () {
+                                      _rest?.cancel();
+                                      widget.scrubbing.value = false;
+                                      widget.skipping.value = false;
+                                    },
+                                    child: Semantics(
+                                      label: context.l10n.timelineScrubberLabel,
+                                      value: dayLabel,
+                                      increasedValue: _otherLabel(_monthFrom(-1)),
+                                      decreasedValue: _otherLabel(_monthFrom(1)),
+                                      onIncrease: () => _jumpTo(_monthFrom(-1)),
+                                      onDecrease: () => _jumpTo(_monthFrom(1)),
+                                      child: SizedBox(
+                                        width: minTouchTarget,
+                                        height: TimelineScrubber.thumbHeight,
+                                        child: Align(
+                                          alignment: Alignment.centerRight,
+                                          child: Container(
+                                            width: Space.l,
+                                            height: TimelineScrubber.thumbHeight,
+                                            decoration: BoxDecoration(
+                                              color: palette.raised,
+                                              borderRadius: const BorderRadius.horizontal(
+                                                left: Radius.circular(Radii.m),
+                                              ),
+                                            ),
+                                            child: Icon(Icons.unfold_more, size: IconSizes.small, color: palette.muted),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
-                ],
+                ),
               ],
             );
           },

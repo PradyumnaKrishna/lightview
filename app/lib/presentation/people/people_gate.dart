@@ -32,14 +32,15 @@ class PeopleGate extends ConsumerWidget {
           ),
         );
       case true:
-        return switch (ref.watch(peopleProvider)) {
-          AsyncValue(value: final shown?) => builder(context, shown.people),
-          AsyncError() => StateView.error(
+        final (people, hasError) = ref.watch(peopleProvider.select((v) => (v.value?.people, v.hasError)));
+        if (people != null) return builder(context, people);
+        if (hasError) {
+          return StateView.error(
             title: context.l10n.commonLoadFailed,
             action: AppButton(onPressed: () => ref.invalidate(peopleProvider), label: context.l10n.commonTryAgain),
-          ),
-          _ => const StateView.loading(),
-        };
+          );
+        }
+        return const StateView.loading();
     }
   }
 }

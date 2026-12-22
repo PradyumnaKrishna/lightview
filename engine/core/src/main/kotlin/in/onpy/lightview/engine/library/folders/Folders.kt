@@ -170,10 +170,17 @@ class Subfolders internal constructor(
         val everywhere = queries.excludedPaths(sourceId).executeAsList().toSet()
         val hidden = queries.skippedPaths(sourceId).executeAsList().toSet() + everywhere
         val below =
-            queries.filesBelow(sourceId, path).executeAsList().map {
-                // Every group has a row, so its sums are never null; SQLDelight types them nullable.
-                Triple(it.parent_path.removePrefix(prefix), it.photos ?: 0, it.videos ?: 0)
-            } + hidden.filter { it.startsWith(prefix) && it != path }.map { Triple(it.removePrefix(prefix), 0L, 0L) }
+            (
+                if (path.isEmpty()) {
+                    queries.filesAtRoot(sourceId).executeAsList().map {
+                        Triple(it.parent_path, it.photos ?: 0, it.videos ?: 0)
+                    }
+                } else {
+                    queries.filesUnder(sourceId, prefix, "${path}0").executeAsList().map {
+                        Triple(it.parent_path.removePrefix(prefix), it.photos ?: 0, it.videos ?: 0)
+                    }
+                }
+            ) + hidden.filter { it.startsWith(prefix) && it != path }.map { Triple(it.removePrefix(prefix), 0L, 0L) }
         val counts = sortedMapOf<String, LongArray>()
         val inside = HashMap<String, MutableSet<String>>()
         for ((rest, photos, videos) in below) {
@@ -202,17 +209,22 @@ class Subfolders internal constructor(
         }
     }
 
-    /** Whether [path] is one of the folders [subfolders] lists, as the phone's flat list or Drive's tree has it. */
+    /** Whether [path] is one of the folders [subfolders] lists, using indexed existence queries. */
     fun lists(sourceId: Long, path: String): Boolean {
-        val phone = database.librarySourceQueries.onPhone(sourceId)
-        return subfolders(sourceId, if (phone) "" else path.substringBeforeLast('/', "")).any { it.path == path }
+        if (path.isEmpty()) return false
+        val queries = database.librarySourceQueries
+        return if (queries.onPhone(sourceId)) {
+            queries.hasPhoneFolder(sourceId, path).executeAsOne()
+        } else {
+            queries.hasDriveFolder(sourceId, path, "$path/", "${path}0").executeAsOne()
+        }
     }
 
     /** Named by their last part, or in full where two share it ("DCIM/Camera" beside "Pictures/Camera"). */
     private fun phoneFolders(sourceId: Long): List<Subfolder> {
         val queries = database.librarySourceQueries
         val hidden = queries.skippedPaths(sourceId).executeAsList().toSet()
-        val rows = queries.filesBelow(sourceId, "").executeAsList().associateBy { it.parent_path }
+        val rows = queries.filesAtRoot(sourceId).executeAsList().associateBy { it.parent_path }
         val covers = queries.folderCovers(sourceId).executeAsList().associate { it.parent_path to it.id }
         val paths = rows.keys + hidden
         val names = paths.groupingBy { it.substringAfterLast('/') }.eachCount()
@@ -301,10 +313,14 @@ internal class LibrarySourceRows(private val catalog: CatalogDatabase) : FolderR
                     }
                     row.id
                 }
-            folders.clearSkipped(id)
-            fold.skippedIn(key).forEach { folders.skip(id, it) }
-            folders.clearExcluded(id)
-            fold.excluded[key].orEmpty().forEach { folders.exclude(id, it) }
+            val wantSkipped = fold.skippedIn(key)
+            val haveSkipped = folders.skippedPaths(id).executeAsList().toSet()
+            (haveSkipped - wantSkipped).forEach { folders.unskip(id, it) }
+            (wantSkipped - haveSkipped).forEach { folders.skip(id, it) }
+            val wantExcluded = fold.excluded[key].orEmpty()
+            val haveExcluded = folders.excludedDirIds(id).executeAsList().toSet()
+            (haveExcluded - wantExcluded).forEach { folders.unexclude(id, it) }
+            (wantExcluded - haveExcluded).forEach { folders.exclude(id, it) }
         }
     }
 }

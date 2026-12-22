@@ -33,7 +33,12 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: EngineCalls
         streaming.start({
             engine {
                 smartFeatures.people.shown().map { shown ->
-                    PeopleMessage(shown.people.map { it.toMessage() }, shown.moves, shown.changes)
+                    PeopleMessage(
+                        shown.people.map { it.toMessage() },
+                        shown.moves,
+                        shown.changes,
+                        shown.questionCount.toLong(),
+                    )
                 }
             }
         }, sink::success, sink::error)
@@ -53,8 +58,6 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: EngineCalls
             val shown = shownFaces(questions.flatMap { it.suggestion.faces })
             questions.mapNotNull { q -> q.suggestion.toMessage(shown)?.let { QuestionMessage(q.person, it) } }
         }
-
-    override suspend fun questionCount(): Long = people { questionCount().toLong() }
 
     override suspend fun answer(id: String, yes: List<String>, no: List<String>): PersonOutcomeMessage =
         undoable(people { commands.answer(id, yes.mapNotNull(FaceKey::parse), no.mapNotNull(FaceKey::parse)) })

@@ -112,17 +112,14 @@ class _Header extends StatelessWidget {
       ),
     );
     final l10n = context.l10n;
-    final month = line(formatMonth(l10n, day), style.titleLarge, TimelineLayout.monthHeaderHeight);
-    final dayLine = line(
-      formatWeekday(l10n, day, thisYear: thisYear),
-      style.titleSmall,
-      TimelineLayout.dayHeaderHeight,
-    );
+    Widget month() => line(formatMonth(l10n, day), style.titleLarge, TimelineLayout.monthHeaderHeight);
+    Widget dayLine() =>
+        line(formatWeekday(l10n, day, thisYear: thisYear), style.titleSmall, TimelineLayout.dayHeaderHeight);
     return switch (segment.header) {
       HeaderKind.none => const SizedBox.shrink(),
-      HeaderKind.month => month,
-      HeaderKind.day => dayLine,
-      HeaderKind.monthAndDay => Column(children: [month, dayLine]),
+      HeaderKind.month => month(),
+      HeaderKind.day => dayLine(),
+      HeaderKind.monthAndDay => Column(children: [month(), dayLine()]),
       HeaderKind.label => line(segment.label!, style.titleSmall, TimelineLayout.dayHeaderHeight),
     };
   }

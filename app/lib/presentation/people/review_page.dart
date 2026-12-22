@@ -43,6 +43,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         : ref.watch(suggestionsProvider(id)).whenData((all) => [for (final s in all) (personId: id, suggestion: s)]);
     final queue = _queue ??= asked.value?.toList();
     final question = queue != null && _at < queue.length ? queue[_at] : null;
+    if (queue != null && _at + 1 < queue.length) _warmNext(queue[_at + 1]);
     final person = question == null ? null : ref.watch(personProvider(question.personId));
     final name = id == null ? null : ref.watch(personProvider(id))?.name;
     return PopScope(
@@ -77,6 +78,21 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         ),
       ),
     );
+  }
+
+  /// Pre-warms the next question's face crops while the current one is on screen.
+  void _warmNext(Question next) {
+    if (ref.watch(personProvider(next.personId).select((p) => p?.cover)) case final cover?) {
+      ref.listen(faceImageProvider(cover), (_, _) {});
+    }
+    if (next.suggestion.person) {
+      if (ref.watch(personProvider(next.suggestion.group).select((p) => p?.cover)) case final otherCover?) {
+        ref.listen(faceImageProvider(otherCover), (_, _) {});
+      }
+    }
+    for (final face in next.suggestion.faces.take(12)) {
+      ref.listen(faceImageProvider(face), (_, _) {});
+    }
   }
 
   Widget _group(BuildContext context, Person person, Suggestion group) {

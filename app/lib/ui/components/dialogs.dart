@@ -146,7 +146,6 @@ Future<String?> askText(
   required String action,
   String? label,
   String initial = '',
-  int? maxLength,
   TextInputType? keyboardType,
   bool private = false,
   TextCapitalization textCapitalization = TextCapitalization.none,
@@ -162,7 +161,6 @@ Future<String?> askText(
     action: action,
     label: label,
     initial: initial,
-    maxLength: maxLength,
     keyboardType: keyboardType,
     private: private,
     textCapitalization: textCapitalization,
@@ -181,7 +179,6 @@ class _TextDialog extends StatefulWidget {
     required this.action,
     required this.label,
     required this.initial,
-    required this.maxLength,
     required this.keyboardType,
     required this.private,
     required this.textCapitalization,
@@ -196,7 +193,6 @@ class _TextDialog extends StatefulWidget {
   final String action;
   final String? label;
   final String initial;
-  final int? maxLength;
   final TextInputType? keyboardType;
   final bool private;
   final TextCapitalization textCapitalization;
@@ -235,7 +231,6 @@ class _TextDialogState extends State<_TextDialog> {
         TextField(
           controller: _text,
           autofocus: true,
-          maxLength: widget.maxLength,
           keyboardType: widget.keyboardType,
           enableSuggestions: !widget.private,
           autocorrect: !widget.private,

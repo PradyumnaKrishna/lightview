@@ -57,11 +57,8 @@ class People extends StreamNotifier<PeopleShown> {
     }
   }
 
-  /// A No changes no one, so the questions left are counted again.
-  Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) => ref.command(
-    (read) => read(peopleClientProvider).answer(id, yes: yes, no: no),
-    refresh: [questionCountProvider],
-  );
+  Future<PersonOutcome> answer(String id, {required List<Face> yes, required List<Face> no}) =>
+      ref.command((read) => read(peopleClientProvider).answer(id, yes: yes, no: no));
 
   Future<List<String>> candidates(Face face) => ref.command((read) => read(peopleClientProvider).candidates(face));
 
@@ -92,9 +89,7 @@ class People extends StreamNotifier<PeopleShown> {
   Future<PersonOutcome> merge(String into, List<String> others) =>
       ref.command((read) => read(peopleClientProvider).merge(into, others));
 
-  /// Also takes back a Review answer, so the questions left are counted again.
-  Future<void> undo(int undo) =>
-      ref.command((read) => read(peopleClientProvider).undo(undo), refresh: [questionCountProvider]);
+  Future<void> undo(int undo) => ref.command((read) => read(peopleClientProvider).undo(undo));
 
   Future<ContactsAccess> contactsAccess() => ref.command((read) => read(peopleClientProvider).contactsAccess());
 
@@ -146,11 +141,10 @@ final questionsProvider = FutureProvider.autoDispose<List<Question>>(
   (ref) => ref.watch(peopleClientProvider).questions(),
 );
 
-/// Counted again after each answer too ([People.answer]): a No changes no one.
-final questionCountProvider = FutureProvider.autoDispose<int>((ref) async {
-  ref.watch(peopleProvider.select((p) => p.value));
-  return ref.watch(peopleClientProvider).questionCount();
-});
+/// Carried on [peopleProvider], so People shows Review without a second round-trip.
+final questionCountProvider = Provider.autoDispose<int>(
+  (ref) => ref.watch(peopleProvider.select((p) => p.value?.questionCount ?? 0)),
+);
 
 final personFacesProvider = FutureProvider.autoDispose.family<List<Face>, String>(
   (ref, id) => ref.watch(peopleClientProvider).personFaces(id),

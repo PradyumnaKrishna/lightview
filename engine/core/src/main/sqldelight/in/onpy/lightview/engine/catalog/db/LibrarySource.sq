@@ -72,14 +72,14 @@ DELETE FROM skipped_folder WHERE source_id = ? AND path = ?;
 skippedPaths:
 SELECT path FROM skipped_folder WHERE source_id = ?;
 
-clearSkipped:
-DELETE FROM skipped_folder WHERE source_id = ?;
-
-clearExcluded:
-DELETE FROM excluded_dir WHERE source_id = ?;
-
 exclude:
 INSERT OR IGNORE INTO excluded_dir(source_id, dir_id) VALUES (?, ?);
+
+unexclude:
+DELETE FROM excluded_dir WHERE source_id = ? AND dir_id = ?;
+
+excludedDirIds:
+SELECT dir_id FROM excluded_dir WHERE source_id = ?;
 
 excludedPaths:
 SELECT d.path FROM excluded_dir e JOIN source_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
@@ -106,9 +106,53 @@ SELECT dir_id, path FROM source_dir WHERE source_id = ?;
 update:
 UPDATE library_source SET kind = :kind, display_name = :name WHERE id = :id;
 
--- Paths below a folder sort from path || '/' to just before path || '0'; not LIKE, as '_' and '%'
--- are common in names. Hidden and archived files leave the count, as they leave the folder's page.
-filesBelow:
+-- Direct existence checks using the (source_id, parent_path) index so showSubfolder never scans every folder.
+hasPhoneFolder:
+SELECT EXISTS (
+    SELECT 1 FROM skipped_folder WHERE source_id = :sourceId AND path = :path
+) OR EXISTS (
+    SELECT 1 FROM source_object so
+    WHERE so.source_id = :sourceId AND so.parent_path = :path AND so.missing_since IS NULL
+      AND NOT EXISTS (
+          SELECT 1 FROM asset a
+          JOIN processing_state ps ON ps.asset_id = a.id
+          JOIN user_mark um ON um.fingerprint = ps.fingerprint
+          WHERE a.source_object_id = so.id AND um.kind IN ('hidden', 'archived'))
+);
+
+hasDriveFolder:
+SELECT EXISTS (
+    SELECT 1 FROM skipped_folder
+    WHERE source_id = :sourceId AND path = :path
+) OR EXISTS (
+    SELECT 1 FROM skipped_folder
+    WHERE source_id = :sourceId AND path >= :from AND path < :to
+) OR EXISTS (
+    SELECT 1 FROM excluded_dir e
+    JOIN source_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
+    WHERE e.source_id = :sourceId AND (d.path = :path OR (d.path >= :from AND d.path < :to))
+) OR EXISTS (
+    SELECT 1 FROM source_object so
+    WHERE so.source_id = :sourceId AND so.missing_since IS NULL AND so.parent_path = :path
+      AND NOT EXISTS (
+          SELECT 1 FROM asset a
+          JOIN processing_state ps ON ps.asset_id = a.id
+          JOIN user_mark um ON um.fingerprint = ps.fingerprint
+          WHERE a.source_object_id = so.id AND um.kind IN ('hidden', 'archived'))
+) OR EXISTS (
+    SELECT 1 FROM source_object so
+    WHERE so.source_id = :sourceId AND so.missing_since IS NULL
+      AND so.parent_path >= :from AND so.parent_path < :to
+      AND NOT EXISTS (
+          SELECT 1 FROM asset a
+          JOIN processing_state ps ON ps.asset_id = a.id
+          JOIN user_mark um ON um.fingerprint = ps.fingerprint
+          WHERE a.source_object_id = so.id AND um.kind IN ('hidden', 'archived'))
+);
+
+-- Split from filesUnder so SQLite uses a B-tree range scan on source_object_folder instead of CASE.
+-- Hidden and archived files leave the count, as they leave the folder's page.
+filesAtRoot:
 SELECT so.parent_path,
        CAST(sum(so.kind = 'image') AS INTEGER) AS photos,
        CAST(sum(so.kind = 'video' AND NOT EXISTS (
@@ -116,27 +160,56 @@ SELECT so.parent_path,
            JOIN asset_metadata m ON m.asset_id = a.id
            JOIN asset_metadata still ON still.live_photo_id = m.live_photo_id
            JOIN asset sa ON sa.id = still.asset_id
-           WHERE a.source_object_id = so.id AND sa.kind = 'image')) AS INTEGER) AS videos
+           WHERE a.source_object_id = so.id AND m.live_photo_id IS NOT NULL AND sa.kind = 'image')) AS INTEGER) AS videos
+FROM source_object so
+WHERE so.source_id = :sourceId AND so.missing_since IS NULL AND so.parent_path != ''
+  AND so.id NOT IN (
+      SELECT a.source_object_id FROM user_mark um
+      CROSS JOIN processing_state ps ON ps.fingerprint = um.fingerprint
+      JOIN asset a ON a.id = ps.asset_id
+      WHERE um.kind IN ('hidden', 'archived'))
+GROUP BY so.parent_path;
+
+-- Paths below a folder sort from path || '/' to just before path || '0'; not LIKE, as '_' and '%'
+-- are common in names.
+filesUnder:
+SELECT so.parent_path,
+       CAST(sum(so.kind = 'image') AS INTEGER) AS photos,
+       CAST(sum(so.kind = 'video' AND NOT EXISTS (
+           SELECT 1 FROM asset a
+           JOIN asset_metadata m ON m.asset_id = a.id
+           JOIN asset_metadata still ON still.live_photo_id = m.live_photo_id
+           JOIN asset sa ON sa.id = still.asset_id
+           WHERE a.source_object_id = so.id AND m.live_photo_id IS NOT NULL AND sa.kind = 'image')) AS INTEGER) AS videos
 FROM source_object so
 WHERE so.source_id = :sourceId AND so.missing_since IS NULL
-  AND CASE WHEN :path = '' THEN so.parent_path != ''
-           ELSE so.parent_path >= :path || '/' AND so.parent_path < :path || '0' END
-  AND NOT EXISTS (
-      SELECT 1 FROM asset a
-      JOIN processing_state ps ON ps.asset_id = a.id
-      JOIN user_mark um ON um.fingerprint = ps.fingerprint
-      WHERE a.source_object_id = so.id AND um.kind IN ('hidden', 'archived'))
+  AND so.parent_path >= :from AND so.parent_path < :to
+  AND so.id NOT IN (
+      SELECT a.source_object_id FROM user_mark um
+      CROSS JOIN processing_state ps ON ps.fingerprint = um.fingerprint
+      JOIN asset a ON a.id = ps.asset_id
+      WHERE um.kind IN ('hidden', 'archived'))
 GROUP BY so.parent_path;
 
 onPhone:
 SELECT id FROM library_source WHERE on_phone;
 
--- Each folder's newest shown item; SQLite gives the bare id from the row max() picks.
+-- Each folder's newest shown item, scoped to this source without scanning unshown_asset across all sources.
 folderCovers:
 SELECT so.parent_path, a.id, max(a.local_date_time) AS newest
 FROM source_object so
 JOIN asset a ON a.source_object_id = so.id
-WHERE so.source_id = ? AND so.missing_since IS NULL AND a.id NOT IN (SELECT id FROM unshown_asset)
+WHERE so.source_id = :sourceId AND so.missing_since IS NULL
+  AND so.id NOT IN (SELECT id FROM skipped_object)
+  AND a.id NOT IN (
+      SELECT ps.asset_id FROM user_mark um
+      CROSS JOIN processing_state ps ON ps.fingerprint = um.fingerprint
+      WHERE um.kind IN ('hidden', 'archived'))
+  AND (a.kind != 'video' OR NOT EXISTS (
+      SELECT 1 FROM asset_metadata vm
+      JOIN asset_metadata still ON still.live_photo_id = vm.live_photo_id
+      JOIN asset sa ON sa.id = still.asset_id
+      WHERE vm.asset_id = a.id AND vm.live_photo_id IS NOT NULL AND sa.kind = 'image'))
 GROUP BY so.parent_path;
 
 lastInsertedId:
@@ -145,24 +218,22 @@ SELECT last_insert_rowid();
 all:
 SELECT * FROM library_source ORDER BY id;
 
+heldSweeps:
+SELECT s.id, s.display_name,
+       (SELECT h.held_missing FROM scan_run h WHERE h.source_id = s.id AND h.held_missing IS NOT NULL ORDER BY h.id DESC LIMIT 1) AS held_missing
+FROM library_source s
+ORDER BY s.id;
+
 -- motion_clips: Live Photo videos whose still is in the library; the timeline folds them into
--- their stills, so the counts leave them out.
+-- their stills, so the counts leave them out. One pass over present non-skipped objects.
 folderStatus:
 SELECT
     s.id,
     s.kind,
     s.display_name,
-    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NULL
-        AND o.id NOT IN (SELECT id FROM skipped_object)) AS present,
-    (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NULL AND o.kind = 'video'
-        AND o.id NOT IN (SELECT id FROM skipped_object)) AS videos,
-    (SELECT count(*) FROM source_object o
-        JOIN asset a ON a.source_object_id = o.id
-        JOIN asset_metadata m ON m.asset_id = a.id
-        WHERE o.source_id = s.id AND o.missing_since IS NULL AND o.kind = 'video' AND m.live_photo_id IS NOT NULL
-          AND o.id NOT IN (SELECT id FROM skipped_object)
-          AND EXISTS (SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
-                      WHERE still.live_photo_id = m.live_photo_id AND sa.kind = 'image')) AS motion_clips,
+    CAST(coalesce(c.present, 0) AS INTEGER) AS present,
+    CAST(coalesce(c.videos, 0) AS INTEGER) AS videos,
+    CAST(coalesce(c.motion_clips, 0) AS INTEGER) AS motion_clips,
     (SELECT count(*) FROM source_object o WHERE o.source_id = s.id AND o.missing_since IS NOT NULL AND s.on_phone = 0
         AND NOT EXISTS (SELECT 1 FROM source_object t WHERE t.source_id = o.source_id AND t.parent_path = o.parent_path
                         AND t.name = o.name AND t.kind = o.kind AND t.size = o.size AND t.missing_since IS NULL)
@@ -181,6 +252,21 @@ SELECT
     r.error,
     r.cause
 FROM library_source s
+LEFT JOIN (
+    SELECT o.source_id,
+           count(*) AS present,
+           sum(o.kind = 'video') AS videos,
+           sum(o.kind = 'video' AND EXISTS (
+               SELECT 1 FROM asset a
+               JOIN asset_metadata m ON m.asset_id = a.id
+               JOIN asset_metadata still ON still.live_photo_id = m.live_photo_id
+               JOIN asset sa ON sa.id = still.asset_id
+               WHERE a.source_object_id = o.id AND m.live_photo_id IS NOT NULL AND sa.kind = 'image'
+           )) AS motion_clips
+    FROM source_object o
+    WHERE o.missing_since IS NULL AND o.id NOT IN (SELECT id FROM skipped_object)
+    GROUP BY o.source_id
+) c ON c.source_id = s.id
 LEFT JOIN scan_run r ON r.id = (SELECT max(id) FROM scan_run WHERE source_id = s.id)
 ORDER BY s.id;
 

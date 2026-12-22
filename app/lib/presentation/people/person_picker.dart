@@ -174,6 +174,7 @@ class _PickerState extends ConsumerState<_Picker> {
   List<Widget> _rows(Map<String, Person> named, List<Person> everyone, List<String> looksLike) {
     final typed = _search.text.trim();
     final suggestions = NameSuggestions(
+      key: const ValueKey('name_suggestions'),
       typed: typed,
       exclude: widget.exclude,
       onPerson: (p) => Navigator.pop(context, PickedPerson(p)),

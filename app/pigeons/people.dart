@@ -62,7 +62,7 @@ class QuestionMessage {
 }
 
 class PeopleMessage {
-  PeopleMessage({required this.people, required this.moves, required this.changes});
+  PeopleMessage({required this.people, required this.moves, required this.changes, required this.questionCount});
 
   /// Named people first, then the rest, each by most photos; hidden ones included and marked.
   List<PersonMessage> people;
@@ -72,6 +72,9 @@ class PeopleMessage {
 
   /// A change answered with [PersonOutcomeMessage.change] shows once this reaches it.
   int changes;
+
+  /// Review questions ready from the last regroup; 0 until the first regroup finishes.
+  int questionCount;
 }
 
 /// [personId] null: no one yet; [atBack] for a small face nobody named.
@@ -114,9 +117,6 @@ abstract class PeopleApi {
   /// The one that would place most faces first.
   @async
   List<QuestionMessage> questions();
-
-  @async
-  int questionCount();
 
   /// [id] may be a group, which becomes a person.
   @async

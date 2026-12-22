@@ -116,7 +116,7 @@ class Health internal constructor(
             checks = checks(),
             heldSweeps =
                 withContext(basics.io) {
-                    db.librarySourceQueries.folderStatus().executeAsList().mapNotNull { f ->
+                    db.librarySourceQueries.heldSweeps().executeAsList().mapNotNull { f ->
                         f.held_missing?.let { HeldSweep(f.id, f.display_name, it) }
                     }
                 },

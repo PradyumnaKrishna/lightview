@@ -41,6 +41,10 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
   /// Ticking which of the phone's folders show in the timeline.
   bool _choosing = false;
 
+  /// Optimistic visibility for the app-bar Hide/Show button inside a phone folder.
+  bool? _askedShown;
+  bool _togglingShown = false;
+
   @override
   Widget build(BuildContext context) {
     final CloudFolderPage(:id, :path) = widget;
@@ -59,7 +63,9 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
     final self = top || id == null
         ? null
         : ref.watch(subfoldersProvider(parent)).value?.where((s) => s.path == path).firstOrNull;
-    final hidden = self == null || self.shown
+    if (!_togglingShown && _askedShown != null && self?.shown == _askedShown) _askedShown = null;
+    final selfShown = _askedShown ?? self?.shown ?? true;
+    final hidden = self == null || selfShown
         ? null
         : self.everywhere
         ? l10n.foldersHiddenEverywhere
@@ -81,12 +87,9 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
           ),
         if (!top && phone && self != null)
           IconButton(
-            icon: Icon(self.shown ? Icons.visibility_off_outlined : Icons.visibility_outlined),
-            tooltip: self.shown ? l10n.foldersHideTitle : l10n.foldersShowHere,
-            onPressed: () => ref
-                .read(libraryFoldersProvider.notifier)
-                .showSubfolder(at.folderId, path, shown: !self.shown)
-                .then((_) => ref.invalidate(subfoldersProvider(parent))),
+            icon: Icon(selfShown ? Icons.visibility_off_outlined : Icons.visibility_outlined),
+            tooltip: selfShown ? l10n.foldersHideTitle : l10n.foldersShowHere,
+            onPressed: _togglingShown ? null : () => _togglePhoneFolder(at.folderId, path, !selfShown),
           ),
         if (top && folder != null && folder.onPhone && !_choosing)
           IconButton(
@@ -167,6 +170,40 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
               ),
       ),
     );
+  }
+
+  Future<void> _togglePhoneFolder(int folderId, String path, bool shown) async {
+    final l10n = context.l10n;
+    setState(() {
+      _askedShown = shown;
+      _togglingShown = true;
+    });
+    final ShowSubfolderResult result;
+    try {
+      result = await ref.read(libraryFoldersProvider.notifier).showSubfolder(folderId, path, shown: shown);
+    } on PlatformException {
+      if (!mounted) return;
+      setState(() {
+        _askedShown = null;
+        _togglingShown = false;
+      });
+      showToast(context, shown ? l10n.foldersCouldntShow : l10n.foldersCouldntHide, kind: ToastKind.error);
+      return;
+    }
+    if (!mounted) return;
+    if (result != ShowSubfolderResult.done) {
+      showToast(
+        context,
+        result == ShowSubfolderResult.notFound ? l10n.foldersRemovedFromLibrary : l10n.foldersNoLongerInDrive,
+        kind: ToastKind.error,
+      );
+      setState(() {
+        _askedShown = null;
+        _togglingShown = false;
+      });
+      return;
+    }
+    setState(() => _togglingShown = false);
   }
 
   Future<void> _removePhone(LibraryFolder folder) async {

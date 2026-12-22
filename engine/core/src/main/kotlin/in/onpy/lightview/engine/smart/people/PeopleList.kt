@@ -39,4 +39,9 @@ data class PersonSummary(
     val photos: Int,
 )
 
-data class PeopleShown(val people: List<PersonSummary>, val moves: Map<String, String>, val changes: Long)
+data class PeopleShown(
+    val people: List<PersonSummary>,
+    val moves: Map<String, String>,
+    val changes: Long,
+    val questionCount: Int = 0,
+)

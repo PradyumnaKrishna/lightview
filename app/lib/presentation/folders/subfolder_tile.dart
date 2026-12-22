@@ -32,7 +32,10 @@ class _SubfolderTileState extends ConsumerState<SubfolderTile> {
   @override
   void didUpdateWidget(SubfolderTile old) {
     super.didUpdateWidget(old);
-    if (widget.subfolder != old.subfolder) _asked = null;
+    if (_asked != null &&
+        (widget.subfolder.shown == _asked || (!_busy && widget.subfolder.shown != old.subfolder.shown))) {
+      _asked = null;
+    }
   }
 
   Future<void> _show(bool shown) async {

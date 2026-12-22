@@ -2,8 +2,6 @@
 package `in`.onpy.lightview.engine.system.status
 
 import app.cash.sqldelight.coroutines.asFlow
-import app.cash.sqldelight.coroutines.mapToList
-import app.cash.sqldelight.coroutines.mapToOne
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.FolderProgress
 import `in`.onpy.lightview.engine.common.Basics
@@ -16,8 +14,11 @@ import `in`.onpy.lightview.engine.work.StageId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import `in`.onpy.lightview.engine.catalog.db.FolderStatus as FolderStatusRow
 
@@ -33,96 +34,80 @@ internal class StatusFeed(
 ) {
     private val today = Today(basics.clock, basics.zone)
 
-    fun flow(): Flow<EngineStatus> =
+    internal data class Inputs(
+        val settings: EngineSettings,
+        val nextRun: Instant?,
+        val storagePaused: Boolean,
+        val pipeline: PipelineStatus,
+        val phoneIndexing: Boolean,
+    )
+
+    /**
+     * Emits whenever any input or watched status table changes, without running SQL queries.
+     * Conflated so rapid writes during [Status.flow]'s pacing delay collapse into one read.
+     */
+    fun changes(): Flow<Inputs> =
         combine(
-            indexing(),
-            settings.flatMapLatest { settings ->
-                database.workQueries
-                    .folderProgress(settings.previewScope.since(today))
-                    .asFlow()
-                    .mapToList(basics.io)
-            },
-            kept
-                .masterBytes()
-                .asFlow()
-                .mapToOne(basics.io),
-            pipeline,
-            combine(
-                database.workQueries
-                    .problemCount()
-                    .asFlow()
-                    .mapToOne(basics.io),
-                database.walkQueries
-                    .unlistedCount()
-                    .asFlow()
-                    .mapToOne(basics.io),
-                ::Pair,
-            ),
-        ) { status, progress, masterBytes, pipeline, (problems, unlisted) ->
-            val bySource = progress.associateBy { it.source_id }
-            status.copy(
-                folders = status.folders.map { it.with(bySource[it.id]) },
+            combine(settings, nextPeriodicRun, storagePaused, pipeline, phoneIndexing, ::Inputs),
+            dbChanges(),
+        ) { inputs, _ -> inputs }.conflate()
+
+    suspend fun read(inputs: Inputs): EngineStatus =
+        withContext(basics.io) {
+            val todayDate = today.date().toString()
+            val folders = folders(inputs.settings.previewScope.since(today))
+            val usage = database.downloadUsageQueries.recent().executeAsList()
+            val masterBytes = kept.masterBytes().executeAsOne()
+            val problems = database.workQueries.problemCount().executeAsOne()
+            val unlisted = database.walkQueries.unlistedCount().executeAsOne()
+            val pipeline = inputs.pipeline
+            // A walk slice with no folder to walk only reads change feeds.
+            val pipelineIndexing =
+                pipeline.active.any {
+                    it in LibraryStatus.INDEXING &&
+                        !(it == StageId.Walk && pipeline.left(it) == 0)
+                }
+            EngineStatus(
+                folders = folders,
+                nextDailyRunAt = inputs.nextRun,
+                settings = inputs.settings,
+                downloadedTodayBytes = usage.firstOrNull { it.day == todayDate }?.bytes ?: 0,
                 keptMasterBytes = masterBytes,
-                // A walk slice with no folder to walk only reads change feeds.
-                indexing =
-                    pipeline.active.any {
-                        it in LibraryStatus.INDEXING &&
-                            !(it == StageId.Walk && pipeline.left(it) == 0)
-                    },
+                indexing = pipelineIndexing || inputs.phoneIndexing,
                 downloadingPreviews = LibraryStatus.downloading(pipeline),
                 pipeline = pipeline,
                 problemFiles = problems,
                 unlistedFolders = unlisted,
+                storagePaused = inputs.storagePaused,
+                phoneIndexing = inputs.phoneIndexing,
             )
-        }.combine(storagePaused) { status, paused -> status.copy(storagePaused = paused) }
-            .combine(phoneIndexing) { status, phone ->
-                status.copy(indexing = status.indexing || phone, phoneIndexing = phone)
-            }
+        }
 
     // Read directly, so current right after a change, unlike flow's once a second.
-    suspend fun folders(): List<FolderStatus> {
+    suspend fun folders(): List<FolderStatus> = folders(settings.first().previewScope.since(today))
+
+    private fun folders(since: Long): List<FolderStatus> {
         val progress =
             database.workQueries
-                .folderProgress(settings.first().previewScope.since(today))
+                .folderProgress(since)
                 .executeAsList()
                 .associateBy { it.source_id }
         return database.librarySourceQueries.folderStatus().executeAsList().map {
-            it.toFolderStatus().with(
-                progress[it.id],
-            )
+            it.toFolderStatus(progress[it.id])
         }
     }
 
-    private fun indexing(): Flow<EngineStatus> =
-        combine(
-            database.librarySourceQueries
-                .folderStatus()
-                .asFlow()
-                .mapToList(basics.io),
-            database.downloadUsageQueries
-                .recent()
-                .asFlow()
-                .mapToList(basics.io),
-            settings,
-            nextPeriodicRun,
-        ) { folders, usage, settings, nextRun ->
-            val today = today.date().toString()
-            EngineStatus(
-                folders = folders.map { it.toFolderStatus() },
-                nextDailyRunAt = nextRun,
-                settings = settings,
-                downloadedTodayBytes = usage.firstOrNull { it.day == today }?.bytes ?: 0,
-                keptMasterBytes = 0,
-                indexing = false,
-                downloadingPreviews = false,
-                pipeline = PipelineStatus(running = null, stages = emptyList()),
-                problemFiles = 0,
-                unlistedFolders = 0,
-                storagePaused = false,
-            )
-        }
+    private fun dbChanges(): Flow<Unit> =
+        merge(
+            database.librarySourceQueries.folderStatus().asFlow(),
+            database.downloadUsageQueries.recent().asFlow(),
+            database.workQueries.folderProgress(0L).asFlow(),
+            kept.masterBytes().asFlow(),
+            database.workQueries.problemCount().asFlow(),
+            database.walkQueries.unlistedCount().asFlow(),
+        ).map { }
 
-    private fun FolderStatusRow.toFolderStatus() =
+    private fun FolderStatusRow.toFolderStatus(p: FolderProgress?) =
         FolderStatus(
             id = id,
             kind = kind,
@@ -131,22 +116,13 @@ internal class StatusFeed(
             presentFiles = present - motion_clips,
             videos = videos - motion_clips,
             missingFiles = missing_now,
-            pendingMetadata = 0,
-            unreadableFiles = 0,
-            pendingThumbnails = 0,
-            pendingMasters = 0,
-            tilesWaitingForMaster = 0,
-            heldMissing = held_missing ?: 0,
-            lastScan = scanSummary(),
-        )
-
-    private fun FolderStatus.with(p: FolderProgress?) =
-        copy(
             pendingMetadata = p?.pending ?: 0,
             unreadableFiles = p?.unreadable ?: 0,
             pendingThumbnails = p?.pending_thumbnails ?: 0,
             pendingMasters = p?.pending_masters ?: 0,
             tilesWaitingForMaster = p?.tiles_waiting ?: 0,
+            heldMissing = held_missing ?: 0,
+            lastScan = scanSummary(),
         )
 
     private fun FolderStatusRow.scanSummary(): ScanSummary? {

@@ -22,13 +22,18 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
@@ -59,7 +64,7 @@ class People internal constructor(
     val commands = PersonCommands(PersonWrites(catalog, choices, moves, regrouping, changed), choices, moves, catalog)
     private val pacing = AtomicBoolean()
 
-    @Volatile private var lastQuestions: Pair<State, List<Question>>? = null
+    @Volatile private var live: StateFlow<PeopleShown?>? = null
 
     sealed interface Outcome {
         data class Done(val id: String) : Outcome
@@ -96,13 +101,7 @@ class People internal constructor(
 
     fun suggestions(id: String): List<Suggestion> = regrouping.state?.suggest(id).orEmpty()
 
-    fun questions(): List<Question> {
-        val state = regrouping.state ?: return emptyList()
-        lastQuestions?.takeIf { it.first === state }?.let { return it.second }
-        return state.questions().also { lastQuestions = state to it }
-    }
-
-    fun questionCount(): Int = questions().size
+    fun questions(): List<Question> = regrouping.questions
 
     fun candidates(face: FaceKey): List<String> = regrouping.state?.candidates(face).orEmpty()
 
@@ -119,18 +118,30 @@ class People internal constructor(
         return ranked + shown.filter { it !in done }
     }
 
-    /** Read together so people and their moves agree. */
+    /** Read together so people and their moves agree. Shared while the engine is running. */
     fun shown(every: Duration = 1.seconds): Flow<PeopleShown> =
+        if (every == 1.seconds) live?.filterNotNull() ?: shownFlow(every) else shownFlow(every)
+
+    private fun shownFlow(every: Duration): Flow<PeopleShown> =
         flow {
-            catalog.peopleQueries
-                .changes()
-                .asFlow()
-                .conflate()
-                .collect {
-                    val seen = moves.changes.value
-                    emit(moves.read { moved, changes -> PeopleShown(catalog.peopleNow(), moved, changes) })
-                    withTimeoutOrNull(every) { moves.changes.first { it != seen } }
+            merge(
+                catalog.peopleQueries.changes().asFlow(),
+                regrouping.refreshes.drop(1),
+            ).conflate().collect {
+                val seenMoves = moves.changes.value
+                val seenRefreshes = regrouping.refreshes.value
+                emit(
+                    moves.read { moved, changes ->
+                        PeopleShown(catalog.peopleNow(), moved, changes, regrouping.questions.size)
+                    },
+                )
+                withTimeoutOrNull(every) {
+                    merge(
+                        moves.changes.filter { it != seenMoves },
+                        regrouping.refreshes.filter { it != seenRefreshes },
+                    ).first()
                 }
+            }
         }
 
     /** Blocks; may write a crop file. Null when the face has no row, or its photo is neither kept nor on the phone. */
@@ -149,6 +160,7 @@ class People internal constructor(
         on: CoroutineContext,
     ) {
         if (!pacing.compareAndSet(false, true)) return
+        live = shownFlow(1.seconds).stateIn(scope, SharingStarted.Lazily, null)
         val regroup = Channel<Unit>(Channel.CONFLATED)
         val lastStarted = AtomicReference<ComparableTimeMark?>()
         val lastTook = AtomicReference(Duration.ZERO)
@@ -192,7 +204,10 @@ class People internal constructor(
                     lastStarted.set(started)
                     val regrouped = regrouping.refresh()
                     lastTook.set(started.elapsedNow())
-                    if (regrouped) crops.prune(regrouping.faceKeys())
+                    if (regrouped) {
+                        precutCovers(crops, catalog, log)
+                        crops.prune(regrouping.faceKeys())
+                    }
                 } catch (e: Exception) {
                     log.error("people refresh failed", e)
                 }
@@ -300,6 +315,29 @@ class People internal constructor(
                 references(placed, vectors),
                 profile,
             )
+        }
+    }
+}
+
+private const val PRECUT_COVERS = 32
+
+/** Cuts missing cover crops for the top visible people after commit so People opens warm. */
+private fun precutCovers(crops: FaceImages, catalog: CatalogDatabase, log: Logger) {
+    val covers =
+        try {
+            catalog.peopleNow().take(PRECUT_COVERS).mapNotNull { FaceKey.parse(it.cover.key) }
+        } catch (e: Exception) {
+            log.error("people cover precut query failed", e)
+            return
+        }
+    for (key in covers) {
+        try {
+            val content = catalog.peopleQueries.contentOfFace(key.toString()).executeAsOneOrNull() ?: continue
+            if (crops.cached(key, content) == null) {
+                crops.crop(key, content, catalog.previewQueries.phoneIdOf(content))
+            }
+        } catch (e: Exception) {
+            log.error("people cover precut failed for $key", e)
         }
     }
 }

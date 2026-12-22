@@ -144,13 +144,18 @@ class _PhoneAccessBannerState extends ConsumerState<PhoneAccessBanner> {
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
-    final phone = ref.watch(libraryFoldersProvider).value?.where((f) => f.onPhone).firstOrNull;
-    final access = ref.watch(phoneAccessProvider).value;
+    final phoneCount = ref.watch(
+      libraryFoldersProvider.select((v) {
+        final phone = v.value?.where((f) => f.onPhone).firstOrNull;
+        return phone == null ? null : phone.photos + phone.videos;
+      }),
+    );
+    final access = phoneCount == null ? null : ref.watch(phoneAccessProvider).value;
     final partial = access == PhoneAccess.partial;
     return AppBanner(
       message: switch (access) {
-        _ when phone == null => null,
-        PhoneAccess.partial when !_dismissed => l10n.phonePartialBanner(phone.photos + phone.videos),
+        _ when phoneCount == null => null,
+        PhoneAccess.partial when !_dismissed => l10n.phonePartialBanner(phoneCount),
         PhoneAccess.ask || PhoneAccess.settings => l10n.phoneNoAccessBanner,
         _ => null,
       },

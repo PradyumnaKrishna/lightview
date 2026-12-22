@@ -8,7 +8,7 @@ typedef Face = ({String itemId, String key, int x0, int y0, int x1, int y1});
 typedef Person = ({String id, String? name, String? shortName, bool hidden, Face cover, int photos});
 
 /// [moves] maps old IDs to new for this session. Both come together, so they always agree.
-typedef PeopleShown = ({List<Person> people, Map<String, String> moves, int changes});
+typedef PeopleShown = ({List<Person> people, Map<String, String> moves, int changes, int questionCount});
 
 /// [faces] come least like the person first, so a mistake shows.
 typedef Suggestion = ({String group, List<Face> faces, bool person});

@@ -135,7 +135,7 @@ class _ReviewAll extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final count = ref.watch(questionCountProvider).value ?? 0;
+    final count = ref.watch(questionCountProvider);
     if (count == 0) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: Space.l, vertical: Space.s),
