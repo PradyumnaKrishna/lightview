@@ -159,7 +159,9 @@ internal class KeysStage(
 
     override suspend fun later() = intents.nextTry()
 
-    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
+    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice = slice(keepGoing, Pipeline.Progress.NONE)
+
+    override suspend fun slice(keepGoing: () -> Boolean, progress: Pipeline.Progress): Pipeline.Slice =
         shared.lock.soon {
             // Paused or out of time: one run of the Keys stage is never cut part-way.
             if (!keepGoing()) return@soon Pipeline.Slice.More
@@ -171,7 +173,14 @@ internal class KeysStage(
             val report =
                 try {
                     reaching({
-                        keys.run(join = asked !is Unlock.State.NeedsKey, keepGoing = keepGoing)
+                        keys.run(
+                            join = asked !is Unlock.State.NeedsKey,
+                            keepGoing = keepGoing,
+                            onDeleteLeft = { left ->
+                                shared.state.deleteLeft = left
+                                progress.left(left)
+                            },
+                        )
                     }) { problem ->
                         val pending = intents.pending()
                         pending.forEach { intents.failed(it.id, problem) }
@@ -415,11 +424,13 @@ internal class FetchStage(
         return wanted.size.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
     }
 
-    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice =
+    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice = slice(keepGoing, Pipeline.Progress.NONE)
+
+    override suspend fun slice(keepGoing: () -> Boolean, progress: Pipeline.Progress): Pipeline.Slice =
         shared.transfer(keepGoing) { library, contents, keepCopying ->
             // Counted by what is wanted: a preview merged into kept content restores no content.
             val wanted = contents.wanted(previewsSince()).size
-            contents.fetch(previewsSince(), kinds = kinds, keepGoing = keepCopying).also {
+            contents.fetch(previewsSince(), kinds = kinds, keepGoing = keepCopying, onDone = progress::done).also {
                 shared.state.restored(library, contents, fetched = wanted > 0)
                 // Details kept make previews fetchable: first, before Previews downloads their originals.
                 if (id == StageId.FetchDetails && it.received > 0) shared.work.ask(StageId.FetchPreviews)
@@ -445,7 +456,9 @@ internal class UploadStage(
             ?.let { Pipeline.Pending(it) }
     }
 
-    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice = slice(keepGoing, Pipeline.Progress.NONE)
+
+    override suspend fun slice(keepGoing: () -> Boolean, progress: Pipeline.Progress): Pipeline.Slice {
         // Packing by an old view may send what another device just sent.
         others.freshen()
         return shared.transfer(keepGoing) { library, contents, keepCopying ->
@@ -453,7 +466,7 @@ internal class UploadStage(
             if (level == BackupLevel.Data) {
                 ContentSync.Report()
             } else {
-                contents.upload(level, keepCopying).also {
+                contents.upload(level, keepCopying, onDone = progress::done).also {
                     if (it.sent > 0 && !it.stopped && contents.toUpload(level) == 0) {
                         shared.state.reached(library, Milestone.BackedUp)
                     }

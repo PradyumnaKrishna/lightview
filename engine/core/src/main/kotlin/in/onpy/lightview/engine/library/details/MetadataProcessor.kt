@@ -79,6 +79,7 @@ internal class MetadataProcessor(
         source: MediaSource,
         budget: DownloadBudget?,
         leave: Set<String> = emptySet(),
+        onSettled: () -> Unit = {},
         keepGoing: suspend () -> Boolean = { true },
     ): ProcessReport {
         derivations.record(catalog)
@@ -89,7 +90,8 @@ internal class MetadataProcessor(
                 due = { due(sourceId, leave) },
                 sourceOf = { source },
                 budget = budget,
-                keepGoing,
+                keepGoing = keepGoing,
+                onSettled = { onSettled() },
             )
         return ProcessReport(
             processed = report.results.size,
@@ -309,12 +311,21 @@ internal class DetailsStage(
 
     override suspend fun later(): Instant? = library.counts().details_retry_at?.let(Instant::ofEpochMilli)
 
-    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice = slice(keepGoing, Pipeline.Progress.NONE)
+
+    override suspend fun slice(keepGoing: () -> Boolean, progress: Pipeline.Progress): Pipeline.Slice {
         others.freshen()
         val leave = others.covered()
         return try {
             library.slice(id) { sourceId, source ->
-                val report = reader.process(sourceId, source, library.budget, leave) { library.goOn(keepGoing) }
+                val report =
+                    reader.process(
+                        sourceId,
+                        source,
+                        library.budget,
+                        leave,
+                        onSettled = { progress.done() },
+                    ) { library.goOn(keepGoing) }
                 if (report.processed > 0) changed()
                 report.stop
             }

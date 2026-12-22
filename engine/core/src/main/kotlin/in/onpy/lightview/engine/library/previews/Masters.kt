@@ -59,6 +59,7 @@ class Masters internal constructor(
         source: MediaSource,
         budget: DownloadBudget?,
         since: Long = Long.MIN_VALUE,
+        onSettled: () -> Unit = {},
         keepGoing: suspend () -> Boolean = { true },
     ): MasterReport {
         keptMasters.retryOutdated()
@@ -71,6 +72,7 @@ class Masters internal constructor(
         var report = MasterReport()
         val run =
             runner.run(stage, due, { source }, budget, keepGoing) { fetched ->
+                onSettled()
                 report =
                     when (fetched) {
                         null -> {
@@ -235,7 +237,9 @@ internal class PreviewsStage(private val library: LibraryWork, private val maste
             .takeIf { it > 0 }
             ?.let { Pipeline.Pending(it.toInt()) }
 
-    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice = slice(keepGoing, Pipeline.Progress.NONE)
+
+    override suspend fun slice(keepGoing: () -> Boolean, progress: Pipeline.Progress): Pipeline.Slice {
         val since = library.previewsSince()
         return library.slice(id) { sourceId, source ->
             masters
@@ -244,6 +248,7 @@ internal class PreviewsStage(private val library: LibraryWork, private val maste
                     source,
                     library.budget,
                     since = since,
+                    onSettled = { progress.done() },
                     // A narrower scope stops the slice at once; the next takes the new one.
                     keepGoing = { library.goOn(keepGoing) && library.previewsSince() == since },
                 ).stop

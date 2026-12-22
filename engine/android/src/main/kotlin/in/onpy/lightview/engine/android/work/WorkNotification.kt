@@ -149,7 +149,7 @@ internal class WorkNotification(private val context: Context) {
             }
         val left =
             when {
-                deleting != null -> deleting.left
+                deleting != null -> status?.runningLeft?.takeIf { it > 0 } ?: deleting.left
                 else -> status?.runningLeft?.takeIf { it > 0 && status.running != StageId.Analysis }
             }
         val builder = builder(context).setContentTitle(context.getString(heading)).setProgress(0, 0, true)

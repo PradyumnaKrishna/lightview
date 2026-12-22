@@ -15,6 +15,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Written before anything is deleted, and stays: no device puts the library back, joins or writes
@@ -52,16 +53,18 @@ class Deletion(val libraryId: String, val device: String?) {
          * The keys (epochs and cards) go last, so a device that hasn't met the mark can still tell
          * its library from one half gone. Lists again until only marks are left.
          */
-        fun deleteAll(data: AppData, keepGoing: () -> Boolean): Int {
+        fun deleteAll(data: AppData, onLeft: (Int) -> Unit = {}, keepGoing: () -> Boolean): Int {
             while (true) {
                 val files = data.list().filter { libraryOf(it.name) == null }
                 if (files.isEmpty()) return 0
                 val (keys, rest) = files.partition { it.name.startsWith(Epoch.PREFIX) }
-                var left = files.size
+                val remaining = AtomicInteger(files.size)
+                onLeft(files.size)
                 for (some in rest.chunked(PARALLEL) + keys.chunked(PARALLEL)) {
-                    if (!keepGoing()) return left
-                    deleteTogether(data, some.map { it.id })
-                    left -= some.size
+                    if (!keepGoing()) return remaining.get()
+                    deleteTogether(data, some.map { it.id }) {
+                        onLeft(remaining.decrementAndGet().coerceAtLeast(0))
+                    }
                 }
             }
         }
@@ -87,11 +90,15 @@ class Deletion(val libraryId: String, val device: String?) {
             return left.size
         }
 
-        private fun deleteTogether(data: AppData, ids: List<String>) =
+        private fun deleteTogether(data: AppData, ids: List<String>, onDeleted: () -> Unit = {}) =
             runBlocking(Dispatchers.IO) {
                 ids
-                    .map { id -> async { data.delete(id) } }
-                    .awaitAll()
+                    .map { id ->
+                        async {
+                            data.delete(id)
+                            onDeleted()
+                        }
+                    }.awaitAll()
             }
 
         fun read(data: AppData, file: AppDataFile): Deletion {

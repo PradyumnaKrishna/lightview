@@ -66,6 +66,21 @@ class Pipeline internal constructor(
 
     private val alternate = stages.firstOrNull { it.id.alternates }
 
+    interface Progress {
+        fun done(count: Int = 1)
+
+        fun left(count: Int)
+
+        companion object {
+            val NONE: Progress =
+                object : Progress {
+                    override fun done(count: Int) = Unit
+
+                    override fun left(count: Int) = Unit
+                }
+        }
+    }
+
     interface Stage {
         val id: StageId
 
@@ -74,6 +89,9 @@ class Pipeline internal constructor(
 
         /** Asks [keepGoing] before each file and returns [Slice.More] once it is false. */
         suspend fun slice(keepGoing: () -> Boolean): Slice
+
+        /** Reports in-memory progress during the slice so notifications count down between batches. */
+        suspend fun slice(keepGoing: () -> Boolean, progress: Progress): Slice = slice(keepGoing)
 
         /** When work waiting out a backoff may be tried again. Asked with [pending], so it must be cheap. */
         suspend fun later(): Instant? = null
@@ -352,10 +370,11 @@ class Pipeline internal constructor(
             last = stage
             shown.update { it.copy(running = stage.id) }
             val lookedLeft = states.first { it.id == stage.id }.left
+            val progress = progressFor(stage.id, lookedLeft)
             var doneLeft: Int? = null
             val slice =
                 try {
-                    stage.slice(keepGoing).also {
+                    stage.slice(keepGoing, progress).also {
                         state.ran(stage.id)
                         if (it == Slice.Done) doneLeft = stage.pending()?.left ?: 0
                     }
@@ -384,6 +403,36 @@ class Pipeline internal constructor(
                         left = doneLeft,
                         stalled = stalled,
                     )
+            }
+        }
+    }
+
+    private fun progressFor(id: StageId, initial: Int?): Progress {
+        val remaining = AtomicReference(initial)
+        return object : Progress {
+            override fun done(count: Int) {
+                if (count <= 0) return
+                val next =
+                    remaining.updateAndGet { current ->
+                        current?.let { (it - count).coerceAtLeast(0) }
+                    } ?: return
+                publishLeft(id, next)
+            }
+
+            override fun left(count: Int) {
+                val clamped = count.coerceAtLeast(0)
+                if (remaining.getAndSet(clamped) == clamped) return
+                publishLeft(id, clamped)
+            }
+        }
+    }
+
+    private fun publishLeft(id: StageId, left: Int) {
+        shown.update { status ->
+            if (status.running != id) {
+                status
+            } else {
+                status.copy(stages = status.stages.map { if (it.id == id) it.copy(left = left) else it })
             }
         }
     }

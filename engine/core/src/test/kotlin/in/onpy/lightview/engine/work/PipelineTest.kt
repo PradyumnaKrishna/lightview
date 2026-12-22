@@ -500,4 +500,54 @@ class PipelineTest {
 
             assertIs<Next.FollowUps>(nextRequest(listOf(pipeline.left()), rules, Instant.now()))
         }
+
+    @Test
+    fun `progress updates runningLeft in memory before a slice finishes`() =
+        runBlocking<Unit> {
+            val seen = mutableListOf<Int?>()
+            lateinit var p: Pipeline
+            var remaining = 3
+            val details =
+                object : Pipeline.Stage {
+                    override val id = StageId.Details
+
+                    override suspend fun pending() = remaining.takeIf { it > 0 }?.let { Pipeline.Pending(it) }
+
+                    override suspend fun slice(keepGoing: () -> Boolean) = slice(keepGoing, Pipeline.Progress.NONE)
+
+                    override suspend fun slice(keepGoing: () -> Boolean, progress: Pipeline.Progress): Pipeline.Slice {
+                        seen += p.status.value.runningLeft
+                        progress.done()
+                        seen += p.status.value.runningLeft
+                        progress.done(2)
+                        seen += p.status.value.runningLeft
+                        remaining = 0
+                        return Pipeline.Slice.Done
+                    }
+                }
+            var deleting = true
+            val keys =
+                object : Pipeline.Stage {
+                    override val id = StageId.Keys
+
+                    override suspend fun pending() = Pipeline.Pending(null).takeIf { deleting }
+
+                    override suspend fun slice(keepGoing: () -> Boolean) = slice(keepGoing, Pipeline.Progress.NONE)
+
+                    override suspend fun slice(keepGoing: () -> Boolean, progress: Pipeline.Progress): Pipeline.Slice {
+                        seen += p.status.value.runningLeft
+                        progress.left(12)
+                        seen += p.status.value.runningLeft
+                        progress.left(7)
+                        seen += p.status.value.runningLeft
+                        deleting = false
+                        return Pipeline.Slice.Done
+                    }
+                }
+            p = pipeline(keys, details)
+
+            p.run(forever)
+
+            assertEquals(listOf(null, 12, 7, 3, 2, 0), seen)
+        }
 }

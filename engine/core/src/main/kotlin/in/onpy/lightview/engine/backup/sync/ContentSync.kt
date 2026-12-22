@@ -67,7 +67,12 @@ internal class ContentSync(
      * A read cut short loses at most its span. Nothing is fetched from a library this device
      * stopped writing to: its packs may be gone.
      */
-    fun fetch(previewsSince: Long, kinds: Set<ItemKind> = ALL_KINDS, keepGoing: () -> Boolean = { true }): Report {
+    fun fetch(
+        previewsSince: Long,
+        kinds: Set<ItemKind> = ALL_KINDS,
+        keepGoing: () -> Boolean = { true },
+        onDone: (Int) -> Unit = {},
+    ): Report {
         if (store.stop != null) return Report()
         val wanted = wanted(previewsSince, kinds)
         val files = view.now(key).packFiles
@@ -85,6 +90,7 @@ internal class ContentSync(
             if (data.file(fileId)?.let { it.md5 == null || it.md5 != packs.getValue(pack).md5 } == true) {
                 items.forEach { store.itemUnreadable(it.id, pack) }
                 damaged += items.size
+                onDone(items.size)
                 continue
             }
             for (span in spans(items, packs.getValue(pack).bytes)) {
@@ -105,6 +111,7 @@ internal class ContentSync(
                             } else {
                                 merging.add(item, plain)
                             }
+                            onDone(1)
                         }
                     }
                 } ?: return Report(merging.done(), damaged = damaged, budgetSpent = true)
@@ -185,7 +192,7 @@ internal class ContentSync(
      * Each pack is checked against Drive's MD5 before its index goes up. Runs after
      * [ChoiceSync.run], which starts this device's stream and reads the indexes.
      */
-    fun upload(level: BackupLevel, keepGoing: () -> Boolean = { true }): Report {
+    fun upload(level: BackupLevel, keepGoing: () -> Boolean = { true }, onDone: (Int) -> Unit = {}): Report {
         require(level != BackupLevel.Data) { "Nothing to upload beside choices" }
         if (store.writesStopped) return Report()
         val stream = stream()
@@ -212,6 +219,7 @@ internal class ContentSync(
                 try {
                     if (built.items.isEmpty()) {
                         sent += built.skipped
+                        onDone(built.skipped)
                         continue
                     }
                     val name = key.nameOf(pack.name)
@@ -239,7 +247,9 @@ internal class ContentSync(
                     store.sawFile(AppDataFile(fileId, name, built.size), FileKind.Pack)
                     store.sawFile(AppDataFile(indexId, key.nameOf(indexLogical.name), 0), FileKind.Index)
                     store.sawIndex(indexId, index, here = true)
-                    sent += built.items.size + built.skipped
+                    val done = built.items.size + built.skipped
+                    sent += done
+                    onDone(done)
                 } finally {
                     built.file.delete()
                 }

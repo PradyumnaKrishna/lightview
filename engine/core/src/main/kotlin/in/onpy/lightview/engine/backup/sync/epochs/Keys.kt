@@ -106,8 +106,8 @@ class Keys(
      * [SyncStore.keysDue], once a run takes the head. Only deleting Drive's data stops at
      * [keepGoing]; the rest of a run is never cut.
      */
-    fun run(join: Boolean = true, keepGoing: () -> Boolean = { true }): Report =
-        runOnce(join, keepGoing).also {
+    fun run(join: Boolean = true, keepGoing: () -> Boolean = { true }, onDeleteLeft: (Int) -> Unit = {}): Report =
+        runOnce(join, keepGoing, onDeleteLeft).also {
             val stop = it.problem?.takeIf(SyncProblem::stopsWrites)
             if (stop != null || took) {
                 if (store.stop != stop) store.stop = stop
@@ -115,14 +115,14 @@ class Keys(
             }
         }
 
-    private fun runOnce(join: Boolean, keepGoing: () -> Boolean): Report {
+    private fun runOnce(join: Boolean, keepGoing: () -> Boolean, onDeleteLeft: (Int) -> Unit): Report {
         before = store.epochs()
         replaced = false
         took = false
         var m = local.membership()
         val pending = intents.pending()
         pending.filterIsInstance<KeyIntent.DeleteAll>().firstOrNull()?.let { intent ->
-            val left = deleteAll(intent, keepGoing)
+            val left = deleteAll(intent, keepGoing, onDeleteLeft)
             if (left > 0) return Report(m, null, null, deleting = left)
             intents.satisfied(intent.id)
         }
@@ -174,7 +174,7 @@ class Keys(
      * Marks every listed library first (one whose key was lost included), so no device puts any of
      * them back meanwhile.
      */
-    private fun deleteAll(intent: KeyIntent.DeleteAll, keepGoing: () -> Boolean): Int {
+    private fun deleteAll(intent: KeyIntent.DeleteAll, keepGoing: () -> Boolean, onLeft: (Int) -> Unit): Int {
         val marked = data.list(Deletion.PREFIX).mapNotNullTo(mutableSetOf()) { Deletion.libraryOf(it.name) }
         val listed =
             data.list(Epoch.PREFIX).filter { Epoch.isEpoch(it.name) }.mapNotNull { file ->
@@ -183,7 +183,13 @@ class Keys(
         (setOfNotNull(intent.libraryId) + listed - marked).forEach {
             Deletion.write(data, it, device.info().name, clock.instant())
         }
-        return Deletion.deleteAll(data, keepGoing).also { if (it == 0) store.restartStream("") }
+        return Deletion.deleteAll(data, onLeft = onLeft, keepGoing = keepGoing).also {
+            if (it ==
+                0
+            ) {
+                store.restartStream("")
+            }
+        }
     }
 
     private class Joining(val membership: Membership?, val state: Unlock.State)

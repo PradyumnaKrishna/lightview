@@ -24,7 +24,11 @@ internal class Thumbnails(
     private val storage: LocalStorage,
     private val derivations: Derivations = Derivations(),
 ) {
-    fun deriveThumbnails(sourceId: Long, keepGoing: () -> Boolean = { true }): ThumbnailReport {
+    fun deriveThumbnails(
+        sourceId: Long,
+        keepGoing: () -> Boolean = { true },
+        onDone: () -> Unit = {},
+    ): ThumbnailReport {
         derivations.record(catalog)
         var report = ThumbnailReport()
         while (true) {
@@ -41,6 +45,7 @@ internal class Thumbnails(
                     if (!keepGoing()) break
                     storage.check()?.let { return report.copy(finished = false, storageFull = it) }
                     plans += planThumbnail(item.content_key, item.orientation)
+                    onDone()
                 }
                 record(plans)
             } catch (e: Exception) {

@@ -39,7 +39,9 @@ internal class DeriveStage(
         return Pipeline.Pending(left).takeIf { due }
     }
 
-    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
+    override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice = slice(keepGoing, Pipeline.Progress.NONE)
+
+    override suspend fun slice(keepGoing: () -> Boolean, progress: Pipeline.Progress): Pipeline.Slice {
         deriveDue = false
         // At once, as the user waits for it; expiry is Tidy's.
         archived.restoreUnarchived()
@@ -52,7 +54,7 @@ internal class DeriveStage(
             return Pipeline.Slice.More
         }
         for (sourceId in library.remote()) {
-            val report = thumbnails.deriveThumbnails(sourceId, keepGoing)
+            val report = thumbnails.deriveThumbnails(sourceId, keepGoing) { progress.done() }
             report.storageFull?.let { return library.storageFull(it) }
             if (!report.finished) return Pipeline.Slice.More
         }
