@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine
 
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.backup.BackupPorts
 import `in`.onpy.lightview.engine.backup.sync.SyncNotices
 import `in`.onpy.lightview.engine.backup.sync.SyncProblem
@@ -17,7 +19,6 @@ import `in`.onpy.lightview.engine.common.UnlockedSecretStore
 import `in`.onpy.lightview.engine.data.db.Databases
 import `in`.onpy.lightview.engine.data.db.FreeSpace
 import `in`.onpy.lightview.engine.data.db.LocalFiles
-import `in`.onpy.lightview.engine.data.db.openCatalog
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.library.LibraryPorts
 import `in`.onpy.lightview.engine.library.connections.Auth
@@ -28,7 +29,6 @@ import `in`.onpy.lightview.engine.media.preview.FakeCodec
 import `in`.onpy.lightview.engine.models.FakeRuntime
 import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PixelDecoder
-import `in`.onpy.lightview.engine.models.testDerived
 import `in`.onpy.lightview.engine.smart.FaceImages
 import `in`.onpy.lightview.engine.smart.ModelJobs
 import `in`.onpy.lightview.engine.smart.SmartPorts
@@ -85,7 +85,16 @@ fun testPlatform(
 fun testBasics(clock: Clock, io: CoroutineDispatcher = Dispatchers.IO): Basics =
     Basics(clock, { ZoneOffset.UTC }, TimeSource.Monotonic, Logger.None, io)
 
-fun testDatabases(): Databases = Databases(openCatalog(TestSqliteDriver()), testKept(), testUser(), testDerived())
+fun testDatabases(
+    catalog: SqlDriver = TestSqliteDriver(),
+    derived: SqlDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY),
+): Databases =
+    Databases(
+        catalog,
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY),
+        JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY),
+        derived,
+    )
 
 fun testSystem(root: File, prefs: PrefsStore = FakePrefsStore(), browse: BrowsePorts = testBrowse()): SystemPorts =
     SystemPorts(LocalFiles(root), FreeSpace { Long.MAX_VALUE }, prefs, TestBuild, { FACTS }, { emptyList() }, browse)

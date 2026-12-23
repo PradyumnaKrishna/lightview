@@ -18,13 +18,16 @@ import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-/** The engine's four databases, opened through their schemas. */
-class Databases(
-    val catalog: CatalogDatabase,
-    val kept: KeptStore,
-    val user: UserDatabase,
-    val derived: DerivedDatabase,
-)
+/** The engine's four databases, opened through their schemas. Their owner closes the drivers. */
+class Databases(catalog: SqlDriver, kept: SqlDriver, user: SqlDriver, derived: SqlDriver) {
+    val catalog: CatalogDatabase = openCatalog(catalog)
+    val kept: KeptStore = openKept(kept)
+    val user: UserDatabase = openUser(user)
+    val derived: DerivedDatabase = openDerived(derived)
+
+    internal val derivedFile = DatabaseFile(derived)
+    internal val files = listOf(DatabaseFile(catalog), DatabaseFile(kept), DatabaseFile(user), derivedFile)
+}
 
 /** The phone's own photo holding [contentKey], by its media store id; null when it is not on the phone. */
 internal fun PreviewQueries.phoneIdOf(contentKey: String): Long? =

@@ -18,9 +18,6 @@ import `in`.onpy.lightview.engine.data.db.DerivedSchema
 import `in`.onpy.lightview.engine.data.db.KeptSchema
 import `in`.onpy.lightview.engine.data.db.SquashedSchema
 import `in`.onpy.lightview.engine.data.db.UserSchema
-import `in`.onpy.lightview.engine.data.db.openCatalog
-import `in`.onpy.lightview.engine.data.db.openDerived
-import `in`.onpy.lightview.engine.data.db.openKept
 import `in`.onpy.lightview.engine.data.db.openUser
 import `in`.onpy.lightview.engine.user.db.UserDatabase
 import java.io.File
@@ -33,14 +30,14 @@ import java.io.File
  */
 internal object EngineDatabases {
     fun open(context: Context): Databases {
-        val user = openUser(driver(context, UserSchema, "user.db", foreignKeys = false, replaceOlder = true))
+        val user = driver(context, UserSchema, "user.db", foreignKeys = false, replaceOlder = true)
         val catalog =
             driver(context, CatalogSchema, "catalog.db", foreignKeys = true, replaceOlder = true) { old, version ->
-                keepIgnored(context, old, version, user)
+                keepIgnored(context, old, version, openUser(user))
             }
         val kept = driver(context, KeptSchema, "kept.db", foreignKeys = false, replaceOlder = false)
         val derived = driver(context, DerivedSchema, "derived.db", foreignKeys = false, replaceOlder = true)
-        return Databases(openCatalog(catalog), openKept(kept), user, openDerived(derived))
+        return Databases(catalog, kept, user, derived)
     }
 
     /** Opened as the version it is, so nothing migrates it. One that can't be read has nothing to give. */

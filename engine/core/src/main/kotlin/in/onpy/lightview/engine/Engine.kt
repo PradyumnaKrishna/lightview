@@ -53,6 +53,7 @@ import `in`.onpy.lightview.engine.library.scan.Scanner
 import `in`.onpy.lightview.engine.library.scan.Sweep
 import `in`.onpy.lightview.engine.library.scan.WalkStage
 import `in`.onpy.lightview.engine.library.tidy.ArchivedPreviews
+import `in`.onpy.lightview.engine.library.tidy.DatabaseUpkeep
 import `in`.onpy.lightview.engine.library.tidy.DeriveStage
 import `in`.onpy.lightview.engine.library.tidy.GoneDeletion
 import `in`.onpy.lightview.engine.library.tidy.Repairs
@@ -351,6 +352,10 @@ class Engine(
             analysis.counts,
             derivedStore,
             models,
+            removed = {
+                tidy.featureRemoved()
+                laneAsks.ask(StageId.Tidy)
+            },
         )
 
     private val searchIndex = SearchIndex(database, smartFeatures.people.moves)
@@ -422,7 +427,15 @@ class Engine(
     private val derive =
         DeriveStage(libraryWork, placeProcessor, archived, thumbnails, clock, searchIndex::refreshDocs)
 
-    private val tidy = TidyStage(retention, archived, kept, platform.library.phoneMedia, clock)
+    private val tidy =
+        TidyStage(
+            retention,
+            archived,
+            kept,
+            platform.library.phoneMedia,
+            DatabaseUpkeep(databases, clock),
+            clock,
+        )
 
     private val walkScanner = Scanner(database, clock, activity = activity, io = io)
 

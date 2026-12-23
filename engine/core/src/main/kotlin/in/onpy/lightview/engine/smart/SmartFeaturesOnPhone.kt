@@ -22,13 +22,19 @@ class SmartFeaturesOnPhone internal constructor(
     analysisCounts: AnalysisCounts,
     private val store: DerivedStore,
     private val models: Models,
+    private val removed: () -> Unit,
 ) {
     private val modelsRecovered = AtomicBoolean()
     val counts: Flow<Map<PassId, PassCount>> = analysisCounts.changes()
 
     // A download asked for but not yet running would otherwise bring the component back.
     suspend fun remove(component: Component): Boolean =
-        features.remove(component).also { if (it) downloads.cancel(component) }
+        features.remove(component).also {
+            if (it) {
+                downloads.cancel(component)
+                removed()
+            }
+        }
 
     internal val peopleOn: Boolean
         get() = features.features.value.any { it.component == Component.People && it.state == SmartFeatures.State.On }

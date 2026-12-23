@@ -91,6 +91,21 @@ UPDATE scan_run SET held_missing = NULL WHERE source_id = ? AND held_missing IS 
 byId:
 SELECT * FROM scan_run WHERE id = ?;
 
+-- Runs started before :before that nothing reads any more. Kept whatever its age: a run going on or holding
+-- a sweep; a folder's latest, so its ID is never given again, and its latest complete one, which says when
+-- the next is due; one with failed folders, shown until a later walk ends; and one that first found a file
+-- still listed, which says how long its details have waited.
+spent:
+SELECT id FROM scan_run
+WHERE started_at < :before AND status != 'running' AND held_missing IS NULL
+  AND id NOT IN (SELECT max(id) FROM scan_run GROUP BY source_id)
+  AND id NOT IN (SELECT max(id) FROM scan_run WHERE status = 'complete' GROUP BY source_id)
+  AND id NOT IN (SELECT scan_run_id FROM walk_dir)
+  AND id NOT IN (SELECT first_seen_scan FROM source_object);
+
+deleteAll:
+DELETE FROM scan_run WHERE id IN ?;
+
 -- The phone's own access is asked for in Photos, where its photos go missing.
 accessLost:
 SELECT s.display_name FROM library_source s

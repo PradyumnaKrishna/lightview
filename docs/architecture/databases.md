@@ -19,9 +19,17 @@ The catalog and `derived.db` hold only what can be rebuilt, so they can change s
 
 ## Opening a database
 
-Open each database only through `openCatalog`, `openKept`, `openUser` or `openDerived` in `Catalog.kt`, with its schema object, never SQLDelight's generated `Schema`. On Android, `EngineDatabases` opens each file with WAL and the right foreign-key setting.
+Open each database only through `Databases`, or `openCatalog`, `openKept`, `openUser` or `openDerived` in `Catalog.kt`, with its schema object, never SQLDelight's generated `Schema`. On Android, `EngineDatabases` opens each file with WAL and the right foreign-key setting.
 
 `ensureSchema` reads SQLite's `user_version`, creates or migrates the schema inside one transaction, and refuses a file newer than the app.
+
+## Upkeep
+
+The Tidy stage does it, on the charger, and leaves a database as it is when the phone is too full:
+
+- `kept.db` is vacuumed once most of it is free, and `derived.db` once 8 MB of it is, such as after a smart feature is removed.
+- Walks (`scan_run`) and daily downloads (`download_usage`) older than 90 days leave the catalog, except walks something still reads (`spent` in `ScanRun.sq`). `user.db` and `kept.db` lose no rows.
+- `PRAGMA optimize` runs on all four at the end of each pass.
 
 ## Squash points
 

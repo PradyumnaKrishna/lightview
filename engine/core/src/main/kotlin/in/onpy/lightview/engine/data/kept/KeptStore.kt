@@ -2,8 +2,8 @@
 package `in`.onpy.lightview.engine.data.kept
 
 import app.cash.sqldelight.Query
-import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
+import `in`.onpy.lightview.engine.data.db.DatabaseFile
 import `in`.onpy.lightview.engine.data.db.IN_CHUNK
 import `in`.onpy.lightview.engine.data.db.writing
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
@@ -20,8 +20,9 @@ import java.io.File
  * (`locator|size|modified_at`). The same content found under another key (moved, or listed
  * through another backend) is matched by fingerprint and reuses it instead of downloading again.
  */
-class KeptStore(private val driver: SqlDriver) {
+class KeptStore(driver: SqlDriver) {
     private val database = KeptDatabase(driver)
+    private val file = DatabaseFile(driver)
     private val q = database.keptQueries
 
     val contents = KeptContents(database)
@@ -92,18 +93,14 @@ class KeptStore(private val driver: SqlDriver) {
     fun settleRestored(ids: Collection<String>) = ids.chunked(IN_CHUNK).forEach { q.forgetRestored(it) }
 
     /** While header blocks are left, or most of the file is space removed data left. */
-    fun wantsCompacting(): Boolean = q.anyBlocks().executeAsOne() || mostlyFree()
-
-    private fun mostlyFree(): Boolean {
-        val free = pragma("freelist_count")
-        return free * 2 > pragma("page_count") && free * pragma("page_size") >= COMPACT_FROM_BYTES
-    }
+    fun wantsCompacting(): Boolean = q.anyBlocks().executeAsOne() || file.mostlyFree()
 
     /**
      * Empties the header blocks a batch at a time, then rewrites what is left. Freeing a gigabyte
      * reads all of it, and Android's SQLite would also overwrite it with zeros, so this never runs
      * on the way to start, and frees only where overwriting costs nothing more. A content's
-     * embedded thumbnail is taken out of its blocks before the first of them goes.
+     * embedded thumbnail is taken out of its blocks before the first of them goes. On a full phone the
+     * file is rewritten another day.
      *
      * @return false when [keepGoing] stopped it first.
      */
@@ -111,7 +108,7 @@ class KeptStore(private val driver: SqlDriver) {
         while (q.anyBlocks().executeAsOne()) {
             if (!keepGoing()) return false
             database.writing {
-                pragma("secure_delete = FAST")
+                file.pragma("secure_delete = FAST")
                 val batch = q.someBlocks().executeAsList()
                 q.dumpsWantingEmbedded(batch.map { it.content_key }.distinct()).executeAsList().forEach {
                     embeddedFromBlocks(it.content_key, it.tags)?.let { bytes -> q.putEmbedded(it.content_key, bytes) }
@@ -119,7 +116,7 @@ class KeptStore(private val driver: SqlDriver) {
                 q.forgetBlocks(batch.map { it.row })
             }
         }
-        if (mostlyFree()) driver.execute(null, "VACUUM", 0)
+        if (file.mostlyFree()) file.vacuum()
         return true
     }
 
@@ -139,19 +136,5 @@ class KeptStore(private val driver: SqlDriver) {
             written += n
         }
         return bytes.takeIf { written == preview.length }
-    }
-
-    // A query, as Android runs a statement that returns a row only as one.
-    private fun pragma(statement: String): Long =
-        driver
-            .executeQuery(
-                null,
-                "PRAGMA $statement",
-                { QueryResult.Value(if (it.next().value) it.getLong(0) else null) },
-                0,
-            ).value ?: 0
-
-    private companion object {
-        const val COMPACT_FROM_BYTES = 8L shl 20
     }
 }

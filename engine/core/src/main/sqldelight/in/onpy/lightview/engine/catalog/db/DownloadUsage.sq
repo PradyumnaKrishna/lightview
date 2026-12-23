@@ -16,3 +16,8 @@ SELECT bytes FROM download_usage WHERE day = ?;
 recent:
 SELECT day, bytes FROM download_usage ORDER BY day DESC LIMIT 2;
 
+anyBefore:
+SELECT EXISTS (SELECT 1 FROM download_usage WHERE day < ?);
+
+prune:
+DELETE FROM download_usage WHERE day < ?;

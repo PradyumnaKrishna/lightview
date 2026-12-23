@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart
 
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.sun.net.httpserver.HttpServer
 import `in`.onpy.lightview.engine.Engine
 import `in`.onpy.lightview.engine.MutableClock
@@ -22,6 +23,7 @@ import `in`.onpy.lightview.engine.testDatabases
 import `in`.onpy.lightview.engine.testPlatform
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.FakeWorkRequests
+import `in`.onpy.lightview.engine.work.Lane
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -30,11 +32,13 @@ import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
+import java.time.Instant
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
 class SmartFeaturesTest {
@@ -119,6 +123,34 @@ class SmartFeaturesTest {
                     engine.smartFeatures.remove(Component.PhotoSearch)
 
                     assertEquals(ModelDownloads.Outcome.Cancelled, withTimeout(5.seconds) { download.await() })
+                }
+            } finally {
+                root.deleteRecursively()
+            }
+        }
+
+    @Test
+    fun `removing Photo search gives the space of its vectors back, though the daily look was done`() =
+        runBlocking {
+            val root = Files.createTempDirectory("engine").toFile()
+            val clock = MutableClock()
+            val file = File(root, "derived.db")
+            val databases = testDatabases(derived = JdbcSqliteDriver("jdbc:sqlite:${file.path}"))
+            databases.derived.transaction {
+                repeat(3_000) {
+                    databases.derived.derivedQueries.putImageVector("k$it", "encoder", 1, ByteArray(4_000), 1.0)
+                }
+            }
+            try {
+                Engine(testPlatform(root, clock), databases, Activity(clock)).use { engine ->
+                    val tidy = engine.lanes.pipelines.getValue(Lane.Tidy)
+                    tidy.run(Instant.MAX)
+                    val before = file.length()
+
+                    engine.smartFeatures.remove(Component.PhotoSearch)
+                    tidy.run(Instant.MAX)
+
+                    assertTrue(file.length() < before / 10, "${file.length()} bytes of $before")
                 }
             } finally {
                 root.deleteRecursively()

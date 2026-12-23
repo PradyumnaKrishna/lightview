@@ -8,15 +8,11 @@ import `in`.onpy.lightview.engine.data.db.Databases
 import `in`.onpy.lightview.engine.data.db.DerivedSchema
 import `in`.onpy.lightview.engine.data.db.KeptSchema
 import `in`.onpy.lightview.engine.data.db.UserSchema
-import `in`.onpy.lightview.engine.data.db.openCatalog
-import `in`.onpy.lightview.engine.data.db.openDerived
-import `in`.onpy.lightview.engine.data.db.openKept
-import `in`.onpy.lightview.engine.data.db.openUser
 
 internal fun inMemoryDatabases(context: Context): Databases =
     Databases(
-        openCatalog(AndroidSqliteDriver(CatalogSchema, context, name = null)),
-        openKept(AndroidSqliteDriver(KeptSchema, context, name = null)),
-        openUser(AndroidSqliteDriver(UserSchema, context, name = null)),
-        openDerived(AndroidSqliteDriver(DerivedSchema, context, name = null)),
+        AndroidSqliteDriver(CatalogSchema, context, name = null),
+        AndroidSqliteDriver(KeptSchema, context, name = null),
+        AndroidSqliteDriver(UserSchema, context, name = null),
+        AndroidSqliteDriver(DerivedSchema, context, name = null),
     )

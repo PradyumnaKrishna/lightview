@@ -68,6 +68,7 @@ internal class TidyStage(
     private val archived: ArchivedPreviews,
     private val kept: KeptStore,
     private val phone: PhoneMedia,
+    private val upkeep: DatabaseUpkeep,
     clock: Clock,
 ) : Pipeline.Stage {
     override val id = StageId.Tidy
@@ -79,7 +80,8 @@ internal class TidyStage(
             retention.anyLongGone(phone) ||
                 archived.anyDue() ||
                 kept.restoredSince() != null ||
-                kept.wantsCompacting()
+                kept.wantsCompacting() ||
+                upkeep.anyDue()
         }
 
     /** Restored data waits for walks to settle whether any file takes it ([Retention.dropUnmatched]). */
@@ -87,21 +89,29 @@ internal class TidyStage(
         if (kept.restoredSince() != null) tidyDue = true
     }
 
+    /** Its results left space in `derived.db`, given back without waiting for the daily look. */
+    fun featureRemoved() {
+        if (upkeep.wantsCompacting()) tidyDue = true
+    }
+
     override suspend fun pending(): Pipeline.Pending? {
         if (tidyLook.found()) tidyDue = true
         return Pipeline.Pending(null).takeIf { tidyDue }
     }
 
-    // A VACUUM in compaction makes kept-store writers of other lanes wait for it; on the charger only.
+    // A VACUUM in compaction makes writers of its database in other lanes wait for it; on the charger only.
     override suspend fun slice(keepGoing: () -> Boolean): Pipeline.Slice {
         tidyDue = false
         retention.deleteLongGone(phone)
         archived.settle()
-        if (!kept.compact(keepGoing)) {
+        upkeep.pruneHistory()
+        if (!kept.compact(keepGoing) || !upkeep.compact(keepGoing)) {
             tidyDue = true
             return Pipeline.Slice.More
         }
         retention.dropUnmatched()
+        // Last, so the statistics are of what is left.
+        upkeep.optimize()
         return Pipeline.Slice.Done
     }
 }

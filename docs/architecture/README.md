@@ -53,7 +53,7 @@ Background work runs in five `Lane`s, grouped by what they consume, each run by 
 | Indexing | `Derive` (places, thumbnails, search words), `Walk`, `FetchDetails`, `Details` | no | `DeriveStage`, `WalkStage`, `FetchStage`, `DetailsStage`, `Scanner`, `MetadataProcessor` |
 | Media | `FetchPreviews`, `Previews`, then `Analysis` after each of their slices, newest first | yes, first | `FetchStage`, `PreviewsStage`, `Masters`, `Analysis` |
 | Backup | `Upload`: sync's packs | yes | `UploadStage` |
-| Tidy | `Tidy`: long-gone files, archive expiry, compaction, unused restored data | yes, last | `TidyStage`, `Retention`, `ArchivedPreviews` |
+| Tidy | `Tidy`: long-gone files, archive expiry, compaction, unused restored data, old walk and download logs, query statistics | yes, last | `TidyStage`, `Retention`, `ArchivedPreviews`, `DatabaseUpkeep` |
 
 Work lives in the stores, not in a queue: each stage computes what is due from the databases, so a paused or killed run leaves its work for the next. `StageRunner` owns what every downloading stage must get right. Each read reserves its bytes in `DownloadBudget` first, so parallel reads never overshoot the daily limit. Each attempt ends in exactly one of finish, fail, refund or defer (`WorkAttempts`), the last when the content can't be read now, so an outage costs no file anything, while content that crashes the process still uses up its attempts.
 

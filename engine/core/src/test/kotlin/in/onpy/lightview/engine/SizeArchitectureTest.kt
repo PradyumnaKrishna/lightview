@@ -54,7 +54,7 @@ class SizeArchitectureTest {
                 "engine.backup.sync.state.SyncStore" to 58,
                 "engine.browse.search.SearchIndex" to 11,
                 "engine.data.choices.PersonChoices" to 19,
-                "engine.data.kept.KeptStore" to 22,
+                "engine.data.kept.KeptStore" to 20,
                 "engine.media.tags.IsoBoxes.BoxReader" to 16,
                 "engine.media.tags.Parser" to 17,
                 "engine.models.Models" to 14,
