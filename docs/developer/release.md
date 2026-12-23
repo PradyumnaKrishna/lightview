@@ -55,17 +55,9 @@ flutter symbolize -i trace.txt -d ~/keys/lightview/symbols/0.7.0+51/app.android-
 
 ## ONNX Runtime
 
-The engine uses an ONNX Runtime built from Microsoft's source rather than the one on Maven Central, which carries every operator, NNAPI, WebGPU and four architectures: about 34 MB of native code in the APK against 14. `engine/ml/libs/onnxruntime-android.aar` is built by `tools/onnxruntime/build.sh` for arm64 with the CPU and XNNPACK providers, no telemetry, and CPU kernels only for the operators in `tools/onnxruntime/operators.config`. It is not committed, so the repository's history doesn't carry every version of it: build it once, keep a copy outside the repository, and copy it back into a new clone. F-Droid builds it from the script, which pins the version.
+The engine depends on the complete `com.microsoft.onnxruntime:onnxruntime-android` Maven package (with `armeabi-v7a`, `x86` and `x86_64` stripped in release builds by `app/android/app/build.gradle.kts`), so any ONNX model operator works without rebuilding the runtime from source. `engine/ml/src/main/AndroidManifest.xml` removes `ai.onnxruntime.TelemetryInitializer` (`NoTelemetryTest` enforces this), and `OnnxModel` turns telemetry off at runtime.
 
-A model needing an operator the build left out fails to open. When the catalog gets or changes an ONNX model, put the catalog's `.onnx` files in one folder, then:
-
-```
-tools/onnxruntime/operators.sh <folder>    # rewrites operators.config
-tools/onnxruntime/build.sh                 # rebuilds the AAR, about an hour
-tools/onnxruntime/parity.sh <folder>       # every model opens and matches the full build, on this machine
-```
-
-Then open every pack on a phone. `build.sh` also writes `onnxruntime-android.aar.sha256` beside the AAR, with its sum and `operators.config`'s; `tools/check.sh` fails when either no longer matches, so a changed operator list can't land without a rebuilt AAR. Commit `operators.config` and the `.sha256` together, with the AAR's size in the commit. To move to a newer ONNX Runtime, change the commit in `build.sh` and the version in `operators.sh` and `parity.sh`.
+To guard against supply-chain tampering, `:engine:ml:verifyMlRuntimeChecksums` (in `engine/ml/build.gradle.kts`, run by `preBuild` and `check`) checks the SHA-256 of the resolved `onnxruntime-android`, `litert`, `litert-api` and `litert-gpu` AARs against pinned digests. When upgrading any of those libraries in `gradle/libs.versions.toml`, update its pinned SHA-256 in the same commit.
 
 ## Logs
 

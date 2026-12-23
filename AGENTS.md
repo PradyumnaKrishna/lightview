@@ -90,7 +90,7 @@ There is no CI: run `tools/check.sh --changed` after each commit and the full `t
 - One focused commit per piece of work, like a pull request: a feature, or one problem and everything fixing it took, committed at once when it's finished and checked, not step by step. Unrelated work gets its own commit. Each commit passes `tools/check.sh --changed`; the series passes the full `tools/check.sh`. Subject: one short, lowercase, imperative line; body: a detailed account of what changed and why, part by part.
 - Version bumps are their own commits (`bump version to 0.6.8+45`).
 - A new native library or bundled asset states its size in its commit. A component of the release APK that grows by more than 0.5 MB fails the full check until `tools/size.sh --update` rewrites `tools/size-baseline.tsv` in the same commit, whose body says why.
-- Never commit `.cache/`, build output (including `engine/ml/libs/onnxruntime-android.aar`: build it or copy a kept one, see [docs/developer/release.md](docs/developer/release.md#onnx-runtime)), `local.properties`, keys or generated localisation files.
+- Never commit `.cache/`, build output, `local.properties`, keys or generated localisation files.
 - No AI attribution in commits or pull requests.
 
 ## Licence

@@ -7,11 +7,11 @@ This guide shows you how to run the checks, build the test data, and run the dev
 There is no CI. Run `tools/check.sh` before you hand changes over. It stops at the first failure and runs:
 
 1. `./gradlew spotlessCheck detekt` with `check` on each JVM module (`:engine:common`, `:engine:source`, `:engine:media`, `:engine:models`, `:engine:core`), then `:engine:ml:testDebugUnitTest :engine:ml:lintDebug :engine:android:lintDebug`: Kotlin formatting, design limits, the engine's JVM tests, the database migration checks and Android lint.
-2. `shellcheck -x tools/*.sh tools/*/*.sh`, and that the ONNX Runtime AAR was built from the current `operators.config` (see [release.md](release.md#onnx-runtime)).
+2. `shellcheck -x tools/*.sh tools/*/*.sh`.
 3. In `app/`: `flutter pub get`, `dart format`, `flutter analyze` and `flutter test`, after the engine's Gradle daemon stops, so the two builds are never in memory together.
 4. `tools/size.sh`: the release APK, signed with a throwaway key, against `tools/size-baseline.tsv` (see [release.md](release.md#size-budget)).
 
-After each commit, `tools/check.sh --changed` checks only what the commit (or everything since `--since <rev>`, plus anything uncommitted) can break: formatting, the tests of the engine modules and core packages touched, the migrations of a changed database, everything when a version or build setting changes, compiling the Android engine and host, the Dart tests that import a changed file or cover its screen, shellcheck on changed scripts, and the ONNX Runtime AAR when it or its build changes. It skips lint and the APK.
+After each commit, `tools/check.sh --changed` checks only what the commit (or everything since `--since <rev>`, plus anything uncommitted) can break: formatting, the tests of the engine modules and core packages touched, the migrations of a changed database, everything when a version or build setting changes, compiling the Android engine and host, the Dart tests that import a changed file or cover its screen, and shellcheck on changed scripts. It skips lint and the APK.
 
 While you work, the narrower commands are quicker:
 

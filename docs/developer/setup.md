@@ -15,8 +15,7 @@ This guide shows you how to install the tools, build the app, and run it without
 
    `tools/check.sh` and `tools/size.sh` use the Flutter on your `PATH`, and fall back to `~/development/flutter/bin`. On macOS, avoid Homebrew's Flutter: Gatekeeper can stall its Dart binary on a prompt, and `flutter` then hangs. Inside a sandboxed shell, `flutter` and `dart` may also hang; run them unsandboxed.
 
-4. Build the ONNX Runtime library the engine links with `tools/onnxruntime/build.sh` (about an hour; it lists what it needs). It is not committed: keep the built `engine/ml/libs/onnxruntime-android.aar` and copy it into a new clone rather than building again.
-5. Install the tools the fixtures and checks use: `exiftool`, `ffmpeg`, `cwebp`, `jq` and `git` for `tools/fixtures/build.sh`; `rclone` and `python3` for `tools/fixtures/crypt.sh`; `shellcheck` for `tools/check.sh`.
+4. Install the tools the fixtures and checks use: `exiftool`, `ffmpeg`, `cwebp`, `jq` and `git` for `tools/fixtures/build.sh`; `rclone` and `python3` for `tools/fixtures/crypt.sh`; `shellcheck` for `tools/check.sh`.
 
 ## Build and install
 
