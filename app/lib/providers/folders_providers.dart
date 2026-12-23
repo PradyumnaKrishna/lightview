@@ -14,13 +14,24 @@ import 'sync_providers.dart';
 final accountProvider = AsyncNotifierProvider<Account, String?>(Account.new);
 
 class Account extends AsyncNotifier<String?> {
+  Future<SignIn>? _signingIn;
+
   @override
   Future<String?> build() {
     ref.watch(statusProvider.select((s) => s.value?.state == SyncState.signedOut));
     return ref.watch(sourcesClientProvider).account();
   }
 
-  Future<SignIn> signIn() => ref.command((read) => read(sourcesClientProvider).signIn(), refresh: [accountProvider]);
+  /// Coalesces double-taps so two sign-in sheets never queue back to back.
+  Future<SignIn> signIn() {
+    final active = _signingIn;
+    if (active != null) return active;
+    final run = ref.command((read) => read(sourcesClientProvider).signIn(), refresh: [accountProvider]);
+    _signingIn = run;
+    return run.whenComplete(() {
+      if (identical(_signingIn, run)) _signingIn = null;
+    });
+  }
 
   Future<void> signOut() => ref.command((read) => read(sourcesClientProvider).signOut(), refresh: [accountProvider]);
 }

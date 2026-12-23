@@ -14,6 +14,7 @@ import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Tasks
+import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.library.connections.Auth
 import `in`.onpy.lightview.engine.library.connections.DriveAccount
 import `in`.onpy.lightview.engine.library.connections.SignInResult
@@ -83,6 +84,7 @@ class DriveAuth internal constructor(
     context: Context,
     private val client: AuthorizationClient = Identity.getAuthorizationClient(context),
     private val clock: Clock = Clock.systemUTC(),
+    private val accountEmail: (String) -> String? = { token -> DriveSource("root", fixed(token)).accountEmail() },
 ) : DriveAccess {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -123,7 +125,17 @@ class DriveAuth internal constructor(
 
         override fun invalidate(token: String) {
             if (cached?.token == token) cached = null
-            clear(token)
+            // Play services caches it too; a refused token cleared there is fetched afresh.
+            // Not clearing it (Play services stuck or failing) costs one more refusal.
+            try {
+                Tasks.await(
+                    client.clearToken(ClearTokenRequest.builder().setToken(token).build()),
+                    WAIT,
+                    TimeUnit.SECONDS,
+                )
+            } catch (_: ExecutionException) {
+            } catch (_: TimeoutException) {
+            }
         }
     }
 
@@ -140,73 +152,98 @@ class DriveAuth internal constructor(
 
     override suspend fun allowAppData(consent: suspend (IntentSender) -> Intent?): SignInResult {
         val email = (signedIn.value ?: return SignInResult.Failed(SourceError.AuthExpired)).email
-        when (val authorized = withContext(Dispatchers.IO) { authorize(email, DRIVE_APPDATA) }) {
-            is Authorized.Granted -> {
-                return SignInResult.SignedIn(email)
-            }
-
-            is Authorized.Failed -> {
-                return SignInResult.Failed(authorized.error)
-            }
-
-            is Authorized.NeedsConsent -> {
-                val answer = consent(authorized.intent) ?: return SignInResult.Cancelled
-                return try {
-                    client.getAuthorizationResultFromIntent(answer).accessToken?.let { SignInResult.SignedIn(email) }
-                        ?: SignInResult.Failed(SourceError.Unknown)
-                } catch (e: ApiException) {
-                    if (e.statusCode ==
-                        CommonStatusCodes.CANCELED
-                    ) {
-                        SignInResult.Cancelled
-                    } else {
-                        SignInResult.Failed(e.toSourceError())
-                    }
-                }
-            }
-        }
-    }
-
-    private fun clear(token: String) {
-        // Play services caches it too; a refused token cleared there is fetched afresh.
-        // Not clearing it (Play services stuck or failing) costs one more refusal.
-        try {
-            Tasks.await(client.clearToken(ClearTokenRequest.builder().setToken(token).build()), WAIT, TimeUnit.SECONDS)
-        } catch (_: ExecutionException) {
-        } catch (_: TimeoutException) {
+        return when (val outcome = resolveToken(email, DRIVE_APPDATA, consent)) {
+            is TokenOutcome.Granted -> SignInResult.SignedIn(email)
+            TokenOutcome.Cancelled -> SignInResult.Cancelled
+            is TokenOutcome.Failed -> SignInResult.Failed(outcome.error)
         }
     }
 
     override suspend fun signIn(consent: suspend (IntentSender) -> Intent?): SignInResult {
         val token =
-            when (val authorized = withContext(Dispatchers.IO) { authorize(email = null, DRIVE_READONLY) }) {
-                is Authorized.Granted -> {
-                    authorized.token
-                }
-
-                is Authorized.Failed -> {
-                    return SignInResult.Failed(authorized.error)
-                }
-
-                is Authorized.NeedsConsent -> {
-                    val answer = consent(authorized.intent) ?: return SignInResult.Cancelled
-                    try {
-                        client.getAuthorizationResultFromIntent(answer).accessToken
-                    } catch (e: ApiException) {
-                        return if (e.statusCode == CommonStatusCodes.CANCELED) {
-                            SignInResult.Cancelled
-                        } else {
-                            SignInResult.Failed(e.toSourceError())
-                        }
-                    } ?: return SignInResult.Failed(SourceError.Unknown)
-                }
+            when (val outcome = resolveToken(email = null, DRIVE_READONLY, consent)) {
+                is TokenOutcome.Granted -> outcome.token
+                TokenOutcome.Cancelled -> return SignInResult.Cancelled
+                is TokenOutcome.Failed -> return SignInResult.Failed(outcome.error)
             }
-        val email = withContext(Dispatchers.IO) { DriveSource("root", fixed(token)).accountEmail() }?.ifEmpty { null }
+        val email = withContext(Dispatchers.IO) { accountEmail(token) }?.ifEmpty { null }
         appDataTokens.cached = null
         media.cached = CachedToken(email, token, clock.instant())
         prefs.edit().putString(ACCOUNT, email.orEmpty()).apply()
         signedIn.value = DriveAccount(email)
         return SignInResult.SignedIn(email)
+    }
+
+    /**
+     * Resolves an interactive authorization, following a second resolution when Play Services separates
+     * account selection from the OAuth consent screen.
+     */
+    private suspend fun resolveToken(
+        email: String?,
+        scope: Scope,
+        consent: suspend (IntentSender) -> Intent?,
+    ): TokenOutcome {
+        var step = withContext(Dispatchers.IO) { authorize(email, scope) }
+        repeat(MAX_RESOLUTIONS) {
+            when (val authorized = step) {
+                is Authorized.Granted -> {
+                    return TokenOutcome.Granted(authorized.token)
+                }
+
+                is Authorized.Failed -> {
+                    return TokenOutcome.Failed(authorized.error)
+                }
+
+                is Authorized.NeedsConsent -> {
+                    val answer = consent(authorized.intent) ?: return TokenOutcome.Cancelled
+                    val result =
+                        try {
+                            client.getAuthorizationResultFromIntent(answer)
+                        } catch (e: ApiException) {
+                            return if (e.statusCode == CommonStatusCodes.CANCELED) {
+                                TokenOutcome.Cancelled
+                            } else {
+                                EngineLog.warn("drive auth: consent failed (status=${e.statusCode})")
+                                TokenOutcome.Failed(e.toSourceError())
+                            }
+                        }
+                    result.accessToken?.let { return TokenOutcome.Granted(it) }
+                    val nextIntent = result.pendingIntent?.intentSender
+                    val picked = result.toGoogleSignInAccount()?.email?.ifEmpty { null }
+                    step =
+                        when {
+                            result.hasResolution() && nextIntent != null -> {
+                                Authorized.NeedsConsent(nextIntent)
+                            }
+
+                            email == null && picked != null -> {
+                                withContext(Dispatchers.IO) { authorize(picked, scope) }
+                            }
+
+                            else -> {
+                                EngineLog.warn(
+                                    "drive auth: consent returned no token (hasResolution=${result.hasResolution()})",
+                                )
+                                return TokenOutcome.Failed(SourceError.Unknown)
+                            }
+                        }
+                }
+            }
+        }
+        return when (val authorized = step) {
+            is Authorized.Granted -> {
+                TokenOutcome.Granted(authorized.token)
+            }
+
+            is Authorized.Failed -> {
+                TokenOutcome.Failed(authorized.error)
+            }
+
+            is Authorized.NeedsConsent -> {
+                EngineLog.warn("drive auth: consent exceeded $MAX_RESOLUTIONS steps")
+                TokenOutcome.Failed(SourceError.Unknown)
+            }
+        }
     }
 
     override fun rememberAccount(email: String) {
@@ -244,10 +281,20 @@ class DriveAuth internal constructor(
                 else -> result.accessToken?.let(Authorized::Granted) ?: Authorized.Failed(SourceError.Unknown)
             }
         } catch (e: ExecutionException) {
-            Authorized.Failed((e.cause as? ApiException)?.toSourceError() ?: SourceError.Unknown)
+            val api = e.cause as? ApiException
+            if (api != null) EngineLog.warn("drive auth: authorize failed (status=${api.statusCode})")
+            Authorized.Failed(api?.toSourceError() ?: SourceError.Unknown)
         } catch (_: TimeoutException) {
             Authorized.Failed(SourceError.Offline)
         }
+
+    private sealed interface TokenOutcome {
+        class Granted(val token: String) : TokenOutcome
+
+        data object Cancelled : TokenOutcome
+
+        class Failed(val error: SourceError) : TokenOutcome
+    }
 
     private sealed interface Authorized {
         class Granted(val token: String) : Authorized
@@ -265,6 +312,9 @@ class DriveAuth internal constructor(
 
         /** Play services answers within seconds; a minute means it is stuck. */
         const val WAIT = 60L
+
+        /** Account picker plus scope consent when Play Services splits the two. */
+        const val MAX_RESOLUTIONS = 2
 
         /** Short of the hour Google's tokens last, so one is never used as it expires. */
         val TOKEN_LIFE: Duration = Duration.ofMinutes(45)

@@ -34,7 +34,9 @@ internal class ActivityRequests(activity: ComponentActivity) {
 
     private val consents =
         activity.registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-            consentAnswer?.complete(it.data.takeIf { _ -> it.resultCode == Activity.RESULT_OK })
+            // Pass the Intent through even on RESULT_CANCELED: Play Services carries error Status
+            // parcels inside it, and getAuthorizationResultFromIntent distinguishes cancel from failure.
+            consentAnswer?.complete(it.data)
         }
     private val questions =
         activity.registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
