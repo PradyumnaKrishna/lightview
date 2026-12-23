@@ -133,9 +133,9 @@ FROM (
     AND NOT coalesce(pl.place_id IN :notPlaces OR pl.country_code IN :notPlaces
       OR pl.country_code || '.' || pl.admin1 IN :notPlaces OR pl.country_code || '.' || pl.admin1 || '.' || pl.admin2 IN :notPlaces
       OR s.id IN (SELECT asset_id FROM asset_area WHERE inside = 1 AND place_id IN :notPlaces), 0)
-    AND (:peopleNeeded = 0 OR (SELECT count(DISTINCT f.person_id) FROM people_face f
+    AND (:peopleNeeded = 0 OR (SELECT count(DISTINCT f.person_id) FROM asset_face f
          WHERE f.fingerprint = s.fingerprint AND f.person_id IN :people) >= :peopleNeeded)
-    AND NOT EXISTS (SELECT 1 FROM people_face f WHERE f.fingerprint = s.fingerprint AND f.person_id IN :notPeople)
+    AND NOT EXISTS (SELECT 1 FROM asset_face f WHERE f.fingerprint = s.fingerprint AND f.person_id IN :notPeople)
     AND (:marksNeeded = 0 OR (SELECT count(*) FROM user_mark um
          WHERE um.fingerprint = s.fingerprint AND um.kind IN :marks) >= :marksNeeded)
     AND (:anyMarks OR NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = s.fingerprint AND um.kind IN :notMarks))
@@ -155,7 +155,7 @@ areaOf:
 SELECT asset_id, inside, km FROM asset_area WHERE place_id = ?;
 
 fingerprintsOf:
-SELECT DISTINCT fingerprint FROM people_face WHERE person_id = ?;
+SELECT DISTINCT fingerprint FROM asset_face WHERE person_id = ?;
 
 -- What typed words can name, for Search's vocabulary: named people shown with the photos shown they
 -- are in, and every place with the photos shown it holds, each photo once: a city those inside or
@@ -163,7 +163,7 @@ SELECT DISTINCT fingerprint FROM people_face WHERE person_id = ?;
 -- every photo less the few left out, which costs a fraction of building each photo shown.
 vocabularyPeople:
 SELECT p.id, p.name, count(DISTINCT f.fingerprint) AS photos
-FROM people_person p JOIN people_face f ON f.person_id = p.id
+FROM person p JOIN asset_face f ON f.person_id = p.id
 WHERE p.name IS NOT NULL AND p.hidden = 0 AND EXISTS (
   SELECT 1 FROM processing_state ps
   WHERE ps.fingerprint = f.fingerprint AND ps.asset_id NOT IN (SELECT id FROM unshown_asset)
@@ -190,8 +190,8 @@ SELECT EXISTS (SELECT 1 FROM search_dirty);
 dirtyDocs:
 SELECT d.asset_id, sd.docid, sd.text AS indexed,
        so.name || ' ' || so.parent_path || ' ' || coalesce(m.make, '') || ' ' || coalesce(m.model, '') || ' ' ||
-       coalesce(m.lens, '') || ' ' || coalesce(m.description, '') || ' ' || coalesce(pl.city, '') || ' ' ||
-       coalesce(pl.region, '') || ' ' || coalesce(pl.country, '') || ' ' ||
+       coalesce(m.lens, '') || ' ' || coalesce(m.description, '') || ' ' || coalesce(city.name, '') || ' ' ||
+       coalesce(region.name, '') || ' ' || coalesce(country.name, '') || ' ' ||
        coalesce((SELECT group_concat(p.name, ' ') FROM asset_area aa JOIN place p ON p.id = aa.place_id
                  WHERE aa.asset_id = d.asset_id AND aa.inside = 1), '') AS text
 FROM search_dirty d
@@ -199,7 +199,10 @@ LEFT JOIN search_doc sd ON sd.asset_id = d.asset_id
 LEFT JOIN asset a ON a.id = d.asset_id
 LEFT JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN asset_metadata m ON m.asset_id = d.asset_id
-LEFT JOIN asset_place pl ON pl.asset_id = d.asset_id;
+LEFT JOIN asset_place pl ON pl.asset_id = d.asset_id
+LEFT JOIN place city ON city.id = pl.place_id
+LEFT JOIN place region ON region.id = pl.country_code || '.' || pl.admin1
+LEFT JOIN place country ON country.id = pl.country_code;
 
 -- Before a document changes: FTS4 reads its old words from search_doc to drop them.
 unindexDoc:

@@ -77,7 +77,7 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'archived' THEN b.hidden =
   AND (:mark IS NOT 'favorite' OR b.favorite = 1)
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
   AND (:path IS NULL OR b.parent_path = :path)
-  AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
+  AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM asset_face WHERE person_id = :personId))
   AND (:since IS NULL OR b.local_date_time >= :since)
 GROUP BY day
 ORDER BY day DESC;
@@ -95,7 +95,7 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'archived' THEN b.hidden =
   AND (:mark IS NOT 'favorite' OR b.favorite = 1)
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
   AND (:path IS NULL OR b.parent_path = :path)
-  AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
+  AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM asset_face WHERE person_id = :personId))
   AND b.local_date_time >= :fromMillis AND b.local_date_time < :toMillis
 ORDER BY b.local_date_time DESC, b.id;
 
@@ -103,11 +103,15 @@ shownWithIds:
 SELECT * FROM browse_item WHERE id IN ? AND hidden = 0 AND archived = 0;
 
 details:
-SELECT t.*, so.locator, so.modified_at, ps.error, pl.city, pl.region, pl.country, pl.place_id
+SELECT t.*, so.locator, so.modified_at, ps.error,
+       city.name AS city, region.name AS region, country.name AS country, pl.place_id
 FROM timeline_asset t
 JOIN source_object so ON so.id = t.source_object_id
 LEFT JOIN processing_state ps ON ps.asset_id = t.id
 LEFT JOIN asset_place pl ON pl.asset_id = t.id
+LEFT JOIN place city ON city.id = pl.place_id
+LEFT JOIN place region ON region.id = pl.country_code || '.' || pl.admin1
+LEFT JOIN place country ON country.id = pl.country_code
 WHERE t.id = ?;
 
 scoped:
@@ -117,7 +121,7 @@ WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'archived' THEN hidden = 0 A
   AND (:mark IS NOT 'favorite' OR favorite = 1)
   AND (:sourceId IS NULL OR source_id = :sourceId)
   AND (:path IS NULL OR parent_path = :path)
-  AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId))
+  AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM asset_face WHERE person_id = :personId))
 ORDER BY local_date_time DESC, id
 LIMIT :limit OFFSET :offset;
 
@@ -128,7 +132,7 @@ WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'archived' THEN hidden = 0 A
   AND (:mark IS NOT 'favorite' OR favorite = 1)
   AND (:sourceId IS NULL OR source_id = :sourceId)
   AND (:path IS NULL OR parent_path = :path)
-  AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM people_face WHERE person_id = :personId));
+  AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM asset_face WHERE person_id = :personId));
 
 cameras:
 -- A model that starts with its make's first word (Canon EOS 80D, NIKON D750) is named alone. Search.sq
@@ -147,7 +151,7 @@ summaryOf:
 SELECT count(*) AS items,
        CAST(coalesce(sum(t.size), 0) AS INTEGER) AS bytes,
        CAST(coalesce(sum(t.favorite), 0) AS INTEGER) AS favorites,
-       CAST(coalesce(sum(t.source_id IN (SELECT id FROM library_source WHERE on_phone)), 0) AS INTEGER) AS on_phone
+       CAST(coalesce(sum(t.source_id IN (SELECT id FROM folder WHERE on_phone)), 0) AS INTEGER) AS on_phone
 FROM timeline_asset t
 WHERE t.id IN ?;
 

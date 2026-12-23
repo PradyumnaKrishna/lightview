@@ -433,7 +433,7 @@ class Engine(
             archived,
             kept,
             platform.library.phoneMedia,
-            DatabaseUpkeep(databases, clock),
+            DatabaseUpkeep(databases, clock, derivedStore.poorVectors::any, derivedStore.poorVectors::drop),
             clock,
         )
 

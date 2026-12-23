@@ -30,7 +30,7 @@ val PHONE_KEY = folderKey(FolderKind.Phone.dbValue, "")
 
 /**
  * The folder list, names, crypt checks and everywhere-exclusions are operations, so they sync and survive a
- * catalog rebuild; what this device shows or hides inside stays here. `library_source` follows the fold.
+ * catalog rebuild; what this device shows or hides inside stays here. `folder` follows the fold.
  */
 class FolderChoices internal constructor(private val log: ChoiceLog, private val projection: Kind, user: UserDatabase) {
     private val choices = user.userQueries

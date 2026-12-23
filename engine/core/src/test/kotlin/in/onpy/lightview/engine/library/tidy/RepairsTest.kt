@@ -98,9 +98,9 @@ class RepairsTest {
                 pipeline.catalog.db.previewQueries
                     .contentKeysOf(listOf(phone))
                     .executeAsOne()
-            pipeline.derived.derivedQueries.putAnalysis(key, "image", "d", "done", 0, null, null)
+            pipeline.derived.derivedQueries.putAnalysis(key, "image", "d", "done", 0)
             pipeline.catalog.db.analysisQueries
-                .putAnalysisState(key, "image", "d", null, null)
+                .putAnalysisState(key, "image", "d")
 
             pipeline.repairs().repair(
                 setOf(pipeline.catalog.assetAt("a.jpg")!!.id, phone),
@@ -110,7 +110,7 @@ class RepairsTest {
             assertEquals(
                 1,
                 pipeline.derived.derivedQueries
-                    .foundAmong(listOf(key))
+                    .analysedAmong(listOf(key))
                     .executeAsList()
                     .size,
             )

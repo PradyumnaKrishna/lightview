@@ -46,19 +46,20 @@ LEFT JOIN preview_state p ON p.content_key = d.content_key
 WHERE (p.content_key IS NULL OR p.thumb_version IS NULL OR p.thumb_version < t.thumb_version
        OR (p.master = 'kept' AND (p.thumb_tier IS NULL OR p.thumb_tier != 'master')))
   AND p.master IS NOT 'cleaned'
-  AND d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone);
+  AND d.source_id NOT IN (SELECT id FROM folder WHERE on_phone);
 
 -- Archived items get no preview: archiving takes them off the phone. The phone's own files are
 -- shown from Android's thumbnails and decoders.
 CREATE VIEW master_due AS
-SELECT d.asset_id, d.kind, d.source_id, d.locator, d.content_key, d.orientation, d.local_date_time
+SELECT d.asset_id, d.kind, d.source_id, d.locator, d.content_key, d.orientation, d.local_date_time,
+       coalesce(p.refetch, 0) AS refetch
 FROM metadata_done d
 LEFT JOIN preview_state p ON p.content_key = d.content_key
-WHERE (p.master IS NULL OR d.content_key IN (SELECT content_key FROM master_again))
+WHERE (p.master IS NULL OR p.refetch)
   AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = d.content_key)
   AND NOT EXISTS (SELECT 1 FROM processing_state ps JOIN user_mark um ON um.fingerprint = ps.fingerprint
                   WHERE ps.asset_id = d.asset_id AND um.kind = 'archived')
-  AND d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone);
+  AND d.source_id NOT IN (SELECT id FROM folder WHERE on_phone);
 
 -- An attempt counts when it starts, so content that kills the process still uses up its
 -- attempts; running still set when the engine opens means the attempt died with the process.
@@ -163,7 +164,7 @@ dropDeferredPhoneAnalysis:
 DELETE FROM work_attempt
 WHERE stage = 'analysis' AND error IS NULL AND running = 0
   AND content_key IN (
-      SELECT content_key FROM asset_content WHERE source_id IN (SELECT id FROM library_source WHERE on_phone)
+      SELECT content_key FROM asset_content WHERE source_id IN (SELECT id FROM folder WHERE on_phone)
   );
 
 dropSpentAttempt:
@@ -240,14 +241,14 @@ SELECT
     (SELECT count(*) FROM metadata_due d WHERE NOT EXISTS (
         SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key
             AND (w.parked OR w.next_attempt_at > :now)
-    ) AND d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone)) AS details,
+    ) AND d.source_id NOT IN (SELECT id FROM folder WHERE on_phone)) AS details,
     (SELECT min(w.next_attempt_at) FROM metadata_due d
      JOIN work_attempt w ON w.stage = 'metadata' AND w.content_key = d.content_key
      WHERE w.parked = 0 AND w.next_attempt_at > :now
-       AND d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone)) AS details_retry_at,
+       AND d.source_id NOT IN (SELECT id FROM folder WHERE on_phone)) AS details_retry_at,
     (SELECT count(*) FROM thumbnail_due) AS thumbnails,
     (SELECT count(*) FROM master_due m
-     WHERE (m.local_date_time >= :since OR m.content_key IN (SELECT content_key FROM master_again))
+     WHERE (m.local_date_time >= :since OR m.refetch)
        AND NOT EXISTS (
            SELECT 1 FROM work_attempt w WHERE w.stage = 'master' AND w.content_key = m.content_key AND w.parked
        )) AS masters;
@@ -261,7 +262,7 @@ SELECT s.id AS source_id,
        CAST(coalesce(d.pending_thumbnails, 0) AS INTEGER) AS pending_thumbnails,
        CAST(coalesce(d.pending_masters, 0) AS INTEGER) AS pending_masters,
        CAST(coalesce(d.tiles_waiting, 0) AS INTEGER) AS tiles_waiting
-FROM library_source s
+FROM folder s
 LEFT JOIN (
     SELECT so.source_id,
            sum(CASE WHEN (ps.asset_id IS NULL OR ps.content_size != so.size OR ps.content_modified_at != so.modified_at
@@ -285,19 +286,19 @@ LEFT JOIN (
            sum(CASE WHEN ls.on_phone = 0
                      AND ps.asset_id IS NOT NULL AND ps.content_size = so.size AND ps.content_modified_at = so.modified_at
                      AND a.local_date_time >= :since
-                     AND (p.master IS NULL OR ps.content_key IN (SELECT content_key FROM master_again))
+                     AND (p.master IS NULL OR p.refetch)
                      AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = ps.content_key)
                      AND NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived')
                     THEN 1 ELSE 0 END) AS pending_masters,
            sum(CASE WHEN ls.on_phone = 0
                      AND ps.asset_id IS NOT NULL AND ps.content_size = so.size AND ps.content_modified_at = so.modified_at
                      AND p.content_key IS NOT NULL AND p.thumb_tier IS NULL
-                     AND (p.master IS NULL OR ps.content_key IN (SELECT content_key FROM master_again))
+                     AND (p.master IS NULL OR p.refetch)
                      AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = ps.content_key)
                      AND NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived')
                     THEN 1 ELSE 0 END) AS tiles_waiting
     FROM source_object so
-    JOIN library_source ls ON ls.id = so.source_id
+    JOIN folder ls ON ls.id = so.source_id
     JOIN asset a ON a.source_object_id = so.id
     JOIN work_target t
     LEFT JOIN processing_state ps ON ps.asset_id = a.id
@@ -313,4 +314,4 @@ workableDetailKeys:
 SELECT d.content_key FROM metadata_due d WHERE NOT EXISTS (
     SELECT 1 FROM work_attempt w WHERE w.stage = 'metadata' AND w.content_key = d.content_key
         AND (w.parked OR w.next_attempt_at > :now)
-) AND d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone);
+) AND d.source_id NOT IN (SELECT id FROM folder WHERE on_phone);

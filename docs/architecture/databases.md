@@ -27,9 +27,10 @@ Open each database only through `Databases`, or `openCatalog`, `openKept`, `open
 
 The Tidy stage does it, on the charger, and leaves a database as it is when the phone is too full:
 
-- `kept.db` is vacuumed once most of it is free, and `derived.db` once 8 MB of it is, such as after a smart feature is removed.
+- `kept.db` is vacuumed once most of it is free, and `derived.db` once 8 MB of it is, such as after a smart feature is removed. The vectors of Poor faces that versions up to 0.9.3 kept leave `derived.db` first (`DerivedStore.PoorVectors`).
 - Walks (`scan_run`) and daily downloads (`download_usage`) older than 90 days leave the catalog, except walks something still reads (`spent` in `ScanRun.sq`). `user.db` and `kept.db` lose no rows.
-- `PRAGMA optimize` runs on all four at the end of each pass.
+- Rows of `preview_state` and `analysis_state` whose content no file holds, as a folder removed leaves, go with their tiles (`Orphans`), once every folder was walked and every file read. Kept data and `derived.db` still hold what they were made from, so they come back with no download and no analysis. What archiving cleaned stays, as without its row it would be downloaded again.
+- `PRAGMA optimize` runs on all four at the end of each pass, then `PRAGMA wal_checkpoint(TRUNCATE)`, as SQLite never shrinks the write-ahead log by itself. It also follows each vacuum.
 
 ## Squash points
 

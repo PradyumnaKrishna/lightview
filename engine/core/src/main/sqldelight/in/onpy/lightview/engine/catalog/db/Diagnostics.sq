@@ -15,7 +15,7 @@ SELECT
     r.started_at,
     r.finished_at,
     (SELECT max(c.finished_at) FROM scan_run c WHERE c.source_id = s.id AND c.status = 'complete') AS last_complete_at
-FROM library_source s
+FROM folder s
 LEFT JOIN scan_run r ON r.id = (SELECT max(id) FROM scan_run WHERE source_id = s.id)
 ORDER BY s.id;
 

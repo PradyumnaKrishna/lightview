@@ -53,7 +53,7 @@ class PhoneDetailsTest {
     fun `archiving leaves the phone's own photos alone`() =
         runTest {
             val phone = TestCatalog()
-            phone.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            phone.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             val media = FakePhoneMedia()
             val id = media.add("DCIM/Camera", "a.jpg", testJpeg("2024:07:14 10:00:00"))
             Scanner(phone.db, sweepGuard = SweepGuard.PROBES_ONLY).scan(phone.sourceId, PhoneSource(media))
@@ -70,7 +70,7 @@ class PhoneDetailsTest {
     fun `pending phone photos add no download bytes to the details estimate`() =
         runTest {
             val phone = TestCatalog()
-            phone.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            phone.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             val media = FakePhoneMedia()
             media.add("DCIM/Camera", "a.jpg", testJpeg("2024:07:14 10:00:00"))
             Scanner(phone.db, sweepGuard = SweepGuard.PROBES_ONLY).scan(phone.sourceId, PhoneSource(media))

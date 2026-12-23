@@ -1,0 +1,314 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Views that read a renamed or rebuilt table, directly or through another, go first and come back last: SQLite
+-- refuses to rename a table while a view names one that is gone.
+DROP VIEW problem;
+DROP VIEW analysis_open;
+DROP VIEW analysis_due;
+DROP VIEW master_due;
+DROP VIEW thumbnail_due;
+DROP VIEW metadata_done;
+DROP VIEW metadata_due;
+DROP VIEW shown_asset;
+DROP VIEW unshown_asset;
+DROP VIEW browse_item;
+DROP VIEW timeline_asset;
+DROP VIEW photo_place;
+DROP VIEW skipped_object;
+
+-- Renamed in place, so rows stay and what refers to a folder follows; a rebuild would delete its files with it.
+ALTER TABLE library_source RENAME TO folder;
+ALTER TABLE source_dir RENAME TO folder_dir;
+ALTER TABLE excluded_dir RENAME TO folder_excluded;
+ALTER TABLE skipped_folder RENAME TO folder_skipped;
+
+DROP INDEX library_source_root;
+CREATE UNIQUE INDEX folder_root ON folder(kind, root);
+
+DROP INDEX source_dir_path;
+CREATE INDEX folder_dir_path ON folder_dir(source_id, path);
+
+ALTER TABLE folder ADD COLUMN feed_cursor TEXT;
+ALTER TABLE folder ADD COLUMN feed_checked_at INTEGER;
+
+UPDATE folder
+SET feed_cursor = (SELECT f.cursor FROM source_feed f WHERE f.source_id = folder.id),
+    feed_checked_at = (SELECT f.checked_at FROM source_feed f WHERE f.source_id = folder.id);
+
+DROP TABLE source_feed;
+
+ALTER TABLE preview_state ADD COLUMN refetch INTEGER NOT NULL DEFAULT 0;
+
+INSERT OR IGNORE INTO preview_state(content_key) SELECT content_key FROM master_again;
+
+UPDATE preview_state SET refetch = 1 WHERE content_key IN (SELECT content_key FROM master_again);
+
+DROP TABLE master_again;
+
+CREATE INDEX preview_state_master ON preview_state(master) WHERE master IS NOT NULL;
+
+DROP INDEX people_face_group;
+DROP INDEX people_face_person;
+DROP INDEX people_face_fingerprint;
+
+ALTER TABLE people_person RENAME TO person;
+ALTER TABLE people_face RENAME TO asset_face;
+
+CREATE INDEX asset_face_person ON asset_face(person_id, fingerprint) WHERE person_id IS NOT NULL;
+CREATE INDEX asset_face_fingerprint ON asset_face(fingerprint);
+
+CREATE TABLE analysis_target_new (
+    pass TEXT NOT NULL PRIMARY KEY,
+    kind TEXT NOT NULL,
+    derivation TEXT NOT NULL,
+    rank INTEGER NOT NULL
+);
+
+INSERT INTO analysis_target_new(pass, kind, derivation, rank)
+SELECT pass, kind, derivation, rank FROM analysis_target;
+
+DROP TABLE analysis_target;
+
+ALTER TABLE analysis_target_new RENAME TO analysis_target;
+
+CREATE TABLE analysis_state_new (
+    content_key TEXT NOT NULL,
+    pass TEXT NOT NULL,
+    derivation TEXT NOT NULL,
+    PRIMARY KEY (content_key, pass)
+);
+
+INSERT INTO analysis_state_new(content_key, pass, derivation)
+SELECT content_key, pass,
+       CASE
+           WHEN pass = 'image' AND derivation LIKE 'image/%:%' AND derivation NOT LIKE 'image/image_encoder:%'
+           THEN 'image/image_encoder:' || substr(derivation, instr(derivation, ':') + 1)
+           ELSE derivation
+       END
+FROM analysis_state;
+
+DROP TABLE analysis_state;
+
+ALTER TABLE analysis_state_new RENAME TO analysis_state;
+
+CREATE INDEX analysis_state_pass ON analysis_state(pass, derivation);
+
+-- A place's names are read from its row in place. Its triggers come back once the rows are copied, so no search
+-- document is made again.
+DROP TRIGGER search_dirty_place_ai;
+DROP TRIGGER search_dirty_place_au;
+DROP TRIGGER search_dirty_place_ad;
+
+CREATE TABLE asset_place_new (
+    asset_id TEXT NOT NULL PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
+    places_version INTEGER NOT NULL,
+    place_id TEXT,
+    country_code TEXT,
+    admin1 TEXT,
+    admin2 TEXT
+);
+
+INSERT INTO asset_place_new(asset_id, places_version, place_id, country_code, admin1, admin2)
+SELECT asset_id, places_version, place_id, country_code, admin1, admin2 FROM asset_place;
+
+DROP TABLE asset_place;
+
+ALTER TABLE asset_place_new RENAME TO asset_place;
+
+CREATE TRIGGER search_dirty_place_ai AFTER INSERT ON asset_place BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (new.asset_id);
+END;
+
+CREATE TRIGGER search_dirty_place_au AFTER UPDATE ON asset_place BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (new.asset_id);
+END;
+
+CREATE TRIGGER search_dirty_place_ad AFTER DELETE ON asset_place BEGIN
+    INSERT OR IGNORE INTO search_dirty VALUES (old.asset_id);
+END;
+
+DROP INDEX asset_local_date_time;
+CREATE INDEX asset_local_date_time ON asset(local_date_time DESC, id);
+
+CREATE INDEX processing_state_content_key ON processing_state(content_key);
+
+CREATE VIEW skipped_object AS
+SELECT so.id FROM folder_skipped f
+CROSS JOIN source_object so ON so.source_id = f.source_id AND so.parent_path = f.path
+UNION
+SELECT so.id FROM folder_excluded e
+CROSS JOIN folder_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
+CROSS JOIN source_object so ON so.source_id = d.source_id AND so.parent_path = d.path;
+
+CREATE VIEW photo_place AS
+SELECT asset_id, place_id FROM asset_place pl
+WHERE place_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM asset_area aa WHERE aa.asset_id = pl.asset_id AND aa.place_id = pl.place_id)
+UNION ALL SELECT asset_id, place_id FROM asset_area
+UNION ALL SELECT asset_id, country_code FROM asset_place WHERE country_code IS NOT NULL
+UNION ALL SELECT asset_id, country_code || '.' || admin1 FROM asset_place WHERE admin1 IS NOT NULL
+UNION ALL SELECT asset_id, country_code || '.' || admin1 || '.' || admin2 FROM asset_place WHERE admin2 IS NOT NULL;
+
+CREATE VIEW timeline_asset AS
+SELECT a.id, a.source_object_id, a.kind, a.local_date_time, so.source_id, so.parent_path, so.name, so.size,
+       coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
+                so.locator || '|' || so.size || '|' || so.modified_at) AS content_key,
+       m.*,
+       ps.fingerprint,
+       EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'favorite') AS favorite,
+       EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived') AS archived,
+       EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'hidden') AS hidden,
+       (a.kind = 'image' AND m.live_photo_id IS NOT NULL AND EXISTS (
+         SELECT 1 FROM asset_metadata vm
+         JOIN asset va ON va.id = vm.asset_id
+         JOIN source_object vso ON vso.id = va.source_object_id
+         WHERE vm.live_photo_id = m.live_photo_id AND va.kind = 'video' AND vso.missing_since IS NULL
+       )) AS live_video
+FROM asset a
+JOIN source_object so ON so.id = a.source_object_id
+LEFT JOIN asset_metadata m ON m.asset_id = a.id
+LEFT JOIN processing_state ps ON ps.asset_id = a.id
+WHERE so.missing_since IS NULL AND so.id NOT IN (SELECT id FROM skipped_object)
+  AND (a.kind != 'video' OR m.live_photo_id IS NULL OR NOT EXISTS (
+    SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
+    WHERE still.live_photo_id = m.live_photo_id AND sa.kind = 'image'
+  ));
+
+CREATE VIEW browse_item AS
+SELECT t.*, p.thumb_tier, p.thumb_version
+FROM timeline_asset t
+LEFT JOIN preview_state p ON p.content_key = t.content_key;
+
+CREATE VIEW unshown_asset AS
+SELECT a.id FROM source_object so JOIN asset a ON a.source_object_id = so.id WHERE so.missing_since IS NOT NULL
+UNION ALL SELECT a.id FROM skipped_object s CROSS JOIN asset a ON a.source_object_id = s.id
+UNION ALL SELECT vm.asset_id FROM asset_metadata vm CROSS JOIN asset va ON va.id = vm.asset_id
+  WHERE vm.live_photo_id > '' AND va.kind = 'video' AND EXISTS (
+    SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
+    WHERE still.live_photo_id = vm.live_photo_id AND sa.kind = 'image'
+  )
+UNION ALL SELECT ps.asset_id FROM user_mark um CROSS JOIN processing_state ps ON ps.fingerprint = um.fingerprint
+  WHERE um.kind IN ('hidden', 'archived');
+
+CREATE VIEW shown_asset AS
+SELECT a.id, a.kind, a.local_date_time, so.name, so.parent_path,
+       coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
+                so.locator || '|' || so.size || '|' || so.modified_at) AS content_key,
+       ps.fingerprint,
+       m.width, m.height, m.make, m.model, m.latitude, m.motion_video_length, m.live_photo_id
+FROM asset a
+JOIN source_object so ON so.id = a.source_object_id
+LEFT JOIN asset_metadata m ON m.asset_id = a.id
+LEFT JOIN processing_state ps ON ps.asset_id = a.id
+WHERE a.id NOT IN (SELECT id FROM unshown_asset);
+
+CREATE VIEW metadata_due AS
+SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.name, ac.size, ac.modified_at, ac.content_key,
+       ps.fingerprint AS previous_fingerprint
+FROM asset_content ac
+JOIN work_target t
+LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
+WHERE (ps.asset_id IS NULL OR ps.content_size != ac.size OR ps.content_modified_at != ac.modified_at
+       OR ps.extractor_version < t.extractor_version OR ps.rules_version < t.rules_version
+       OR ps.fingerprint IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'metadata' AND i.content_key = ac.content_key)
+  AND ac.content_key NOT IN (SELECT content_key FROM preview_state WHERE master = 'cleaned')
+  AND ac.asset_id NOT IN (SELECT a.id FROM skipped_object s CROSS JOIN asset a ON a.source_object_id = s.id);
+
+CREATE VIEW metadata_done AS
+SELECT ac.asset_id, ac.source_id, ac.kind, ac.locator, ac.name, ac.content_key, ac.orientation, ac.local_date_time
+FROM asset_content ac
+JOIN processing_state ps ON ps.asset_id = ac.asset_id
+    AND ps.content_size = ac.size AND ps.content_modified_at = ac.modified_at
+WHERE ac.asset_id NOT IN (SELECT a.id FROM skipped_object s CROSS JOIN asset a ON a.source_object_id = s.id);
+
+CREATE VIEW thumbnail_due AS
+SELECT d.asset_id, d.source_id, d.kind, d.content_key, d.orientation, d.local_date_time
+FROM metadata_done d
+JOIN work_target t
+LEFT JOIN preview_state p ON p.content_key = d.content_key
+WHERE (p.content_key IS NULL OR p.thumb_version IS NULL OR p.thumb_version < t.thumb_version
+       OR (p.master = 'kept' AND (p.thumb_tier IS NULL OR p.thumb_tier != 'master')))
+  AND p.master IS NOT 'cleaned'
+  AND d.source_id NOT IN (SELECT id FROM folder WHERE on_phone);
+
+CREATE VIEW master_due AS
+SELECT d.asset_id, d.kind, d.source_id, d.locator, d.content_key, d.orientation, d.local_date_time,
+       coalesce(p.refetch, 0) AS refetch
+FROM metadata_done d
+LEFT JOIN preview_state p ON p.content_key = d.content_key
+WHERE (p.master IS NULL OR p.refetch)
+  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = d.content_key)
+  AND NOT EXISTS (SELECT 1 FROM processing_state ps JOIN user_mark um ON um.fingerprint = ps.fingerprint
+                  WHERE ps.asset_id = d.asset_id AND um.kind = 'archived')
+  AND d.source_id NOT IN (SELECT id FROM folder WHERE on_phone);
+
+CREATE VIEW analysis_due AS
+SELECT d.content_key, t.pass, t.rank,
+       min(d.asset_id) AS asset_id, min(d.name) AS name, max(d.local_date_time) AS local_date_time
+FROM metadata_done d
+LEFT JOIN preview_state p ON p.content_key = d.content_key
+CROSS JOIN analysis_target t
+-- Pixels come from the kept preview, or for the phone's own files without one from the original. A
+-- preview asked for again is analysed once it is replaced, not before. Archived items show nowhere
+-- analysis feeds, so they wait until unarchived.
+WHERE (p.master = 'kept' OR (p.master IS NULL AND d.source_id IN (SELECT id FROM folder WHERE on_phone)))
+  AND p.refetch IS NOT 1
+  AND NOT EXISTS (SELECT 1 FROM processing_state ps JOIN user_mark um ON um.fingerprint = ps.fingerprint
+                  WHERE ps.asset_id = d.asset_id AND um.kind = 'archived')
+  AND NOT EXISTS (
+      SELECT 1 FROM analysis_state s
+      WHERE s.content_key = d.content_key AND s.pass = t.pass AND s.derivation = t.derivation
+  )
+GROUP BY d.content_key, t.pass;
+
+CREATE VIEW analysis_open AS
+SELECT a.content_key, a.pass, a.rank, a.asset_id, a.name, a.local_date_time FROM analysis_due a
+WHERE NOT EXISTS (SELECT 1 FROM work_attempt w WHERE w.stage = 'analysis' AND w.content_key = a.content_key AND w.parked)
+  AND NOT EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'analysis' AND i.content_key = a.content_key);
+
+CREATE VIEW problem AS
+SELECT w.stage, CASE WHEN w.parked THEN 'setAside' ELSE 'waiting' END AS problem, w.asset_id, w.content_key,
+       so.name, so.parent_path, so.size, a.kind, w.attempts, w.error, w.detail, w.last_attempt_at,
+       w.next_attempt_at,
+       EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = w.stage AND i.content_key = w.content_key) AS ignored,
+       EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'hidden') AS hidden
+FROM work_attempt w
+JOIN asset_content ac ON ac.asset_id = w.asset_id AND ac.content_key = w.content_key
+JOIN asset a ON a.id = w.asset_id
+JOIN source_object so ON so.id = a.source_object_id
+LEFT JOIN processing_state ps ON ps.asset_id = a.id
+WHERE w.error IS NOT NULL AND so.id NOT IN (SELECT id FROM skipped_object)
+  AND CASE w.stage
+          WHEN 'metadata' THEN NOT EXISTS (
+              SELECT 1 FROM processing_state s JOIN work_target t
+              WHERE s.asset_id = w.asset_id AND s.content_size = ac.size AND s.content_modified_at = ac.modified_at
+                AND s.extractor_version >= t.extractor_version AND s.rules_version >= t.rules_version
+                AND s.fingerprint IS NOT NULL)
+          WHEN 'master' THEN NOT EXISTS (
+              SELECT 1 FROM preview_state p WHERE p.content_key = w.content_key AND p.master IS NOT NULL)
+          -- Analysis closes its attempt when done, so one left open is a crash's.
+          ELSE w.content_key IN (SELECT content_key FROM analysis_due)
+      END
+UNION ALL
+SELECT 'metadata', 'unreadable', a.id, ps.content_key, so.name, so.parent_path, so.size, a.kind,
+       NULL, NULL, ps.error, ps.updated_at, NULL,
+       EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'metadata' AND i.content_key = ps.content_key),
+       EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'hidden')
+FROM processing_state ps
+JOIN work_target t
+JOIN asset a ON a.id = ps.asset_id
+JOIN source_object so ON so.id = a.source_object_id
+WHERE ps.error IS NOT NULL AND ps.extractor_version >= t.extractor_version
+  AND ps.content_size = so.size AND ps.content_modified_at = so.modified_at
+  AND so.missing_since IS NULL AND so.id NOT IN (SELECT id FROM skipped_object)
+UNION ALL
+SELECT 'master', 'undecodable', ac.asset_id, ac.content_key, so.name, so.parent_path, so.size, ac.kind,
+       NULL, NULL, NULL, NULL, NULL,
+       EXISTS (SELECT 1 FROM problem_ignored i WHERE i.stage = 'master' AND i.content_key = ac.content_key),
+       EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'hidden')
+FROM preview_state p
+CROSS JOIN asset_content ac ON ac.content_key = p.content_key
+JOIN asset a ON a.id = ac.asset_id
+JOIN source_object so ON so.id = a.source_object_id
+LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
+WHERE p.master = 'undecodable' AND so.id NOT IN (SELECT id FROM skipped_object);

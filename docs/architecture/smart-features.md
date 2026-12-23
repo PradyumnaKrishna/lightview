@@ -30,7 +30,7 @@ A photo is due for a pass when its result is missing or was made under another *
 1. **Detection.** The detector slot declares its input size, layout, normalization and pad in a Hugging Face `preprocessor_config.json`. `Pixels.planes` packs the photo, `OnnxFaceDetector` runs the ONNX graph, and `Boxes15` reads its single `[N, 15]` output: boxes, a score and five keypoints per face in input pixels, filtered at score 0.45 and non-maximum-suppressed at IoU 0.40.
 2. **Alignment.** Keypoints are mapped back to the whole master and each face is warped onto the five-point template (`Align` in `Faces.kt`). Cropping from the whole photo keeps detail in small faces.
 3. **Embedding.** Aligned chips go to the face-recognizer slot, through `OnnxFaceEmbedder` or `LiteRtFaceEmbedder` as its file format and contract require; vectors are normalised, and the raw length is kept as a quality signal.
-4. **Quality.** `FaceQuality` keeps size, score, sharpness, pose and vector length. Tiers (Good, Fair, Poor) are computed from these against the default `FaceProfile`, so bars can change without analysing again.
+4. **Quality.** `FaceQuality` keeps size, score, sharpness, pose and vector length. Tiers (Good, Fair, Poor) are computed from these against the default `FaceProfile`, so the Good bar can change without analysing again. Poor faces keep their box and these numbers but no vector, as they are never grouped, so lowering the Poor bar needs a new `Analysis.FACES_VERSION`.
 
 `DerivedStore.switchComparer` makes a new comparer active all or nothing once every face has its vector, so People never goes empty during a model switch.
 
@@ -59,7 +59,7 @@ A search goes through `Search.search` (package `search`), with Photo search on o
 
 `PeopleRefresh.refresh` regroups from stored faces whenever faces or the user's choices change, paced by `People.start` to a tenth of the time at most while analysis adds faces.
 
-**Neighbour lists.** Each face keeps its `FaceGraph.K` nearest faces with their cosines (`face_near`), updated incrementally, so grouping never compares every face with every other. Vectors are stored as int8 with a scale (`Int8Vector`).
+**Neighbour lists.** Each face with a vector keeps its `FaceGraph.K` nearest with their cosines (`face_neighbor`), updated incrementally, so grouping never compares every face with every other. Vectors are stored as int8 with a scale (`Int8Vector`).
 
 **Groups.** `FaceGroups.group` is strict, because a group holding two people costs the user a split, while two groups of one person cost only a "Same person?" answer. Good faces link only to mutual near neighbours above the profile's `link` threshold; tight groups join by average linkage above `join`; Fair faces join only a clearly best group; Poor faces are never grouped. A group keeps an earlier group's ID when it holds more than half of its faces.
 
@@ -71,7 +71,7 @@ A search goes through `Search.search` (package `search`), with Photo search on o
 
 `People` owns the invariant that **a person is what the user said, and grouping only adds to it**. Choices are stored in `user.db` through `PersonChoices`, as operations in the choice log, so they sync and are backed up like marks. A choice names a `FaceKey`, never a detector row: the photo's `Fingerprint` and a `FaceBox` in thousandths of the upright photo, so the same key means the same face on any device and under any model.
 
-`persons()` in `Persons.kt` places faces: confirmed faces are their person's and rejected faces never are; a group holding a person's confirmed faces becomes theirs; a lone face joins a person only when most of its nearest neighbours are theirs. The result is mirrored into the catalog's `people_person` and `people_face`, which pages read. `Likeness.kt` suggests who else a person might be, comparing with the clearest faces from each year they appear in.
+`persons()` in `Persons.kt` places faces: confirmed faces are their person's and rejected faces never are; a group holding a person's confirmed faces becomes theirs; a lone face joins a person only when most of its nearest neighbours are theirs. The result is mirrored into the catalog's `person` and `asset_face`, which pages read. `Likeness.kt` suggests who else a person might be, comparing with the clearest faces from each year they appear in.
 
 ## Model downloads
 

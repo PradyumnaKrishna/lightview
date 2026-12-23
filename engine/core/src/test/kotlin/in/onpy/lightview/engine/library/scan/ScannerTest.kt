@@ -97,7 +97,7 @@ class ScannerTest {
             source.put("trip/b.jpg")
             scan()
             // A walk of a catalog from before folders were kept by ID: none placed.
-            catalog.driver.execute(null, "DELETE FROM source_dir", 0)
+            catalog.driver.execute(null, "DELETE FROM folder_dir", 0)
             // FakeMediaSource names each folder by its path.
             catalog.db.librarySourceQueries.exclude(catalog.sourceId, "trip")
 

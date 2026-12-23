@@ -3,7 +3,7 @@ package `in`.onpy.lightview.engine.smart
 
 import `in`.onpy.lightview.engine.Engine
 import `in`.onpy.lightview.engine.MutableClock
-import `in`.onpy.lightview.engine.catalog.db.People_face
+import `in`.onpy.lightview.engine.catalog.db.Asset_face
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.testDatabases
 import `in`.onpy.lightview.engine.testPlatform
@@ -29,7 +29,7 @@ class FaceImageTest {
                 val fingerprint = "a".repeat(64)
                 val face = assertNotNull(FaceKey.parse("$fingerprint:250,250,750,750"))
                 databases.catalog.peopleQueries.putFace(
-                    People_face(face.toString(), fingerprint, "content", 250, 250, 750, 750, 0.9, null, null, null),
+                    Asset_face(face.toString(), fingerprint, "content", 250, 250, 750, 750, 0.9, null, null, null),
                 )
 
                 Engine(

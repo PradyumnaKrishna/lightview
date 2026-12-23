@@ -262,7 +262,7 @@ class Scanner internal constructor(
                 cause = null,
                 id = runId,
             )
-            db.scanRunQueries.feedFromWalk(sourceId, clock.millis(), runId)
+            db.scanRunQueries.feedFromWalk(sourceId = sourceId, id = runId, now = clock.millis())
             db.walkQueries.finished(runId)
         }
         return report(runId, failedDirs = emptyList())
@@ -622,11 +622,11 @@ private fun CatalogDatabase.record(
                 }
             }
         }
-        // The root too: it tells a folder listed since source_dir began (exclusionsUnplaced).
+        // The root too: it tells a folder listed since folder_dir began (exclusionsUnplaced).
         if (dir.path.isEmpty()) librarySourceQueries.putDir(sourceId, path = "", dirId = dir.folderId)
         for (sub in listing.dirs) {
             walkQueries.addDir(runId, sub.id, sub.path)
-            // By ID, so a folder hidden everywhere (excluded_dir) is found wherever it is now.
+            // By ID, so a folder hidden everywhere (folder_excluded) is found wherever it is now.
             librarySourceQueries.putDir(sourceId, path = sub.path, dirId = sub.folderId)
         }
         if (listing.complete) {

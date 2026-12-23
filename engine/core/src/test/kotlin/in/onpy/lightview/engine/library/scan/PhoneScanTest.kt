@@ -58,7 +58,7 @@ class PhoneScanTest {
     @Test
     fun `a photo deleted on the phone is hidden but never listed as gone`() =
         runTest {
-            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            catalog.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             val removed = media.add("DCIM/Camera", "a.jpg")
             media.add("DCIM/Camera", "b.jpg")
             walk()

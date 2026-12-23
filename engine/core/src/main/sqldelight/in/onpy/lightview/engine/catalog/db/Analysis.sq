@@ -1,14 +1,11 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 
--- One row per pass whose models load. A pass that follows another (after) runs on a photo when
--- that one's raw score reaches its gate; one with no gate works on faces already found.
+-- One row per pass whose models load.
 CREATE TABLE analysis_target (
     pass TEXT NOT NULL PRIMARY KEY,
     kind TEXT NOT NULL,
     derivation TEXT NOT NULL,
-    rank INTEGER NOT NULL,
-    after TEXT,
-    gate REAL
+    rank INTEGER NOT NULL
 );
 
 -- A mirror of derived.db's analysis rows, so what is due is one query. Written after derived.db;
@@ -17,14 +14,12 @@ CREATE TABLE analysis_state (
     content_key TEXT NOT NULL,
     pass TEXT NOT NULL,
     derivation TEXT NOT NULL,
-    best REAL,
-    found INTEGER,
     PRIMARY KEY (content_key, pass)
 );
 
--- Due when the result is missing or outdated and: a pass that follows none has no current deeper
--- gated pass; a gated pass's predecessor found a face or reached the gate; an ungated pass's
--- deepest current predecessor of its kind found a face. Reads only kept masters: never downloads.
+CREATE INDEX analysis_state_pass ON analysis_state(pass, derivation);
+
+-- Due when the result is missing or outdated. Reads only kept masters: never downloads.
 CREATE VIEW analysis_due AS
 SELECT d.content_key, t.pass, t.rank,
        min(d.asset_id) AS asset_id, min(d.name) AS name, max(d.local_date_time) AS local_date_time
@@ -34,37 +29,18 @@ CROSS JOIN analysis_target t
 -- Pixels come from the kept preview, or for the phone's own files without one from the original. A
 -- preview asked for again is analysed once it is replaced, not before. Archived items show nowhere
 -- analysis feeds, so they wait until unarchived.
-WHERE (p.master = 'kept' OR (p.master IS NULL AND d.source_id IN (SELECT id FROM library_source WHERE on_phone)))
-  AND d.content_key NOT IN (SELECT content_key FROM master_again)
+WHERE (p.master = 'kept' OR (p.master IS NULL AND d.source_id IN (SELECT id FROM folder WHERE on_phone)))
+  AND p.refetch IS NOT 1
   AND NOT EXISTS (SELECT 1 FROM processing_state ps JOIN user_mark um ON um.fingerprint = ps.fingerprint
                   WHERE ps.asset_id = d.asset_id AND um.kind = 'archived')
   AND NOT EXISTS (
       SELECT 1 FROM analysis_state s
       WHERE s.content_key = d.content_key AND s.pass = t.pass AND s.derivation = t.derivation
   )
-  AND CASE WHEN t.after IS NULL
-      THEN NOT EXISTS (
-          SELECT 1 FROM analysis_target deeper
-          JOIN analysis_state s ON s.pass = deeper.pass AND s.derivation = deeper.derivation
-          WHERE deeper.after = t.pass AND deeper.gate IS NOT NULL AND s.content_key = d.content_key
-      )
-      WHEN t.gate IS NOT NULL
-      THEN EXISTS (
-          SELECT 1 FROM analysis_target prior
-          JOIN analysis_state s ON s.pass = prior.pass AND s.derivation = prior.derivation
-          WHERE prior.pass = t.after AND s.content_key = d.content_key AND (s.found > 0 OR s.best >= t.gate)
-      )
-      ELSE coalesce((
-          SELECT s.found FROM analysis_target f
-          JOIN analysis_state s ON s.pass = f.pass AND s.derivation = f.derivation
-          WHERE f.kind = t.kind AND f.rank < t.rank AND s.content_key = d.content_key AND s.found IS NOT NULL
-          ORDER BY f.rank DESC LIMIT 1
-      ), 0) > 0
-  END
 GROUP BY d.content_key, t.pass;
 
 setAnalysisTarget:
-INSERT OR REPLACE INTO analysis_target(pass, kind, derivation, rank, after, gate) VALUES (?, ?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO analysis_target(pass, kind, derivation, rank) VALUES (?, ?, ?, ?);
 
 dropAnalysisTarget:
 DELETE FROM analysis_target WHERE pass = ?;
@@ -113,7 +89,7 @@ dropAnalysisAttempts:
 DELETE FROM work_attempt WHERE stage = 'analysis';
 
 putAnalysisState:
-INSERT OR REPLACE INTO analysis_state(content_key, pass, derivation, best, found) VALUES (?, ?, ?, ?, ?);
+INSERT OR REPLACE INTO analysis_state(content_key, pass, derivation) VALUES (?, ?, ?);
 
 analysisStateCount:
 SELECT count(*) FROM analysis_state;
@@ -126,6 +102,12 @@ DELETE FROM analysis_state WHERE content_key = ? AND pass = ?;
 
 forgetAnalysisPasses:
 DELETE FROM analysis_state WHERE pass IN ?;
+
+-- Left by a folder removed: derived.db keeps the results, which put the state back if the content returns.
+orphanedAnalysis:
+SELECT DISTINCT content_key FROM analysis_state
+WHERE content_key NOT IN (SELECT content_key FROM processing_state)
+  AND content_key NOT IN (SELECT content_key FROM asset_content);
 
 forgetAnalysisContent:
 DELETE FROM analysis_state WHERE content_key IN ?;
@@ -173,10 +155,10 @@ forgetAnalysisPassWith:
 DELETE FROM analysis_state WHERE pass = :pass AND instr(derivation, :model) > 0;
 
 analysisTargets:
-SELECT pass, kind, derivation, rank, after, gate FROM analysis_target;
+SELECT pass, kind, derivation, rank FROM analysis_target;
 
 replacedAmong:
-SELECT content_key FROM master_again WHERE content_key IN ?;
+SELECT content_key FROM preview_state WHERE content_key IN ? AND refetch;
 
 anyDueForAnalysis:
 SELECT count(*) > 0 FROM (SELECT 1 FROM analysis_open a

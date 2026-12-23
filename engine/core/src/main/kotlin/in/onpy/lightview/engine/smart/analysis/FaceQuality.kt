@@ -8,8 +8,8 @@ import kotlin.math.exp
 import kotlin.math.ln
 
 /**
- * Kept with each face, so [tier]'s bars can change without analysing again. [size] is in pixels of the
- * master; [yaw] runs from 0 facing the camera to about ±1 in profile; [norm] (the comparer's vector
+ * Kept with each face, so [tier]'s bars can change without analysing again, except to a lower Poor bar: a
+ * poor face is stored with no vector. [size] is in pixels of the master; [yaw] runs from 0 facing the camera to about ±1 in profile; [norm] (the comparer's vector
  * length, low for faces it sees poorly) is null until the comparer embeds the face.
  */
 data class FaceQuality(

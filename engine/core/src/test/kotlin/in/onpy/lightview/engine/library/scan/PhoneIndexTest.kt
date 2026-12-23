@@ -52,7 +52,7 @@ class PhoneIndexTest {
     fun `a photo added on the phone is on the timeline with its details after one update`() =
         runTest {
             val catalog = TestCatalog()
-            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            catalog.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             val media = FakePhoneMedia()
             media.add("DCIM/Camera", "a.jpg", testJpeg("2024:07:14 10:00:00"))
             var changed = 0
@@ -77,7 +77,7 @@ class PhoneIndexTest {
     fun `an update waits while a read the user waits for runs, and goes on after it`() =
         runTest {
             val catalog = TestCatalog()
-            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            catalog.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             val media = FakePhoneMedia()
             val added = media.add("DCIM/Camera", "a.jpg", testJpeg("2024:07:14 10:00:00"))
             val gate = OwnerReadGate()
@@ -107,7 +107,7 @@ class PhoneIndexTest {
     fun `a photo deleted on the phone is hidden by its ID, with no walk of the folders`() =
         runTest {
             val catalog = TestCatalog()
-            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            catalog.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             val media = FakePhoneMedia()
             val kept = media.add("DCIM/Camera", "a.jpg", testJpeg("2024:07:14 10:00:00"))
             val deleted = media.add("DCIM/Camera", "b.jpg", testJpeg("2024:07:15 09:30:00"))
@@ -142,7 +142,7 @@ class PhoneIndexTest {
     fun `with no photo access an update hides nothing`() =
         runTest {
             val catalog = TestCatalog()
-            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            catalog.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             val media = FakePhoneMedia()
             val ids =
                 listOf(
@@ -169,7 +169,7 @@ class PhoneIndexTest {
     fun `a refusal under partial access isn't lost access`() =
         runTest {
             val catalog = TestCatalog()
-            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            catalog.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             val media = FakePhoneMedia()
             media.add("DCIM/Camera", "a.jpg", testJpeg("2024:07:14 10:00:00"))
             val index = index(catalog, media)
@@ -185,7 +185,7 @@ class PhoneIndexTest {
     fun `reselecting under partial access discovers newly authorized older photos`() =
         runTest {
             val catalog = TestCatalog()
-            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            catalog.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             val media = FakePhoneMedia()
             val older = media.add("DCIM/Camera", "old.jpg", testJpeg("2024:01:01 10:00:00"))
             val newer = media.add("DCIM/Camera", "new.jpg", testJpeg("2024:07:14 10:00:00"))

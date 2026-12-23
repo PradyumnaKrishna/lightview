@@ -55,7 +55,7 @@ class HealthTest {
     @Test
     fun `the phone's own photos never count as a folder left unlisted`() =
         runBlocking {
-            pipeline.catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            pipeline.catalog.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             listedThenLater(Duration.ofDays(3))
 
             assertEquals(emptyList(), health().checks().filter { it.kind == CheckKind.Listing })
@@ -64,7 +64,7 @@ class HealthTest {
     @Test
     fun `the phone's own photos never count as details waiting for Drive`() =
         runBlocking {
-            pipeline.catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            pipeline.catalog.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             listedThenLater(Duration.ofHours(25))
 
             assertEquals(Severity.Fine, check(CheckKind.Details).severity)

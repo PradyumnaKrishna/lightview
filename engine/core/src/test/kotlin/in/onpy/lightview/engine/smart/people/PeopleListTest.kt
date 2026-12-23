@@ -4,8 +4,7 @@ package `in`.onpy.lightview.engine.smart.people
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
 import `in`.onpy.lightview.engine.browse.timeline.Timeline
-import `in`.onpy.lightview.engine.catalog.db.People_face
-import `in`.onpy.lightview.engine.catalog.db.People_person
+import `in`.onpy.lightview.engine.catalog.db.Asset_face
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.media.tags.testJpeg
@@ -19,6 +18,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.milliseconds
+import `in`.onpy.lightview.engine.catalog.db.Person as PersonRow
 
 class PeopleListTest {
     private val pipeline = PipelineHarness()
@@ -39,7 +39,7 @@ class PeopleListTest {
             pipeline.deriveThumbnails()
             val afterThumbnails = withTimeoutOrNull(300) { changes.receive() }
             pipeline.catalog.db.peopleQueries
-                .putPerson(People_person("asha", "Asha", 0, null))
+                .putPerson(PersonRow("asha", "Asha", 0, null))
 
             assertNull(afterThumbnails)
             withTimeout(5_000) { changes.receive() }
@@ -63,10 +63,10 @@ class PeopleListTest {
                         .fingerprint!!
                 }
             val people = pipeline.catalog.db.peopleQueries
-            people.putPerson(People_person("asha", "Asha", 0, null))
+            people.putPerson(PersonRow("asha", "Asha", 0, null))
             fingerprints.values.forEach { fp ->
                 people.putFace(
-                    People_face("$fp:100,100,300,300", fp, fp, 100, 100, 300, 300, 0.9, "asha", "grouped", null),
+                    Asset_face("$fp:100,100,300,300", fp, fp, 100, 100, 300, 300, 0.9, "asha", "grouped", null),
                 )
             }
             val choices = pipeline.catalog.choices(pipeline.user)

@@ -49,7 +49,7 @@ lastCompleteWalks:
 SELECT s.id, s.display_name, (SELECT max(finished_at) FROM scan_run r WHERE r.source_id = s.id AND r.status = 'complete') AS finished_at,
 (SELECT max(r.started_at) FROM scan_run r WHERE r.source_id = s.id AND r.status = 'running'
   AND r.id = (SELECT max(id) FROM scan_run WHERE source_id = s.id)) AS walking_since
-FROM library_source s
+FROM folder s
 WHERE s.on_phone = 0;
 
 oldestPendingMetadata:
@@ -57,5 +57,5 @@ SELECT min(r.started_at) AS since FROM metadata_due d
 JOIN asset a ON a.id = d.asset_id
 JOIN source_object so ON so.id = a.source_object_id
 JOIN scan_run r ON r.id = so.first_seen_scan
-WHERE d.source_id NOT IN (SELECT id FROM library_source WHERE on_phone);
+WHERE d.source_id NOT IN (SELECT id FROM folder WHERE on_phone);
 

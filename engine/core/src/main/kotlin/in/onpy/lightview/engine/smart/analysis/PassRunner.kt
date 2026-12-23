@@ -102,7 +102,7 @@ internal object PassRunner {
         val found = detection.faces
 
         fun kept(faces: List<DerivedStore.Face>) =
-            PassResult.Kept(DerivedStore.Result.Faces(faces, detection.best, pass.finder.key, pass.comparer.key))
+            PassResult.Kept(DerivedStore.Result.Faces(faces, pass.finder.key, pass.comparer.key))
         if (found.isEmpty()) return kept(emptyList())
         val side = pass.comparer.image.width
         val template = Faces.template(side)
@@ -150,7 +150,6 @@ internal object PassRunner {
             t(minOf(face.top, face.bottom)),
             t(maxOf(face.left, face.right)),
             t(maxOf(face.top, face.bottom)),
-            face.keypoints.flatMap { listOf(t(it.x), t(it.y)) },
             vector,
             quality,
         )

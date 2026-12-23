@@ -5,6 +5,9 @@ import `in`.onpy.lightview.engine.browse.FakePlayers
 import `in`.onpy.lightview.engine.browse.OriginalResult
 import `in`.onpy.lightview.engine.browse.Players
 import `in`.onpy.lightview.engine.browse.ViewResult
+import `in`.onpy.lightview.engine.library.details.PlaceProcessor
+import `in`.onpy.lightview.engine.media.places.placeLine
+import `in`.onpy.lightview.engine.media.places.placesTable
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.readUpTo
 import `in`.onpy.lightview.engine.work.OwnerReadGate
@@ -172,5 +175,20 @@ class ViewerTest {
             setup.viewer.open(setup.idOf("b.jpg"), fetch = true)
             setup.viewer.original(setup.idOf("a.jpg"))
             assertTrue(held.size > 1 && held.all { it }, "$held")
+        }
+
+    @Test
+    fun `a photo's details name its place, region and country`() =
+        runBlocking {
+            setup.harness.indexed("beach.jpg", "sea.jpg")
+            setup.setMetadata("beach.jpg", "latitude = 15.49, longitude = 73.83")
+            setup.setMetadata("sea.jpg", "latitude = -40.0, longitude = -120.0")
+            val places = placesTable(placeLine(1, "Panaji", 15.4909, 73.8278, feature = "PPLA"))
+            PlaceProcessor(setup.harness.catalog.db, { places }).process()
+
+            suspend fun named(photo: String) =
+                viewer.details(setup.idOf(photo))!!.let { Triple(it.city, it.region, it.country) }
+            assertEquals(Triple<String?, String?, String?>("Panaji", "Goa", "India"), named("beach.jpg"))
+            assertEquals(Triple<String?, String?, String?>(null, null, null), named("sea.jpg"))
         }
 }

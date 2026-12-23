@@ -41,9 +41,6 @@ internal class PlaceProcessor(
                         Asset_place(
                             item.asset_id,
                             Places.VERSION,
-                            place?.name,
-                            place?.region?.name,
-                            place?.country?.name,
                             place?.id,
                             area?.country,
                             area?.admin1,

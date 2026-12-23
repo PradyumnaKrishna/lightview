@@ -15,18 +15,17 @@ LEFT JOIN asset_metadata m ON m.asset_id = a.id
 WHERE so.missing_since IS NULL;
 
 -- thumb_tier NULL: no local source had a usable image, so the item waits for its master. master:
--- 'kept', 'undecodable', or 'cleaned' when archiving took it off the phone.
+-- 'kept', 'undecodable', or 'cleaned' when archiving took it off the phone. refetch 1: fetched even with a
+-- master kept, which stays until the new one is written.
 CREATE TABLE preview_state (
     content_key TEXT NOT NULL PRIMARY KEY,
     thumb_version INTEGER,
     thumb_tier TEXT,
-    master TEXT
+    master TEXT,
+    refetch INTEGER NOT NULL DEFAULT 0
 );
 
--- Fetched even with a master kept, which stays until the new one is written.
-CREATE TABLE master_again (
-    content_key TEXT NOT NULL PRIMARY KEY
-);
+CREATE INDEX preview_state_master ON preview_state(master) WHERE master IS NOT NULL;
 
 pendingThumbnails:
 SELECT asset_id, kind, content_key, orientation
@@ -42,7 +41,7 @@ JOIN asset a ON a.id = d.asset_id
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN work_attempt w ON w.stage = 'master' AND w.content_key = d.content_key
 WHERE d.source_id = :sourceId
-  AND (d.local_date_time >= :since OR d.content_key IN (SELECT content_key FROM master_again))
+  AND (d.local_date_time >= :since OR d.refetch)
   AND (w.content_key IS NULL OR (w.parked = 0 AND w.next_attempt_at <= :now))
 ORDER BY d.local_date_time DESC
 LIMIT :limit;
@@ -50,13 +49,13 @@ LIMIT :limit;
 -- Analysed from the original, as no preview is kept for them.
 onPhoneAmong:
 SELECT DISTINCT ac.content_key FROM asset_content ac
-WHERE ac.content_key IN ? AND ac.source_id IN (SELECT id FROM library_source WHERE on_phone)
+WHERE ac.content_key IN ? AND ac.source_id IN (SELECT id FROM folder WHERE on_phone)
   AND NOT EXISTS (SELECT 1 FROM preview_state p WHERE p.content_key = ac.content_key AND p.master IS NOT NULL);
 
 -- A phone file holding [contentKey], whose original analysis reads when no preview is kept.
 phoneLocatorOf:
 SELECT ac.locator FROM asset_content ac
-WHERE ac.content_key = ? AND ac.source_id IN (SELECT id FROM library_source WHERE on_phone)
+WHERE ac.content_key = ? AND ac.source_id IN (SELECT id FROM folder WHERE on_phone)
 LIMIT 1;
 
 contentOf:
@@ -86,7 +85,7 @@ FROM asset_content ac
 LEFT JOIN preview_state p ON p.content_key = ac.content_key
 LEFT JOIN processing_state ps ON ps.asset_id = ac.asset_id
 WHERE p.master IS NULL AND ac.local_date_time >= :since
-  AND ac.source_id NOT IN (SELECT id FROM library_source WHERE on_phone)
+  AND ac.source_id NOT IN (SELECT id FROM folder WHERE on_phone)
   AND NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ps.fingerprint AND um.kind = 'archived');
 
 forgetMasters:
@@ -97,7 +96,7 @@ SELECT content_key FROM asset_content WHERE asset_id IN ?;
 
 repairTargets:
 SELECT DISTINCT ac.content_key, ac.kind, ac.size,
-       ac.source_id IN (SELECT id FROM library_source WHERE on_phone) AS on_phone
+       ac.source_id IN (SELECT id FROM folder WHERE on_phone) AS on_phone
 FROM asset_content ac WHERE ac.asset_id IN ?;
 
 -- The kept dump of the current extractor is reused, so nothing is read unless an older one kept it.
@@ -112,14 +111,13 @@ WHERE content_key IN ? AND thumb_version IS NOT NULL AND master IS NOT 'cleaned'
 
 -- The kept row and file stay until a new one replaces them.
 masterAgain:
-INSERT OR IGNORE INTO master_again(content_key)
-SELECT content_key FROM preview_state WHERE content_key IN ? AND master = 'kept';
+UPDATE preview_state SET refetch = 1 WHERE content_key IN ? AND master = 'kept';
 
 isMasterAgain:
-SELECT EXISTS (SELECT 1 FROM master_again WHERE content_key = ?);
+SELECT EXISTS (SELECT 1 FROM preview_state WHERE content_key = ? AND refetch);
 
 masterAgainDone:
-DELETE FROM master_again WHERE content_key = ?;
+UPDATE preview_state SET refetch = 0 WHERE content_key = ?;
 
 -- in_use: a present file holds that content, so its kept data stays. may_be_in_use: a present
 -- file of the same size, not read yet, may be the same content moved.
@@ -151,10 +149,8 @@ thumbnailsOf:
 SELECT content_key, thumb_tier, thumb_version FROM preview_state
 WHERE content_key IN ? AND thumb_tier IS NOT NULL AND thumb_version IS NOT NULL;
 
-forgetPreviewState {
-    DELETE FROM master_again WHERE content_key IN :keys;
-    DELETE FROM preview_state WHERE content_key IN :keys;
-}
+forgetPreviewState:
+DELETE FROM preview_state WHERE content_key IN :keys;
 
 -- Content only archived files hold, among those of :fingerprints, with its tile made and its
 -- master, if any, kept. It stays while a present file not archived holds it, or one of the same
@@ -170,13 +166,29 @@ WHERE ps.fingerprint IN :fingerprints AND p.thumb_tier IS NOT NULL AND coalesce(
     WHERE NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = ops.fingerprint AND um.kind = 'archived'))
   AND NOT EXISTS (SELECT 1 FROM metadata_due d WHERE d.size = ac.size AND d.content_key != ac.content_key);
 
+-- Whether every file listed is known by its content: what nothing holds then is held by no file still to read.
+everyFileKnown:
+SELECT EXISTS (SELECT 1 FROM folder)
+   AND NOT EXISTS (SELECT 1 FROM folder s
+                   WHERE NOT EXISTS (SELECT 1 FROM scan_run r WHERE r.source_id = s.id AND r.status = 'complete'))
+   AND NOT EXISTS (SELECT 1 FROM scan_run WHERE status = 'running')
+   AND NOT EXISTS (SELECT 1 FROM metadata_due d
+                   LEFT JOIN work_attempt w ON w.stage = 'metadata' AND w.content_key = d.content_key
+                   WHERE w.content_key IS NULL OR w.parked = 0);
+
+-- Content no file holds, present or missing, as a folder removed leaves. Only what is made again with no download:
+-- not what archiving cleaned, nor a tile whose master isn't on the phone, nor a preview asked for again.
+orphanedPreviews:
+SELECT p.content_key FROM preview_state p
+WHERE p.master IS NOT 'cleaned' AND p.refetch = 0 AND (p.master IS NOT NULL OR p.thumb_tier IS NOT 'master')
+  AND p.content_key NOT IN (SELECT content_key FROM processing_state)
+  AND p.content_key NOT IN (SELECT content_key FROM asset_content);
+
 cleanedContent:
 SELECT content_key FROM preview_state WHERE master = 'cleaned';
 
-cleanArchived {
-    UPDATE preview_state SET master = 'cleaned' WHERE content_key IN :keys;
-    DELETE FROM master_again WHERE content_key IN :keys;
-}
+cleanArchived:
+UPDATE preview_state SET master = 'cleaned', refetch = 0 WHERE content_key IN :keys;
 
 -- Cleaned content a present file not archived holds again.
 unarchivedCleaned:
@@ -198,5 +210,5 @@ SELECT CASE WHEN EXISTS (SELECT 1 FROM preview_state WHERE master = 'cleaned')
 -- Its preview is downloaded again, whatever the preview setting, as it was there before.
 restoreCleaned {
     UPDATE preview_state SET master = NULL WHERE content_key IN :keys AND master = 'cleaned';
-    INSERT OR IGNORE INTO master_again(content_key) SELECT content_key FROM preview_state WHERE content_key IN :keys;
+    UPDATE preview_state SET refetch = 1 WHERE content_key IN :keys;
 }

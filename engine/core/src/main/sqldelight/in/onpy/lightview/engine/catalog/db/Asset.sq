@@ -11,7 +11,7 @@ CREATE TABLE asset (
     local_date_time INTEGER NOT NULL
 );
 
-CREATE INDEX asset_local_date_time ON asset(local_date_time);
+CREATE INDEX asset_local_date_time ON asset(local_date_time DESC, id);
 
 insert:
 INSERT INTO asset(id, source_object_id, kind, local_date_time) VALUES (?, ?, ?, ?);

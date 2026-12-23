@@ -14,7 +14,7 @@ The catalog records which version produced each derived row (`Derivations`), and
 | face pre-processing (decoding, cropping, alignment, what is kept), or `FaceGraph.K` | `Analysis.FACES_VERSION` | faces, from kept masters |
 | image-vector pre-processing | `Analysis.IMAGE_VERSION` | image vectors, from kept masters, into a new set that replaces the old once complete |
 
-A new model file changes its key and re-derives every pass that uses it by itself. A change to a `FaceProfile` or `FaceQuality` bar needs no bump: it applies at the next regroup.
+A new model file changes its key and re-derives every pass that uses it by itself. A change to a `FaceProfile` or `FaceQuality` bar needs no bump: it applies at the next regroup. Lowering a Poor bar is the exception: faces under it were stored with no vector, so it needs a new `Analysis.FACES_VERSION`.
 
 ## Exceptions that download
 

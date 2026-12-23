@@ -2,15 +2,15 @@
 -- Rebuildable. Hidden and archived photos stay in it; every query that shows people leaves them out.
 
 -- Groups nobody named yet show once they hold faces from two photos ('group:' and the group's ID).
-CREATE TABLE people_person (
+CREATE TABLE person (
     id TEXT NOT NULL PRIMARY KEY,
     name TEXT,
     hidden INTEGER NOT NULL,
-    cover TEXT                          -- the user's cover, a face key of people_face; null: the face of best score
+    cover TEXT                          -- the user's cover, a face key of asset_face; null: the face of best score
 );
 
 -- One per face key: copies of a photo share theirs.
-CREATE TABLE people_face (
+CREATE TABLE asset_face (
     face_key TEXT NOT NULL PRIMARY KEY,
     fingerprint TEXT NOT NULL,
     content_key TEXT NOT NULL,
@@ -24,9 +24,8 @@ CREATE TABLE people_face (
     group_id INTEGER                    -- its group (FaceGroups), null when it is in none
 );
 
-CREATE INDEX people_face_person ON people_face(person_id, how);
-CREATE INDEX people_face_group ON people_face(group_id);
-CREATE INDEX people_face_fingerprint ON people_face(fingerprint);
+CREATE INDEX asset_face_person ON asset_face(person_id, fingerprint) WHERE person_id IS NOT NULL;
+CREATE INDEX asset_face_fingerprint ON asset_face(fingerprint);
 
 -- Copies of a file share a fingerprint; the earliest time stands.
 faceContent:
@@ -37,52 +36,52 @@ WHERE ps.fingerprint IS NOT NULL
 GROUP BY ps.content_key;
 
 dropPerson:
-DELETE FROM people_person WHERE id = ?;
+DELETE FROM person WHERE id = ?;
 
 dropFace:
-DELETE FROM people_face WHERE face_key = ?;
+DELETE FROM asset_face WHERE face_key = ?;
 
 putPerson:
-INSERT OR REPLACE INTO people_person VALUES ?;
+INSERT OR REPLACE INTO person VALUES ?;
 
 putFace:
-INSERT OR REPLACE INTO people_face VALUES ?;
+INSERT OR REPLACE INTO asset_face VALUES ?;
 
 -- Written at once, until the next refresh makes the rows again.
 person:
-SELECT * FROM people_person WHERE id = ?;
+SELECT * FROM person WHERE id = ?;
 
 facesWithKeys:
-SELECT * FROM people_face WHERE face_key IN :keys;
+SELECT * FROM asset_face WHERE face_key IN :keys;
 
 moveFaces:
-UPDATE people_face SET person_id = :to WHERE person_id = :from;
+UPDATE asset_face SET person_id = :to WHERE person_id = :from;
 
 placeFaces:
-UPDATE people_face SET person_id = :person, how = 'confirmed' WHERE face_key IN :keys;
+UPDATE asset_face SET person_id = :person, how = 'confirmed' WHERE face_key IN :keys;
 
 unplaceFaces:
-UPDATE people_face SET person_id = NULL, how = NULL WHERE person_id = :person AND face_key IN :keys;
+UPDATE asset_face SET person_id = NULL, how = NULL WHERE person_id = :person AND face_key IN :keys;
 
 setPlacement:
-UPDATE people_face SET person_id = :person, how = :how WHERE face_key = :key;
+UPDATE asset_face SET person_id = :person, how = :how WHERE face_key = :key;
 
 visibleFaces:
 SELECT f.face_key, f.fingerprint, f.x0, f.y0, f.x1, f.y1, f.score, f.person_id, f.how, min(t.id) AS item_id
-FROM people_face f
+FROM asset_face f
 JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0 AND t.archived = 0
 WHERE f.person_id IS NOT NULL
 GROUP BY f.face_key;
 
 persons:
-SELECT * FROM people_person;
+SELECT * FROM person;
 
 allFaces:
-SELECT * FROM people_face;
+SELECT * FROM asset_face;
 
 visibleFacesOf:
 SELECT f.face_key, f.fingerprint, f.x0, f.y0, f.x1, f.y1, f.score, f.person_id, f.how, min(t.id) AS item_id
-FROM people_face f
+FROM asset_face f
 JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0 AND t.archived = 0
 WHERE f.person_id = :personId
 GROUP BY f.face_key;
@@ -90,30 +89,30 @@ GROUP BY f.face_key;
 facesIn:
 SELECT f.face_key, f.x0, f.y0, f.x1, f.y1, f.person_id, f.how, p.name, p.hidden AS person_hidden,
        t.width, t.height, t.orientation
-FROM people_face f
+FROM asset_face f
 JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.id = :itemId AND t.hidden = 0 AND t.archived = 0
-LEFT JOIN people_person p ON p.id = f.person_id
+LEFT JOIN person p ON p.id = f.person_id
 ORDER BY f.x0, f.y0;
 
 facesOf:
-SELECT * FROM people_face WHERE person_id = :personId
+SELECT * FROM asset_face WHERE person_id = :personId
 ORDER BY score DESC, face_key;
 
 visibleFacesWithKeys:
 SELECT f.face_key, f.fingerprint, f.x0, f.y0, f.x1, f.y1, f.score, f.person_id, f.how, min(t.id) AS item_id
-FROM people_face f
+FROM asset_face f
 JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0 AND t.archived = 0
 WHERE f.face_key IN :keys
 GROUP BY f.face_key;
 
 facesOnItems:
-SELECT DISTINCT f.face_key FROM people_face f
+SELECT DISTINCT f.face_key FROM asset_face f
 JOIN processing_state ps ON ps.fingerprint = f.fingerprint
 WHERE f.person_id = :personId AND ps.asset_id IN :itemIds;
 
 contentOfFace:
-SELECT content_key FROM people_face WHERE face_key = ?;
+SELECT content_key FROM asset_face WHERE face_key = ?;
 
 -- One query over the mirror and the photos' marks, so a write to several is one change.
 changes:
-SELECT 1 FROM people_person, people_face, user_mark WHERE 0;
+SELECT 1 FROM person, asset_face, user_mark WHERE 0;

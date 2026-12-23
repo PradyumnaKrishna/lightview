@@ -47,7 +47,7 @@ unlisted:
 SELECT r.source_id, s.display_name, w.path, w.error, r.finished_at
 FROM walk_dir w
 JOIN scan_run r ON r.id = w.scan_run_id
-JOIN library_source s ON s.id = r.source_id
+JOIN folder s ON s.id = r.source_id
 WHERE w.state = 'failed' AND r.status != 'running'
 ORDER BY s.id, w.path;
 

@@ -41,7 +41,7 @@ class DatabaseUpkeepTest {
             h.archived(),
             h.kept,
             FakePhoneMedia(),
-            DatabaseUpkeep(databases, h.clock),
+            DatabaseUpkeep(databases, h.clock, h.store.poorVectors::any, h.store.poorVectors::drop),
             h.clock,
         )
     private val folderId = addFolder()
@@ -174,7 +174,7 @@ class DatabaseUpkeepTest {
                 catalogDriver to "scan_run",
                 kept to "master",
                 user to "problem_ignored",
-                disk to "image_vector",
+                disk to "image_embedding",
             )
         assertEquals(
             analysed.map { it.second },

@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
 -- A copy of user.db's library_folder and folder_shown, so a rebuilt catalog gets its folders back.
-CREATE TABLE library_source (
+CREATE TABLE folder (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,
     root TEXT NOT NULL,          -- path, tree URI, or remote:path, depending on kind
@@ -8,108 +8,112 @@ CREATE TABLE library_source (
     -- Reconnected: files listed there take over the old ones until the next complete walk.
     relocating INTEGER NOT NULL DEFAULT 0,
     -- Files read on the phone itself: nothing is downloaded, kept or backed up for them.
-    on_phone INTEGER NOT NULL DEFAULT 0
+    on_phone INTEGER NOT NULL DEFAULT 0,
+    -- Its change feed. Checked and no cursor: the source no longer took it, so a complete walk is due. Never
+    -- checked: walks only.
+    feed_cursor TEXT,
+    feed_checked_at INTEGER
 );
 
 -- A folder can be in the library once; duplicates would share one grant and list every file twice.
-CREATE UNIQUE INDEX library_source_root ON library_source(kind, root);
+CREATE UNIQUE INDEX folder_root ON folder(kind, root);
 
 -- Walks still list these folders, for the folders inside and to keep their files current;
 -- their files are never swept. Each hides only the files directly in it.
-CREATE TABLE skipped_folder (
-    source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
+CREATE TABLE folder_skipped (
+    source_id INTEGER NOT NULL REFERENCES folder(id) ON DELETE CASCADE,
     path TEXT NOT NULL CHECK (path != ''),
     PRIMARY KEY (source_id, path)
 );
 
 -- A moved folder keeps its ID. Folders gone stay until another takes their path.
-CREATE TABLE source_dir (
-    source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
+CREATE TABLE folder_dir (
+    source_id INTEGER NOT NULL REFERENCES folder(id) ON DELETE CASCADE,
     dir_id TEXT NOT NULL,
     path TEXT NOT NULL,
     PRIMARY KEY (source_id, dir_id)
 );
 
-CREATE INDEX source_dir_path ON source_dir(source_id, path);
+CREATE INDEX folder_dir_path ON folder_dir(source_id, path);
 
-CREATE TABLE excluded_dir (
-    source_id INTEGER NOT NULL REFERENCES library_source(id) ON DELETE CASCADE,
+CREATE TABLE folder_excluded (
+    source_id INTEGER NOT NULL REFERENCES folder(id) ON DELETE CASCADE,
     dir_id TEXT NOT NULL,
     PRIMARY KEY (source_id, dir_id)
 );
 
--- Driven from skipped_folder and excluded_dir, so it costs nothing while none is: CROSS JOIN keeps
+-- Driven from folder_skipped and folder_excluded, so it costs nothing while none is: CROSS JOIN keeps
 -- that order, which SQLite would otherwise turn into a scan of every file.
 CREATE VIEW skipped_object AS
-SELECT so.id FROM skipped_folder f
+SELECT so.id FROM folder_skipped f
 CROSS JOIN source_object so ON so.source_id = f.source_id AND so.parent_path = f.path
 UNION
-SELECT so.id FROM excluded_dir e
-CROSS JOIN source_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
+SELECT so.id FROM folder_excluded e
+CROSS JOIN folder_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
 CROSS JOIN source_object so ON so.source_id = d.source_id AND so.parent_path = d.path;
 
 byRoot:
-SELECT id FROM library_source WHERE kind = ? AND root = ?;
+SELECT id FROM folder WHERE kind = ? AND root = ?;
 
 byId:
-SELECT * FROM library_source WHERE id = ?;
+SELECT * FROM folder WHERE id = ?;
 
 reconnect:
-UPDATE library_source SET kind = :kind, root = :root, relocating = 1 WHERE id = :id;
+UPDATE folder SET kind = :kind, root = :root, relocating = 1 WHERE id = :id;
 
 relocated:
-UPDATE library_source SET relocating = 0 WHERE id = ?;
+UPDATE folder SET relocating = 0 WHERE id = ?;
 
 insert:
-INSERT INTO library_source(kind, root, display_name, on_phone) VALUES (?, ?, ?, ?);
+INSERT INTO folder(kind, root, display_name, on_phone) VALUES (?, ?, ?, ?);
 
 skip:
-INSERT OR IGNORE INTO skipped_folder(source_id, path) VALUES (?, ?);
+INSERT OR IGNORE INTO folder_skipped(source_id, path) VALUES (?, ?);
 
 unskip:
-DELETE FROM skipped_folder WHERE source_id = ? AND path = ?;
+DELETE FROM folder_skipped WHERE source_id = ? AND path = ?;
 
 skippedPaths:
-SELECT path FROM skipped_folder WHERE source_id = ?;
+SELECT path FROM folder_skipped WHERE source_id = ?;
 
 exclude:
-INSERT OR IGNORE INTO excluded_dir(source_id, dir_id) VALUES (?, ?);
+INSERT OR IGNORE INTO folder_excluded(source_id, dir_id) VALUES (?, ?);
 
 unexclude:
-DELETE FROM excluded_dir WHERE source_id = ? AND dir_id = ?;
+DELETE FROM folder_excluded WHERE source_id = ? AND dir_id = ?;
 
 excludedDirIds:
-SELECT dir_id FROM excluded_dir WHERE source_id = ?;
+SELECT dir_id FROM folder_excluded WHERE source_id = ?;
 
 excludedPaths:
-SELECT d.path FROM excluded_dir e JOIN source_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
+SELECT d.path FROM folder_excluded e JOIN folder_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
 WHERE e.source_id = ?;
 
 -- Another folder at that path before it is gone.
 putDir {
-    DELETE FROM source_dir WHERE source_id = :sourceId AND path = :path AND dir_id != :dirId;
-    INSERT OR REPLACE INTO source_dir(source_id, dir_id, path) VALUES (:sourceId, :dirId, :path);
+    DELETE FROM folder_dir WHERE source_id = :sourceId AND path = :path AND dir_id != :dirId;
+    INSERT OR REPLACE INTO folder_dir(source_id, dir_id, path) VALUES (:sourceId, :dirId, :path);
 }
 
--- True for a catalog from before source_dir, whose excluded files can't be told until a walk.
+-- True for a catalog from before folder_dir, whose excluded files can't be told until a walk.
 -- A walk records the root itself (path ''), so this asks for one walk only.
 exclusionsUnplaced:
-SELECT EXISTS (SELECT 1 FROM excluded_dir WHERE source_id = :sourceId)
-   AND NOT EXISTS (SELECT 1 FROM source_dir WHERE source_id = :sourceId);
+SELECT EXISTS (SELECT 1 FROM folder_excluded WHERE source_id = :sourceId)
+   AND NOT EXISTS (SELECT 1 FROM folder_dir WHERE source_id = :sourceId);
 
 dirAt:
-SELECT dir_id FROM source_dir WHERE source_id = ? AND path = ?;
+SELECT dir_id FROM folder_dir WHERE source_id = ? AND path = ?;
 
 dirs:
-SELECT dir_id, path FROM source_dir WHERE source_id = ?;
+SELECT dir_id, path FROM folder_dir WHERE source_id = ?;
 
 update:
-UPDATE library_source SET kind = :kind, display_name = :name WHERE id = :id;
+UPDATE folder SET kind = :kind, display_name = :name WHERE id = :id;
 
 -- Direct existence checks using the (source_id, parent_path) index so showSubfolder never scans every folder.
 hasPhoneFolder:
 SELECT EXISTS (
-    SELECT 1 FROM skipped_folder WHERE source_id = :sourceId AND path = :path
+    SELECT 1 FROM folder_skipped WHERE source_id = :sourceId AND path = :path
 ) OR EXISTS (
     SELECT 1 FROM source_object so
     WHERE so.source_id = :sourceId AND so.parent_path = :path AND so.missing_since IS NULL
@@ -122,14 +126,14 @@ SELECT EXISTS (
 
 hasDriveFolder:
 SELECT EXISTS (
-    SELECT 1 FROM skipped_folder
+    SELECT 1 FROM folder_skipped
     WHERE source_id = :sourceId AND path = :path
 ) OR EXISTS (
-    SELECT 1 FROM skipped_folder
+    SELECT 1 FROM folder_skipped
     WHERE source_id = :sourceId AND path >= :from AND path < :to
 ) OR EXISTS (
-    SELECT 1 FROM excluded_dir e
-    JOIN source_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
+    SELECT 1 FROM folder_excluded e
+    JOIN folder_dir d ON d.source_id = e.source_id AND d.dir_id = e.dir_id
     WHERE e.source_id = :sourceId AND (d.path = :path OR (d.path >= :from AND d.path < :to))
 ) OR EXISTS (
     SELECT 1 FROM source_object so
@@ -192,7 +196,7 @@ WHERE so.source_id = :sourceId AND so.missing_since IS NULL
 GROUP BY so.parent_path;
 
 onPhone:
-SELECT id FROM library_source WHERE on_phone;
+SELECT id FROM folder WHERE on_phone;
 
 -- Each folder's newest shown item, scoped to this source without scanning unshown_asset across all sources.
 folderCovers:
@@ -216,12 +220,12 @@ lastInsertedId:
 SELECT last_insert_rowid();
 
 all:
-SELECT * FROM library_source ORDER BY id;
+SELECT * FROM folder ORDER BY id;
 
 heldSweeps:
 SELECT s.id, s.display_name,
        (SELECT h.held_missing FROM scan_run h WHERE h.source_id = s.id AND h.held_missing IS NOT NULL ORDER BY h.id DESC LIMIT 1) AS held_missing
-FROM library_source s
+FROM folder s
 ORDER BY s.id;
 
 -- motion_clips: Live Photo videos whose still is in the library; the timeline folds them into
@@ -251,7 +255,7 @@ SELECT
     r.ignored,
     r.error,
     r.cause
-FROM library_source s
+FROM folder s
 LEFT JOIN (
     SELECT o.source_id,
            count(*) AS present,
@@ -275,4 +279,4 @@ deleteAssetsOf:
 DELETE FROM asset WHERE source_object_id IN (SELECT id FROM source_object WHERE source_id = ?);
 
 delete:
-DELETE FROM library_source WHERE id = ?;
+DELETE FROM folder WHERE id = ?;

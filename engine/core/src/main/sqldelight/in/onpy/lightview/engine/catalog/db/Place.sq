@@ -3,10 +3,8 @@
 CREATE TABLE asset_place (
     asset_id TEXT NOT NULL PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
     places_version INTEGER NOT NULL,
-    city TEXT,                 -- null: no populated place within reach (at sea, say)
-    region TEXT,
-    country TEXT,
-    place_id TEXT,             -- the place row of the nearest place, which the photo is named after
+    place_id TEXT,             -- the place row of the nearest place, which the photo is named after;
+                               -- null: no populated place within reach (at sea, say)
     country_code TEXT,
     admin1 TEXT,
     admin2 TEXT

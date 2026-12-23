@@ -141,6 +141,8 @@ internal class Retention(
     private val forgetAnalysis: (contentKeys: List<String>) -> Unit,
     private val clock: Clock,
 ) {
+    val orphans = Orphans(db, kept, files, folders)
+
     /** Kept data a present file holds, or may hold (one of the same size not read yet), stays. */
     fun deleteGone(objectIds: Set<Long>): GoneDeletion = forgetGone(objectIds.toList(), waitForMaybe = false)
 
@@ -237,7 +239,7 @@ internal class Retention(
         problems.unignore(keys)
         kept.forget(keys, files::master)
         forgetAnalysis(keys)
-        thumbnails.forEach { files.thumbnail(it.content_key, it.thumb_tier, it.thumb_version).delete() }
+        files.deleteTiles(thumbnails)
     }
 
     companion object {
@@ -245,6 +247,45 @@ internal class Retention(
         val GONE_FOR: Duration = Duration.ofDays(30)
     }
 }
+
+/**
+ * The catalog's rows of content no file holds, as a folder removed leaves. Kept data and what analysis found stay, so
+ * the rows are made again with no download if the content comes back. Blocks: call on IO.
+ */
+internal class Orphans(
+    private val db: CatalogDatabase,
+    private val kept: KeptStore,
+    private val files: PreviewFiles,
+    private val folders: FolderChoices,
+) {
+    fun any(): Boolean = settled() && (previews().isNotEmpty() || analysed().isNotEmpty())
+
+    /** With their tiles. */
+    fun drop() {
+        if (!settled()) return
+        val tiles =
+            db.transactionWithResult {
+                val previews = previews().chunked(IN_CHUNK)
+                val tiles = previews.flatMap { db.previewQueries.thumbnailsOf(it).executeAsList() }
+                previews.forEach { db.previewQueries.forgetPreviewState(it) }
+                analysed().chunked(IN_CHUNK).forEach { db.analysisQueries.forgetAnalysisContent(it) }
+                tiles
+            }
+        files.deleteTiles(tiles)
+    }
+
+    private fun previews() = db.previewQueries.orphanedPreviews().executeAsList()
+
+    private fun analysed() = db.analysisQueries.orphanedAnalysis().executeAsList()
+
+    /** As long as restored data, a hidden folder or a file not read yet may claim it, content isn't orphaned. */
+    private fun settled(): Boolean =
+        kept.restoredSince() == null && !folders.folded().hidesAny &&
+            db.previewQueries.everyFileKnown().executeAsOne()
+}
+
+private fun PreviewFiles.deleteTiles(tiles: List<ThumbnailsOf>) =
+    tiles.forEach { thumbnail(it.content_key, it.thumb_tier, it.thumb_version).delete() }
 
 /** Blocks: call on IO. */
 internal class ArchivedPreviews(

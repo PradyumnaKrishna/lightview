@@ -80,6 +80,7 @@ internal class TidyStage(
             retention.anyLongGone(phone) ||
                 archived.anyDue() ||
                 kept.restoredSince() != null ||
+                retention.orphans.any() ||
                 kept.wantsCompacting() ||
                 upkeep.anyDue()
         }
@@ -110,6 +111,7 @@ internal class TidyStage(
             return Pipeline.Slice.More
         }
         retention.dropUnmatched()
+        retention.orphans.drop()
         // Last, so the statistics are of what is left.
         upkeep.optimize()
         return Pipeline.Slice.Done

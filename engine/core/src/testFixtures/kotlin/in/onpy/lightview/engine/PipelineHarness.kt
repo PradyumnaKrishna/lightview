@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.data.db.LocalStorage
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
+import `in`.onpy.lightview.engine.derived.db.BoxesOf
 import `in`.onpy.lightview.engine.derived.db.DerivedDatabase
 import `in`.onpy.lightview.engine.library.LibraryWork
 import `in`.onpy.lightview.engine.library.details.MetadataProcessor
@@ -37,7 +38,6 @@ import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.testDerived
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.AnalysisPlans
-import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
 import `in`.onpy.lightview.engine.smart.analysis.PhotoPixels
 import `in`.onpy.lightview.engine.smart.analysis.Towers
@@ -351,27 +351,8 @@ fun PipelineHarness.imageVector(contentKey: String): FloatArray? {
         ?.let { decode(it.vector, it.scale.toFloat()) }
 }
 
-/** [contentKey]'s faces under the active comparer, as stored. */
-internal fun PipelineHarness.facesOf(contentKey: String): List<DerivedStore.Face> {
-    val comparer = store.activeComparer() ?: return emptyList()
-    return derived.derivedQueries.facesOf(comparer.value, contentKey).executeAsList().map {
-        DerivedStore.Face(
-            it.x0.toInt(),
-            it.y0.toInt(),
-            it.x1.toInt(),
-            it.y1.toInt(),
-            it.keypoints.split(',').map(String::toInt),
-            decode(it.vector, it.scale.toFloat()),
-            FaceQuality(
-                it.size.toInt(),
-                it.score.toFloat(),
-                it.sharpness.toFloat(),
-                it.yaw.toFloat(),
-                it.pitch.toFloat(),
-                it.norm?.toFloat(),
-            ),
-        )
-    }
-}
+/** Poor faces too, which have no vector. */
+internal fun PipelineHarness.facesOf(contentKey: String): List<BoxesOf> =
+    derived.derivedQueries.boxesOf(contentKey).executeAsList()
 
 private fun decode(bytes: ByteArray, scale: Float): FloatArray = FloatArray(bytes.size) { bytes[it] * scale }

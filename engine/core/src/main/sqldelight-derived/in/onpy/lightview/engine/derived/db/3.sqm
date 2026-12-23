@@ -1,0 +1,78 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Faces keep their IDs, which their vectors, neighbour lists and groups name.
+-- What 2.sqm noted to look at once more is forgotten here, so each is analysed again from its kept preview or
+-- the phone's original, with no download; one that fails again stays failed.
+DELETE FROM analysis WHERE outcome = 'failed' AND content_key IN (SELECT content_key FROM retry_once);
+
+DROP TABLE retry_once;
+
+CREATE TABLE analysis_new (
+    content_key TEXT NOT NULL,
+    pass TEXT NOT NULL,
+    derivation TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    analysed_at INTEGER NOT NULL,
+    PRIMARY KEY (content_key, pass)
+);
+
+INSERT INTO analysis_new(content_key, pass, derivation, outcome, analysed_at)
+SELECT content_key, pass, derivation, outcome, analysed_at FROM analysis;
+
+DROP TABLE analysis;
+
+ALTER TABLE analysis_new RENAME TO analysis;
+
+-- Takes the next ID, so the new table counts on from the highest ever given, which may be a gone face's:
+-- none is given again.
+INSERT INTO face(content_key, x0, y0, x1, y1, keypoints, score, size, sharpness, yaw, pitch, finder)
+VALUES ('', 0, 0, 0, 0, '', 0, 0, 0, 0, 0, '');
+
+CREATE TABLE face_new (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    content_key TEXT NOT NULL,
+    x0 INTEGER NOT NULL,
+    y0 INTEGER NOT NULL,
+    x1 INTEGER NOT NULL,
+    y1 INTEGER NOT NULL,
+    score REAL NOT NULL,
+    size INTEGER NOT NULL,
+    sharpness REAL NOT NULL,
+    yaw REAL NOT NULL,
+    pitch REAL NOT NULL,
+    finder TEXT NOT NULL,
+    norm REAL,
+    UNIQUE (content_key, x0, y0, x1, y1)
+);
+
+INSERT INTO face_new(id, content_key, x0, y0, x1, y1, score, size, sharpness, yaw, pitch, finder)
+SELECT id, content_key, x0, y0, x1, y1, score, size, sharpness, yaw, pitch, finder FROM face;
+
+DELETE FROM face_new WHERE content_key = '';
+
+DROP TABLE face;
+
+ALTER TABLE face_new RENAME TO face;
+
+DROP INDEX face_vector_comparer;
+ALTER TABLE face_vector RENAME TO face_embedding;
+CREATE INDEX face_embedding_comparer ON face_embedding(comparer, face_id);
+
+ALTER TABLE face_near RENAME TO face_neighbor;
+CREATE INDEX face_neighbor_comparer ON face_neighbor(comparer, face_id);
+
+DROP INDEX image_vector_set;
+ALTER TABLE image_vector RENAME TO image_embedding;
+CREATE INDEX image_embedding_set ON image_embedding(encoder, version);
+
+-- Preserve already-computed image embeddings across the generic image_encoder slot rename while keeping the hash pin.
+UPDATE image_embedding
+SET encoder = 'image_encoder:' || substr(encoder, instr(encoder, ':') + 1)
+WHERE encoder LIKE '%:%' AND encoder NOT LIKE 'image_encoder:%';
+
+UPDATE image_state
+SET encoder = 'image_encoder:' || substr(encoder, instr(encoder, ':') + 1)
+WHERE encoder LIKE '%:%' AND encoder NOT LIKE 'image_encoder:%';
+
+UPDATE analysis
+SET derivation = 'image/image_encoder:' || substr(derivation, instr(derivation, ':') + 1)
+WHERE pass = 'image' AND derivation LIKE 'image/%:%' AND derivation NOT LIKE 'image/image_encoder:%';

@@ -58,7 +58,7 @@ class FolderSimulationTest {
             catalog.driver
                 .executeQuery(
                     null,
-                    "SELECT dir_id FROM excluded_dir WHERE source_id = ?",
+                    "SELECT dir_id FROM folder_excluded WHERE source_id = ?",
                     { cursor ->
                         val dirs = mutableSetOf<String>()
                         while (cursor.next().value) dirs += cursor.getString(0)!!

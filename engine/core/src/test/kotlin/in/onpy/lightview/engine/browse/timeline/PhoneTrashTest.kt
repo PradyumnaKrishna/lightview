@@ -16,7 +16,7 @@ class PhoneTrashTest {
     fun `trashing more than 1000 phone items batches confirmations and stops on cancel`() =
         runTest {
             val catalog = TestCatalog()
-            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            catalog.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             val ids =
                 catalog.db.transactionWithResult {
                     (1..1_500).map { i ->

@@ -271,6 +271,8 @@ class Analysis internal constructor(
         report: PassReport,
     ): Batch {
         if (due.isEmpty()) return Batch.Empty
+        val recalled = store.state.recall(target.pass.id, target.pass.derivation, due.map { it.content_key })
+        if (recalled > 0) return Batch.Kept
         val records = mutableListOf<DerivedStore.Record>()
         var kept = 0
         var gone = 0
@@ -316,7 +318,7 @@ class Analysis internal constructor(
                         }
 
                         PassResult.Missing -> {
-                            // master_again takes this kept master out of analysis_due, so the next batch won't get it.
+                            // refetch takes this kept master out of analysis_due, so the next batch won't get it.
                             pixels.askAgain(item.content_key)
                             attempts.finish(StageId.Analysis, item.content_key, assetId)
                             work.finish(Activity.Outcome.Stopped)
@@ -404,7 +406,7 @@ class Analysis internal constructor(
             catalog.analysisQueries
                 .analysisTargets()
                 .executeAsList()
-                .associate { it.pass to TargetRow(it.kind, it.derivation, it.rank, it.after, it.gate) }
+                .associate { it.pass to TargetRow(it.kind, it.derivation, it.rank) }
         val changed = wantedById != held
         if (changed) {
             catalog.transaction {
@@ -413,14 +415,7 @@ class Analysis internal constructor(
                     if (row == null) {
                         catalog.analysisQueries.dropAnalysisTarget(id)
                     } else {
-                        catalog.analysisQueries.setAnalysisTarget(
-                            id,
-                            row.kind,
-                            row.derivation,
-                            row.rank,
-                            row.after,
-                            row.gate,
-                        )
+                        catalog.analysisQueries.setAnalysisTarget(id, row.kind, row.derivation, row.rank)
                     }
                 }
                 if (wanted.any { (id, row) -> held[id.value]?.derivation.let { it != null && it != row.derivation } }) {
@@ -450,22 +445,9 @@ class Analysis internal constructor(
         return Target(pass, files, installs)
     }
 
-    private data class TargetRow(
-        val kind: String,
-        val derivation: String,
-        val rank: Long,
-        val after: String?,
-        val gate: Double?,
-    )
+    private data class TargetRow(val kind: String, val derivation: String, val rank: Long)
 
-    private fun Target.row(): TargetRow =
-        TargetRow(
-            pass.kind.dbValue,
-            pass.derivation,
-            pass.rank.toLong(),
-            after = null,
-            gate = null,
-        )
+    private fun Target.row() = TargetRow(pass.kind.dbValue, pass.derivation, pass.rank.toLong())
 
     private fun holdBack(target: Target, outcome: PassResult.Unloadable) {
         heldBack[target.pass.id] = target.installs

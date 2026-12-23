@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.people
 
+import `in`.onpy.lightview.engine.catalog.db.Asset_face
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.catalog.db.People_face
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
 import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.data.identity.FaceKey
@@ -51,7 +51,7 @@ internal class PersonWrites(
 
     /** The next regroup makes them all again. */
     inner class Patch(private val before: Before) {
-        private fun keep(faces: List<People_face>) =
+        private fun keep(faces: List<Asset_face>) =
             faces.forEach { before.faces.putIfAbsent(it.face_key, it.person_id to it.how) }
 
         fun row(id: String) {
@@ -277,7 +277,7 @@ class PersonCommands internal constructor(
             writer.changed()
         }
 
-    private val unfaced = HashMap<String, People_face>()
+    private val unfaced = HashMap<String, Asset_face>()
 }
 
 private fun done(person: String, undo: PersonChoices.Undo, before: Before, moved: List<String> = emptyList()) =

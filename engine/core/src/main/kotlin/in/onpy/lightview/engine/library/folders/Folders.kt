@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.library.folders
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.catalog.db.Library_source
 import `in`.onpy.lightview.engine.data.choices.FolderChoices
 import `in`.onpy.lightview.engine.data.choices.FolderFold
 import `in`.onpy.lightview.engine.data.choices.FolderRows
@@ -19,6 +18,7 @@ import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.source.crypt.ConfigCheck
 import `in`.onpy.lightview.engine.source.drive.Nesting
+import `in`.onpy.lightview.engine.catalog.db.Folder as FolderRow
 
 /**
  * The folder list is synced with the user's choices; which folders this phone shows, and what it
@@ -137,7 +137,7 @@ class Folders internal constructor(
 
     fun resolveHeld(sourceId: Long, hide: Boolean): Long = sweep.resolveHeld(sourceId, hide)
 
-    private fun overlap(folderId: String, rows: List<Library_source>): AddFolderResult? {
+    private fun overlap(folderId: String, rows: List<FolderRow>): AddFolderResult? {
         val drives = rows.filter { FolderKind.of(it.kind)?.signsIn == true }
         return when (val nesting = Nesting.of(folderId, drives.map { it.root }, sources::drive)) {
             is Nesting.Inside -> AddFolderResult.Overlaps(drives.first { it.root == nesting.root }.id, inside = true)

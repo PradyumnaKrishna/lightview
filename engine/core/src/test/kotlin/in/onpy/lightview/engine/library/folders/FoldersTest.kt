@@ -125,7 +125,7 @@ class FoldersTest {
     fun `the phone's folders are the ones holding photos, in one flat list`() =
         runBlocking {
             val catalog = pipeline.catalog
-            catalog.driver.execute(null, "UPDATE library_source SET on_phone = 1", 0)
+            catalog.driver.execute(null, "UPDATE folder SET on_phone = 1", 0)
             val media = FakePhoneMedia()
             media.add("DCIM/Camera", "a.jpg")
             media.add("Pictures/Camera", "b.jpg")

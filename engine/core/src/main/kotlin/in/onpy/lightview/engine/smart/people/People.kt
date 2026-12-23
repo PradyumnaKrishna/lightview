@@ -3,7 +3,6 @@ package `in`.onpy.lightview.engine.smart.people
 
 import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.catalog.db.People_person
 import `in`.onpy.lightview.engine.common.Logger
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
 import `in`.onpy.lightview.engine.data.db.phoneIdOf
@@ -45,6 +44,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
+import `in`.onpy.lightview.engine.catalog.db.Person as PersonRow
 
 /**
  * Owns the invariant **a person is what the user said, and grouping only adds to it, never the reverse**.
@@ -95,7 +95,7 @@ class People internal constructor(
     )
 
     internal class Before {
-        val persons = HashMap<String, People_person?>()
+        val persons = HashMap<String, PersonRow?>()
         val faces = HashMap<String, Pair<String?, String?>>()
     }
 

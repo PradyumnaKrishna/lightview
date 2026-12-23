@@ -63,7 +63,7 @@ class PhoneAnalysisTest {
 
     private fun failedOf(vararg keys: String) =
         h.derived.derivedQueries
-            .foundAmong(keys.toList())
+            .analysedAmong(keys.toList())
             .executeAsList()
             .filterNot {
                 h.derived.derivedQueries
@@ -178,7 +178,7 @@ class PhoneAnalysisTest {
             assertEquals(
                 emptyList(),
                 h.derived.derivedQueries
-                    .foundAmong(listOf(key))
+                    .analysedAmong(listOf(key))
                     .executeAsList(),
             )
 
@@ -199,58 +199,5 @@ class PhoneAnalysisTest {
             analysis { _, _ -> Original.Undecodable }.slice { true }
 
             assertEquals(listOf(key), failedOf(key))
-        }
-
-    @Test
-    fun `failed phone photos are tried once more, Drive's stay`() =
-        runTest {
-            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
-            h.indexed("a.jpg")
-            val drive = h.contentKey("a.jpg")
-            val phone = contentOf(onPhone(testJpeg("2025:07:11 10:00:00")))
-            h.analysis(decoder = { _, _ -> null }).slice { true }
-            analysis { _, _ -> Original.Undecodable }.slice { true }
-            // What the migration to this version notes.
-            derived.execute(
-                null,
-                "INSERT INTO retry_once SELECT DISTINCT content_key FROM analysis WHERE outcome = 'failed'",
-                0,
-            )
-
-            h.store.mirror()
-            assertEquals(listOf(drive), failedOf(drive, phone))
-
-            // A real failure found by the retry is kept.
-            analysis { _, _ -> Original.Undecodable }.slice { true }
-            h.store.mirror()
-            assertEquals(setOf(drive, phone), failedOf(drive, phone).toSet())
-        }
-
-    @Test
-    fun `a catalog rebuilt at the open keeps the retry until the phone is walked again`() =
-        runTest {
-            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
-            val phone = contentOf(onPhone(testJpeg("2025:07:11 10:00:00")))
-            analysis { _, _ -> Original.Undecodable }.slice { true }
-            derived.execute(
-                null,
-                "INSERT INTO retry_once SELECT DISTINCT content_key FROM analysis WHERE outcome = 'failed'",
-                0,
-            )
-            val rebuilt = h.rebuilt()
-            val source =
-                rebuilt.catalog.db.transactionWithResult {
-                    rebuilt.catalog.db.librarySourceQueries
-                        .insert("phone", "", "phone", 1)
-                    rebuilt.catalog.db.librarySourceQueries
-                        .lastInsertedId()
-                        .executeAsOne()
-                }
-
-            rebuilt.store.mirror()
-            Scanner(rebuilt.catalog.db, sweepGuard = SweepGuard.PROBES_ONLY).scan(source, PhoneSource(media))
-            rebuilt.store.mirror()
-
-            assertEquals(emptyList(), failedOf(phone))
         }
 }

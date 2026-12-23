@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart.people
 
-import `in`.onpy.lightview.engine.catalog.db.People_face
-import `in`.onpy.lightview.engine.catalog.db.People_person
+import `in`.onpy.lightview.engine.catalog.db.Asset_face
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
+import `in`.onpy.lightview.engine.catalog.db.Person as PersonRow
 
-internal class Mirror(val persons: List<People_person>, val faces: List<People_face>) {
+internal class Mirror(val persons: List<PersonRow>, val faces: List<Asset_face>) {
     fun withPersons(chosen: PersonChoices.Folded, decisions: Decisions) =
         Mirror(rows(chosen, decisions) + persons.filter { Who.of(it.id) is Who.Group }, faces)
 
@@ -20,12 +20,12 @@ internal class Mirror(val persons: List<People_person>, val faces: List<People_f
                     .keys
             val persons =
                 rows(chosen, decisions) +
-                    shown.map { it.id }.sorted().map { People_person(id = it, name = null, hidden = 0, cover = null) }
+                    shown.map { it.id }.sorted().map { PersonRow(id = it, name = null, hidden = 0, cover = null) }
             val faces =
                 placed.map { p ->
                     val f = p.face
                     val box = f.key.box
-                    People_face(
+                    Asset_face(
                         face_key = f.key.toString(),
                         fingerprint = f.key.fingerprint.hex,
                         content_key = f.content,
@@ -47,9 +47,9 @@ internal class Mirror(val persons: List<People_person>, val faces: List<People_f
                 .sortedBy { it.id }
                 .map { row(it, decisions) }
 
-        fun row(p: PersonChoices.Person, decisions: Decisions?): People_person {
+        fun row(p: PersonChoices.Person, decisions: Decisions?): PersonRow {
             val cover = p.cover?.let { if (decisions == null) it else decisions.find(it)?.key }
-            return People_person(id = p.id, name = p.name, hidden = if (p.hidden) 1 else 0, cover = cover?.toString())
+            return PersonRow(id = p.id, name = p.name, hidden = if (p.hidden) 1 else 0, cover = cover?.toString())
         }
     }
 }

@@ -6,8 +6,8 @@ import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
 
 /**
- * The upkeep of one database's file. A phone out of space is an expected outcome: [vacuum] and [optimize]
- * then return false and leave the database as it was.
+ * The upkeep of one database's file. A phone out of space is an expected outcome: [vacuum], [optimize]
+ * and [checkpoint] then return false and leave the database as it was.
  */
 internal class DatabaseFile(private val driver: SqlDriver) {
     private val transacter = object : TransacterImpl(driver) {}
@@ -19,7 +19,14 @@ internal class DatabaseFile(private val driver: SqlDriver) {
     fun mostlyFree(): Boolean = pragma("freelist_count") * 2 > pragma("page_count") && freeBytes() >= COMPACT_FROM_BYTES
 
     /** Rewrites the file without its free space. Call outside a transaction: SQLite refuses it in one. */
-    fun vacuum(): Boolean = unlessFull { driver.execute(null, "VACUUM", 0) }
+    fun vacuum(): Boolean = unlessFull { driver.execute(null, "VACUUM", 0) }.also { checkpoint() }
+
+    /**
+     * Moves the write-ahead log into the file and empties it: SQLite reuses the log but never shrinks it by itself, so
+     * after a bulk write it keeps its largest size. Leaves it for another day while a reader still needs it. Call
+     * outside a transaction: SQLite refuses it in one.
+     */
+    fun checkpoint(): Boolean = unlessFull { pragma("wal_checkpoint(TRUNCATE)") }
 
     /**
      * Refreshes the query planner's statistics where SQLite finds them missing or out of date. In a transaction,

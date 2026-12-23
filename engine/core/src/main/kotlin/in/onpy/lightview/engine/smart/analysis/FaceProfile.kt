@@ -6,7 +6,7 @@ import `in`.onpy.lightview.engine.smart.people.Vote
 
 /**
  * One comparer's cosine thresholds, measured on public faces. A new profile only regroups from stored
- * faces, with no analysis.
+ * faces, with no analysis, unless it lowers [FaceQuality.Bars.poor]: faces under it were stored with no vector.
  *
  * @property lead by how much a person must beat the next to take a face by vote.
  * @property coverNorm from where this comparer tells about half of faces apart to where telling them
