@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.android.platform
 
 import android.content.Context
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -70,9 +71,14 @@ internal object EngineDatabases {
         user.transaction { rows.forEach { (stage, key) -> user.userQueries.ignoreProblem(stage, key) } }
     }
 
+    // Reading a version must never delete a database: an unreadable one is left for quarantine or recovery.
+    private val keepOnCorruption = DatabaseErrorHandler { }
+
     private fun storedVersion(file: File): Long? =
         try {
-            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { it.version.toLong() }
+            SQLiteDatabase
+                .openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY, keepOnCorruption)
+                .use { it.version.toLong() }
         } catch (_: SQLiteException) {
             null
         }
@@ -86,6 +92,7 @@ internal object EngineDatabases {
         keep: (File, Long) -> Unit = { _, _ -> },
     ): AndroidSqliteDriver {
         if (replaceOlder) schema.discardIfOlder(File(context.noBackupFilesDir, name), ::storedVersion, keep)
+        val irreplaceable = name == "user.db" || name == "kept.db"
         return AndroidSqliteDriver(
             schema = schema,
             context = context,
@@ -96,8 +103,41 @@ internal object EngineDatabases {
                         db.setForeignKeyConstraintsEnabled(foreignKeys)
                         db.enableWriteAheadLogging()
                     }
+
+                    override fun onCorruption(db: SupportSQLiteDatabase) {
+                        if (!irreplaceable) {
+                            super.onCorruption(db)
+                            return
+                        }
+                        val path = db.path
+                        try {
+                            db.close()
+                        } catch (_: Exception) {
+                        }
+                        if (path != null) quarantineCorruptDatabase(File(path))
+                    }
                 },
             useNoBackupDirectory = true,
         )
     }
+}
+
+/**
+ * Renames [file] and its SQLite sidecars aside instead of deleting them, so a corrupt user or kept
+ * database can still be inspected or recovered. Returns the quarantined main file.
+ */
+internal fun quarantineCorruptDatabase(file: File, now: Long = System.currentTimeMillis()): File? {
+    if (file.path.isBlank() || file.path.startsWith(":")) return null
+    val suffixes = listOf("", "-wal", "-shm", "-journal")
+    if (suffixes.none { File(file.path + it).exists() }) return null
+    var target = File(file.path + ".corrupt-$now")
+    var attempt = 1
+    while (suffixes.any { File(target.path + it).exists() }) {
+        target = File(file.path + ".corrupt-$now-${attempt++}")
+    }
+    suffixes.forEach { suffix ->
+        val source = File(file.path + suffix)
+        if (source.exists()) source.renameTo(File(target.path + suffix))
+    }
+    return target.takeIf { it.exists() }
 }

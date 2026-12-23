@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.ml.litert
 
+import com.google.ai.edge.litert.CompiledModel
 import `in`.onpy.lightview.engine.models.Acceleration
 import `in`.onpy.lightview.engine.models.Inferred
 import `in`.onpy.lightview.engine.models.Model
 import `in`.onpy.lightview.engine.models.ModelPack
 import `in`.onpy.lightview.engine.models.Role
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LiteRtModelTest {
     private val model =
@@ -85,6 +91,39 @@ class LiteRtModelTest {
         assertIs<Inferred.ModelBroken>(opened)
         assertEquals("2 values, not 4", opened.detail)
         assertEquals(1, closed)
+    }
+
+    @Test
+    fun `GPU options cache the compiled program under the model and build key`(
+        @TempDir root: File,
+    ) {
+        val dir = File(root, "litert-gpu")
+
+        val first = gpuOptionsFor(model, dir, "build-1")
+        val second = gpuOptionsFor(model, dir, "build-2")
+
+        assertTrue(dir.isDirectory)
+        assertEquals(CompiledModel.GpuOptions.Precision.FP16, first.precision)
+        assertEquals(dir.path, first.serializationDir)
+        assertEquals(true, first.serializeProgramCache)
+        assertTrue(first.modelCacheKey?.contains(model.key.value) == true)
+        assertNotEquals(first.modelCacheKey, second.modelCacheKey)
+    }
+
+    @Test
+    fun `GPU options leave the cache off when the directory cannot be created`(
+        @TempDir root: File,
+    ) {
+        val blocker = File(root, "litert-gpu").apply { writeText("not a directory") }
+
+        val blocked = gpuOptionsFor(model, blocker, "build")
+        val disabled = gpuOptionsFor(model, null, "build")
+
+        for (options in listOf(blocked, disabled)) {
+            assertEquals(CompiledModel.GpuOptions.Precision.FP16, options.precision)
+            assertNull(options.serializationDir)
+            assertNull(options.modelCacheKey)
+        }
     }
 
     private fun Inferred<FloatArray>.values() = assertIs<Inferred.Done<FloatArray>>(this).value.toList()

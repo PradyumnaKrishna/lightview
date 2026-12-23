@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.android.smart
 
 import android.content.Context
+import android.os.Build
 import `in`.onpy.lightview.engine.android.phone.AndroidPhoneLoad
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
 import `in`.onpy.lightview.engine.android.phone.Upright
@@ -32,7 +33,16 @@ internal fun androidSmart(
 ): SmartPorts {
     val enough = lazy { capable(context) }
     return SmartPorts(
-        runtimes = overrides.runtimes ?: ModelRuntimes { OnnxRuntime() + LiteRtRuntime(it) },
+        runtimes =
+            overrides.runtimes
+                ?: ModelRuntimes {
+                    OnnxRuntime() +
+                        LiteRtRuntime(
+                            acceleration = it,
+                            gpuCacheDir = File(context.codeCacheDir, "litert-gpu"),
+                            cacheKeySalt = Build.FINGERPRINT,
+                        )
+                },
         pixels = AndroidPixels,
         phoneLoad = overrides.load ?: AndroidPhoneLoad(context),
         phoneOriginals = phoneMedia.originals,

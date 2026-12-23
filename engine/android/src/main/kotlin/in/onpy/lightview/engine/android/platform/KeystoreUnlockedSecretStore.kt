@@ -11,11 +11,9 @@ import `in`.onpy.lightview.engine.common.UnlockedSecretStore
 import `in`.onpy.lightview.engine.common.UnlockedSecretStore.Read
 import java.io.File
 import java.security.GeneralSecurityException
-import java.security.KeyStore
-import javax.crypto.Cipher
+import java.security.ProviderException
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Bound to user authentication so background work can't read it: it holds the recovery key, which
@@ -23,42 +21,40 @@ import javax.crypto.spec.GCMParameterSpec
  * secret is kept as [KeystoreSecretStore] keeps its own. File layout: 12-byte IV, then ciphertext
  * with its 16-byte tag.
  */
-internal class KeystoreUnlockedSecretStore(context: Context, private val file: File) : UnlockedSecretStore {
-    private val keyguard = context.getSystemService(KeyguardManager::class.java)
-
+internal class KeystoreUnlockedSecretStore(
+    context: Context,
+    private val file: File,
+    private val keys: SecretKeyring = UnlockedSecretKeyring(context),
+) : UnlockedSecretStore {
     override fun save(text: String): Boolean =
         try {
-            val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
-            val sealed = cipher.iv + cipher.doFinal(text.toByteArray())
-            // Write then rename, so a crash never leaves half a secret.
-            val temp = File(file.parentFile, "${file.name}.tmp")
-            temp.writeBytes(sealed)
-            check(temp.renameTo(file)) { "Could not replace ${file.name}" }
+            SealedFiles.write(file, SealedFiles.encrypt(keyForSave(), text))
             true
         } catch (_: UserNotAuthenticatedException) {
             false
         } catch (_: KeyPermanentlyInvalidatedException) {
-            forgetKey()
+            keys.forget()
+            keys.generate()
             save(text)
         }
 
     override fun load(): Read {
-        if (!file.isFile) return Read.None
-        val sealed = file.readBytes()
+        val sealed = SealedFiles.read(file) ?: return Read.None
         return try {
-            val cipher =
-                Cipher.getInstance(TRANSFORMATION).apply {
-                    init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
-                }
-            Read.Value(cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES).decodeToString())
+            val key = keys.existing() ?: return Read.None
+            Read.Value(SealedFiles.decrypt(key, sealed))
         } catch (_: UserNotAuthenticatedException) {
             Read.Locked
         } catch (_: KeyPermanentlyInvalidatedException) {
             // The screen lock was removed or reset: what it protected is gone for good.
-            forgetKey()
+            keys.forget()
             delete()
             Read.None
         } catch (_: GeneralSecurityException) {
+            Read.None
+        } catch (_: ProviderException) {
+            Read.None
+        } catch (_: IllegalArgumentException) {
             Read.None
         }
     }
@@ -67,10 +63,23 @@ internal class KeystoreUnlockedSecretStore(context: Context, private val file: F
         file.delete()
     }
 
-    private fun key(): SecretKey {
-        val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (keyStore.getEntry(ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE).run {
+    // Only this file depends on the unlocked alias; sibling secrets belong to the shared alias.
+    private fun keyForSave(): SecretKey {
+        keys.existing()?.let { return it }
+        check(!file.isFile) {
+            "Refusing to replace a missing unlocked Keystore key while ${file.name} exists"
+        }
+        return keys.generate()
+    }
+}
+
+private class UnlockedSecretKeyring(context: Context) : SecretKeyring {
+    private val keyguard = context.getSystemService(KeyguardManager::class.java)
+
+    override fun existing(): SecretKey? = existingSecretKey(ALIAS)
+
+    override fun generate(): SecretKey =
+        KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, SealedFiles.KEYSTORE).run {
             init(
                 KeyGenParameterSpec
                     .Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -91,18 +100,13 @@ internal class KeystoreUnlockedSecretStore(context: Context, private val file: F
             )
             generateKey()
         }
-    }
 
-    private fun forgetKey() {
-        KeyStore.getInstance(KEYSTORE).apply { load(null) }.deleteEntry(ALIAS)
+    override fun forget() {
+        forgetSecretKey(ALIAS)
     }
 
     private companion object {
-        const val KEYSTORE = "AndroidKeyStore"
         const val ALIAS = "lightview.secrets.unlocked"
-        const val TRANSFORMATION = "AES/GCM/NoPadding"
-        const val IV_BYTES = 12
-        const val TAG_BITS = 128
 
         // Long enough for the turn-on and change flows after their credential prompt.
         const val UNLOCK_SECONDS = 120

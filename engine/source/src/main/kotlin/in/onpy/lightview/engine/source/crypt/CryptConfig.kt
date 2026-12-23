@@ -75,6 +75,8 @@ data class CryptConfig(
                         )
                     }
             val password = section["password"]?.let(::reveal) ?: return Parsed.Invalid(CryptProblem.NoPassword)
+            val salt =
+                section["password2"]?.let { reveal(it) ?: return Parsed.Invalid(CryptProblem.NoPassword) }.orEmpty()
             val names =
                 when (section["filename_encryption"] ?: "standard") {
                     "standard" -> NameMode.Standard
@@ -95,7 +97,7 @@ data class CryptConfig(
             return Parsed.Valid(
                 CryptConfig(
                     password = password,
-                    salt = section["password2"]?.let(::reveal).orEmpty(),
+                    salt = salt,
                     names = names,
                     directoryNames = section["directory_name_encryption"] != "false",
                     encoding = encoding,
@@ -148,12 +150,24 @@ data class CryptConfig(
          * Undoes rclone's `obscure`: a 16-byte IV, then AES-256-CTR under a key fixed in rclone. It is not
          * encryption; the Keystore protects the config on the phone.
          */
-        private fun reveal(obscured: String): String {
-            val bytes = Base64.getUrlDecoder().decode(obscured.trimEnd('='))
+        private fun reveal(obscured: String): String? {
+            val bytes =
+                try {
+                    Base64.getUrlDecoder().decode(obscured.trimEnd('='))
+                } catch (_: IllegalArgumentException) {
+                    return null
+                }
+            if (bytes.size < OBSCURE_IV_BYTES) return null
             val cipher = Cipher.getInstance("AES/CTR/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(OBSCURE_KEY, "AES"), IvParameterSpec(bytes, 0, 16))
-            return String(cipher.doFinal(bytes, 16, bytes.size - 16))
+            cipher.init(
+                Cipher.DECRYPT_MODE,
+                SecretKeySpec(OBSCURE_KEY, "AES"),
+                IvParameterSpec(bytes, 0, OBSCURE_IV_BYTES),
+            )
+            return String(cipher.doFinal(bytes, OBSCURE_IV_BYTES, bytes.size - OBSCURE_IV_BYTES))
         }
+
+        private const val OBSCURE_IV_BYTES = 16
 
         private val OBSCURE_KEY =
             byteArrayOf(

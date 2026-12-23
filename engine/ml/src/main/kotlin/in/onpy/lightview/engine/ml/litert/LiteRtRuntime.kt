@@ -21,8 +21,16 @@ import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.models.orElse
 import java.io.File
 
-/** Runs `.tflite` image encoders and face embedders, on the GPU with a CPU fallback. */
-class LiteRtRuntime(private val acceleration: Acceleration) : ModelRuntime {
+/**
+ * Runs `.tflite` image encoders and face embedders, on the GPU with a CPU fallback. When
+ * [gpuCacheDir] is usable, compiled GPU programs are cached there under keys that include
+ * [cacheKeySalt].
+ */
+class LiteRtRuntime(
+    private val acceleration: Acceleration,
+    private val gpuCacheDir: File? = null,
+    private val cacheKeySalt: String = "",
+) : ModelRuntime {
     override val roles: Set<Role> = setOf(Role.ImageEncoder, Role.FaceEmbedder)
 
     override fun supports(role: Role, file: File): Boolean =
@@ -31,10 +39,10 @@ class LiteRtRuntime(private val acceleration: Acceleration) : ModelRuntime {
     override fun faceDetector(model: Model, file: File): Inferred<FaceDetector> = elsewhere(Role.FaceDetector)
 
     override fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder> =
-        LiteRtModel.open(file, model, acceleration).map { LiteRtFaceEmbedder(model, it) }
+        LiteRtModel.open(file, model, acceleration, gpuCacheDir, cacheKeySalt).map { LiteRtFaceEmbedder(model, it) }
 
     override fun imageEncoder(model: Model, file: File): Inferred<ImageEncoder> =
-        LiteRtModel.open(file, model, acceleration).map { LiteRtImageEncoder(model, it) }
+        LiteRtModel.open(file, model, acceleration, gpuCacheDir, cacheKeySalt).map { LiteRtImageEncoder(model, it) }
 
     override fun textEncoder(model: Model, file: File): Inferred<TextEncoder> = elsewhere(Role.TextEncoder)
 
@@ -161,12 +169,18 @@ internal class LiteRtModel private constructor(
     }
 
     companion object {
-        fun open(file: File, model: Model, acceleration: Acceleration): Inferred<LiteRtModel> =
+        fun open(
+            file: File,
+            model: Model,
+            acceleration: Acceleration,
+            gpuCacheDir: File? = null,
+            cacheKeySalt: String = "",
+        ): Inferred<LiteRtModel> =
             open(model, acceleration) { gpu ->
                 val options =
                     if (gpu) {
                         CompiledModel.Options(Accelerator.GPU).apply {
-                            gpuOptions = CompiledModel.GpuOptions(precision = CompiledModel.GpuOptions.Precision.FP16)
+                            gpuOptions = gpuOptionsFor(model, gpuCacheDir, cacheKeySalt)
                         }
                     } else {
                         CompiledModel.Options(Accelerator.CPU).apply {
@@ -255,4 +269,27 @@ internal class LiteRtModel private constructor(
 
         private const val NOT_FINITE = "values that aren't numbers"
     }
+}
+
+internal fun gpuOptionsFor(model: Model, gpuCacheDir: File?, cacheKeySalt: String): CompiledModel.GpuOptions {
+    val precision = CompiledModel.GpuOptions.Precision.FP16
+    val dir =
+        gpuCacheDir?.let {
+            try {
+                if (it.isDirectory || it.mkdirs()) it else null
+            } catch (e: Exception) {
+                null
+            }
+        } ?: return CompiledModel.GpuOptions(precision = precision)
+    return CompiledModel.GpuOptions(
+        precision = precision,
+        serializationDir = dir.path,
+        modelCacheKey = gpuCacheKey(model, cacheKeySalt),
+        serializeProgramCache = true,
+    )
+}
+
+internal fun gpuCacheKey(model: Model, cacheKeySalt: String): String {
+    val salt = cacheKeySalt.replace(Regex("[^A-Za-z0-9._-]"), "_")
+    return if (salt.isEmpty()) model.key.value else "${model.key.value}_$salt"
 }

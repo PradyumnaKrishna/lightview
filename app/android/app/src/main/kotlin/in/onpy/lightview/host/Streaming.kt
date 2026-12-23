@@ -5,18 +5,19 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -37,8 +38,12 @@ internal class Streaming(private val scope: CoroutineScope) {
                     flow { emitAll(flow()) }
                         .flowOn(Dispatchers.IO)
                         .onEach(emit)
-                        .catch { error("engine", it.message, null) }
-                        .collect()
+                        .retryWhen { cause, attempt ->
+                            if (cause is CancellationException) throw cause
+                            error("engine", cause.message, null)
+                            delay(retryDelay(attempt))
+                            true
+                        }.collect()
                 }
             }
     }
@@ -46,6 +51,15 @@ internal class Streaming(private val scope: CoroutineScope) {
     fun stop() {
         job?.cancel()
         job = null
+    }
+
+    private fun retryDelay(attempt: Long): Long =
+        minOf(RETRY_MAX_MS, RETRY_BASE_MS * (1L shl attempt.coerceAtMost(MAX_BACKOFF_SHIFT).toInt()))
+
+    private companion object {
+        const val RETRY_BASE_MS = 1_000L
+        const val RETRY_MAX_MS = 30_000L
+        const val MAX_BACKOFF_SHIFT = 5L
     }
 }
 
