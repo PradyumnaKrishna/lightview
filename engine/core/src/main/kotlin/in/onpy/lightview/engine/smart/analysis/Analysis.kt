@@ -6,7 +6,6 @@ import `in`.onpy.lightview.engine.catalog.db.AnalysisCountsByPass
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.DueForPass
 import `in`.onpy.lightview.engine.common.Logger
-import `in`.onpy.lightview.engine.common.Preference
 import `in`.onpy.lightview.engine.data.db.phoneIdOf
 import `in`.onpy.lightview.engine.library.previews.OpenedMaster
 import `in`.onpy.lightview.engine.models.AnalysisKind
@@ -18,7 +17,7 @@ import `in`.onpy.lightview.engine.models.Models
 import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PixelDecoder
 import `in`.onpy.lightview.engine.models.Pixels
-import `in`.onpy.lightview.engine.smart.SmartPreferences
+import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.work.Activity
 import `in`.onpy.lightview.engine.work.Pipeline
@@ -61,7 +60,6 @@ import kotlin.coroutines.EmptyCoroutineContext
  * - Low memory or heat ends a slice and the stage rests for [REST], doubled each time it is found again
  *   before a batch is kept, up to [REST_MOST], so it doesn't spin; so does Photo search's text tower
  *   taking the memory from the image pass ([Towers]).
- * - A mode change ends a slice before its next photo, and its batch is not kept.
  */
 class Analysis internal constructor(
     private val catalog: CatalogDatabase,
@@ -77,15 +75,12 @@ class Analysis internal constructor(
     private val phone: PhoneLoad = PhoneLoad.Idle,
     private val log: Logger = Logger.None,
     private val batch: Int = BATCH,
-    private val prefs: Preference<SmartPreferences>,
     private val work: CoroutineContext = EmptyCoroutineContext,
     private val towers: Towers = Towers(),
 ) : Pipeline.Stage {
     override val id = StageId.Analysis
 
     internal val counts = AnalysisCounts(catalog) { pixels.phoneReadable }
-
-    private val mode: PeopleMode get() = prefs.value.peopleMode
 
     private class Target(val pass: Pass, val files: Map<Model, File>, val installs: List<Long>)
 
@@ -152,7 +147,6 @@ class Analysis internal constructor(
 
     private fun sliceNow(keepGoing: () -> Boolean): Pipeline.Slice {
         restNow()?.let { return Pipeline.Slice.Waiting(it.why) }
-        val started = mode
         val targets = recordTargets().toMutableMap()
         switchSets()
         released = false
@@ -177,7 +171,7 @@ class Analysis internal constructor(
                                 .dueForPass(pass.value, clock.millis(), pixels.phoneReadable, batch.toLong())
                                 .executeAsList()
                         again =
-                            when (batch(target, open.ports, due, started, keepGoing, report)) {
+                            when (batch(target, open.ports, due, keepGoing, report)) {
                                 Batch.Stopped -> {
                                     stopped = true
                                     return Pipeline.Slice.More
@@ -234,16 +228,16 @@ class Analysis internal constructor(
     private fun switchSets() {
         switchComparer()
         plans.components
-            .flatMap { plans.plan(it, mode).passes }
+            .flatMap { plans.plan(it).passes }
             .filterIsInstance<Pass.Encode>()
-            .forEach { store.images.switch(it) }
+            .forEach { pass -> store.images.switch(pass) }
     }
 
     private fun switchComparer() {
-        val comparer = plans.plan(Component.People, mode).comparer?.key ?: return
+        val model = plans.plan(Component.People).comparer ?: return
+        val comparer = model.key
         val active = store.activeComparer() ?: return
-        val first = plans.plan(Component.People, PeopleMode.Standard).comparer?.key
-        val switched = store.switchComparer(comparer, fallback = first)
+        val switched = store.switchComparer(comparer)
         val now = store.activeComparer()
         if (now != active) log.info("people: comparer ${now?.value}")
         if (switched && now == comparer && active != comparer) dropUnusedComparers()
@@ -254,7 +248,12 @@ class Analysis internal constructor(
     private var comparersDropped = false
 
     private fun dropUnusedComparers() {
-        store.dropComparersBut(plans.components.flatMapTo(HashSet()) { plans.plan(it, mode).comparers })
+        val kept =
+            plans.components
+                .flatMap { plans.plan(it).models }
+                .filter { it.role == Role.FaceEmbedder }
+                .mapTo(HashSet()) { it.key }
+        store.dropComparersBut(kept)
         comparersDropped = true
     }
 
@@ -268,7 +267,6 @@ class Analysis internal constructor(
         target: Target,
         ports: PassPorts,
         due: List<DueForPass>,
-        started: PeopleMode,
         keepGoing: () -> Boolean,
         report: PassReport,
     ): Batch {
@@ -279,7 +277,7 @@ class Analysis internal constructor(
         var work: Activity.Work? = null
         try {
             for (item in due) {
-                if (!keepGoing() || mode != started) {
+                if (!keepGoing()) {
                     report.stop = PassReport.Stop.KeepGoing
                     return Batch.Stopped
                 }
@@ -345,9 +343,7 @@ class Analysis internal constructor(
         } finally {
             // Stopped part-way by a failure of the code's own: the photo stays counted.
             work?.finish(Activity.Outcome.Stopped)
-            // Under the lock a mode change drops comparers under: one committed before it keeps none
-            // of what the old mode's comparer gave, one after it drops what was kept.
-            kept = store.locked { if (mode == started) store.record(records) else 0 }
+            kept = store.locked { store.record(records) }
             report.kept += kept
             if (kept > 0) savedNow.update { Saved(it.batches + 1, settled = false) }
         }
@@ -388,7 +384,7 @@ class Analysis internal constructor(
                 PhotoPixels.Photo.Unavailable -> return PassResult.Unavailable
                 PhotoPixels.Photo.Unreadable -> return PassResult.PhotoFailed(UNDECODABLE)
             }
-        return PassRunner.run(pass, ports, decoded, report) { store.points(contentKey) }
+        return PassRunner.run(pass, ports, decoded, report)
     }
 
     /** A pass whose derivation changed starts afresh: attempts a crash left under the old one say nothing. */
@@ -399,25 +395,26 @@ class Analysis internal constructor(
     private fun recordTargetsNow(): Map<PassId, Target> {
         val targets =
             plans.components
-                .flatMap { plans.plan(it, mode).passes }
+                .flatMap { plans.plan(it).passes }
                 .mapNotNull(::target)
                 .associateBy { it.pass.id }
         val wanted = targets.mapValues { it.value.row() }
+        val wantedById = wanted.mapKeys { it.key.value }
         val held =
             catalog.analysisQueries
                 .analysisTargets()
                 .executeAsList()
                 .associate { it.pass to TargetRow(it.kind, it.derivation, it.rank, it.after, it.gate) }
-        val changed = wanted.mapKeys { it.key.value } != held
+        val changed = wantedById != held
         if (changed) {
             catalog.transaction {
-                PassId.entries.forEach { id ->
-                    val row = wanted[id]
+                (PassId.entries.map { it.value } + held.keys).toSet().forEach { id ->
+                    val row = wantedById[id]
                     if (row == null) {
-                        catalog.analysisQueries.dropAnalysisTarget(id.value)
+                        catalog.analysisQueries.dropAnalysisTarget(id)
                     } else {
                         catalog.analysisQueries.setAnalysisTarget(
-                            id.value,
+                            id,
                             row.kind,
                             row.derivation,
                             row.rank,
@@ -449,6 +446,7 @@ class Analysis internal constructor(
             pass.models.associateWith { model ->
                 installed.single { it.pack == plans.catalog.packOf(model) }.files.getValue(model.role)
             }
+        if (!pass.models.all { runtime.supports(it.role, files.getValue(it)) }) return null
         return Target(pass, files, installs)
     }
 
@@ -460,22 +458,14 @@ class Analysis internal constructor(
         val gate: Double?,
     )
 
-    private fun Target.row(): TargetRow {
-        val select = pass.select
-        val after =
-            when (select) {
-                Select.Every -> null
-                is Select.Gated -> select.after
-                Select.WithFaces -> PassId.entries.first { it.kind == pass.kind }
-            }
-        return TargetRow(
+    private fun Target.row(): TargetRow =
+        TargetRow(
             pass.kind.dbValue,
             pass.derivation,
             pass.rank.toLong(),
-            after?.value,
-            (select as? Select.Gated)?.gate?.toDouble(),
+            after = null,
+            gate = null,
         )
-    }
 
     private fun holdBack(target: Target, outcome: PassResult.Unloadable) {
         heldBack[target.pass.id] = target.installs
@@ -541,13 +531,16 @@ internal class AnalysisCounts(private val catalog: CatalogDatabase, private val 
             .distinctUntilChanged()
 
     private fun byPass(rows: List<AnalysisCountsByPass>): Map<PassId, PassCount> =
-        rows.associate { passOf(it.pass) to PassCount(it.left_count.toInt(), it.done_count.toInt()) }
+        rows
+            .mapNotNull { row ->
+                passOf(row.pass)?.let { it to PassCount(row.left_count.toInt(), row.done_count.toInt()) }
+            }.toMap()
 }
 
 /** A batch moves a large library's bar only a fraction of a percent. */
 private val COUNTS_EVERY: Duration = Duration.ofSeconds(5)
 
-private fun passOf(value: String) = PassId.entries.first { it.value == value }
+private fun passOf(value: String): PassId? = PassId.entries.firstOrNull { it.value == value }
 
 /** A photo's pixels for analysis: its kept master when ready, else the phone's own file. Never a download. */
 internal class PhotoPixels(

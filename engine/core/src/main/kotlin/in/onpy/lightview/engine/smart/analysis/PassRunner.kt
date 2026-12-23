@@ -84,17 +84,9 @@ internal object PassRunner {
             else -> WHOLE
         }
 
-    /** @param points keypoints in thousandths by face ID, read only by a compare pass. */
-    fun run(
-        pass: Pass,
-        ports: PassPorts,
-        pixels: Pixels,
-        report: PassReport,
-        points: () -> Map<Long, List<Int>> = ::emptyMap,
-    ): PassResult =
+    fun run(pass: Pass, ports: PassPorts, pixels: Pixels, report: PassReport): PassResult =
         when (pass) {
             is Pass.Find -> faces(pass, ports, pixels, report)
-            is Pass.Compare -> compare(pass, ports, pixels, points(), report)
             is Pass.Encode -> image(pass, ports, pixels, report)
         }
 
@@ -113,7 +105,7 @@ internal object PassRunner {
             PassResult.Kept(DerivedStore.Result.Faces(faces, detection.best, pass.finder.key, pass.comparer.key))
         if (found.isEmpty()) return kept(emptyList())
         val side = pass.comparer.image.width
-        val template = Faces.arcface(side)
+        val template = Faces.template(side)
         val points = found.map { Align.pointsIn(whole, it) }
         val chips = report.time(Step.Chips) { points.map { Align.chip(whole, it, template, side) } }
         val raw = report.time(Step.Embed) { embedder.embedAll(chips) }.orElse { return failure(pass.comparer, it) }
@@ -126,37 +118,6 @@ internal object PassRunner {
                 stored(f, vector.values, quality) ?: return PassResult.PhotoFailed(NOT_FINITE)
             }
         return kept(faces)
-    }
-
-    /** A face whose keypoints round to one point can't be aligned and is skipped. */
-    private fun compare(
-        pass: Pass.Compare,
-        ports: PassPorts,
-        whole: Pixels,
-        points: Map<Long, List<Int>>,
-        report: PassReport,
-    ): PassResult {
-        val embedder = ports.embedder(pass.comparer).orElse { return failure(pass.comparer, it) }
-        val side = pass.comparer.image.width
-        val template = Faces.arcface(side)
-        val aligned =
-            points
-                .mapValues { (_, p) ->
-                    List(DetectedFace.KEYPOINTS) {
-                        DetectedFace.Point(
-                            p[2 * it].toFloat() * whole.width / DerivedStore.Face.THOUSANDTHS,
-                            p[2 * it + 1].toFloat() * whole.height / DerivedStore.Face.THOUSANDTHS,
-                        )
-                    }
-                }.filterValues { it.distinct().size > 1 }
-        val chips = report.time(Step.Chips) { aligned.values.map { Align.chip(whole, it, template, side) } }
-        val raw = report.time(Step.Embed) { embedder.embedAll(chips) }.orElse { return failure(pass.comparer, it) }
-        val vectors =
-            aligned.keys.zip(raw).associate { (id, v) ->
-                val (vector, norm) = UnitVector.of(v) ?: return PassResult.PhotoFailed(NOT_FINITE)
-                id to DerivedStore.Embedded(vector.values, norm)
-            }
-        return PassResult.Kept(DerivedStore.Result.Vectors(pass.comparer.key, points, vectors))
     }
 
     /** The whole photo squeezed to the encoder's square, as its quality was measured. */
@@ -218,7 +179,7 @@ internal object PassRunner {
     }
 
     /** The most chips one embed call takes: the embedder's memory grows with the batch, and its `sessionBytes` covers this many. */
-    private const val EMBED_BATCH = 16
+    private const val EMBED_BATCH = 4
 
     private const val NOT_FINITE = "the model gave values that aren't numbers"
 }

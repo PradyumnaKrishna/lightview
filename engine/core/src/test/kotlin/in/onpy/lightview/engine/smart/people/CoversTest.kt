@@ -6,7 +6,7 @@ import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
-import `in`.onpy.lightview.engine.smart.analysis.mbfProfile
+import `in`.onpy.lightview.engine.smart.analysis.peopleProfile
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -16,7 +16,7 @@ class CoversTest {
     private fun face(id: Long, shot: FloatArray, quality: FaceQuality, taken: Long, spread: Float = 0f): People.Face {
         fake.face(id, shot, spread)
         val key = FaceKey(Fingerprint(id.toString(16).padStart(64, '0')), FaceBox(200, 200, 400, 460))
-        return People.Face(id, key, "c$id", quality, mbfProfile, taken)
+        return People.Face(id, key, "c$id", quality, peopleProfile, taken)
     }
 
     @Test

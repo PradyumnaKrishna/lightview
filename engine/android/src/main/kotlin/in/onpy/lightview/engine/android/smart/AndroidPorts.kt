@@ -32,7 +32,7 @@ internal fun androidSmart(
 ): SmartPorts {
     val enough = lazy { capable(context) }
     return SmartPorts(
-        runtimes = overrides.runtimes ?: ModelRuntimes { OnnxRuntime(it) + LiteRtRuntime(it) },
+        runtimes = overrides.runtimes ?: ModelRuntimes { OnnxRuntime() + LiteRtRuntime(it) },
         pixels = AndroidPixels,
         phoneLoad = overrides.load ?: AndroidPhoneLoad(context),
         phoneOriginals = phoneMedia.originals,

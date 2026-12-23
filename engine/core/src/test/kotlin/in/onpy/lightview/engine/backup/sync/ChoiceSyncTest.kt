@@ -21,7 +21,7 @@ import `in`.onpy.lightview.engine.data.identity.FaceBox
 import `in`.onpy.lightview.engine.data.identity.FaceKey
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
-import `in`.onpy.lightview.engine.smart.analysis.mbfProfile
+import `in`.onpy.lightview.engine.smart.analysis.peopleProfile
 import `in`.onpy.lightview.engine.smart.people.ChoiceCheck
 import `in`.onpy.lightview.engine.smart.people.FaceGroups
 import `in`.onpy.lightview.engine.smart.people.People
@@ -120,7 +120,7 @@ class ChoiceSyncTest {
             val faces =
                 keys.take(found).mapIndexed { i, key ->
                     fake.face(i + 1L, centre)
-                    People.Face(i + 1L, key, "c$i", FakeFaces.GOOD, mbfProfile)
+                    People.Face(i + 1L, key, "c$i", FakeFaces.GOOD, peopleProfile)
                 }
             return People.assign(
                 faces,
@@ -128,7 +128,7 @@ class ChoiceSyncTest {
                 fake.vectors(),
                 chosen,
                 FaceGroups.Grouping(emptyMap(), 1),
-                mbfProfile,
+                peopleProfile,
             )
         }
 

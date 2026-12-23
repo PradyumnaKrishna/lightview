@@ -21,13 +21,17 @@ import `in`.onpy.lightview.engine.models.map
 import `in`.onpy.lightview.engine.models.orElse
 import java.io.File
 
-/** Photo search's image encoder; People's models and Photo search's text encoder run on ONNX Runtime. */
+/** Runs `.tflite` image encoders and face embedders, on the GPU with a CPU fallback. */
 class LiteRtRuntime(private val acceleration: Acceleration) : ModelRuntime {
-    override val roles: Set<Role> = setOf(Role.ImageEncoder)
+    override val roles: Set<Role> = setOf(Role.ImageEncoder, Role.FaceEmbedder)
+
+    override fun supports(role: Role, file: File): Boolean =
+        role in roles && file.extension.equals("tflite", ignoreCase = true)
 
     override fun faceDetector(model: Model, file: File): Inferred<FaceDetector> = elsewhere(Role.FaceDetector)
 
-    override fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder> = elsewhere(Role.FaceEmbedder)
+    override fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder> =
+        LiteRtModel.open(file, model, acceleration).map { LiteRtFaceEmbedder(model, it) }
 
     override fun imageEncoder(model: Model, file: File): Inferred<ImageEncoder> =
         LiteRtModel.open(file, model, acceleration).map { LiteRtImageEncoder(model, it) }
@@ -48,6 +52,30 @@ internal class LiteRtImageEncoder(override val model: Model, private val session
         }
         image.planes(contract, input)
         return session.run(input)
+    }
+
+    override fun close() = session.close()
+}
+
+/** Embeds one aligned chip per run, in either layout the contract names. */
+internal class LiteRtFaceEmbedder(override val model: Model, private val session: LiteRtModel) : FaceEmbedder {
+    private val contract = model.image
+    private val input = FloatArray(3 * contract.width * contract.height)
+
+    override fun embed(chips: List<Pixels>): Inferred<List<FloatArray>> {
+        if (chips.isEmpty()) return Inferred.Done(emptyList())
+        val vectors = ArrayList<FloatArray>(chips.size)
+        for (chip in chips) {
+            require(chip.width == contract.width && chip.height == contract.height) {
+                "A chip must be ${contract.width}x${contract.height}"
+            }
+            chip.planes(contract, input)
+            when (val ran = session.run(input)) {
+                is Inferred.Done -> vectors += ran.value
+                is Inferred.Failure -> return ran
+            }
+        }
+        return Inferred.Done(vectors)
     }
 
     override fun close() = session.close()

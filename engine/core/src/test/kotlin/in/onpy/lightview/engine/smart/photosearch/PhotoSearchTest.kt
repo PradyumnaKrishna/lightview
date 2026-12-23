@@ -8,7 +8,6 @@ import `in`.onpy.lightview.engine.browse.search.MediaType
 import `in`.onpy.lightview.engine.browse.search.Search
 import `in`.onpy.lightview.engine.browse.search.SearchIndex
 import `in`.onpy.lightview.engine.browse.search.SearchRequest
-import `in`.onpy.lightview.engine.common.MemoryPreference
 import `in`.onpy.lightview.engine.library.details.PlaceProcessor
 import `in`.onpy.lightview.engine.media.places.placeLine
 import `in`.onpy.lightview.engine.media.places.placesTable
@@ -19,10 +18,8 @@ import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.smart.ModelWants
 import `in`.onpy.lightview.engine.smart.SmartFeatures
-import `in`.onpy.lightview.engine.smart.SmartPreferences
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.Pass
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.Towers
 import `in`.onpy.lightview.engine.smart.analysis.fakePlans
 import `in`.onpy.lightview.engine.smart.analysis.textPack
@@ -50,7 +47,7 @@ import kotlin.test.assertNotSame
 
 class PhotoSearchTest {
     private val plans = fakePlans()
-    private val pass = plans.plan(Component.PhotoSearch, PeopleMode.Standard).passes.single() as Pass.Encode
+    private val pass = plans.plan(Component.PhotoSearch).passes.single() as Pass.Encode
     private val text = plans.textPack.model(Role.TextEncoder)
 
     /** Each photo's cosine to the query, whose vector is the first axis. */
@@ -100,9 +97,7 @@ class PhotoSearchTest {
             plans,
             ModelFetcher(models, { Long.MAX_VALUE }, floorBytes = 0),
             store,
-            MemoryPreference(SmartPreferences(setOf(Component.PhotoSearch.id))),
             FakeWorkRequests(),
-            { true },
             ModelWants(File(Files.createTempDirectory("wants").toFile(), "model-downloads")),
         ),
         store.images,

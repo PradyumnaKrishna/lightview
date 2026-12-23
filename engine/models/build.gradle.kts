@@ -9,4 +9,9 @@ dependencies {
     api(project(":engine:common"))
     implementation(libs.okhttp)
     implementation(libs.coroutines.core)
+    // Android ships org.json, so only tests need the library itself.
+    compileOnly(libs.org.json)
+
+    testFixturesImplementation(libs.org.json)
+    testImplementation(libs.org.json)
 }

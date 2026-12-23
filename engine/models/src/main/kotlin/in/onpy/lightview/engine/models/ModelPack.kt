@@ -31,70 +31,37 @@ data class ModelPack(
         require(id.matches(SAFE_NAME)) { "Pack id $id is not a safe folder name" }
         require(models.isNotEmpty() && downloads.isNotEmpty()) { "Pack $id has nothing to download" }
         require(models.map { it.file }.toSet().size == models.size) { "Pack $id names a file twice" }
-        val zipped = downloads.filterIsInstance<Download.Zip>().flatMap { it.holds }
-        val direct = downloads.filterIsInstance<Download.File>().map { it.file }
-        val entries = downloads.filterIsInstance<Download.ZipEntry>()
-        require((zipped + direct + entries.map { it.file }).sorted() == models.map { it.file }.sorted()) {
+        require(downloads.map { it.file }.sorted() == models.map { it.file }.sorted()) {
             "Pack $id: its downloads must give exactly its models"
         }
-        downloads.filterIsInstance<Download.File>().forEach { d ->
-            require(models.single { it.file == d.file }.sha256 == d.sha256) { "Pack $id: ${d.file}'s hash differs" }
-        }
-        entries.forEach { d ->
+        downloads.forEach { d ->
             val model = models.single { it.file == d.file }
             require(model.sha256 == d.sha256 && model.bytes == d.bytes) { "Pack $id: ${d.file}'s pin differs" }
         }
     }
 
-    val downloadBytes: Long get() = downloads.sumOf { it.fetchedBytes }
+    val downloadBytes: Long get() = downloads.sumOf { it.bytes }
 
     val installedBytes: Long get() = models.sumOf { it.bytes }
 
     fun model(role: Role): Model = models.single { it.role == role }
 
-    sealed interface Download {
-        val url: String
-        val sha256: String
-        val bytes: Long
+    /** [sha256] and [bytes] pin the file; [urls] are tried in order. */
+    data class Download(val urls: List<String>, val sha256: String, val bytes: Long, val file: String) {
+        constructor(url: String, sha256: String, bytes: Long, file: String) : this(listOf(url), sha256, bytes, file)
 
-        val fetchedBytes: Long get() = bytes
-
-        data class File(
-            override val url: String,
-            override val sha256: String,
-            override val bytes: Long,
-            val file: String,
-        ) : Download
-
-        data class Zip(
-            override val url: String,
-            override val sha256: String,
-            override val bytes: Long,
-            val holds: List<String>,
-        ) : Download
-
-        /**
-         * [sha256] and [bytes] pin the file itself, the trust anchor; [compressed] is shown to the user
-         * before any request and checked against the central directory.
-         */
-        data class ZipEntry(
-            val entry: String,
-            override val sha256: String,
-            override val bytes: Long,
-            val zip: Zip,
-            val compressed: Long,
-        ) : Download {
-            override val url: String get() = zip.url
-            override val fetchedBytes: Long get() = compressed
-
-            val file: String get() = entry.substringAfterLast('/')
+        init {
+            require(urls.isNotEmpty()) { "Download $file needs at least one URL" }
         }
     }
 
     sealed interface Contract {
+        enum class Layout { Nchw, Nhwc }
+
         /**
-         * Each channel is fed as (value − [mean]) / [std] from 0–255 RGB, channels first; [dimension] is 0
-         * for a detector.
+         * Each channel is fed as (value − mean) / std from 0–255 RGB, in [layout], with [pad] filling the
+         * canvas outside the image; [dimension] is 0 for a detector. Per-channel means and standard
+         * deviations, when present, have one value per RGB channel; otherwise [mean] and [std] apply to all.
          */
         data class Image(
             val input: String,
@@ -104,7 +71,24 @@ data class ModelPack(
             val std: Float,
             val outputs: List<String>,
             val dimension: Int,
-        ) : Contract
+            val layout: Layout = Layout.Nchw,
+            val pad: Int = 0,
+            val meanChannels: List<Float>? = null,
+            val stdChannels: List<Float>? = null,
+        ) : Contract {
+            init {
+                require(pad in 0..255) { "Pad byte out of range: $pad" }
+                require((meanChannels ?: stdChannels) == null || meanChannels?.size == stdChannels?.size) {
+                    "Mean and std channels must have the same length"
+                }
+                require(meanChannels == null || meanChannels.size == 3) { "Expected three channel means" }
+                require(stdChannels == null || stdChannels.size == 3) { "Expected three channel stds" }
+            }
+
+            fun meanOf(channel: Int): Float = meanChannels?.get(channel) ?: mean
+
+            fun stdOf(channel: Int): Float = stdChannels?.get(channel) ?: std
+        }
 
         /** Exactly [length] token IDs in; [output] is the pooled vector of [dimension] values. */
         data class Text(val input: String, val length: Int, val output: String, val dimension: Int) : Contract
@@ -113,8 +97,7 @@ data class ModelPack(
         data object Vocabulary : Contract
     }
 
-    /** Its terms bind whoever fetches the files, so with [needsConsent] the user accepts it on each phone first. */
-    data class Licence(val name: String, val url: String, val text: String, val needsConsent: Boolean)
+    data class Licence(val name: String, val url: String, val text: String)
 }
 
 private val SAFE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
@@ -126,11 +109,7 @@ value class ModelKey(val value: String) {
     val model: String get() = value.substringBefore(':')
 }
 
-/**
- * XNNPACK only for a model measured faster with it (never a detector: it was slower and aborted loading
- * SCRFD on a test phone); the GPU only through LiteRT.
- */
-enum class Accelerator { Xnnpack, Gpu }
+enum class Accelerator { Gpu }
 
 /**
  * [name] is the logical model, which no pack or version changes; [sessionBytes] is what an open session needs.

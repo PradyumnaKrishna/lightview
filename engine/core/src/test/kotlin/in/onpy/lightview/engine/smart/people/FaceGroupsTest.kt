@@ -3,7 +3,7 @@ package `in`.onpy.lightview.engine.smart.people
 
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality.Tier
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
-import `in`.onpy.lightview.engine.smart.analysis.mbfProfile
+import `in`.onpy.lightview.engine.smart.analysis.peopleProfile
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
@@ -15,7 +15,7 @@ class FaceGroupsTest {
     private fun group(
         faces: List<FaceGroups.Face>,
         previous: FaceGroups.Grouping = FaceGroups.Grouping(emptyMap(), 1),
-    ) = FaceGroups.group(faces, fake.lists(), fake.vectors(), mbfProfile, previous)
+    ) = FaceGroups.group(faces, fake.lists(), fake.vectors(), peopleProfile, previous)
 
     private fun faces(ids: LongRange, centre: FloatArray, tier: Tier = Tier.Good) =
         ids.map {

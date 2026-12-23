@@ -26,7 +26,6 @@ class Diagnostics internal constructor(
         val current = settings.value
         val use = storage.use()
         val checks = health.checks()
-        val licences = current.smart.licencesAccepted
         return withContext(basics.io) {
             report
                 .section(
@@ -38,7 +37,6 @@ class Diagnostics internal constructor(
                         "Previews only while charging: ${current.work.mastersWhileChargingOnly}",
                         "Backups only while charging: ${current.work.backupsWhileChargingOnly}",
                         "Smart features only while charging: ${current.work.analysisWhileChargingOnly}",
-                        "Model licences accepted: ${licences.sorted().joinToString().ifEmpty { "none" }}",
                         "Downloads paused: ${current.work.downloadsPaused}" +
                             (current.work.pausedUntil?.let { " until ${time(it)}" } ?: ""),
                         "Original cache: ${bytes(current.originalCacheBytes)}",

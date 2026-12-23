@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine.system.settings
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
 import `in`.onpy.lightview.engine.library.previews.PreviewScope
-import `in`.onpy.lightview.engine.smart.SmartPreferences
 import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.work.WorkPreferences
 import `in`.onpy.lightview.engine.work.budget.DailyLimit
@@ -20,7 +19,6 @@ data class EngineSettings(
     val dailyLimit: DailyLimit = DailyLimit.OneGb,
     val previewScope: PreviewScope = PreviewScope.All,
     val syncBackup: BackupLevel = BackupLevel.Data,
-    val smart: SmartPreferences = SmartPreferences(),
     val ignoredHealth: Set<CheckKind> = emptySet(),
     val originalCacheBytes: Long = 1_000_000_000,
     val groupByDate: Boolean = true,

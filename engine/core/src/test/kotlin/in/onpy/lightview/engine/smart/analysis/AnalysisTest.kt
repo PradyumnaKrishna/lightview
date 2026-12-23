@@ -9,18 +9,13 @@ import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.facesOf
 import `in`.onpy.lightview.engine.imageVector
 import `in`.onpy.lightview.engine.library.tidy.RepairKind
-import `in`.onpy.lightview.engine.media.tags.testJpeg
-import `in`.onpy.lightview.engine.models.AnalysisKind
 import `in`.onpy.lightview.engine.models.Component
-import `in`.onpy.lightview.engine.models.Detection
 import `in`.onpy.lightview.engine.models.FakePixelDecoder
 import `in`.onpy.lightview.engine.models.FakeRuntime
 import `in`.onpy.lightview.engine.models.Models
-import `in`.onpy.lightview.engine.models.PixelDecoder
 import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.models.SimulatedModelCrash
-import `in`.onpy.lightview.engine.models.fakeFace
 import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.people.People
@@ -35,9 +30,6 @@ import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.Wait
 import `in`.onpy.lightview.engine.work.WorkAttempts
 import `in`.onpy.lightview.engine.work.testContext
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import java.io.File
@@ -101,7 +93,7 @@ class AnalysisTest {
         }
 
     private fun imagePass(plans: AnalysisPlans = fakePlans()) =
-        plans.plan(Component.PhotoSearch, PeopleMode.Standard).passes.single() as Pass.Encode
+        plans.plan(Component.PhotoSearch).passes.single() as Pass.Encode
 
     @Test
     fun `a stopped image pass goes on with the photos it hasn't encoded`() =
@@ -439,379 +431,6 @@ class AnalysisTest {
             assertEquals(mapOf(PassId.Faces to 1, PassId.Image to 1), h.analysis().left())
         }
 
-    private suspend fun refining(addOn: Boolean = true): PipelineHarness =
-        PipelineHarness().apply {
-            indexed(*photos)
-            models.installFake(fakePlans().packFor(Component.People))
-            if (addOn) models.installFake(fakePlans().finderAddOn)
-        }
-
-    /**
-     * Pixels that name their photo, every byte its index in [photos] and [late], as the
-     * harness's photos share their bytes.
-     */
-    private fun PipelineHarness.named(): PixelDecoder {
-        val all = photos + late
-        return PixelDecoder { master, _ ->
-            val photo = all.indexOfFirst { catalog.assetAt(it) != null && files.master(contentKey(it)) == master }
-            Pixels(8, 8, ByteArray(8 * 8 * 3) { photo.toByte() })
-        }
-    }
-
-    private val late = "d.jpg"
-
-    private fun photoOf(image: Pixels) = (photos + late)[image.rgb[0].toInt()]
-
-    private fun seeing(vararg seen: Pair<Pair<String, String>, Detection>): FakeRuntime {
-        val script = seen.toMap()
-        return FakeRuntime().apply {
-            sees = { model, image -> script[model.name to photoOf(image)] ?: Detection(emptyList(), 0f) }
-        }
-    }
-
-    private fun FakeRuntime.ranOn() = ran.map { (model, image) -> model.name to photoOf(image) }
-
-    private val middle = fakeFace(0.25f, 0.25f, 0.75f, 0.75f)
-
-    @Test
-    fun `every photo gets the first pass before any photo gets the medium finder, a late one too`() =
-        runTest {
-            val h = refining()
-            val runtime = FakeRuntime()
-            var arrived = false
-            // A photo arrives while the medium finder is on its first.
-            runtime.sees = { model, _ ->
-                if (model.name == "scrfd-2.5g" && !arrived) {
-                    arrived = true
-                    runBlocking {
-                        h.source.put(late, testJpeg("2025:08:01 10:00:00"))
-                        h.list()
-                        h.readDetails()
-                        h.fetchPreviews()
-                    }
-                }
-                null
-            }
-
-            h.analysis(runtime, batch = 1).slice { true }
-
-            assertEquals(
-                List(photos.size) { "scrfd-500m" } + "scrfd-2.5g" + "scrfd-500m" + List(photos.size) { "scrfd-2.5g" },
-                runtime.ran.map { it.first.name },
-            )
-        }
-
-    @Test
-    fun `People and the stage count the first pass alone while it runs, then the deeper pass`() =
-        runTest {
-            val h = refining()
-            val analysis = h.analysis(batch = 1)
-            assertEquals(photos.size, analysis.pending()?.left)
-            assertEquals(Progress(photos.size, photos.size, false), progress(analysis))
-
-            var asked = 0
-            analysis.slice { asked++ < 1 }
-            assertEquals(Progress(photos.size - 1, photos.size, false), progress(analysis))
-            assertEquals(photos.size - 1, analysis.pending()?.left)
-
-            asked = 0
-            analysis.slice { asked++ < photos.size - 1 }
-            assertEquals(Progress(photos.size, photos.size, true), progress(analysis))
-        }
-
-    private fun progress(analysis: Analysis) = Analysis.progress(analysis.counts.now(), AnalysisKind.Faces)
-
-    @Test
-    fun `a slice that keeps photos and then finds nothing left says it settled`() =
-        runTest {
-            val analysis = library().analysis(batch = 1)
-
-            analysis.slice { true }
-
-            val saved = analysis.saved.value
-            assertTrue(saved.settled && saved.batches > 0, "$saved")
-        }
-
-    @Test
-    fun `a run of saves costs the pass counts one query, which ends on the latest`() =
-        // Real time: the pacing is a delay, which a test dispatcher would skip.
-        runBlocking {
-            val h = library()
-            val analysis = h.analysis()
-            val seen = CopyOnWriteArrayList<Map<PassId, PassCount>>()
-            val watching =
-                launch(Dispatchers.Default) {
-                    analysis.counts.changes(Duration.ofSeconds(2)).collect {
-                        seen +=
-                            it
-                    }
-                }
-            while (seen.isEmpty()) delay(10)
-
-            analysis.slice { true }
-            delay(3_000)
-            watching.cancel()
-
-            assertEquals(listOf(seen.first(), analysis.counts.now()), seen)
-        }
-
-    @Test
-    fun `the medium finder runs only where the first pass found a face`() =
-        runTest {
-            val h = refining()
-            val runtime =
-                seeing(
-                    ("scrfd-500m" to "a.jpg") to Detection(listOf(middle), 0.9f),
-                    ("scrfd-500m" to "b.jpg") to Detection(emptyList(), 0.1f),
-                    ("scrfd-500m" to "c.jpg") to Detection(emptyList(), 0f),
-                )
-
-            h.analysis(runtime, h.named()).slice { true }
-
-            assertEquals(listOf("scrfd-2.5g" to "a.jpg"), runtime.ranOn().filter { it.first == "scrfd-2.5g" })
-        }
-
-    @Test
-    fun `a photo with no face but a candidate of 0·3 goes to the medium finder, which finds it`() =
-        runTest {
-            val h = refining()
-            val runtime =
-                seeing(
-                    ("scrfd-500m" to "a.jpg") to Detection(emptyList(), 0.3f),
-                    ("scrfd-2.5g" to "a.jpg") to Detection(listOf(middle), 0.6f),
-                )
-
-            h.analysis(runtime, h.named()).slice { true }
-
-            assertEquals(1, h.facesOf(h.contentKey("a.jpg")).size)
-        }
-
-    @Test
-    fun `the medium finder keeps the IDs of the faces it finds again`() =
-        runTest {
-            val h = refining(addOn = false)
-            val near = fakeFace(0.27f, 0.27f, 0.77f, 0.77f)
-            val extra = fakeFace(0.05f, 0.05f, 0.15f, 0.15f)
-            val runtime =
-                seeing(
-                    ("scrfd-500m" to "a.jpg") to Detection(listOf(middle), 0.9f),
-                    ("scrfd-2.5g" to "a.jpg") to Detection(listOf(near, extra), 0.9f),
-                )
-            h.analysis(runtime, h.named()).slice { true }
-            val first = h.store.faceRows().map { it.id }
-
-            h.models.installFake(fakePlans().finderAddOn)
-            h.analysis(runtime, h.named()).slice { true }
-
-            val after = h.store.faceRows().map { it.id }
-            assertEquals(2, after.size)
-            assertTrue(first.single() in after)
-        }
-
-    @Test
-    fun `a first pass bump keeps the extra faces of the medium finder on a gated photo`() =
-        runTest {
-            val h = refining()
-            val extra = fakeFace(0.05f, 0.05f, 0.15f, 0.15f)
-            val script =
-                arrayOf(
-                    ("scrfd-500m" to "a.jpg") to Detection(listOf(middle), 0.9f),
-                    ("scrfd-2.5g" to "a.jpg") to Detection(listOf(middle, extra), 0.9f),
-                )
-            h.analysis(seeing(*script), h.named()).slice { true }
-            val bumped = fakePlans(facesVersion = Analysis.FACES_VERSION + 1)
-            val runtime = seeing(*script)
-
-            // Stopped after the first pass has been over every photo.
-            h.analysis(runtime, h.named(), plans = bumped).slice { runtime.ran.size < photos.size }
-
-            assertEquals(photos.size, runtime.ran.size)
-            assertEquals(2, h.facesOf(h.contentKey("a.jpg")).size)
-        }
-
-    @Test
-    fun `a stop in the middle of a batch leaves those photos due for that pass only`() =
-        runTest {
-            val h = refining()
-            var allowed = photos.size + 1
-            h.analysis(FakeRuntime()).slice { allowed-- > 0 }
-            val runtime = FakeRuntime()
-
-            assertEquals(photos.size - 1, h.analysis(runtime).pending()?.left)
-            h.analysis(runtime).slice { true }
-
-            assertEquals(List(photos.size - 1) { "scrfd-2.5g" }, runtime.ran.map { it.first.name })
-        }
-
-    @Test
-    fun `a medium finder that won't load leaves the first pass and People as they were`() =
-        runTest {
-            val h = refining()
-            val heard = mutableListOf<String>()
-            val runtime = FakeRuntime().apply { broken = { it.name == "scrfd-2.5g" } }
-
-            assertEquals(
-                Pipeline.Slice.Done,
-                h.analysis(runtime, unloadable = { pack, _ -> heard += pack.id }).slice { true },
-            )
-
-            assertEquals(listOf(fakePlans().finderAddOn.id), heard)
-            assertTrue(h.keys().all { h.facesOf(it).size == 1 })
-            assertIs<Models.State.On>(h.models.state(fakePlans().packFor(Component.People)))
-        }
-
-    @Test
-    fun `a first pass rewriting faces after the medium finder left makes it due again when it returns`() =
-        runTest {
-            val h = refining()
-            val extra = fakeFace(0.05f, 0.05f, 0.15f, 0.15f)
-            val script =
-                arrayOf(
-                    ("scrfd-500m" to "a.jpg") to Detection(listOf(middle), 0.9f),
-                    ("scrfd-2.5g" to "a.jpg") to Detection(listOf(middle, extra), 0.9f),
-                )
-            h.analysis(seeing(*script), h.named()).slice { true }
-            val addOn = fakePlans().finderAddOn
-            (h.models.state(addOn) as Models.State.On).files.values.forEach { it.delete() }
-            val bumped = fakePlans(facesVersion = Analysis.FACES_VERSION + 1)
-
-            h.analysis(seeing(*script), h.named(), plans = bumped).slice { true }
-            assertEquals(1, h.facesOf(h.contentKey("a.jpg")).size)
-            h.models.installFake(addOn)
-            val back = seeing(*script)
-            h.analysis(back, h.named(), plans = bumped).slice { true }
-
-            assertEquals(2, h.facesOf(h.contentKey("a.jpg")).size)
-        }
-
-    @Test
-    fun `a first pass bump still updates faces on a photo the medium finder failed on`() =
-        runTest {
-            val h = refining()
-            val broken = fakeFace(0.25f, 0.25f, 0.75f, 0.75f, score = Float.NaN)
-            val extra = fakeFace(0.05f, 0.05f, 0.15f, 0.15f)
-            h
-                .analysis(
-                    seeing(
-                        ("scrfd-500m" to "a.jpg") to Detection(listOf(middle), 0.9f),
-                        ("scrfd-2.5g" to "a.jpg") to Detection(listOf(broken), 0.9f),
-                    ),
-                    h.named(),
-                ).slice { true }
-            val bumped = fakePlans(facesVersion = Analysis.FACES_VERSION + 1)
-
-            h
-                .analysis(
-                    seeing(
-                        ("scrfd-500m" to "a.jpg") to Detection(listOf(middle, extra), 0.9f),
-                        ("scrfd-2.5g" to "a.jpg") to Detection(listOf(broken), 0.9f),
-                    ),
-                    h.named(),
-                    plans = bumped,
-                ).slice { true }
-
-            assertEquals(2, h.facesOf(h.contentKey("a.jpg")).size)
-        }
-
-    @Test
-    fun `a face-set write makes the photo due for compare`() =
-        runTest {
-            val h = refining(addOn = false).apply { models.installFake(fakePlans().comparerAddOn) }
-            h.analysis(mode = PeopleMode.MostAccurate).slice { true }
-            assertEquals(emptyMap(), h.analysis(mode = PeopleMode.MostAccurate).left())
-
-            h.models.installFake(fakePlans().finderAddOn)
-            val runtime = FakeRuntime()
-            // Stopped once the medium finder has restated every photo's faces.
-            h.analysis(runtime, mode = PeopleMode.MostAccurate).slice { runtime.ran.size < photos.size }
-
-            assertEquals(mapOf(PassId.Compare to photos.size), h.analysis(mode = PeopleMode.MostAccurate).left())
-        }
-
-    @Test
-    fun `a photo the medium finder failed on is due for compare on the first pass's faces`() =
-        runTest {
-            val h = refining().apply { models.installFake(fakePlans().comparerAddOn) }
-            val broken = fakeFace(0.25f, 0.25f, 0.75f, 0.75f, score = Float.NaN)
-            h
-                .analysis(
-                    seeing(
-                        ("scrfd-500m" to "a.jpg") to Detection(listOf(middle), 0.9f),
-                        ("scrfd-2.5g" to "a.jpg") to Detection(listOf(broken), 0.9f),
-                    ),
-                    h.named(),
-                ).slice { true }
-            val accurate = h.analysis(mode = PeopleMode.MostAccurate)
-            accurate.pending()
-
-            assertEquals(mapOf(PassId.Compare to 1), accurate.left())
-        }
-
-    @Test
-    fun `a photo whose refining finder failed after it found faces is due for compare on them`() =
-        runTest {
-            val h = refining()
-            val unsure = ("scrfd-500m" to "a.jpg") to Detection(emptyList(), 0.9f)
-            h.analysis(seeing(unsure, ("scrfd-2.5g" to "a.jpg") to Detection(listOf(middle), 0.9f)), h.named()).slice {
-                true
-            }
-            h.models.installFake(fakePlans().comparerAddOn)
-            val broken = fakeFace(0.25f, 0.25f, 0.75f, 0.75f, score = Float.NaN)
-            val bumped = fakePlans(refineVersion = Analysis.FACES_VERSION + 1)
-            val runtime = seeing(unsure, ("scrfd-2.5g" to "a.jpg") to Detection(listOf(broken), 0.9f))
-
-            // Stopped once the refining finder has failed, before anything else runs.
-            h
-                .analysis(
-                    runtime,
-                    h.named(),
-                    plans = bumped,
-                    mode = PeopleMode.MostAccurate,
-                ).slice { runtime.ran.isEmpty() }
-
-            assertEquals(mapOf(PassId.Compare to 1), h.analysis(plans = bumped, mode = PeopleMode.MostAccurate).left())
-        }
-
-    @Test
-    fun `compare's vectors of faces restated meanwhile are not kept`() =
-        runTest {
-            val h = refining(addOn = false).apply { models.installFake(fakePlans().comparerAddOn) }
-            h.analysis(mode = PeopleMode.MostAccurate).slice { true }
-            val key = h.contentKey("a.jpg")
-            val passes = fakePlans().plan(Component.People, PeopleMode.MostAccurate).passes
-            val find = passes.filterIsInstance<Pass.Find>().first()
-            val compare = passes.filterIsInstance<Pass.Compare>().single()
-            val face = h.facesOf(key).single()
-
-            fun vectors(points: Map<Long, List<Int>>) =
-                DerivedStore.Record(
-                    key,
-                    PassId.Compare,
-                    compare.derivation,
-                    DerivedStore.Result.Vectors(
-                        compare.comparer.key,
-                        points,
-                        points.mapValues { DerivedStore.Embedded(face.vector, 1f) },
-                    ),
-                )
-            val before = h.store.points(key)
-
-            val moved = face.copy(keypoints = face.keypoints.map { it + 1 })
-            h.store.record(
-                listOf(
-                    DerivedStore.Record(
-                        key,
-                        PassId.Faces,
-                        find.derivation,
-                        DerivedStore.Result.Faces(listOf(moved), 0.9f, find.finder.key, find.comparer.key),
-                    ),
-                ),
-            )
-
-            assertEquals(0, h.store.record(listOf(vectors(before))))
-            assertEquals(1, h.store.record(listOf(vectors(h.store.points(key)))))
-        }
-
     private fun phone(memory: () -> Memory) =
         object : PhoneLoad {
             override fun memory() = memory()
@@ -831,7 +450,7 @@ class AnalysisTest {
             assertEquals(Pipeline.Slice.Waiting(Wait.Memory), analysis.slice { true })
 
             assertEquals(1, runtime.detected)
-            assertEquals(setOf("scrfd-500m", "arcface-mbf"), runtime.closed.map { it.name }.toSet())
+            assertEquals(setOf("face_detector", "face_recognizer"), runtime.closed.map { it.name }.toSet())
         }
 
     @Test
@@ -899,7 +518,7 @@ class AnalysisTest {
             assertEquals(emptyList(), runtime.closed)
 
             analysis.movedOn()
-            assertEquals(setOf("scrfd-500m", "arcface-mbf"), runtime.closed.map { it.name }.toSet())
+            assertEquals(setOf("face_detector", "face_recognizer"), runtime.closed.map { it.name }.toSet())
         }
 
     @Test
@@ -929,7 +548,7 @@ class AnalysisTest {
 
             analysis.slice { (photosLeft-- > 0).also { if (!it) analysis.release() } }
 
-            assertEquals(setOf("scrfd-500m", "arcface-mbf"), runtime.closed.map { it.name }.toSet())
+            assertEquals(setOf("face_detector", "face_recognizer"), runtime.closed.map { it.name }.toSet())
         }
 
     @Test
@@ -939,7 +558,7 @@ class AnalysisTest {
             h.models.installFake(fakePlans().packFor(Component.People))
             val need =
                 fakePlans()
-                    .plan(Component.People, PeopleMode.Standard)
+                    .plan(Component.People)
                     .passes
                     .first()
                     .sessionBytes

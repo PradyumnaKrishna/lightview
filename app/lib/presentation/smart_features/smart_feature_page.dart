@@ -8,7 +8,6 @@ import 'package:go_router/go_router.dart';
 import '../../domain/models/photo_search.dart';
 import '../../domain/models/smart_features.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/people_providers.dart';
 import '../../providers/smart_features_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
@@ -22,7 +21,6 @@ import '../../ui/format.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import 'download_dialog.dart';
-import 'licence_dialog.dart';
 import 'smart_features_text.dart';
 
 class SmartFeaturePage extends ConsumerWidget {
@@ -59,7 +57,6 @@ class SmartFeaturePage extends ConsumerWidget {
                 _Models(f)
               else ...[
                 _Analysis(f),
-                if (f.offered) ...[GroupTitle(l10n.smartFeaturesAccuracy), _Accuracy(f)],
                 GroupTitle(l10n.smartFeaturesOnThisPhone),
                 _Models(f),
                 ListRow(
@@ -117,141 +114,12 @@ class _Analysis extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = context.l10n;
     final paused = f.state is FeatureCantLoad || f.missingBytes > 0 && f.firstPassDone && f.left > 0;
-    final (String subtitle, double? progress) = switch (f.modeChange) {
+    final (String subtitle, double? progress) = switch (f.left) {
       _ when paused => (l10n.smartFeaturesPausedForFile, null),
-      ModeSwitching(:final to, :final facesLeft, :final faces, :final updating) => (
-        '${updating ? l10n.smartFeaturesModeUpdating(_modeName(l10n, to)) : l10n.smartFeaturesSwitchingTo(_modeName(l10n, to))} · '
-            '${percentText(l10n, fractionDone(facesLeft, faces))}',
-        fractionDone(facesLeft, faces),
-      ),
-      _ when f.left > 0 => (analysisLine(l10n, f), fractionDone(f.left, f.total)),
+      > 0 => (analysisLine(l10n, f), fractionDone(f.left, f.total)),
       _ => (l10n.smartFeaturesAllAnalysed, null),
     };
     return ListRow(title: l10n.smartFeaturesAnalysisTitle, subtitle: subtitle, progress: progress, failed: paused);
-  }
-}
-
-class _Accuracy extends ConsumerStatefulWidget {
-  const _Accuracy(this.f);
-
-  final SmartFeature f;
-
-  @override
-  ConsumerState<_Accuracy> createState() => _AccuracyState();
-}
-
-class _AccuracyState extends ConsumerState<_Accuracy> {
-  // Until the engine shows the download, a second tap would be answered busy.
-  var _choosing = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final f = widget.f;
-    final change = f.modeChange;
-    final features = ref.read(smartFeaturesProvider.notifier);
-    final mode = f.mode ?? PeopleMode.standard;
-    final l10n = context.l10n;
-    Widget row(PeopleMode option, String subtitle, {double? progress, bool failed = false, Widget? action}) =>
-        ListRow.radio(
-          title: _modeName(l10n, option),
-          subtitle: subtitle,
-          progress: progress,
-          failed: failed,
-          trailing: action,
-          checked: option == mode,
-          onTap: () {
-            if (option != mode && change is! ModeDownloading) unawaited(_choose(option));
-          },
-        );
-    return Column(
-      children: [
-        row(PeopleMode.standard, switch (change) {
-          ModeSwitching(to: PeopleMode.mostAccurate, updating: false) => l10n.smartFeaturesStandardWhileSwitching,
-          _ => l10n.smartFeaturesStandardAbout,
-        }),
-        switch (change) {
-          ModeDownloading(:final done, :final total, :final fraction) => row(
-            PeopleMode.mostAccurate,
-            l10n.smartFeaturesDownloadingProgress(_doneOf(l10n, done, total)),
-            progress: fraction,
-            action: AppButton(
-              emphasis: ButtonEmphasis.plain,
-              label: MaterialLocalizations.of(context).cancelButtonLabel,
-              onPressed: () => unawaited(features.cancelDownload(Feature.people)),
-            ),
-          ),
-          ModeFailed(:final failure) => row(
-            PeopleMode.mostAccurate,
-            failureText(
-              l10n,
-              Feature.people,
-              failure,
-              f.accurateBytes,
-              title: _modeName(l10n, PeopleMode.mostAccurate),
-            ),
-            failed: true,
-            action: AppButton(
-              emphasis: ButtonEmphasis.tonal,
-              label: l10n.commonTryAgain,
-              onPressed: () => unawaited(_choose(PeopleMode.mostAccurate)),
-            ),
-          ),
-          _ when mode == PeopleMode.mostAccurate => row(PeopleMode.mostAccurate, l10n.smartFeaturesAccurateAbout),
-          _ => row(
-            PeopleMode.mostAccurate,
-            f.accurateSeconds > 0
-                ? l10n.smartFeaturesAccurateOfferTimed(
-                    formatBytes(l10n, f.accurateBytes),
-                    analysisHours(f.accurateSeconds) ?? 0,
-                  )
-                : l10n.smartFeaturesAccurateOffer(formatBytes(l10n, f.accurateBytes)),
-          ),
-        },
-      ],
-    );
-  }
-
-  Future<void> _choose(PeopleMode mode) async {
-    if (_choosing) return;
-    _choosing = true;
-    try {
-      await _request(mode);
-    } finally {
-      _choosing = false;
-    }
-  }
-
-  Future<void> _request(PeopleMode mode) async {
-    final features = ref.read(smartFeaturesProvider.notifier);
-    final ModeOutcome outcome;
-    try {
-      outcome = await features.setMode(mode);
-    } on Object {
-      if (mounted) {
-        showToast(
-          context,
-          context.l10n.smartFeaturesCouldntSwitch(_modeName(context.l10n, mode)),
-          kind: ToastKind.error,
-        );
-      }
-      return;
-    }
-    if (!mounted) return;
-    switch (outcome) {
-      case ModeOutcome.done || ModeOutcome.failed || ModeOutcome.cancelled:
-        break;
-      case ModeOutcome.busy:
-        showToast(context, context.l10n.smartFeaturesPeopleBusy);
-      case ModeOutcome.notOffered:
-        showToast(context, context.l10n.smartFeaturesAccurateNotOffered);
-      case ModeOutcome.notOn:
-        showToast(context, context.l10n.smartFeaturesAccurateNeedsPeople);
-      case ModeOutcome.needsConsent:
-        final people = ref.read(peopleFeatureProvider);
-        if (people == null || !await showLicence(context, people)) return;
-        await features.acceptLicence(Feature.people);
-        if (mounted) await _request(mode);
-    }
   }
 }
 
@@ -284,13 +152,7 @@ class _Models extends ConsumerWidget {
         true,
       ),
       FeatureOff() => (l10n.smartFeaturesStatusOff(formatBytes(l10n, f.downloadBytes)), false),
-      _ => (
-        switch (f.feature) {
-          Feature.people => l10n.smartFeaturesPeopleLicence,
-          Feature.photoSearch => {for (final l in f.licences) l10n.smartFeaturesSearchLicence(l.name)}.join('\n'),
-        },
-        false,
-      ),
+      _ => ({for (final l in f.licences) l.name}.join('\n'), false),
     };
     return ListRow(
       title: l10n.smartFeaturesModels,
@@ -329,13 +191,3 @@ String _doneOf(AppLocalizations l10n, int done, int total) {
   final unit = t.substring(t.lastIndexOf(' '));
   return l10n.smartFeaturesDoneOf(d.endsWith(unit) ? d.substring(0, d.length - unit.length) : d, t);
 }
-
-/// To the hour under 10 hours, to 5 above; null under an hour.
-@visibleForTesting
-int? analysisHours(int seconds) {
-  final hours = seconds / Duration.secondsPerHour;
-  if (hours < 1) return null;
-  return hours < 10 ? hours.round() : (hours / 5).round() * 5;
-}
-
-String _modeName(AppLocalizations l10n, PeopleMode mode) => l10n.smartFeaturesModeName(mode.name);

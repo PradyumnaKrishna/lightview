@@ -11,12 +11,10 @@ import '../../providers/smart_features_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/progress_dialog.dart';
 import '../../ui/format.dart';
-import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
-import 'licence_dialog.dart';
 import 'smart_features_text.dart';
 
-/// One dialog: a licence to accept, if any, with the size to download, then the download's progress.
+/// One dialog: the size to download, then the download's progress.
 Future<void> turnOn(BuildContext context, Feature feature) =>
     showDialog<void>(context: context, builder: (_) => _DownloadDialog(feature));
 
@@ -40,12 +38,6 @@ class _DownloadDialog extends ConsumerWidget {
     final bytes = now == null ? 0 : (now.missingBytes > 0 ? now.missingBytes : now.downloadBytes);
     // A call that failed outright leaves the dialog as it was, to try again.
     void start() => unawaited(features.download(feature).catchError((Object _) {}));
-    Future<void> accepted() async {
-      await features.acceptLicence(feature);
-      await features.download(feature);
-    }
-
-    void acceptAndStart() => unawaited(accepted().catchError((Object _) {}));
     final close = AppButton(
       emphasis: ButtonEmphasis.plain,
       onPressed: () => Navigator.pop(context),
@@ -87,24 +79,13 @@ class _DownloadDialog extends ConsumerWidget {
         '$whileCharging',
       ),
     );
-    final consent = now.needsConsent && !now.consented;
     return AlertDialog(
       scrollable: true,
       title: Text(l10n.smartFeaturesDownloadTitle(title)),
-      content: consent
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              spacing: Space.m,
-              children: [...licenceParts(context, now), message],
-            )
-          : message,
+      content: message,
       actions: [
         close,
-        AppButton(
-          onPressed: consent ? acceptAndStart : start,
-          label: consent ? l10n.smartFeaturesAcceptAndDownload : l10n.smartFeaturesDownload,
-        ),
+        AppButton(onPressed: start, label: l10n.smartFeaturesDownload),
       ],
     );
   }

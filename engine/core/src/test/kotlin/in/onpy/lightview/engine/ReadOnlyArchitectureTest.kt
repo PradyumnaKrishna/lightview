@@ -142,7 +142,9 @@ class ReadOnlyArchitectureTest {
         assertEquals(1, Regex("""Request\s*\.Builder\(\)""").findAll(code).count())
         assertEquals(1, requests.findAll(code).count(), "the one request must be a GET")
         assertTrue("""chain.request().method != "GET"""" in code, "the fetcher must refuse anything but GET")
-        val urls = ModelCatalog.RELEASE.packs.flatMap { pack -> pack.downloads.map { it.url } }
+        val urls =
+            ModelCatalog.RELEASE.packs.flatMap { pack -> pack.downloads.flatMap { it.urls } } +
+                ModelCatalog.REGISTRY_URL
         assertTrue(
             urls.all { url ->
                 val host = java.net.URI(url).host

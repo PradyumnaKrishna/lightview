@@ -15,20 +15,17 @@ class AnalysisPlans(val catalog: ModelCatalog, private val plans: List<Plan>) {
         plans.forEach { plan ->
             require(provided.containsAll(plan.models)) { "${plan.component}'s plan names a model no pack gives" }
         }
-        provided.filter { it.role == Role.FaceEmbedder }.forEach {
-            require(it.name in PROFILES) { "Face embedder ${it.name} has no profile" }
-        }
     }
 
     val components: List<Component> = plans.map { it.component }.distinct()
 
     fun packFor(component: Component): ModelPack {
-        val first = plan(component, PeopleMode.Standard).passes.first()
+        val first = plan(component).passes.first()
         return catalog.packs.single { pack -> pack.models.containsAll(first.models) }
     }
 
-    fun packsFor(component: Component, mode: PeopleMode = PeopleMode.Standard): List<ModelPack> =
-        plan(component, mode)
+    fun packsFor(component: Component): List<ModelPack> =
+        plan(component)
             .models
             .map(catalog::packOf)
             .distinct()
@@ -42,64 +39,28 @@ class AnalysisPlans(val catalog: ModelCatalog, private val plans: List<Plan>) {
             .firstOrNull { plan -> plan.passes.any { it is Pass.Encode && it.encoder.name == set.encoder.model } }
             ?.query
 
-    /** By model name: a profile belongs to the network, so a file re-hosted or superseded since keeps it. */
-    fun profileOf(comparer: ModelKey): FaceProfile? = PROFILES[comparer.model]
+    @Suppress("UNUSED_PARAMETER")
+    fun profileOf(comparer: ModelKey): FaceProfile = FaceProfile.DEFAULT
 
-    fun plan(component: Component, mode: PeopleMode): Plan =
-        plans.single { it.component == component && (it.mode == null || it.mode == mode) }
+    fun plan(component: Component): Plan = plans.single { it.component == component }
 
-    fun kindOf(component: Component): AnalysisKind =
-        PeopleMode.entries
-            .map { plan(component, it).passes.first().kind }
-            .distinct()
-            .single()
+    fun kindOf(component: Component): AnalysisKind = plan(component).passes.first().kind
 
     companion object {
-        const val REFINE_GATE = 0.3f
-
-        private val PROFILES =
-            mapOf(
-                ModelCatalog.ARCFACE_MBF to FaceProfile.MOBILEFACENET,
-                ModelCatalog.ARCFACE_R50 to FaceProfile.ARCFACE_R50,
-            )
-
         val RELEASE: AnalysisPlans = release(ModelCatalog.RELEASE)
 
         private fun release(catalog: ModelCatalog): AnalysisPlans {
-            val mbf = catalog.model(ModelCatalog.ARCFACE_MBF)
-            val r50 = catalog.model(ModelCatalog.ARCFACE_R50)
-            val encoder = catalog.model(ModelCatalog.SIGLIP2_IMAGE)
-            val query = Query(catalog.model(ModelCatalog.SIGLIP2_TEXT), catalog.model(ModelCatalog.SIGLIP2_TOKENIZER))
-            val first =
-                Pass.Find(
-                    PassId.Faces,
-                    10,
-                    Analysis.FACES_VERSION,
-                    catalog.model(ModelCatalog.SCRFD_500M),
-                    mbf,
-                    Select.Every,
-                )
-            val gate = Select.Gated(PassId.Faces, REFINE_GATE)
-
-            fun refine(finder: String) =
-                Pass.Find(PassId.Refine, 20, Analysis.FACES_VERSION, catalog.model(finder), mbf, gate)
+            val detector = catalog.model(Role.FaceDetector)
+            val comparer = catalog.model(Role.FaceEmbedder)
+            val encoder = catalog.model(Role.ImageEncoder)
+            val query = Query(catalog.model(Role.TextEncoder), catalog.model(Role.Tokenizer))
+            val faces = Pass.Find(PassId.Faces, 10, Analysis.FACES_VERSION, detector, comparer)
             val plans =
                 listOf(
-                    Plan(Component.People, PeopleMode.Standard, listOf(first, refine(ModelCatalog.SCRFD_2_5G)), mbf),
-                    Plan(
-                        Component.People,
-                        PeopleMode.MostAccurate,
-                        listOf(
-                            first,
-                            refine(ModelCatalog.SCRFD_10G),
-                            Pass.Compare(PassId.Compare, 30, Analysis.FACES_VERSION, r50),
-                        ),
-                        r50,
-                    ),
-                    // After People's first pass, before its deeper ones.
+                    Plan(Component.People, listOf(faces), comparer),
+                    // After People's pass.
                     Plan(
                         Component.PhotoSearch,
-                        null,
                         listOf(Pass.Encode(PassId.Image, 15, Analysis.IMAGE_VERSION, encoder)),
                         null,
                         query,

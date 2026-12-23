@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart
 
-import `in`.onpy.lightview.engine.common.Preference
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.Models
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
@@ -23,23 +22,13 @@ class SmartFeaturesOnPhone internal constructor(
     analysisCounts: AnalysisCounts,
     private val store: DerivedStore,
     private val models: Models,
-    private val prefs: Preference<SmartPreferences>,
 ) {
     private val modelsRecovered = AtomicBoolean()
     val counts: Flow<Map<PassId, PassCount>> = analysisCounts.changes()
 
-    fun accurateSeconds(counts: Map<PassId, PassCount>): Long {
-        val first = counts[PassId.Faces] ?: return 0
-        return SmartFeatures.accurateSeconds(first.total, first.done, counts[PassId.Refine]?.total, store.faceCount())
-    }
-
     // A download asked for but not yet running would otherwise bring the component back.
     suspend fun remove(component: Component): Boolean =
         features.remove(component).also { if (it) downloads.cancel(component) }
-
-    suspend fun acceptLicence(component: Component) {
-        prefs.update { it.copy(licencesAccepted = it.licencesAccepted + component.id) }
-    }
 
     internal val peopleOn: Boolean
         get() = features.features.value.any { it.component == Component.People && it.state == SmartFeatures.State.On }
@@ -50,7 +39,6 @@ class SmartFeaturesOnPhone internal constructor(
         if (modelsRecovered.compareAndSet(false, true)) {
             models.cleanUp()
             features.tidy()
-            scope.launch { features.leaveUnofferedMode() }
             if (stoppedByUser) downloads.stoppedByUser()
         }
         // A catalog rebuild leaves its copy of what analysis did empty.

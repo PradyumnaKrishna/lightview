@@ -83,19 +83,44 @@ class Pixels(val width: Int, val height: Int, val rgb: ByteArray) {
     }
 
     /**
-     * As [contract] takes it: channels first, each value (v − mean) / std, into [out] from [at]; the rest of the
-     * contract's width × height is black, normalised.
+     * As [contract] takes it: in [ModelPack.Contract.Layout] order, each value (v − mean) / std,
+     * into [out] from [at]; the rest of the contract's width × height is filled with [contract.pad], normalised.
      */
     fun planes(contract: ModelPack.Contract.Image, out: FloatArray, at: Int = 0) {
         require(width <= contract.width && height <= contract.height) { "Larger than the contract: ${width}x$height" }
         val plane = contract.width * contract.height
-        val normalised = FloatArray(256) { (it - contract.mean) / contract.std }
-        out.fill(normalised[0], at, at + 3 * plane)
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                val from = (y * width + x) * 3
-                val to = at + y * contract.width + x
-                for (c in 0 until 3) out[c * plane + to] = normalised[rgb[from + c].toInt() and 0xFF]
+        val normalised =
+            Array(3) { c ->
+                val mean = contract.meanOf(c)
+                val std = contract.stdOf(c)
+                FloatArray(256) { (it - mean) / std }
+            }
+        when (contract.layout) {
+            ModelPack.Contract.Layout.Nchw -> {
+                for (c in 0 until 3) out.fill(normalised[c][contract.pad], at + c * plane, at + (c + 1) * plane)
+                for (y in 0 until height) {
+                    for (x in 0 until width) {
+                        val from = (y * width + x) * 3
+                        val to = at + y * contract.width + x
+                        for (c in 0 until 3) out[c * plane + to] = normalised[c][rgb[from + c].toInt() and 0xFF]
+                    }
+                }
+            }
+
+            ModelPack.Contract.Layout.Nhwc -> {
+                for (pixel in 0 until plane) {
+                    val to = at + pixel * 3
+                    for (c in 0 until 3) out[to + c] = normalised[c][contract.pad]
+                }
+                for (y in 0 until height) {
+                    val rowFrom = y * width * 3
+                    val rowTo = at + y * contract.width * 3
+                    for (x in 0 until width) {
+                        for (c in 0 until 3) {
+                            out[rowTo + x * 3 + c] = normalised[c][rgb[rowFrom + x * 3 + c].toInt() and 0xFF]
+                        }
+                    }
+                }
             }
         }
     }
@@ -255,6 +280,9 @@ interface ModelRuntime {
     /** A component is analysed only when all its roles are here. */
     val roles: Set<Role>
 
+    /** Whether this runtime can run [role] from [file], by its format and role. */
+    fun supports(role: Role, file: File): Boolean = role in roles
+
     fun faceDetector(model: Model, file: File): Inferred<FaceDetector>
 
     fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder>
@@ -263,21 +291,24 @@ interface ModelRuntime {
 
     fun textEncoder(model: Model, file: File): Inferred<TextEncoder>
 
-    /** Each role runs on the first of the two that has it. */
+    /** Each model runs on the first runtime that [supports] its role and format. */
     operator fun plus(other: ModelRuntime): ModelRuntime {
         val first = this
         return object : ModelRuntime {
             override val roles = first.roles + other.roles
 
-            private fun of(role: Role) = if (role in first.roles) first else other
+            override fun supports(role: Role, file: File): Boolean =
+                first.supports(role, file) || other.supports(role, file)
 
-            override fun faceDetector(model: Model, file: File) = of(Role.FaceDetector).faceDetector(model, file)
+            private fun of(role: Role, file: File): ModelRuntime = if (first.supports(role, file)) first else other
 
-            override fun faceEmbedder(model: Model, file: File) = of(Role.FaceEmbedder).faceEmbedder(model, file)
+            override fun faceDetector(model: Model, file: File) = of(Role.FaceDetector, file).faceDetector(model, file)
 
-            override fun imageEncoder(model: Model, file: File) = of(Role.ImageEncoder).imageEncoder(model, file)
+            override fun faceEmbedder(model: Model, file: File) = of(Role.FaceEmbedder, file).faceEmbedder(model, file)
 
-            override fun textEncoder(model: Model, file: File) = of(Role.TextEncoder).textEncoder(model, file)
+            override fun imageEncoder(model: Model, file: File) = of(Role.ImageEncoder, file).imageEncoder(model, file)
+
+            override fun textEncoder(model: Model, file: File) = of(Role.TextEncoder, file).textEncoder(model, file)
         }
     }
 }

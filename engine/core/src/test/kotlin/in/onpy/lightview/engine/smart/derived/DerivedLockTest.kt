@@ -5,7 +5,6 @@ import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.smart.analysis.Pass
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.fakePlans
 import kotlinx.coroutines.test.runTest
 import java.util.concurrent.CountDownLatch
@@ -27,7 +26,7 @@ class DerivedLockTest {
             val store = h.store
             val comparer = checkNotNull(store.activeComparer())
             val set = checkNotNull(store.images.activeSet())
-            val pass = fakePlans().plan(Component.PhotoSearch, PeopleMode.Standard).passes.single() as Pass.Encode
+            val pass = fakePlans().plan(Component.PhotoSearch).passes.single() as Pass.Encode
             val held = CountDownLatch(1)
             val release = CountDownLatch(1)
             thread { store.locked { held.countDown().also { release.await() } } }

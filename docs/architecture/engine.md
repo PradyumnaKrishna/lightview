@@ -30,7 +30,7 @@ Each JVM module has its own tests and test fixtures: `./gradlew :engine:source:t
 
 ### What a module makes public for the others
 
-Kotlin's `internal` stops at a module. A declaration that another engine module needs, but no host may use, is public and carries `@EngineInternal` (`common/EngineInternal.kt`), an opt-in that fails the build unless the caller opts in. The root build opts the engine's JVM modules in; `engine/android`, `engine/ml` and `app/android` never do, and `EngineInternalArchitectureTest` holds that. So a host can't install a model pack without the licence acceptance (`Models`, `ModelFetcher`, `CommitGate`), or send an authenticated Drive request (`DriveHttp`). The others are helpers: `hmac`, `diskFullIn`, `Today`, `Preference`, `readUpTo`, `InMemoryFile`, `PhoneSource`'s `idOf` and `locatorOf`, and SCRFD's `iou`.
+Kotlin's `internal` stops at a module. A declaration that another engine module needs, but no host may use, is public and carries `@EngineInternal` (`common/EngineInternal.kt`), an opt-in that fails the build unless the caller opts in. The root build opts the engine's JVM modules in; `engine/android`, `engine/ml` and `app/android` never do, and `EngineInternalArchitectureTest` holds that. So a host can't install a model pack without the licence acceptance (`Models`, `ModelFetcher`, `CommitGate`), or send an authenticated Drive request (`DriveHttp`). The others are helpers: `hmac`, `diskFullIn`, `Today`, `Preference`, `readUpTo`, `InMemoryFile`, `PhoneSource`'s `idOf` and `locatorOf`, and `Boxes15`'s `iou`.
 
 ## The core's groups
 
@@ -68,7 +68,7 @@ The contract imports neither crypt nor Drive, and they don't import each other (
 
 `ModelCatalog` lists every model pack Light View can fetch, each file pinned by URL, size and SHA-256, and the hosts they come from (`ModelCatalog.HOSTS`). `ModelFetcher` is the only code that fetches them, by GET, from those hosts only. `Models` installs a pack only when every file matches its pinned hash, moving it into place with one rename, and only through the caller's `CommitGate`, so a cancelled download installs nothing.
 
-`Ports.kt` declares what the runtimes implement: `ModelRuntime` and its roles (`FaceDetector`, `FaceEmbedder`, `ImageEncoder`, `TextEncoder`), `PixelDecoder`, and `Inferred`, a run's result. `Scrfd` decodes the face detector's outputs.
+`Ports.kt` declares what the runtimes implement: `ModelRuntime` and its roles (`FaceDetector`, `FaceEmbedder`, `ImageEncoder`, `TextEncoder`), `PixelDecoder`, and `Inferred`, a run's result. `Boxes15` decodes the face detector's `[N, 15]` output, and `PreprocessorConfig` parses Hugging Face `preprocessor_config.json`.
 
 ### `data`
 
@@ -145,7 +145,7 @@ Each limit below lists what already breaks it, and those lists only shrink:
 
 ## `engine/ml`
 
-`OnnxRuntime` implements `ModelRuntime` for the face roles (`ScrfdDetector`, `ArcFaceEmbedder`) and the text encoder (`OnnxTextEncoder`), and `LiteRtRuntime` for the image encoder (`LiteRtImageEncoder`); `engine/android` joins them with `+`, each role going to the runtime that has it. Only `engine/ml` names either runtime (`RuntimeArchitectureTest`). Inputs are shaped to each model's fixed contract (packed by `Pixels.planes`), so a load or run failure is the model's, not a photo's. Native crashes are left to end the process, so `WorkAttempts` counts them.
+`OnnxRuntime` implements `ModelRuntime` for `.onnx` models (`OnnxFaceDetector`, `OnnxFaceEmbedder`, `OnnxImageEncoder`, `OnnxTextEncoder`), and `LiteRtRuntime` for `.tflite` models (`LiteRtImageEncoder`, `LiteRtFaceEmbedder`); `engine/android` joins them with `+`, dispatching each role and file through `ModelRuntime.supports`. Only `engine/ml` names either runtime (`RuntimeArchitectureTest`). Inputs are shaped to each model's fixed contract (packed by `Pixels.planes`), so a load or run failure is the model's, not a photo's. Native crashes are left to end the process, so `WorkAttempts` counts them.
 
 ## `engine/android`
 

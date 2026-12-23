@@ -35,4 +35,4 @@ Bug fixes and performance improvements are welcome; other contributions are paus
 
 ## Licence
 
-[GPL-3.0-or-later](LICENSE). People downloads InsightFace's face models (non-commercial research only) after you accept their licence on the phone. Place names come from [GeoNames](https://www.geonames.org/) (CC BY 4.0).
+[GPL-3.0-or-later](LICENSE). People downloads its GPL-3.0 and MIT face models, and Photo search its Apache-2.0 image and text models; all run on the phone and none are bundled. Place names come from [GeoNames](https://www.geonames.org/) (CC BY 4.0).

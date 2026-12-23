@@ -8,10 +8,10 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.sqrt
 
-/** Written from ArcFace's published template. */
+/** The five-point alignment template. */
 object Faces {
-    /** ArcFace's published 5-point template in its 112 px chip. */
-    val ARCFACE_112: List<DetectedFace.Point> =
+    /** The 5-point template in its 112 px chip. */
+    val TEMPLATE_112: List<DetectedFace.Point> =
         listOf(
             DetectedFace.Point(38.2946f, 51.6963f),
             DetectedFace.Point(73.5318f, 51.5014f),
@@ -20,8 +20,8 @@ object Faces {
             DetectedFace.Point(70.7299f, 92.2041f),
         )
 
-    fun arcface(side: Int): List<DetectedFace.Point> =
-        ARCFACE_112.map { DetectedFace.Point(it.x * side / 112f, it.y * side / 112f) }
+    fun template(side: Int): List<DetectedFace.Point> =
+        TEMPLATE_112.map { DetectedFace.Point(it.x * side / 112f, it.y * side / 112f) }
 
     /** The overlap at which a face found now is one found before, or one the user chose. */
     const val SAME_FACE = 0.5f

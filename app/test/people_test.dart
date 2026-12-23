@@ -42,7 +42,6 @@ void main() {
 
   Future<void> openPeople(WidgetTester tester, {int namedPeople = 6, List<Override> overrides = const []}) async {
     final features = FakeSmartFeatures(stepTime: Duration.zero);
-    await features.acceptLicence(Feature.people);
     // Its steps wait on real timers, which the test's clock doesn't run.
     await tester.runAsync(() => features.download(Feature.people));
     engine = FakeEngine(itemCount: 400, smartFeatures: features, namedPeople: namedPeople);
@@ -633,7 +632,6 @@ void main() {
 
   testWidgets('HomeShell warms Library, Folders and People after the first frame', (tester) async {
     final features = FakeSmartFeatures(stepTime: Duration.zero);
-    await features.acceptLicence(Feature.people);
     await tester.runAsync(() => features.download(Feature.people));
     engine = FakeEngine(itemCount: 400, smartFeatures: features, namedPeople: 6);
     await pumpApp(tester, engine);
@@ -647,7 +645,6 @@ void main() {
 
   testWidgets('Library reserves the People strip height while people are loading', (tester) async {
     final features = FakeSmartFeatures(stepTime: Duration.zero);
-    await features.acceptLicence(Feature.people);
     await tester.runAsync(() => features.download(Feature.people));
     engine = FakeEngine(itemCount: 400, smartFeatures: features, namedPeople: 6);
     final controller = StreamController<PeopleShown>();

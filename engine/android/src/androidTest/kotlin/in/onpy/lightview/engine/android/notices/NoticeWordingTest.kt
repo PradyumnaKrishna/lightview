@@ -23,8 +23,6 @@ import `in`.onpy.lightview.engine.browse.ItemExport
 import `in`.onpy.lightview.engine.browse.OriginalResult
 import `in`.onpy.lightview.engine.library.connections.AccessAlert
 import `in`.onpy.lightview.engine.models.Component
-import `in`.onpy.lightview.engine.smart.ModelDownloads
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.work.PipelineStatus
 import `in`.onpy.lightview.engine.work.StageId
@@ -378,14 +376,10 @@ class NoticeWordingTest {
     fun modelDownloads() {
         val notice = ModelNotice(context, ongoing = false)
 
-        fun shown(want: ModelDownloads.Want?) = words(notice.build(notice.title(want), percent = 42))
+        fun shown(want: Component?) = words(notice.build(notice.title(want), percent = 42))
 
-        assertEquals(Words("Downloading People", "42%"), shown(ModelDownloads.Want.Turn(Component.People)))
-        assertEquals(Words("Downloading Photo search", "42%"), shown(ModelDownloads.Want.Turn(Component.PhotoSearch)))
-        assertEquals(
-            Words("Downloading Most accurate", "42%"),
-            shown(ModelDownloads.Want.Mode(PeopleMode.MostAccurate)),
-        )
+        assertEquals(Words("Downloading People", "42%"), shown(Component.People))
+        assertEquals(Words("Downloading Photo search", "42%"), shown(Component.PhotoSearch))
         assertEquals(Words("Downloading"), words(notice.build(notice.title(null))))
     }
 

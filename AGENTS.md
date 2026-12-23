@@ -40,7 +40,7 @@ Only **bug fixes** and **performance improvements** are accepted for now. Don't 
 | `engine/media` | Metadata extraction (`TagReader`, `IsoBoxes`) and rules (`MediaRules`), the preview parsers and the place table | `engine/source` |
 | `engine/models` | The model packs, their pinned downloads (`ModelFetcher`) and the ports the inference runtimes implement | `engine/common` |
 | `engine/core` | The databases (SQLDelight) and kept stores, the scanner, the pipeline and its download budget, smart features, browsing, folders, sync and backups, settings and status, and `Engine`, which builds them from the ports of a `Platform`; Android sits behind those ports | the four modules above; nothing Android |
-| `engine/ml` | Inference with ONNX Runtime (People, Photo search's text tower) and LiteRT (Photo search's image tower) behind the models' ports; the only native code in the engine | `engine/models` |
+| `engine/ml` | Inference behind the models' ports, format-driven between ONNX Runtime (`.onnx`) and LiteRT (`.tflite`); the only native code in the engine | `engine/models` |
 | `engine/android` | `LightViewEngine` (the Android platform and the app's lifecycle), Android databases, the media store, the Keystore, background work (`work/` owns WorkManager and JobScheduler), notifications, settings storage | `engine/core`, `engine/ml` |
 | `app/android` | Hosts Flutter and the Pigeon hosts (`host/`); the application owns the engine for background work | `engine/android` |
 | `app/lib` | The Flutter UI: `domain`, `infrastructure` (the Pigeon engine client, and a fake engine for tests and `--dart-define=ENGINE=fake`), `providers` (per-area notifiers that own state and commands), `presentation`, `ui` (design system), `routing` | the engine client |
@@ -98,5 +98,5 @@ There is no CI: run `tools/check.sh --changed` after each commit and the full `t
 GPL-3.0-or-later. Every source file starts with `SPDX-License-Identifier: GPL-3.0-or-later` (Spotless adds it to Kotlin).
 
 - Check the licence of any code or model weights before adding them, and keep their notices. Only GPL-3.0-compatible code may be added.
-- InsightFace's models (People) are for non-commercial research only: they are downloaded only after the user accepts that licence on each phone, from InsightFace's own release, never bundled or re-hosted.
+- Model packs must carry GPL-3.0-compatible licences; the current packs are GPL-3.0, MIT and Apache-2.0. Their notices live in `models-registry.json` and are shown in the app; model files are downloaded, never bundled.
 - GeoNames data is CC BY 4.0: keep its attribution on the licences page.

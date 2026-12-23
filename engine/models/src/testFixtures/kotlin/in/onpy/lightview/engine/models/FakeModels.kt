@@ -59,26 +59,17 @@ fun fakePack(real: ModelPack, baseUrl: String): ModelPack {
             it.copy(sha256 = sha256(bytes), bytes = bytes.size.toLong())
         }
     return real.copy(
-        downloads = models.map { ModelPack.Download.File(baseUrl + it.file, it.sha256, it.bytes, it.file) },
+        downloads = models.map { ModelPack.Download(baseUrl + it.file, it.sha256, it.bytes, it.file) },
         models = models,
     )
 }
 
 /**
- * The release's packs that the fake plans use, faked: People's base pack and its two add-ons (the
- * standard refine pass's finder, Most accurate's comparer), then Photo search's image and text packs.
+ * The release's packs, faked: People's, then Photo search's image and text packs.
  */
 fun fakeCatalog(baseUrl: String = "https://huggingface.co/fake/"): ModelCatalog {
     val real = ModelCatalog.RELEASE
-    return ModelCatalog(
-        listOf(
-            ModelCatalog.SCRFD_500M,
-            ModelCatalog.SCRFD_2_5G,
-            ModelCatalog.ARCFACE_R50,
-            ModelCatalog.SIGLIP2_IMAGE,
-            ModelCatalog.SIGLIP2_TEXT,
-        ).map { fakePack(real.packOf(real.model(it)), baseUrl) },
-    )
+    return ModelCatalog(real.packs.map { fakePack(it, baseUrl) })
 }
 
 @EngineInternal
@@ -211,7 +202,7 @@ fun fakeFace(left: Float, top: Float, right: Float, bottom: Float, score: Float 
 }
 
 /** A clear face's length before normalising, as the quality bars see it. */
-private const val NORM = 30f
+private const val NORM = 33f
 
 class SimulatedModelCrash : Error("simulated model crash")
 

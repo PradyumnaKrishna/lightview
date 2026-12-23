@@ -10,7 +10,6 @@ import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.ModelKey
 import `in`.onpy.lightview.engine.smart.analysis.AnalysisPlans
 import `in`.onpy.lightview.engine.smart.analysis.FaceProfile
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -154,13 +153,8 @@ internal class PeopleRefresh(
             ?.map { it.face_key }
             .orEmpty()
 
-    /** A comparer no pack knows is a bug. */
     private fun profileOf(comparer: ModelKey?): FaceProfile =
-        if (comparer == null) {
-            checkNotNull(plans.plan(Component.People, PeopleMode.Standard).comparer?.let { plans.profileOf(it.key) })
-        } else {
-            plans.profileOf(comparer) ?: error("No pack knows comparer ${comparer.value}")
-        }
+        plans.profileOf(comparer ?: checkNotNull(plans.plan(Component.People).comparer).key)
 
     /** Every page watching people loads again on a write. */
     private fun write(mirror: Mirror, faces: Boolean) {

@@ -59,4 +59,33 @@ class PixelsTest {
         val untouched = FloatArray(planes) { Float.NaN }
         assertContentEquals(untouched + expected(127.5f, 127.5f) + untouched, out)
     }
+
+    @Test
+    fun `packs channels last and uses the contract's pad value`() {
+        val contract =
+            ModelPack.Contract.Image(
+                "in",
+                PLANE_SIDE,
+                PLANE_SIDE,
+                mean = 0f,
+                std = 255f,
+                outputs = emptyList(),
+                dimension = 0,
+                layout = ModelPack.Contract.Layout.Nhwc,
+                pad = 114,
+            )
+        val out = FloatArray(3 * PLANE_SIDE * PLANE_SIDE)
+        image.planes(contract, out)
+
+        val expected =
+            FloatArray(3 * PLANE_SIDE * PLANE_SIDE) { i ->
+                val pixel = i / 3
+                val c = i % 3
+                val x = pixel % PLANE_SIDE
+                val y = pixel / PLANE_SIDE
+                val v = if (x < SIDE && y < SIDE) image.rgb[(y * SIDE + x) * 3 + c].toInt() and 0xFF else 114
+                v / 255f
+            }
+        assertContentEquals(expected, out)
+    }
 }

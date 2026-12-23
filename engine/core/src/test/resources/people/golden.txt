@@ -271,7 +271,7 @@ mirror group:7 5
 mirror group:9 3
 suggest 6f1c0b2e-0000-4000-8000-000000000002 group:9 2 0.538
 # after 30 more
-face 1 group:26 grouped g26
+face 1 group:1 grouped g1
 face 2 group:1 grouped g1
 face 3 - - g-
 face 4 group:1 grouped g1
@@ -385,7 +385,7 @@ face 111 - - g-
 face 112 - - g-
 face 113 group:18 grouped g18
 face 114 - - g-
-face 115 group:27 grouped g27
+face 115 group:26 grouped g26
 face 116 group:16 grouped g16
 face 117 - - g-
 face 118 group:15 grouped g15
@@ -506,7 +506,7 @@ face 10006 group:19 grouped g19
 face 10007 group:16 grouped g16
 face 10008 group:10 grouped g10
 face 10009 group:10 grouped g10
-face 10010 group:26 grouped g26
+face 10010 group:1 grouped g1
 face 10011 group:14 grouped g14
 face 10012 6f1c0b2e-0000-4000-8000-000000000001 grouped g6
 face 10013 group:15 grouped g15
@@ -544,7 +544,6 @@ person group:22 cover -
 person group:23 cover -
 person group:24 cover -
 person group:25 cover -
-person group:26 cover -
 person group:3 cover -
 person group:4 cover -
 person group:7 cover -
@@ -552,7 +551,7 @@ person group:9 cover -
 mirror - 39
 mirror 6f1c0b2e-0000-4000-8000-000000000001 21
 mirror 6f1c0b2e-0000-4000-8000-000000000002 12
-mirror group:1 5
+mirror group:1 7
 mirror group:10 13
 mirror group:11 11
 mirror group:12 12
@@ -568,7 +567,6 @@ mirror group:22 2
 mirror group:23 8
 mirror group:24 12
 mirror group:25 8
-mirror group:26 2
 mirror group:3 2
 mirror group:4 9
 mirror group:7 5

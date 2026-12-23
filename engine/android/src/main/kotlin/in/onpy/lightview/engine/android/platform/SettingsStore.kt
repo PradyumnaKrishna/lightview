@@ -15,8 +15,6 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
 import `in`.onpy.lightview.engine.library.previews.PreviewScope
-import `in`.onpy.lightview.engine.smart.SmartPreferences
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.system.settings.PrefsStore
@@ -59,8 +57,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : PrefsS
             prefs[IGNORED_HEALTH] = updated.ignoredHealth.map { it.name }.toSet()
             prefs[SYNC_BACKUP] = updated.syncBackup.wire
             prefs[ANALYSIS_WHILE_CHARGING_ONLY] = updated.work.analysisWhileChargingOnly
-            prefs[LICENCES_ACCEPTED] = updated.smart.licencesAccepted
-            prefs[PEOPLE_MODE] = updated.smart.peopleMode.name
         }
         return updated
     }
@@ -68,7 +64,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : PrefsS
     private fun fromPreferences(prefs: Preferences): EngineSettings {
         val defaults = EngineSettings()
         val work = defaults.work
-        val smart = defaults.smart
         val paused = prefs[DOWNLOADS_PAUSED] ?: work.downloadsPaused
         return EngineSettings(
             work =
@@ -96,11 +91,6 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : PrefsS
                         CheckKind.entries.firstOrNull { it.name == name }
                     }.toSet(),
             syncBackup = prefs[SYNC_BACKUP]?.let(BackupLevel::parse) ?: defaults.syncBackup,
-            smart =
-                SmartPreferences(
-                    licencesAccepted = prefs[LICENCES_ACCEPTED] ?: smart.licencesAccepted,
-                    peopleMode = PeopleMode.entries.firstOrNull { it.name == prefs[PEOPLE_MODE] } ?: smart.peopleMode,
-                ),
         )
     }
 
@@ -118,8 +108,5 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : PrefsS
         val IGNORED_HEALTH = stringSetPreferencesKey("ignored_health")
         val SYNC_BACKUP = stringPreferencesKey("sync_backup")
         val ANALYSIS_WHILE_CHARGING_ONLY = booleanPreferencesKey("analysis_while_charging_only")
-
-        val LICENCES_ACCEPTED = stringSetPreferencesKey("licences_accepted")
-        val PEOPLE_MODE = stringPreferencesKey("people_mode")
     }
 }

@@ -53,6 +53,12 @@ R8 writes the mapping that turns an obfuscated stack trace back into names to `a
 flutter symbolize -i trace.txt -d ~/keys/lightview/symbols/0.7.0+51/app.android-arm64.symbols
 ```
 
+## Models
+
+Model slots, tensor contracts, the flat `models-registry.json` pins and mirror fallback, and the model
+release checklist (including upstream `LICENSE-*`, `NOTICE.txt` and `SHA256SUMS.txt` assets) are
+documented in [models.md](models.md).
+
 ## ONNX Runtime
 
 The engine depends on the complete `com.microsoft.onnxruntime:onnxruntime-android` Maven package (with `armeabi-v7a`, `x86` and `x86_64` stripped in release builds by `app/android/app/build.gradle.kts`), so any ONNX model operator works without rebuilding the runtime from source. `engine/ml/src/main/AndroidManifest.xml` removes `ai.onnxruntime.TelemetryInitializer` (`NoTelemetryTest` enforces this), and `OnnxModel` turns telemetry off at runtime.

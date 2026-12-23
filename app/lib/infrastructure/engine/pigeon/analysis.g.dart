@@ -92,89 +92,8 @@ enum ComponentMessage { people, photoSearch }
 
 enum FeatureStateMessage { off, downloading, on, cantLoad }
 
-/// [mismatch]: not the pinned file, or missing from the zip; [hostRefused]: a redirect to an unpinned host.
+/// [mismatch]: not the pinned file; [hostRefused]: a redirect to an unpinned host.
 enum DownloadFailureMessage { noSpace, mismatch, unreachable, hostRefused }
-
-enum PeopleModeMessage { standard, mostAccurate }
-
-/// [failed]: the cause is in [ModeChangeMessage.failure].
-enum ModeOutcomeMessage { done, needsConsent, busy, notOffered, notOn, failed, cancelled }
-
-/// Byte counts while downloading, face counts while switching (they grow as new photos arrive).
-/// [updating] when People regroups with an older file of [to]'s own model rather than the other mode's.
-class ModeChangeMessage {
-  ModeChangeMessage({
-    required this.to,
-    this.downloadedBytes,
-    this.downloadBytes,
-    this.facesLeft,
-    this.faces,
-    this.updating,
-    this.failure,
-  });
-
-  PeopleModeMessage to;
-
-  int? downloadedBytes;
-
-  int? downloadBytes;
-
-  int? facesLeft;
-
-  int? faces;
-
-  bool? updating;
-
-  DownloadFailureMessage? failure;
-
-  List<Object?> _toList() {
-    return <Object?>[to, downloadedBytes, downloadBytes, facesLeft, faces, updating, failure];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static ModeChangeMessage decode(Object result) {
-    result as List<Object?>;
-    return ModeChangeMessage(
-      to: result[0]! as PeopleModeMessage,
-      downloadedBytes: result[1] as int?,
-      downloadBytes: result[2] as int?,
-      facesLeft: result[3] as int?,
-      faces: result[4] as int?,
-      updating: result[5] as bool?,
-      failure: result[6] as DownloadFailureMessage?,
-    );
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! ModeChangeMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(to, other.to) &&
-        _deepEquals(downloadedBytes, other.downloadedBytes) &&
-        _deepEquals(downloadBytes, other.downloadBytes) &&
-        _deepEquals(facesLeft, other.facesLeft) &&
-        _deepEquals(faces, other.faces) &&
-        _deepEquals(updating, other.updating) &&
-        _deepEquals(failure, other.failure);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'ModeChangeMessage(to: $to, downloadedBytes: $downloadedBytes, downloadBytes: $downloadBytes, facesLeft: $facesLeft, faces: $faces, updating: $updating, failure: $failure)';
-  }
-}
 
 class LicenceMessage {
   LicenceMessage({required this.name, required this.text});
@@ -219,7 +138,7 @@ class LicenceMessage {
 }
 
 /// [licences]: those of the feature's packs, each once. [missingBytes]/[missingFiles]: optional add-on files not fetched yet (0 otherwise). [left] of [total]
-/// count the current pass. [accurateSeconds]: Most accurate's estimated first run in busy seconds, 0 where not offered.
+/// count the current pass.
 class FeatureMessage {
   FeatureMessage({
     required this.component,
@@ -233,14 +152,7 @@ class FeatureMessage {
     required this.total,
     required this.firstPassDone,
     required this.licences,
-    required this.needsConsent,
-    required this.consented,
     this.lastFailure,
-    this.mode,
-    required this.offered,
-    required this.accurateBytes,
-    required this.accurateSeconds,
-    this.modeChange,
   });
 
   ComponentMessage component;
@@ -265,21 +177,7 @@ class FeatureMessage {
 
   List<LicenceMessage> licences;
 
-  bool needsConsent;
-
-  bool consented;
-
   DownloadFailureMessage? lastFailure;
-
-  PeopleModeMessage? mode;
-
-  bool offered;
-
-  int accurateBytes;
-
-  int accurateSeconds;
-
-  ModeChangeMessage? modeChange;
 
   List<Object?> _toList() {
     return <Object?>[
@@ -294,14 +192,7 @@ class FeatureMessage {
       total,
       firstPassDone,
       licences,
-      needsConsent,
-      consented,
       lastFailure,
-      mode,
-      offered,
-      accurateBytes,
-      accurateSeconds,
-      modeChange,
     ];
   }
 
@@ -323,14 +214,7 @@ class FeatureMessage {
       total: result[8]! as int,
       firstPassDone: result[9]! as bool,
       licences: (result[10]! as List<Object?>).cast<LicenceMessage>(),
-      needsConsent: result[11]! as bool,
-      consented: result[12]! as bool,
-      lastFailure: result[13] as DownloadFailureMessage?,
-      mode: result[14] as PeopleModeMessage?,
-      offered: result[15]! as bool,
-      accurateBytes: result[16]! as int,
-      accurateSeconds: result[17]! as int,
-      modeChange: result[18] as ModeChangeMessage?,
+      lastFailure: result[11] as DownloadFailureMessage?,
     );
   }
 
@@ -354,14 +238,7 @@ class FeatureMessage {
         _deepEquals(total, other.total) &&
         _deepEquals(firstPassDone, other.firstPassDone) &&
         _deepEquals(licences, other.licences) &&
-        _deepEquals(needsConsent, other.needsConsent) &&
-        _deepEquals(consented, other.consented) &&
-        _deepEquals(lastFailure, other.lastFailure) &&
-        _deepEquals(mode, other.mode) &&
-        _deepEquals(offered, other.offered) &&
-        _deepEquals(accurateBytes, other.accurateBytes) &&
-        _deepEquals(accurateSeconds, other.accurateSeconds) &&
-        _deepEquals(modeChange, other.modeChange);
+        _deepEquals(lastFailure, other.lastFailure);
   }
 
   @override
@@ -370,7 +247,7 @@ class FeatureMessage {
 
   @override
   String toString() {
-    return 'FeatureMessage(component: $component, state: $state, downloadedBytes: $downloadedBytes, downloadBytes: $downloadBytes, installedBytes: $installedBytes, missingBytes: $missingBytes, missingFiles: $missingFiles, left: $left, total: $total, firstPassDone: $firstPassDone, licences: $licences, needsConsent: $needsConsent, consented: $consented, lastFailure: $lastFailure, mode: $mode, offered: $offered, accurateBytes: $accurateBytes, accurateSeconds: $accurateSeconds, modeChange: $modeChange)';
+    return 'FeatureMessage(component: $component, state: $state, downloadedBytes: $downloadedBytes, downloadBytes: $downloadBytes, installedBytes: $installedBytes, missingBytes: $missingBytes, missingFiles: $missingFiles, left: $left, total: $total, firstPassDone: $firstPassDone, licences: $licences, lastFailure: $lastFailure)';
   }
 }
 
@@ -430,23 +307,14 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is DownloadFailureMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    } else if (value is PeopleModeMessage) {
-      buffer.putUint8(132);
-      writeValue(buffer, value.index);
-    } else if (value is ModeOutcomeMessage) {
-      buffer.putUint8(133);
-      writeValue(buffer, value.index);
-    } else if (value is ModeChangeMessage) {
-      buffer.putUint8(134);
-      writeValue(buffer, value.encode());
     } else if (value is LicenceMessage) {
-      buffer.putUint8(135);
+      buffer.putUint8(132);
       writeValue(buffer, value.encode());
     } else if (value is FeatureMessage) {
-      buffer.putUint8(136);
+      buffer.putUint8(133);
       writeValue(buffer, value.encode());
     } else if (value is FeaturesMessage) {
-      buffer.putUint8(137);
+      buffer.putUint8(134);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -466,18 +334,10 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : DownloadFailureMessage.values[value];
       case 132:
-        final value = readValue(buffer) as int?;
-        return value == null ? null : PeopleModeMessage.values[value];
-      case 133:
-        final value = readValue(buffer) as int?;
-        return value == null ? null : ModeOutcomeMessage.values[value];
-      case 134:
-        return ModeChangeMessage.decode(readValue(buffer)!);
-      case 135:
         return LicenceMessage.decode(readValue(buffer)!);
-      case 136:
+      case 133:
         return FeatureMessage.decode(readValue(buffer)!);
-      case 137:
+      case 134:
         return FeaturesMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -519,20 +379,6 @@ class AnalysisApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  Future<void> acceptLicence(ComponentMessage component) async {
-    final pigeonVar_channelName =
-        'dev.flutter.pigeon.light_view.AnalysisApi.acceptLicence$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[component]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
-  }
-
   /// Runs as user-started work that goes on after the app leaves; returns when it ends, joining one under way.
   Future<void> download(ComponentMessage component) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.AnalysisApi.download$pigeonVar_messageChannelSuffix';
@@ -561,26 +407,7 @@ class AnalysisApi {
     _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
-  /// Most accurate is committed only once its files are in; Standard at once.
-  Future<ModeOutcomeMessage> setMode(PeopleModeMessage mode) async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.AnalysisApi.setMode$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[mode]);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as ModeOutcomeMessage;
-  }
-
-  /// False while it downloads or changes mode. For People it also resets the mode to Standard.
+  /// False while it downloads.
   Future<bool> remove(ComponentMessage component) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.AnalysisApi.remove$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(

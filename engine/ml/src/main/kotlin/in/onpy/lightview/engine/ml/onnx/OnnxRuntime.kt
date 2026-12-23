@@ -5,18 +5,19 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtException
 import ai.onnxruntime.OrtSession
-import `in`.onpy.lightview.engine.models.Acceleration
+import `in`.onpy.lightview.engine.models.Boxes15
 import `in`.onpy.lightview.engine.models.Detection
 import `in`.onpy.lightview.engine.models.FaceDetector
 import `in`.onpy.lightview.engine.models.FaceEmbedder
 import `in`.onpy.lightview.engine.models.ImageEncoder
 import `in`.onpy.lightview.engine.models.Inferred
+import `in`.onpy.lightview.engine.models.Letterbox
 import `in`.onpy.lightview.engine.models.Model
+import `in`.onpy.lightview.engine.models.ModelPack
 import `in`.onpy.lightview.engine.models.ModelRuntime
 import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.Role
 import `in`.onpy.lightview.engine.models.SESSION_THREADS
-import `in`.onpy.lightview.engine.models.Scrfd
 import `in`.onpy.lightview.engine.models.TextEncoder
 import `in`.onpy.lightview.engine.models.map
 import java.io.File
@@ -25,21 +26,25 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 
-/** People's models and Photo search's text encoder; its image encoder runs on LiteRT. */
-class OnnxRuntime(private val acceleration: Acceleration) : ModelRuntime {
-    override val roles: Set<Role> = setOf(Role.FaceDetector, Role.FaceEmbedder, Role.TextEncoder)
+/** Runs `.onnx` models for every image and text role, on the CPU. */
+class OnnxRuntime : ModelRuntime {
+    override val roles: Set<Role> =
+        setOf(Role.FaceDetector, Role.FaceEmbedder, Role.ImageEncoder, Role.TextEncoder)
+
+    override fun supports(role: Role, file: File): Boolean =
+        role in roles && file.extension.equals("onnx", ignoreCase = true)
 
     override fun faceDetector(model: Model, file: File): Inferred<FaceDetector> =
-        OnnxModel.open(file, model, acceleration).map { ScrfdDetector(model, it) }
+        OnnxModel.open(file).map { OnnxFaceDetector(model, it) }
 
     override fun faceEmbedder(model: Model, file: File): Inferred<FaceEmbedder> =
-        OnnxModel.open(file, model, acceleration).map { ArcFaceEmbedder(model, it) }
+        OnnxModel.open(file).map { OnnxFaceEmbedder(model, it) }
 
     override fun imageEncoder(model: Model, file: File): Inferred<ImageEncoder> =
-        Inferred.ModelBroken("ONNX Runtime has no runner for ${Role.ImageEncoder}")
+        OnnxModel.open(file).map { OnnxImageEncoder(model, it) }
 
     override fun textEncoder(model: Model, file: File): Inferred<TextEncoder> =
-        OnnxModel.open(file, model, acceleration).map { OnnxTextEncoder(model, it) }
+        OnnxModel.open(file).map { OnnxTextEncoder(model, it) }
 }
 
 internal class OnnxTextEncoder(override val model: Model, private val session: OnnxModel) : TextEncoder {
@@ -62,21 +67,23 @@ internal class OnnxTextEncoder(override val model: Model, private val session: O
     override fun close() = session.close()
 }
 
-internal class ScrfdDetector(override val model: Model, private val session: OnnxModel) : FaceDetector {
+internal class OnnxFaceDetector(override val model: Model, private val session: OnnxModel) : FaceDetector {
     private val contract = model.image
-    private val scrfd = Scrfd(contract)
+    private val input = FloatArray(3 * contract.width * contract.height)
 
     override fun detect(image: Pixels): Inferred<Detection> =
         broken {
-            val shape = longArrayOf(1, 3, contract.height.toLong(), contract.width.toLong())
-            scrfd.decode(session.outputs(contract.input, scrfd.input(image), shape, contract.outputs), image)
+            image.planes(contract, input)
+            val output = session.outputs(contract.input, input, contract.shape(), contract.outputs).single()
+            // The input image is packed at the top-left of the contract canvas at 1:1.
+            Boxes15.decode(output, Letterbox(image.width, image.height))
         }
 
     override fun close() = session.close()
 }
 
 // Vectors come out as the model gives them, not unit length.
-internal class ArcFaceEmbedder(override val model: Model, private val session: OnnxModel) : FaceEmbedder {
+internal class OnnxFaceEmbedder(override val model: Model, private val session: OnnxModel) : FaceEmbedder {
     private val contract = model.image
 
     override fun embed(chips: List<Pixels>): Inferred<List<FloatArray>> =
@@ -89,48 +96,62 @@ internal class ArcFaceEmbedder(override val model: Model, private val session: O
                 require(chip.width == side && chip.height == side) { "A chip must be $side px" }
                 chip.planes(contract, input, at = n * 3 * plane)
             }
-            val shape = longArrayOf(chips.size.toLong(), 3, side.toLong(), side.toLong())
-            val flat = session.outputs(contract.input, input, shape, contract.outputs).single()
-            val d = contract.dimension
-            List(chips.size) { n -> flat.copyOfRange(n * d, n * d + d) }
+            val flat =
+                session
+                    .outputs(
+                        contract.input,
+                        input,
+                        contract.shape(chips.size.toLong()),
+                        contract.outputs,
+                    ).single()
+            val dimension = contract.dimension
+            if (flat.size != chips.size * dimension) {
+                throw BadOutput("${flat.size} values for ${chips.size} chips of $dimension")
+            }
+            List(chips.size) { n -> flat.copyOfRange(n * dimension, n * dimension + dimension) }
         }
 
     override fun close() = session.close()
 }
 
-/**
- * An accelerated session that fails a run is reopened on the CPU and runs again there. Use from one
- * thread at a time.
- */
-class OnnxModel private constructor(
-    private val file: File,
-    private var session: OrtSession?,
-    private var heard: Heard?,
-) : AutoCloseable {
-    private class Heard(val model: Model, val acceleration: Acceleration, var xnnpack: Boolean)
+/** A model whose output doesn't match its contract is broken, not a photo's fault. */
+internal class BadOutput(detail: String) : RuntimeException(detail)
 
+internal class OnnxImageEncoder(override val model: Model, private val session: OnnxModel) : ImageEncoder {
+    private val contract = model.image
+    private val input = FloatArray(3 * contract.width * contract.height)
+
+    override fun encode(image: Pixels): Inferred<FloatArray> {
+        require(image.width == contract.width && image.height == contract.height) {
+            "An image must be ${contract.width}x${contract.height}"
+        }
+        image.planes(contract, input)
+        return broken {
+            val values = session.outputs(contract.input, input, contract.shape(), contract.outputs).single()
+            if (values.size != contract.dimension) {
+                throw BadOutput("${values.size} values, not ${contract.dimension}")
+            }
+            values
+        }
+    }
+
+    override fun close() = session.close()
+}
+
+private fun ModelPack.Contract.Image.shape(batch: Long = 1): LongArray =
+    when (layout) {
+        ModelPack.Contract.Layout.Nchw -> longArrayOf(batch, 3, height.toLong(), width.toLong())
+        ModelPack.Contract.Layout.Nhwc -> longArrayOf(batch, height.toLong(), width.toLong(), 3)
+    }
+
+/** Use from one thread at a time. */
+class OnnxModel private constructor(private val session: OrtSession) : AutoCloseable {
     internal fun outputs(input: String, data: FloatArray, shape: LongArray, outputs: List<String>): List<FloatArray> =
-        retried { infer(input, outputs) { OnnxTensor.createTensor(ENV, direct(data), shape) } }
+        infer(input, outputs) { OnnxTensor.createTensor(ENV, direct(data), shape) }
 
     // A few token IDs: ONNX Runtime's copy of a heap buffer costs nothing.
     internal fun outputs(input: String, ids: LongArray, shape: LongArray, outputs: List<String>): List<FloatArray> =
-        retried { infer(input, outputs) { OnnxTensor.createTensor(ENV, LongBuffer.wrap(ids), shape) } }
-
-    private fun retried(infer: () -> List<FloatArray>): List<FloatArray> {
-        val heard = heard
-        if (heard?.xnnpack != true) return infer()
-        return try {
-            infer()
-        } catch (e: OrtException) {
-            heard.xnnpack = false
-            heard.acceleration.refused(heard.model, "${e.code}: ${e.message}")
-            session?.close()
-            // A reopen that fails must not leave a closed session for close() to close again.
-            session = null
-            session = createSession(file, xnnpack = false)
-            infer()
-        }
-    }
+        infer(input, outputs) { OnnxTensor.createTensor(ENV, LongBuffer.wrap(ids), shape) }
 
     private var held: FloatBuffer? = null
 
@@ -150,56 +171,29 @@ class OnnxModel private constructor(
 
     private fun infer(input: String, outputs: List<String>, tensor: () -> OnnxTensor): List<FloatArray> =
         tensor().use { tensor ->
-            checkNotNull(session) { "Closed" }.run(mapOf(input to tensor), outputs.toSet()).use { result ->
+            session.run(mapOf(input to tensor), outputs.toSet()).use { result ->
                 // floatBuffer copies the output into a new heap buffer on each call: read it once.
                 outputs.map { name -> (result.get(name).orElseThrow() as OnnxTensor).floatBuffer.array() }
             }
         }
 
     override fun close() {
-        session?.close()
-        session = null
+        session.close()
         held = null
-        heard?.let {
-            heard = null
-            it.acceleration.closed(it.model)
-        }
     }
 
     companion object {
         // ONNX Runtime's telemetry is off: inference stays on the phone, and so does what it learns.
         private val ENV: OrtEnvironment by lazy { OrtEnvironment.getEnvironment().apply { setTelemetry(false) } }
 
-        internal fun open(file: File, model: Model, acceleration: Acceleration): Inferred<OnnxModel> {
-            val heard = Heard(model, acceleration, acceleration.accelerates(model))
-            if (heard.xnnpack) {
-                try {
-                    val session = createSession(file, xnnpack = true)
-                    return Inferred.Done(OnnxModel(file, session, heard))
-                } catch (e: OrtException) {
-                    heard.xnnpack = false
-                    acceleration.refused(model, "${e.code}: ${e.message}")
-                }
-            }
-            return broken {
-                OnnxModel(file, createSession(file, xnnpack = false), heard)
-            }.also { if (it !is Inferred.Done) acceleration.closed(model) }
-        }
+        internal fun open(file: File): Inferred<OnnxModel> =
+            broken { OnnxModel(options().use { ENV.createSession(file.path, it) }) }
 
-        private fun createSession(file: File, xnnpack: Boolean): OrtSession =
-            options(xnnpack).use { ENV.createSession(file.path, it) }
-
-        // Under XNNPACK, which runs its own thread pool, ORT keeps a single thread, as its XNNPACK guide says.
-        internal fun options(xnnpack: Boolean) =
+        internal fun options() =
             OrtSession.SessionOptions().apply {
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 addConfigEntry("session.intra_op.allow_spinning", "0")
-                if (xnnpack) {
-                    setIntraOpNumThreads(1)
-                    addXnnpack(mapOf("intra_op_num_threads" to SESSION_THREADS.toString()))
-                } else {
-                    setIntraOpNumThreads(SESSION_THREADS)
-                }
+                setIntraOpNumThreads(SESSION_THREADS)
             }
     }
 }
@@ -213,4 +207,6 @@ internal inline fun <T> broken(block: () -> T): Inferred<T> =
         Inferred.Done(block())
     } catch (e: OrtException) {
         Inferred.ModelBroken("${e.code}: ${e.message}")
+    } catch (e: BadOutput) {
+        Inferred.ModelBroken(e.message ?: "bad output")
     }

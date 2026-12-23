@@ -2,22 +2,20 @@
 
 This page explains how Light View analyses photos on the phone: the Analysis stage, how People finds, groups and names faces, how Photo search finds photos from words, and how models are downloaded and run.
 
-Two smart features are offered: People, and Photo search, which makes an image vector for each photo (SigLIP 2) and compares the words of a search with them. Its words are typed on the Search screen ([search.md](../ui/search.md)). The code lives in `engine/core/.../smart/` (People in `smart/people/`), with the model packs and their downloads in `engine/models` and inference in `engine/ml`.
+Two smart features are offered: People, and Photo search, which makes an image vector for each photo and compares the words of a search with them. Its words are typed on the Search screen ([search.md](../ui/search.md)). The code lives in `engine/core/.../smart/` (People in `smart/people/`), with the model slots, packs, contracts and preprocessing configs in `engine/models/src/main/resources/models-registry.json` and inference in `engine/ml`.
 
 ## The Analysis stage
 
 `Analysis` is a pipeline stage that **reads only kept master previews and never downloads**. A photo is analysed once its master is on the phone, and everything analysis produces can be rebuilt from kept masters.
 
-`AnalysisPlans.RELEASE` holds one `Plan` per component and mode, each an ordered list of passes:
+`AnalysisPlans.RELEASE` holds one single-pass `Plan` per component:
 
 | Pass (`PassId`) | Rank | Runs on | Models |
 |---|---|---|---|
-| `faces` | 10 | every photo | SCRFD 500M detector, MobileFaceNet embedder |
-| `image` | 15 | every photo (Photo search) | SigLIP 2 B/16-224 image tower |
-| `faces.refine` | 20 | photos where the first pass found a face or came close (`REFINE_GATE`) | a larger SCRFD, MobileFaceNet |
-| `faces.compare` | 30 | faces already found (Most accurate only) | ArcFace R50 embedder |
+| `faces` | 10 | every photo | the `face-detector` and `face-recognizer` slots |
+| `image` | 15 | every photo (Photo search) | the `image-encoder` slot |
 
-The cheap first pass covers the library quickly; the refine pass spends a larger detector only where a face is likely. The lowest-ranked pass with photos due runs first, so a new photo gets its first pass before an old photo gets a deeper one. Within a pass, the newest photos come first.
+The lowest-ranked pass with photos due runs first. Within a pass, the newest photos come first.
 
 A photo is due for a pass when its result is missing or was made under another **derivation**: the pass ID, each model's key (name plus the start of its SHA-256) and the pass version. A new model file or a version bump makes every photo due again. Faces found again (boxes overlapping by at least `Faces.SAME_FACE`) keep their IDs, so their groups survive a new model.
 
@@ -29,22 +27,16 @@ A photo is due for a pass when its result is missing or was made under another *
 
 `PassRunner` turns one decoded master into results deterministically.
 
-1. **Detection.** SCRFD (`ScrfdDetector`) gives boxes, a score and five keypoints per face on a 640 px input.
-2. **Alignment.** Keypoints are mapped back to the whole master and each face is warped onto ArcFace's five-point template (`Align` in `Faces.kt`). Cropping from the whole photo keeps detail in small faces.
-3. **Embedding.** Aligned 112 px chips go to the embedder (`ArcFaceEmbedder`); vectors are normalised, and the raw length is kept as a quality signal.
-4. **Quality.** `FaceQuality` keeps size, score, sharpness, pose and vector length. Tiers (Good, Fair, Poor) are computed from these against the comparer's `FaceProfile`, so bars can change without analysing again.
+1. **Detection.** The detector slot declares its input size, layout, normalization and pad in a Hugging Face `preprocessor_config.json`. `Pixels.planes` packs the photo, `OnnxFaceDetector` runs the ONNX graph, and `Boxes15` reads its single `[N, 15]` output: boxes, a score and five keypoints per face in input pixels, filtered at score 0.45 and non-maximum-suppressed at IoU 0.40.
+2. **Alignment.** Keypoints are mapped back to the whole master and each face is warped onto the five-point template (`Align` in `Faces.kt`). Cropping from the whole photo keeps detail in small faces.
+3. **Embedding.** Aligned chips go to the face-recognizer slot, through `OnnxFaceEmbedder` or `LiteRtFaceEmbedder` as its file format and contract require; vectors are normalised, and the raw length is kept as a quality signal.
+4. **Quality.** `FaceQuality` keeps size, score, sharpness, pose and vector length. Tiers (Good, Fair, Poor) are computed from these against the default `FaceProfile`, so bars can change without analysing again.
 
-| | Standard | Most accurate |
-|---|---|---|
-| Refine detector | SCRFD 2.5G | SCRFD 10G |
-| Comparer (groups with) | MobileFaceNet | ArcFace R50 |
-| Offered | every phone | phones in Android's 6 GB memory tier or above |
-
-R50 tells faces apart better but needs far more memory and time, so it is opt-in. `DerivedStore.switchComparer` makes R50 active all or nothing, once every face has its vector, so People never goes empty during the switch.
+`DerivedStore.switchComparer` makes a new comparer active all or nothing once every face has its vector, so People never goes empty during a model switch.
 
 ## Image vectors
 
-The `image` pass decodes the master subsampled by a power of two (a quarter, for a 1440 px master), squeezes it to the encoder's 224 px square with plain bilinear (`Pixels.stretchedTo`), and stores the encoder's 768 values, unit length, as int8. This is the path the model's quality was measured on.
+The `image` pass decodes the master subsampled by a power of two (a quarter, for a 1440 px master), squeezes it to the encoder contract's square with plain bilinear (`Pixels.stretchedTo`), and stores the encoder's vector, unit length, as int8. The size, layout and normalization come from the slot's `preprocessor_config.json` in `models-registry.json`.
 
 Each vector records its `ImageSet`: the encoder's model key and `Analysis.IMAGE_VERSION`. Vectors of two sets are never compared. The first set written is the one in use; a new model file or a version bump encodes every photo again into a new set, and `ImageVectorStore.switch` moves to it all at once when every photo has its vector or is finished for it, then drops the old set, as `switchComparer` does for faces.
 
@@ -83,34 +75,34 @@ A search goes through `Search.search` (package `search`), with Photo search on o
 
 ## Model downloads
 
-`ModelCatalog` lists every model file Light View can fetch, each pinned by URL, size and SHA-256. `ModelFetcher` is the only code that fetches them:
+`ModelCatalog` lists every model file Light View can fetch, each pinned by URL, size and SHA-256 in the flat `models-registry.json`. See [models.md](../developer/models.md) for the five slot contracts, `preprocessor_config.json` fields, registry schema and release checklist. `ModelFetcher` is the only code that fetches them:
 
 - Requests and redirects go only to `ModelCatalog.HOSTS`, over HTTPS, by GET.
 - `Models.install` verifies every file in a staging folder and moves the pack into place with one rename.
-- When a pack needs one file from a large archive, only that entry is read with range requests.
 - What arrived stays in the staging folder, so a download resumes from it by range after a break or a dead process, until the pack installs, the user cancels or removes the component, or the pack is no longer offered. A file that fails its pin is discarded.
 - Downloads are started by the user, who sees the size first, so they don't count against the daily limit or follow the mobile-data switches.
-- InsightFace's packs are downloaded only after the user accepts their licence on that phone.
+- A registry fallback is mirrors-only and keyed by SHA-256: only URLs from model entries with the bundled hash and from `mirrors[sha256]` are used, and the bytes are always checked against the bundled SHA-256 and byte size.
 - Photo search has two packs, its image tower and its text tower with the tokenizer, counted together in its size and fetched together. It is searchable only once both are on; a phone with only the image pack sees the text pack as missing.
 - A pack replaced by a new model's is deleted.
 
 `ModelDownloads` keeps each download the user asked for in `ModelWants`, a file in no-backup storage, until it ends or they cancel it. It runs in a job (`Schedule.modelDownloads`): on Android 14 and later a user-initiated data transfer job (`ModelDownloadJobService`), which has no quota or time limit and must be scheduled while the app is visible; on Android 12 and 13, or when the system refuses one, an expedited WorkManager job (`ModelDownloadWorker`) in passes of eight minutes. A job the system stops (the network lost, the phone hot) runs again when it allows, and resumes from the bytes it kept; one that breaks off while the phone stays online ends failed, and Try again resumes it. After a reboot or a dead process, a download resumes from its bytes when the system runs its job again or the app next comes to the front. A stop by the user cancels the downloads it stopped: from Task Manager, either the job hears it (`STOP_REASON_USER`) or, as Android kills the process without calling the app, the engine reads the last exit when it next opens (`ApplicationExitInfo.REASON_USER_REQUESTED`). Only one download of a component is wanted at a time.
 
-Most accurate is committed only once every pack it needs is installed and verified. A cancel and a commit (a pack's install, or the mode's) are decided under one lock: cancelling removes what the download fetched and leaves the mode as it was, unless the commit came first, when the caller learns it was done.
+A pack is installed only once every file is present and verified. A cancel and a commit are decided under one lock: cancelling removes what the download fetched and leaves the mode as it was, unless the commit came first, when the caller learns it was done.
 
 Removing a feature deletes its packs and its analysis (`SmartFeatures.remove`): People's faces and groups, or Photo search's vectors. The user's choices stay. Which constants to bump after changing analysis is in [re-derivation.md](../developer/re-derivation.md).
 
 ## Runtime and licences
 
-`OnnxRuntime` runs People's models and Photo search's text tower on ONNX Runtime for Android. Every session, here and on LiteRT, opens with two threads that never spin (`SESSION_THREADS`), the same with the app open or closed, so a session is never reopened as the app comes and goes. XNNPACK is used only for ArcFace R50, on capable phones with enough memory headroom; a session XNNPACK refuses reopens on the CPU. The text tower (4-bit weights, fp16 activations) runs on the CPU.
+The runtimes are format-driven: `ModelRuntime.supports(role, file)` selects `OnnxRuntime` for `.onnx` files and `LiteRtRuntime` for `.tflite` files, and `ModelRuntime.plus` dispatches each role and file accordingly. `OnnxRuntime` runs face detection, face embedding, image encoding and text encoding on ONNX Runtime for Android. Every session, here and on LiteRT, opens with two threads that never spin (`SESSION_THREADS`), the same with the app open or closed, so a session is never reopened as the app comes and goes. The text tower (4-bit weights, fp16 activations) runs on the CPU.
 
-`LiteRtRuntime` runs Photo search's image encoder on LiteRT's `CompiledModel`, on the GPU at fp16 precision. The GPU session is compiled and run once on a blank image when it opens. If either fails, or a later run fails or gives values that aren't numbers, the GPU is refused: the same file runs on LiteRT's CPU for the rest of the session, that photo again included (`LiteRtModel`). `Device` gives the GPU up for good at its third refusal, or at a native crash inside a GPU call (a marker brackets each one); both last until the OS build changes, as GPU drivers come with OS updates. Like r50, the encoder is held until `Device` has read what the last process died with, and after two memory exits in a row with it open. The GPU needs the vendor OpenCL libraries, which LiteRT's own manifest declares as optional.
+`LiteRtRuntime` runs `.tflite` image encoders and face embedders on LiteRT's `CompiledModel`, on the GPU at fp16 precision. The GPU session is compiled and run once on a blank image when it opens. If either fails, or a later run fails or gives values that aren't numbers, the GPU is refused: the same file runs on LiteRT's CPU for the rest of the session, that photo again included (`LiteRtModel`). `Device` gives the GPU up for good at its third refusal, or at a native crash inside a GPU call (a marker brackets each one); both last until the OS build changes, as GPU drivers come with OS updates. An accelerated encoder is held until `Device` has read what the last process died with, and after two memory exits in a row with it open. The GPU needs the vendor OpenCL libraries, which LiteRT's own manifest declares as optional.
 
 | Model or library | Source | Licence |
 |---|---|---|
-| SCRFD, MobileFaceNet, ArcFace R50 | InsightFace's GitHub release | non-commercial research only; accepted by the user on each phone, never bundled or re-hosted |
-| SigLIP 2 B/16-224 image tower | Hugging Face, converted to LiteRT by litert-community | Apache 2.0 |
-| SigLIP 2 B/16-224 text tower | Hugging Face, converted to ONNX by onnx-community | Apache 2.0 |
-| Gemma tokenizer (`tokenizer.model`) | Hugging Face, Google's SigLIP 2 release | Apache 2.0 |
+| YOLO5Face face detector (`face_detector`) | deepcam-cn, converted to ONNX by Light View | GPL-3.0 |
+| GhostFaceNets face recognizer (`face_recognizer`) | Mohamad Alansari and others, converted to ONNX by Light View | MIT |
+| SigLIP 2 image tower (`image_encoder`) | Hugging Face, converted to LiteRT by litert-community | Apache-2.0 |
+| SigLIP 2 text tower (`text_encoder`) | Hugging Face, converted to ONNX by onnx-community | Apache-2.0 |
+| Tokenizer (`tokenizer`) | Hugging Face, Google's SigLIP 2 release | Apache-2.0 |
 | ONNX Runtime | the complete Android package on Maven Central, its SHA-256 pinned ([release.md](../developer/release.md#onnx-runtime)) | MIT |
-| LiteRT | Google Maven | Apache 2.0 |
+| LiteRT | Google Maven | Apache-2.0 |

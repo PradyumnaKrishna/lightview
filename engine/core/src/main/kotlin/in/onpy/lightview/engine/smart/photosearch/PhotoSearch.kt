@@ -12,7 +12,6 @@ import `in`.onpy.lightview.engine.models.orElse
 import `in`.onpy.lightview.engine.smart.SmartFeatures
 import `in`.onpy.lightview.engine.smart.analysis.AnalysisPlans
 import `in`.onpy.lightview.engine.smart.analysis.ImageSet
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.Query
 import `in`.onpy.lightview.engine.smart.analysis.Towers
 import `in`.onpy.lightview.engine.smart.derived.ImageVectorStore
@@ -40,7 +39,7 @@ interface PhotoScores {
 }
 
 /**
- * Photo search's part of a search: how well each photo matches words, through SigLIP 2's text tower
+ * Photo search's part of a search: how well each photo matches words, through the text tower
  * compared with the active image set's vectors. [`in`.onpy.lightview.engine.browse.search.Search] decides
  * which words it sees and orders the results.
  *
@@ -114,7 +113,7 @@ class PhotoSearch internal constructor(
     override suspend fun scores(words: String, floor: Float): Scores =
         withContext(Dispatchers.IO) {
             unavailable()?.let { return@withContext Scores.NotAvailable(it) }
-            // Lowercased, as SigLIP 2 was trained: the published tokenizer keeps case.
+            // Lowercased, as the model was trained: the published tokenizer keeps case.
             val text = capped(words.lowercase().trim())
             val set = images.activeSet()
             if (text.isEmpty() || set == null) return@withContext Scores.Ready(emptyMap())
@@ -171,7 +170,7 @@ class PhotoSearch internal constructor(
     private fun textUnavailable(): Why? {
         val query =
             images.activeSet()?.let { plans.queryFor(it) ?: return Why.CantLoad }
-                ?: checkNotNull(plans.plan(Component.PhotoSearch, PeopleMode.Standard).query)
+                ?: checkNotNull(plans.plan(Component.PhotoSearch).query)
         val pack = plans.catalog.packOf(query.encoder)
         return when (models.state(pack)) {
             Models.State.Off -> Why.NeedsDownload

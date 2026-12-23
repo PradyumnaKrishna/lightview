@@ -105,8 +105,6 @@
     <!-- As smartFeaturesName and smartFeaturesModeName in the arb. -->
     <string name="lv_models_people">People</string>
     <string name="lv_models_photo_search">Photo search</string>
-    <!-- People's mode that runs a larger model. -->
-    <string name="lv_models_most_accurate">Most accurate</string>
 
     <!-- Originals the user opens, shares or saves. A _one string is for exactly one file. -->
     <string name="lv_originals_opening">Opening the original</string>

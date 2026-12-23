@@ -171,7 +171,6 @@ class Engine(
 
     // Declared before what captures them as it is built.
     private val workPrefs = settings.part({ it.work }) { s, work -> s.copy(work = work) }
-    private val smartPrefs = settings.part({ it.smart }) { s, smart -> s.copy(smart = smart) }
     private val healthPrefs =
         settings.part({ HealthSettings(it.ignoredHealth, it.work.downloadsPaused) }) { s, h ->
             s.copy(ignoredHealth = h.ignored)
@@ -238,7 +237,6 @@ class Engine(
             platform.smart.phoneLoad,
             platform.system.build.versionCode,
             platform.system.build.fingerprint,
-            platform.smart.capable,
             log,
         )
 
@@ -295,9 +293,7 @@ class Engine(
                 floorBytes = LocalStorage.FLOOR_BYTES,
             ),
             derivedStore,
-            smartPrefs,
             laneAsks,
-            platform.smart.capable,
             wants,
         )
 
@@ -321,7 +317,6 @@ class Engine(
             unloadable = features::unloadable,
             phone = device,
             log = log,
-            prefs = smartPrefs,
             work = analysisThread,
             towers = towers,
         )
@@ -356,7 +351,6 @@ class Engine(
             analysis.counts,
             derivedStore,
             models,
-            smartPrefs,
         )
 
     private val searchIndex = SearchIndex(database, smartFeatures.people.moves)

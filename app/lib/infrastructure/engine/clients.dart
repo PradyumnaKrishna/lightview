@@ -306,17 +306,12 @@ enum AuthOutcome { passed, failed, unavailable }
 abstract interface class SmartFeaturesClient {
   Stream<List<SmartFeature>> features();
 
-  Future<void> acceptLicence(Feature feature);
-
   /// Runs as the user's own work, which goes on when the app leaves; joins one already under way.
   Future<void> download(Feature feature);
 
   Future<void> cancelDownload(Feature feature);
 
-  /// Most accurate is committed only once its files are in; Standard at once.
-  Future<ModeOutcome> setMode(PeopleMode mode);
-
-  /// False while it downloads or changes mode.
+  /// False while it downloads.
   Future<bool> remove(Feature feature);
 }
 

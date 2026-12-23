@@ -6,15 +6,14 @@ import java.io.File
 import java.io.IOException
 
 /**
- * A SentencePiece BPE model (Gemma's `tokenizer.model`) run as Hugging Face's tokenizer runs it, the
- * reference SigLIP 2 was measured with:
+ * A SentencePiece BPE model run as Hugging Face's tokenizer runs it:
  * - added pieces (control, unknown and user-defined) are matched first in the text as given, leftmost
  *   and longest;
  * - in the rest, spaces become `▁`, each character not in the vocabulary becomes its UTF-8 bytes, and
  *   pairs merge in Hugging Face's merge order ([earlier]);
  * - no BOS; EOS ends the IDs, which are cut to leave it room and padded to the length asked for.
  *
- * It doesn't lowercase: SigLIP 2's callers do.
+ * It doesn't lowercase: callers do.
  */
 class SentencePiece private constructor(
     private val pieces: Array<String>,
@@ -82,7 +81,7 @@ class SentencePiece private constructor(
     }
 
     /**
-     * Hugging Face's merge order, checked against all 580,604 merges in SigLIP 2's `tokenizer.json`:
+     * Hugging Face's merge order, checked against all 580,604 merges in the reference `tokenizer.json`:
      * the merged piece's score, highest first (-0 equal to 0), then the longer left piece, the longer
      * right one, and the lower IDs. Ties at one pair go to the leftmost.
      */

@@ -6,18 +6,16 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -41,16 +39,17 @@ class ModelFetcherTest {
     private val root = Files.createTempDirectory("models").toFile()
     private val catalog = fakeCatalog(base)
     private val models = Models(root, catalog.packs)
-    private val people = catalog.packOf(catalog.model(ModelCatalog.SCRFD_500M))
-    private val photoSearch = catalog.packOf(catalog.model(ModelCatalog.SIGLIP2_IMAGE))
+    private val people = catalog.packOf(catalog.model(Role.FaceDetector))
+    private val photoSearch = catalog.packOf(catalog.model(Role.ImageEncoder))
 
-    private fun fetcher(free: Long = Long.MAX_VALUE) =
+    private fun fetcher(free: Long = Long.MAX_VALUE, registryUrl: String? = null) =
         ModelFetcher(
             models,
             { free },
             hosts = setOf("127.0.0.1"),
             schemes = setOf("http"),
             floorBytes = 0,
+            registryUrl = registryUrl,
         )
 
     private fun serve(path: String, bytes: ByteArray) {
@@ -62,160 +61,39 @@ class ModelFetcherTest {
 
     private fun serveAll(pack: ModelPack) = pack.models.forEach { serve(it.file, fakeModelBytes(it.file)) }
 
-    /**
-     * [zip] answered by ranges, behind a redirect to a signed URL as a release's is; [served] counts
-     * the bytes sent and [asked] the ranges. The nth signed URL answers 403 after [expiresAfter] (n)
-     * ranges; the first ranges longer than a local header and short of the archive's end (the entry's
-     * bytes) are cut off after [cutAt]'s bytes, one each.
-     */
-    private fun serveRanged(
-        path: String,
-        zip: ByteArray,
-        ranged: Boolean = true,
-        expiresAfter: (Int) -> Int = { Int.MAX_VALUE },
-        cutAt: List<Int> = emptyList(),
-    ) {
-        var signatures = 0
+    /** [bytes] by ranges as a release host gives them; each answer is cut off after the next of [cutAt]'s bytes. */
+    private fun serveRanged(path: String, bytes: ByteArray, cutAt: List<Int> = emptyList()) {
         val cuts = ArrayDeque(cutAt)
         routes["/$path"] = { ex ->
-            val signature = ++signatures
-            var answered = 0
-            routes["/signed/$signature/$path"] = signed@{ ex ->
-                if (++answered > expiresAfter(signature)) return@signed ex.sendResponseHeaders(403, -1)
-                val range =
-                    ex.requestHeaders
-                        .getFirst("Range")
-                        ?.removePrefix("bytes=")
-                        ?.split('-')
-                if (range == null || !ranged) {
-                    ex.sendResponseHeaders(200, zip.size.toLong())
-                    ex.responseBody.write(zip)
-                    served += zip.size
-                    return@signed
-                }
-                val (from, to) = range.map { it.toInt() }
-                val end = minOf(to, zip.size - 1)
-                asked += from.toLong()..end.toLong()
-                ex.responseHeaders.add("Content-Range", "bytes $from-$end/${zip.size}")
-                ex.sendResponseHeaders(206, (end - from + 1).toLong())
-                val entry = end - from + 1 > 30 && end < zip.size - 1
-                val sent = if (entry) cuts.removeFirstOrNull() ?: (end - from + 1) else end - from + 1
-                ex.responseBody.write(zip, from, sent)
-                ex.responseBody.flush()
-                served += sent
-            }
-            ex.responseHeaders.add("Location", "${base}signed/$signature/$path")
-            ex.sendResponseHeaders(302, -1)
+            val range = ex.requestHeaders.getFirst("Range").also { ranges += it }
+            val from = range?.removePrefix("bytes=")?.removeSuffix("-")?.toInt() ?: 0
+            if (range != null) ex.responseHeaders.add("Content-Range", "bytes $from-${bytes.size - 1}/${bytes.size}")
+            ex.sendResponseHeaders(if (range == null) 200 else 206, (bytes.size - from).toLong())
+            ex.responseBody.write(bytes, from, cuts.removeFirstOrNull() ?: (bytes.size - from))
+            ex.responseBody.flush()
         }
     }
 
-    private val asked = mutableListOf<LongRange>()
-
-    private var served = 0L
-
-    /** A release zip with a large entry that is not wanted, and [entry] holding [content]. */
-    private fun releaseZip(entry: String, content: ByteArray): ByteArray =
-        ByteArrayOutputStream()
-            .also { out ->
-                ZipOutputStream(out).use { z ->
-                    z.putNextEntry(ZipEntry("decoy.onnx"))
-                    z.write(java.util.Random(1).let { r -> ByteArray(300_000).also(r::nextBytes) })
-                    z.putNextEntry(ZipEntry(entry))
-                    z.write(content)
-                }
-            }.toByteArray()
-
-    private fun entryPack(entry: String, zip: ByteArray, content: ByteArray? = null): ModelPack {
-        val fake = photoSearch
-        val model =
-            fake.models.single().let {
-                if (content == null) it else it.copy(sha256 = sha256(content), bytes = content.size.toLong())
-            }
-        val whole = ModelPack.Download.Zip(base + "release.zip", sha256(zip), zip.size.toLong(), listOf(model.file))
-        val stored =
-            java.util.zip.ZipFile(Files.createTempFile("release", ".zip").toFile().apply { writeBytes(zip) }).use {
-                it.getEntry(entry).compressedSize
-            }
-        return fake.copy(
-            downloads = listOf(ModelPack.Download.ZipEntry(entry, model.sha256, model.bytes, whole, stored)),
-            models = listOf(model),
-        )
-    }
+    private val ranges = mutableListOf<String?>()
 
     @Test
-    fun `one entry of a zip installs by ranges, without the rest of the archive`() =
+    fun `a read cut off midway resumes from the bytes already received`() =
         runBlocking<Unit> {
-            val pack = photoSearch
-            val zip = releaseZip("dir/${pack.models.single().file}", fakeModelBytes(pack.models.single().file))
-            serveRanged("release.zip", zip)
+            val file = photoSearch.models.single().file
+            serveRanged(file, fakeModelBytes(file), cutAt = listOf(4))
 
-            assertEquals(
-                ModelFetcher.Outcome.Installed,
-                fetcher().fetch(entryPack("dir/${pack.models.single().file}", zip)),
-            )
+            assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(photoSearch))
 
-            assertIs<Models.State.On>(models.state(photoSearch))
-            assertTrue(served < zip.size / 2, "fetched $served of ${zip.size} bytes")
+            assertEquals(listOf(null, "bytes=4-"), ranges)
         }
 
     @Test
-    fun `an entry whose bytes aren't the pinned ones installs nothing`() =
+    fun `three breaks in a row with nothing received fail`() =
         runBlocking<Unit> {
-            val pack = photoSearch
-            val file = pack.models.single().file
-            val zip = releaseZip(file, "tampered".toByteArray())
-            serveRanged("release.zip", zip)
+            val file = photoSearch.models.single().file
+            serveRanged(file, fakeModelBytes(file), cutAt = listOf(0, 0, 0))
 
-            assertEquals(ModelFetcher.Outcome.HashMismatch, fetcher().fetch(entryPack(file, zip)))
-
-            assertEquals(Models.State.Off, models.state(photoSearch))
-            assertEquals(emptyList(), root.list()!!.toList())
-        }
-
-    @Test
-    fun `a read cut off mid-entry resumes from the bytes already received`() =
-        runBlocking<Unit> {
-            val file =
-                photoSearch
-                    .models
-                    .single()
-                    .file
-            val content = java.util.Random(2).let { r -> ByteArray(200_000).also(r::nextBytes) }
-            val zip = releaseZip(file, content)
-            serveRanged("release.zip", zip, cutAt = listOf(50_000))
-
-            assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(entryPack(file, zip, content)))
-
-            val (cut, resumed) = asked.filter { it.last == asked.last().last }
-            assertEquals(cut.first + 50_000, resumed.first)
-        }
-
-    @Test
-    fun `a zip entry resumes from its bytes on disk in a later fetch`() =
-        runBlocking<Unit> {
-            val file =
-                photoSearch
-                    .models
-                    .single()
-                    .file
-            val content = java.util.Random(3).let { r -> ByteArray(200_000).also(r::nextBytes) }
-            val zip = releaseZip(file, content)
-            val pack = entryPack(file, zip, content)
-            serveRanged("release.zip", zip, cutAt = listOf(50_000, 0, 0, 0))
-            assertIs<ModelFetcher.Outcome.Unreachable>(fetcher().fetch(pack))
-            val entryEnd =
-                asked
-                    .groupBy { it.last }
-                    .filterValues { it.size > 1 }
-                    .keys
-                    .single()
-            val entryStart = asked.first { it.last == entryEnd }.first
-
-            asked.clear()
-            serveRanged("release.zip", zip)
-
-            assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(pack))
-            assertEquals(entryStart + 50_000, asked.single { it.last == entryEnd }.first)
+            assertIs<ModelFetcher.Outcome.Unreachable>(fetcher().fetch(photoSearch))
         }
 
     @Test
@@ -226,65 +104,6 @@ class ModelFetcherTest {
             serveAll(pack)
 
             assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(pack))
-        }
-
-    @Test
-    fun `a signed URL that expires mid-download is resolved again, each time it expires`() =
-        runBlocking<Unit> {
-            val file =
-                photoSearch
-                    .models
-                    .single()
-                    .file
-            val zip = releaseZip(file, fakeModelBytes(file))
-            // Each URL serves its probe and one range: the header and the entry each meet an expiry.
-            serveRanged("release.zip", zip, expiresAfter = { 2 })
-
-            assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(entryPack(file, zip)))
-        }
-
-    @Test
-    fun `a 403 straight after resolving again fails rather than resolving forever`() =
-        runBlocking<Unit> {
-            val file =
-                photoSearch
-                    .models
-                    .single()
-                    .file
-            val zip = releaseZip(file, fakeModelBytes(file))
-            serveRanged("release.zip", zip, expiresAfter = { if (it == 1) 2 else 1 })
-
-            assertIs<ModelFetcher.Outcome.Unreachable>(fetcher().fetch(entryPack(file, zip)))
-        }
-
-    @Test
-    fun `three breaks in a row with nothing received fail`() =
-        runBlocking<Unit> {
-            val file =
-                photoSearch
-                    .models
-                    .single()
-                    .file
-            val zip = releaseZip(file, fakeModelBytes(file))
-            serveRanged("release.zip", zip, cutAt = listOf(0, 0, 0))
-
-            assertIs<ModelFetcher.Outcome.Unreachable>(fetcher().fetch(entryPack(file, zip)))
-        }
-
-    @Test
-    fun `a server that ignores ranges fails rather than sending the whole archive`() =
-        runBlocking<Unit> {
-            val file =
-                photoSearch
-                    .models
-                    .single()
-                    .file
-            val zip = releaseZip(file, fakeModelBytes(file))
-            serveRanged("release.zip", zip, ranged = false)
-
-            assertIs<ModelFetcher.Outcome.Unreachable>(fetcher().fetch(entryPack(file, zip)))
-
-            assertEquals(Models.State.Off, models.state(photoSearch))
         }
 
     @AfterTest
@@ -301,34 +120,6 @@ class ModelFetcherTest {
 
             assertIs<Models.State.On>(models.state(people))
             assertEquals(pack.downloadBytes, seen.last().done)
-        }
-
-    @Test
-    fun `takes model files out of a zip`() =
-        runBlocking<Unit> {
-            val files = listOf("det_500m.onnx", "w600k_mbf.onnx")
-            val zip =
-                ByteArrayOutputStream()
-                    .also { out ->
-                        ZipOutputStream(out).use { z ->
-                            files.forEach { name ->
-                                z.putNextEntry(ZipEntry("buffalo_sc/$name"))
-                                z.write(fakeModelBytes(name))
-                            }
-                        }
-                    }.toByteArray()
-            serve("buffalo_sc.zip", zip)
-            val fake = people
-            val pack =
-                fake.copy(
-                    downloads =
-                        listOf(
-                            ModelPack.Download.Zip(base + "buffalo_sc.zip", sha256(zip), zip.size.toLong(), files),
-                        ),
-                )
-
-            assertEquals(ModelFetcher.Outcome.Installed, fetcher().fetch(pack))
-            assertIs<Models.State.On>(Models(root, listOf(pack)).state(pack))
         }
 
     @Test
@@ -362,7 +153,6 @@ class ModelFetcherTest {
             val pack = photoSearch
             val bytes = fakeModelBytes(pack.models.single().file)
             val release = CountDownLatch(1)
-            val ranges = mutableListOf<String?>()
             routes["/${pack.models.single().file}"] = { ex ->
                 val range = ex.requestHeaders.getFirst("Range").also { ranges += it }
                 if (range == null) {
@@ -399,4 +189,95 @@ class ModelFetcherTest {
             assertIs<ModelFetcher.Outcome.NoSpace>(fetcher(free = 1).fetch(pack))
             assertEquals(Models.State.Off, models.state(photoSearch))
         }
+
+    @Test
+    fun `a fallback mirror is found by the bundled sha256 and verified against the bundled pin`() =
+        runBlocking<Unit> {
+            val model = photoSearch.models.single()
+            val bytes = fakeModelBytes(model.file)
+            serve("mirror/${model.file}", bytes)
+            val registry =
+                """{"version":1,"models":{"image_encoder":{"${model.sha256}":{"bytes":${bytes.size + 1},"urls":["${base}mirror/${model.file}"]}}}}"""
+            serve("registry.json", registry.toByteArray())
+
+            assertEquals(
+                ModelFetcher.Outcome.Installed,
+                fetcher(registryUrl = "${base}registry.json").fetch(photoSearch),
+            )
+            assertIs<Models.State.On>(models.state(photoSearch))
+            assertTrue(models.intact(photoSearch))
+        }
+
+    @Test
+    fun `a remote hash change cannot redirect a fallback download`() =
+        runBlocking<Unit> {
+            val model = photoSearch.models.single()
+            val updated = "updated-model-weights-from-registry".toByteArray()
+            var mirrorRequested = false
+            routes["/mirror/${model.file}"] = { ex ->
+                mirrorRequested = true
+                ex.sendResponseHeaders(200, updated.size.toLong())
+                ex.responseBody.write(updated)
+            }
+            val registry =
+                """{"version":1,"models":{"image_encoder":{"${sha256(
+                    updated,
+                )}":{"bytes":${updated.size},"urls":["${base}mirror/${model.file}"]}}}}"""
+            serve("registry.json", registry.toByteArray())
+
+            val outcome = fetcher(registryUrl = "${base}registry.json").fetch(photoSearch)
+
+            assertIs<ModelFetcher.Outcome.Unreachable>(outcome)
+            assertFalse(mirrorRequested)
+            assertEquals(Models.State.Off, models.state(photoSearch))
+        }
+
+    @Test
+    fun `a remote registry mirror whose bytes fail the bundled hash is rejected`() =
+        runBlocking<Unit> {
+            val model = photoSearch.models.single()
+            serve("mirror/${model.file}", ByteArray(model.bytes.toInt()) { 9 })
+            val registry =
+                """{"version":1,"models":{"image_encoder":{"${model.sha256}":{"bytes":${model.bytes},"urls":["${base}mirror/${model.file}"]}}}}"""
+            serve("registry.json", registry.toByteArray())
+
+            assertEquals(
+                ModelFetcher.Outcome.HashMismatch,
+                fetcher(registryUrl = "${base}registry.json").fetch(photoSearch),
+            )
+            assertEquals(Models.State.Off, models.state(photoSearch))
+        }
+
+    @Test
+    fun `partial bytes from a failed bundled url are kept to resume from a fallback mirror`() =
+        runBlocking<Unit> {
+            val model = photoSearch.models.single()
+            val bytes = fakeModelBytes(model.file)
+            var calls = 0
+            routes["/${model.file}"] = { ex ->
+                val range = ex.requestHeaders.getFirst("Range")
+                if (range == null && calls++ == 0) {
+                    ex.sendResponseHeaders(200, bytes.size.toLong())
+                    ex.responseBody.write(bytes, 0, PARTIAL)
+                    ex.responseBody.flush()
+                } else {
+                    ex.sendResponseHeaders(404, -1)
+                }
+            }
+            serveRanged("mirror/${model.file}", bytes)
+            val registry =
+                """{"version":1,"models":{"image_encoder":{"${model.sha256}":{"urls":["${base}mirror/${model.file}"]}}}}"""
+            serve("registry.json", registry.toByteArray())
+
+            assertEquals(
+                ModelFetcher.Outcome.Installed,
+                fetcher(registryUrl = "${base}registry.json").fetch(photoSearch),
+            )
+            assertEquals("bytes=$PARTIAL-", ranges.last())
+            assertIs<Models.State.On>(models.state(photoSearch))
+        }
+
+    private companion object {
+        const val PARTIAL = 4
+    }
 }

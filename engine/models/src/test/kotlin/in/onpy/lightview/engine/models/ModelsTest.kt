@@ -12,7 +12,7 @@ class ModelsTest {
     private val root = Files.createTempDirectory("models").toFile()
     private val catalog = fakeCatalog()
     private val models = Models(root, catalog.packs)
-    private val pack = catalog.packOf(catalog.model(ModelCatalog.SCRFD_500M))
+    private val pack = catalog.packOf(catalog.model(Role.FaceDetector))
 
     private fun staged(write: (Model) -> ByteArray = { fakeModelBytes(it.file) }): File =
         models.staging(pack).also { dir -> pack.models.forEach { File(dir, it.file).writeBytes(write(it)) } }
@@ -63,7 +63,7 @@ class ModelsTest {
             component = Component.People,
             downloads =
                 listOf(
-                    ModelPack.Download.File(
+                    ModelPack.Download(
                         "https://huggingface.co/fake/add-on.onnx",
                         hash,
                         bytes.size.toLong(),
@@ -104,5 +104,17 @@ class ModelsTest {
         Models(root, listOf(pack.copy(version = pack.version + 1))).cleanUp()
 
         assertEquals(emptyList(), root.list()!!.toList())
+    }
+
+    @Test
+    fun `a renamed pack with the same pinned files is adopted instead of re-downloaded`() {
+        models.installFake(pack)
+        val renamed = pack.copy(id = "renamed-pack")
+        val next = Models(root, listOf(renamed))
+
+        next.cleanUp()
+
+        assertIs<Models.State.On>(next.state(renamed))
+        assertEquals(listOf("renamed-pack-v${renamed.version}"), root.list()!!.toList())
     }
 }

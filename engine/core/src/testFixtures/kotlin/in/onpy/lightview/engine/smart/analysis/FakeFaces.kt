@@ -38,7 +38,7 @@ class FakeFaces(seed: Int = 7) {
 
         val GOOD = FaceQuality(size = 200, score = 0.9f, sharpness = 500f, yaw = 0f, pitch = 0f, norm = 30f)
 
-        val FAIR = GOOD.copy(score = 0.65f)
+        val FAIR = GOOD.copy(score = 0.75f)
 
         val POOR = GOOD.copy(size = 20)
 

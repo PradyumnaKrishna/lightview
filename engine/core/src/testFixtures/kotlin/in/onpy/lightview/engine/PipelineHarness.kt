@@ -2,7 +2,6 @@
 package `in`.onpy.lightview.engine
 
 import `in`.onpy.lightview.engine.browse.FakePhoneMedia
-import `in`.onpy.lightview.engine.common.MemoryPreference
 import `in`.onpy.lightview.engine.data.choices.Choices
 import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.data.db.LocalStorage
@@ -36,11 +35,9 @@ import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PixelDecoder
 import `in`.onpy.lightview.engine.models.Pixels
 import `in`.onpy.lightview.engine.models.testDerived
-import `in`.onpy.lightview.engine.smart.SmartPreferences
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.AnalysisPlans
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
 import `in`.onpy.lightview.engine.smart.analysis.PhotoPixels
 import `in`.onpy.lightview.engine.smart.analysis.Towers
@@ -139,7 +136,6 @@ class PipelineHarness internal constructor(
         batch: Int = Analysis.BATCH,
         unloadable: (ModelPack, String) -> Unit = { pack, reason -> models.markBrokenIfDamaged(pack, reason) },
         phone: PhoneLoad = PhoneLoad.Idle,
-        mode: PeopleMode = PeopleMode.Standard,
         towers: Towers = Towers(),
         originals: PhoneOriginals = PhoneOriginals.NONE,
     ): Analysis =
@@ -156,7 +152,6 @@ class PipelineHarness internal constructor(
             unloadable,
             phone = phone,
             batch = batch,
-            prefs = MemoryPreference(SmartPreferences(peopleMode = mode)),
             towers = towers,
         )
 

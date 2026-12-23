@@ -6,8 +6,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.onpy.lightview.engine.backup.file.BackupLevel
 import `in`.onpy.lightview.engine.library.previews.PreviewScope
-import `in`.onpy.lightview.engine.smart.SmartPreferences
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.engine.system.health.CheckKind
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.work.MobileData
@@ -55,7 +53,6 @@ class SettingsStoreTest {
                     timelineColumns = 5,
                     ignoredHealth = setOf(CheckKind.PowerSave, CheckKind.Storage),
                     syncBackup = BackupLevel.Complete,
-                    smart = SmartPreferences(setOf("insightface"), PeopleMode.MostAccurate),
                 )
 
             SettingsStore(data).update { changed }
@@ -77,8 +74,6 @@ class SettingsStoreTest {
                     "ignored_health",
                     "sync_backup",
                     "analysis_while_charging_only",
-                    "licences_accepted",
-                    "people_mode",
                 ),
                 stored.keys.mapTo(mutableSetOf()) { it.name },
             )

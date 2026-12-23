@@ -8,7 +8,6 @@ import `in`.onpy.lightview.engine.smart.SmartFeatures
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.PassCount
 import `in`.onpy.lightview.engine.smart.analysis.PassId
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import `in`.onpy.lightview.host.analysis.AnalysisApi
 import `in`.onpy.lightview.host.analysis.ComponentMessage
 import `in`.onpy.lightview.host.analysis.DownloadFailureMessage
@@ -17,14 +16,10 @@ import `in`.onpy.lightview.host.analysis.FeatureStateMessage
 import `in`.onpy.lightview.host.analysis.FeaturesMessage
 import `in`.onpy.lightview.host.analysis.FlutterError
 import `in`.onpy.lightview.host.analysis.LicenceMessage
-import `in`.onpy.lightview.host.analysis.ModeChangeMessage
-import `in`.onpy.lightview.host.analysis.ModeOutcomeMessage
-import `in`.onpy.lightview.host.analysis.PeopleModeMessage
 import `in`.onpy.lightview.host.analysis.PigeonEventSink
 import `in`.onpy.lightview.host.analysis.SmartFeaturesStreamHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 internal class AnalysisHost(private val scope: CoroutineScope, private val engine: EngineCalls) :
@@ -35,24 +30,16 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
     override fun onListen(p0: Any?, sink: PigeonEventSink<FeaturesMessage>) =
         streaming.start({
             engine {
-                combine(
-                    smartFeatures.features.features,
-                    settings.flow.map { it.smart.licencesAccepted },
-                    smartFeatures.counts,
-                ) { features, accepted, counts ->
-                    val accurateSeconds = if (features.any { it.offered }) smartFeatures.accurateSeconds(counts) else 0
-                    FeaturesMessage(features.map { it.toMessage(it.component.id in accepted, counts, accurateSeconds) })
+                combine(smartFeatures.features.features, smartFeatures.counts) { features, counts ->
+                    FeaturesMessage(features.map { it.toMessage(counts) })
                 }
             }
         }, sink::success, sink::error)
 
     override fun onCancel(p0: Any?) = streaming.stop()
 
-    override suspend fun acceptLicence(component: ComponentMessage) =
-        engine { smartFeatures.acceptLicence(component.toEngine()) }
-
-    // The stream shows how a download goes: the consent it waits for, one under way, the feature on or
-    // its last failure. Only a failure the engine calls a bug is thrown.
+    // The stream shows how a download goes: one under way, the feature on or its last failure.
+    // Only a failure the engine calls a bug is thrown.
     override suspend fun download(component: ComponentMessage) {
         val outcome = engine { smartFeatures.downloads.download(component.toEngine()) }
         if (outcome is ModelDownloads.Outcome.Failed) throw FlutterError("failed", "The download failed")
@@ -64,28 +51,6 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
 
     override suspend fun remove(component: ComponentMessage): Boolean =
         engine { smartFeatures.remove(component.toEngine()) }
-
-    override suspend fun setMode(mode: PeopleModeMessage): ModeOutcomeMessage =
-        when (val outcome = engine { smartFeatures.downloads.setMode(mode.toEngine()) }) {
-            ModelDownloads.Outcome.Cancelled -> {
-                ModeOutcomeMessage.CANCELLED
-            }
-
-            is ModelDownloads.Outcome.Failed -> {
-                ModeOutcomeMessage.FAILED
-            }
-
-            is ModelDownloads.Outcome.Ended -> {
-                when (outcome.value) {
-                    SmartFeatures.ModeChange.Done -> ModeOutcomeMessage.DONE
-                    SmartFeatures.ModeChange.NeedsConsent -> ModeOutcomeMessage.NEEDS_CONSENT
-                    SmartFeatures.ModeChange.Busy -> ModeOutcomeMessage.BUSY
-                    SmartFeatures.ModeChange.NotOffered -> ModeOutcomeMessage.NOT_OFFERED
-                    SmartFeatures.ModeChange.NotOn -> ModeOutcomeMessage.NOT_ON
-                    is SmartFeatures.ModeChange.Failed -> ModeOutcomeMessage.FAILED
-                }
-            }
-        }
 }
 
 // Translations only: Pigeon files can't share the engine's types.
@@ -101,43 +66,7 @@ private fun Component.toMessage() =
         Component.PhotoSearch -> ComponentMessage.PHOTO_SEARCH
     }
 
-private fun PeopleModeMessage.toEngine() =
-    when (this) {
-        PeopleModeMessage.STANDARD -> PeopleMode.Standard
-        PeopleModeMessage.MOST_ACCURATE -> PeopleMode.MostAccurate
-    }
-
-private fun PeopleMode.toMessage() =
-    when (this) {
-        PeopleMode.Standard -> PeopleModeMessage.STANDARD
-        PeopleMode.MostAccurate -> PeopleModeMessage.MOST_ACCURATE
-    }
-
-private fun SmartFeatures.Changing.toMessage() =
-    when (this) {
-        is SmartFeatures.Changing.Downloading -> {
-            ModeChangeMessage(to.toMessage(), downloadedBytes = progress.done, downloadBytes = progress.total)
-        }
-
-        is SmartFeatures.Changing.Switching -> {
-            ModeChangeMessage(
-                to.toMessage(),
-                facesLeft = facesLeft.toLong(),
-                faces = faces.toLong(),
-                updating = updating,
-            )
-        }
-
-        is SmartFeatures.Changing.Failed -> {
-            ModeChangeMessage(to.toMessage(), failure = failure.toMessage())
-        }
-    }
-
-private fun SmartFeatures.Feature.toMessage(
-    consented: Boolean,
-    counts: Map<PassId, PassCount>,
-    accurateSeconds: Long,
-): FeatureMessage {
+private fun SmartFeatures.Feature.toMessage(counts: Map<PassId, PassCount>): FeatureMessage {
     val progress = Analysis.progress(counts, kind)
     val (shown, done) =
         when (val s = state) {
@@ -158,14 +87,7 @@ private fun SmartFeatures.Feature.toMessage(
         total = progress.total.toLong(),
         firstPassDone = progress.firstPassDone,
         licences = packs.map { it.licence }.distinct().map { LicenceMessage(it.name, it.text) },
-        needsConsent = packs.any { it.licence.needsConsent },
-        consented = consented,
         lastFailure = lastFailure?.failure?.toMessage(),
-        mode = mode?.toMessage(),
-        offered = offered,
-        accurateBytes = accurateBytes,
-        accurateSeconds = if (offered) accurateSeconds else 0,
-        modeChange = modeChange?.toMessage(),
     )
 }
 

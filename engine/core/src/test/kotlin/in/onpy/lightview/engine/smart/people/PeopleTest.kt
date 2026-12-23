@@ -11,7 +11,7 @@ import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.smart.analysis.FaceProfile
 import `in`.onpy.lightview.engine.smart.analysis.FaceQuality
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
-import `in`.onpy.lightview.engine.smart.analysis.mbfProfile
+import `in`.onpy.lightview.engine.smart.analysis.peopleProfile
 import `in`.onpy.lightview.engine.testUser
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,11 +50,11 @@ class PeopleTest {
         found: Found,
         chosen: PersonChoices.Folded = nobody,
         previous: FaceGroups.Grouping = FaceGroups.Grouping(emptyMap(), 1),
-        profile: FaceProfile = mbfProfile,
+        profile: FaceProfile = peopleProfile,
     ) = People.assign(found.faces, found.fake.lists(), found.fake.vectors(), chosen, previous, profile)
 
     private fun rated(id: Long, key: FaceKey, content: String, quality: FaceQuality, taken: Long = 0) =
-        People.Face(id, key, content, quality, mbfProfile, taken)
+        People.Face(id, key, content, quality, peopleProfile, taken)
 
     private val nobody = PersonChoices.Folded(emptyMap(), emptyMap(), emptyMap(), emptySet())
 
@@ -278,7 +278,7 @@ class PeopleTest {
                         rated(100L + i, FaceKey(photo(i), box()), "c$i", FakeFaces.GOOD)
                     },
             )
-        val state = assign(grown, chosen, profile = mbfProfile.copy(suggestFloor = -1f))
+        val state = assign(grown, chosen, profile = peopleProfile.copy(suggestFloor = -1f))
 
         assertEquals(emptyList(), state.suggest(asha).filter { !it.person })
     }

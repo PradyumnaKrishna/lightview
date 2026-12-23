@@ -24,7 +24,7 @@ class PassRunnerTest {
         val pack = AnalysisPlans.RELEASE.packFor(Component.People)
         val finder = pack.model(Role.FaceDetector)
         val comparer = pack.model(Role.FaceEmbedder)
-        val pass = Pass.Find(PassId.Faces, 10, 1, finder, comparer, Select.Every)
+        val pass = Pass.Find(PassId.Faces, 10, 1, finder, comparer)
         val faces =
             (0 until 40).map {
                 fakeFace(

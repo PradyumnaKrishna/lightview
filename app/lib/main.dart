@@ -33,11 +33,10 @@ void main() {
     () => Stream.fromIterable(const [
       LicenseEntryWithLineBreaks(['GeoNames'], 'Place names from GeoNames (geonames.org), CC BY 4.0.'),
       LicenseEntryWithLineBreaks(
-        ['InsightFace buffalo_sc'],
-        'People finds and recognises faces with InsightFace\'s buffalo_sc models (SCRFD and MobileFaceNet), '
-        'which are available for non-commercial research purposes only. They are never bundled with Light '
-        'View: they are downloaded from InsightFace\'s own release only after the licence is accepted on '
-        'this phone.',
+        ['YOLO5Face and GhostFaceNets'],
+        'People finds faces with YOLO5Face by deepcam-cn (GPL-3.0) and recognises them with GhostFaceNets by '
+        'Mohamad Alansari and others (MIT), converted to ONNX by Light View. They are never bundled with Light '
+        'View: they are downloaded when People is turned on.',
       ),
       LicenseEntryWithLineBreaks(
         ['SigLIP 2'],

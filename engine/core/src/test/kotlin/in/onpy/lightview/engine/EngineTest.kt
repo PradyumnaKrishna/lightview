@@ -17,7 +17,6 @@ import `in`.onpy.lightview.engine.library.folders.AddFolderResult
 import `in`.onpy.lightview.engine.library.previews.PreviewScope
 import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.models.Component
-import `in`.onpy.lightview.engine.smart.ModelWant
 import `in`.onpy.lightview.engine.smart.ModelWants
 import `in`.onpy.lightview.engine.smart.SmartPorts
 import `in`.onpy.lightview.engine.source.Encryption
@@ -176,7 +175,7 @@ class EngineTest {
     fun `the app in sight resumes a model download it still wants`() =
         runBlocking {
             val root = Files.createTempDirectory("engine").toFile()
-            ModelWants(LocalFiles(root).modelWants).add(ModelWant.Turn(Component.People))
+            ModelWants(LocalFiles(root).modelWants).add(Component.People)
             val started = CompletableDeferred<Unit>()
             withEngine(smart = testSmart(jobs = { started.complete(Unit) }), root = root) { engine ->
                 val open = launch { engine.work.whileOpen(emptyFlow()) }

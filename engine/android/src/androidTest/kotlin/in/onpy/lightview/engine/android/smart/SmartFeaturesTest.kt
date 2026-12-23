@@ -136,7 +136,6 @@ class SmartFeaturesTest {
         runBlocking {
             engine.start()
             shell("dumpsys battery unplug")
-            engine.smartFeatures.acceptLicence(Component.People)
             assertEquals(
                 ModelDownloads.Outcome.Ended(SmartFeatures.Download.Installed),
                 engine.smartFeatures.downloads.download(Component.People),

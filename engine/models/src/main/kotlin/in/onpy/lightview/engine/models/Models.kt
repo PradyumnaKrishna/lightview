@@ -40,9 +40,7 @@ class Models(private val root: File, private val packs: List<ModelPack>) {
         val files = pack.models.associate { it.role to File(dir, it.file) }
         // Checked in full when installed; here only that nothing went missing since.
         val changed = pack.models.firstOrNull { File(dir, it.file).length() != it.bytes }
-        return if (changed ==
-            null
-        ) {
+        return if (changed == null) {
             State.On(pack, files, dir.lastModified())
         } else {
             State.Broken(pack, "${changed.file} is missing or changed")
@@ -73,7 +71,7 @@ class Models(private val root: File, private val packs: List<ModelPack>) {
             staged.deleteRecursively()
             return outcome
         }
-        // Only the pack's files: anything else the download left (a zip's other entries) goes.
+        // Only the pack's files: anything else the download left goes.
         staged
             .listFiles()
             .orEmpty()
@@ -121,8 +119,12 @@ class Models(private val root: File, private val packs: List<ModelPack>) {
         folderOf(pack).deleteRecursively()
     }
 
-    fun intact(pack: ModelPack): Boolean =
-        pack.models.all { File(folderOf(pack), it.file).let { f -> f.isFile && sha256(f) == it.sha256 } }
+    fun intact(pack: ModelPack): Boolean {
+        val dir = folderOf(pack)
+        return pack.models.all {
+            File(dir, it.file).let { f -> f.isFile && sha256(f) == it.sha256 }
+        }
+    }
 
     /**
      * Call once when the engine opens, before any install: an install's set-aside copy is removed too.
@@ -130,6 +132,27 @@ class Models(private val root: File, private val packs: List<ModelPack>) {
      */
     fun cleanUp() {
         val current = packs.flatMap { listOf(folderOf(it).name, staged(it).name) }.toSet()
+        // A pack renamed across releases keeps its already-downloaded files if every file matches its pin.
+        val candidates =
+            root
+                .listFiles()
+                .orEmpty()
+                .filter {
+                    it.isDirectory && !it.name.startsWith(STAGING) && !File(it, BROKEN).isFile &&
+                        it.name !in current
+                }
+        for (pack in packs) {
+            val target = folderOf(pack)
+            if (target.isDirectory || candidates.isEmpty()) continue
+            candidates
+                .firstOrNull { dir ->
+                    dir.isDirectory &&
+                        idOf(dir) != pack.id &&
+                        pack.models.all { m ->
+                            File(dir, m.file).let { f -> f.isFile && f.length() == m.bytes && sha256(f) == m.sha256 }
+                        }
+                }?.renameTo(target)
+        }
         root
             .listFiles()
             .orEmpty()

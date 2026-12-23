@@ -5,7 +5,6 @@ import `in`.onpy.lightview.engine.common.Logger
 import `in`.onpy.lightview.engine.models.CommitGate
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.ModelFetcher
-import `in`.onpy.lightview.engine.smart.analysis.PeopleMode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -23,56 +22,35 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.cancellation.CancellationException
 
-/** A download the user asked for; [R] is how it ends. */
-internal sealed interface ModelWant<R> {
-    val component: Component
-
-    data class Turn(override val component: Component) : ModelWant<SmartFeatures.Download>
-
-    data class Mode(val to: PeopleMode) : ModelWant<SmartFeatures.ModeChange> {
-        override val component: Component get() = Component.People
-    }
-}
-
 /** Kept in [file], so a download outlives the process that started it. */
 internal class ModelWants(private val file: File) {
-    private var held: Set<ModelWant<*>>? = null
+    private var held: Set<Component>? = null
 
     @Synchronized
-    fun all(): Set<ModelWant<*>> = held ?: read().also { held = it }
+    fun all(): Set<Component> = held ?: read().also { held = it }
 
     @Synchronized
-    fun add(want: ModelWant<*>) {
-        if (want !in all()) write(all() + want)
+    fun add(component: Component) {
+        if (component !in all()) write(all() + component)
     }
 
     @Synchronized
-    fun remove(want: ModelWant<*>) {
-        if (want in all()) write(all() - want)
+    fun remove(component: Component) {
+        if (component in all()) write(all() - component)
     }
 
-    private fun read(): Set<ModelWant<*>> =
+    private fun read(): Set<Component> =
         if (!file.isFile) {
             emptySet()
         } else {
             file.readLines().mapNotNullTo(mutableSetOf()) { line ->
                 val (kind, value) = line.split(' ', limit = 2).takeIf { it.size == 2 } ?: return@mapNotNullTo null
-                when (kind) {
-                    TURN -> Component.entries.firstOrNull { it.id == value }?.let { ModelWant.Turn(it) }
-                    MODE -> PeopleMode.entries.firstOrNull { it.name == value }?.let { ModelWant.Mode(it) }
-                    else -> null
-                }
+                if (kind == TURN) Component.entries.firstOrNull { it.id == value } else null
             }
         }
 
-    private fun write(wants: Set<ModelWant<*>>) {
-        val lines =
-            wants.map {
-                when (it) {
-                    is ModelWant.Turn -> "$TURN ${it.component.id}"
-                    is ModelWant.Mode -> "$MODE ${it.to.name}"
-                }
-            }
+    private fun write(wants: Set<Component>) {
+        val lines = wants.map { "$TURN ${it.id}" }
         val next = File(file.path + ".new")
         next.writeText(lines.joinToString("\n"))
         check(next.renameTo(file)) { "Cannot replace $file" }
@@ -81,7 +59,6 @@ internal class ModelWants(private val file: File) {
 
     private companion object {
         const val TURN = "turn"
-        const val MODE = "mode"
     }
 }
 
@@ -101,8 +78,8 @@ fun interface ModelJobs {
  * platform runs the job again or the app next comes to the front ([resume]). A stop by the user
  * ([stoppedByUser]) cancels instead.
  *
- * A cancel and a commit are decided under one lock: a pack installs, or a mode is committed, only while
- * its download is wanted, and a cancel that comes too late leaves the caller the true outcome.
+ * A cancel and a commit are decided under one lock: a pack installs only while its download is wanted,
+ * and a cancel that comes too late leaves the caller the true outcome.
  *
  * @param online whether the phone is online, the current state first
  */
@@ -122,21 +99,12 @@ class ModelDownloads internal constructor(
         data class Failed(val error: Exception) : Outcome<Nothing>
     }
 
-    sealed interface Want {
-        data class Turn(val component: Component) : Want
-
-        data class Mode(val to: PeopleMode) : Want
-    }
-
-    private val ends = ConcurrentHashMap<ModelWant<*>, CompletableDeferred<Outcome<*>>>()
-    private val locks = ConcurrentHashMap<ModelWant<*>, Mutex>()
+    private val ends = ConcurrentHashMap<Component, CompletableDeferred<Outcome<SmartFeatures.Download>>>()
+    private val locks = ConcurrentHashMap<Component, Mutex>()
 
     // A run registers, a cancel withdraws and a commit is let through only under it.
     private val decisions = Mutex()
-    private val running = ConcurrentHashMap<ModelWant<*>, Job>()
-
-    // Downloads past their final commit, which a cancel may no longer stop: the commit suspends.
-    private val committed = ConcurrentHashMap.newKeySet<ModelWant<*>>()
+    private val running = ConcurrentHashMap<Component, Job>()
 
     // Guards [runners] with [wants], so a want added as the last runner leaves is never left unrun.
     private val guard = Any()
@@ -145,26 +113,10 @@ class ModelDownloads internal constructor(
     /** Busy while another download of [component] is wanted. */
     suspend fun download(component: Component): Outcome<SmartFeatures.Download> =
         features.downloadRefusal(component)?.let { Outcome.Ended(it) }
-            ?: request(ModelWant.Turn(component), SmartFeatures.Download.Busy)
+            ?: request(component)
 
-    /** Busy while another download of People is wanted. */
-    suspend fun setMode(mode: PeopleMode): Outcome<SmartFeatures.ModeChange> {
-        if (mode == PeopleMode.Standard) {
-            val change = features.setMode(mode)
-            if (change == SmartFeatures.ModeChange.Done) {
-                withdraw(wants.all().filterIsInstance<ModelWant.Mode>())
-                // What a failed change to Most accurate kept to resume from.
-                val accurate = ModelWant.Mode(PeopleMode.MostAccurate)
-                lockOf(accurate).withLock { features.discardPartial(accurate) }
-            }
-            return Outcome.Ended(change)
-        }
-        return features.modeRefusal(mode)?.let { Outcome.Ended(it) }
-            ?: request(ModelWant.Mode(mode), SmartFeatures.ModeChange.Busy)
-    }
-
-    /** What [component]'s downloads fetched goes; a mode it was changing to stays as it was. */
-    suspend fun cancel(component: Component) = withdraw(wants.all().filter { it.component == component })
+    /** What [component]'s download fetched goes. */
+    suspend fun cancel(component: Component) = withdraw(listOf(component).filter { it in wants.all() })
 
     /** Withdraws every wanted download: the user stopped the app or its job (Task Manager). */
     suspend fun stoppedByUser() = withdraw(wants.all())
@@ -182,39 +134,27 @@ class ModelDownloads internal constructor(
     }
 
     /** The first download still wanted, which the job's notification names; null when none is. It may be waiting. */
-    fun firstWanted(): Want? =
-        when (val want = wants.all().firstOrNull()) {
-            is ModelWant.Mode -> Want.Mode(want.to)
-            is ModelWant.Turn -> Want.Turn(want.component)
-            null -> null
-        }
+    fun firstWanted(): Component? = wants.all().firstOrNull()
 
     /** Every component's download together. */
     val progress: Flow<ModelFetcher.Progress?> =
         features.features
             .map { all ->
-                val each =
-                    all.mapNotNull {
-                        (it.state as? SmartFeatures.State.Downloading)?.progress
-                            ?: (it.modeChange as? SmartFeatures.Changing.Downloading)?.progress
-                    }
+                val each = all.mapNotNull { (it.state as? SmartFeatures.State.Downloading)?.progress }
                 if (each.isEmpty()) null else ModelFetcher.Progress(each.sumOf { it.done }, each.sumOf { it.total })
             }.distinctUntilChanged()
 
-    private suspend fun <R> request(want: ModelWant<R>, busy: R): Outcome<R> {
-        var end: CompletableDeferred<Outcome<*>>? = null
+    private suspend fun request(component: Component): Outcome<SmartFeatures.Download> {
+        var end: CompletableDeferred<Outcome<SmartFeatures.Download>>? = null
         val pickedUp =
             synchronized(guard) {
-                if (wants.all().none { it.component == want.component && it != want }) {
-                    end = ends.computeIfAbsent(want) { CompletableDeferred() }
-                    wants.add(want)
-                }
+                end = ends.computeIfAbsent(component) { CompletableDeferred() }
+                wants.add(component)
                 runners > 0
             }
-        val waiting = end ?: return Outcome.Ended(busy)
+        val waiting = checkNotNull(end)
         if (!pickedUp) jobs.start()
-        @Suppress("UNCHECKED_CAST")
-        return waiting.await() as Outcome<R>
+        return waiting.await()
     }
 
     /** Call counted in [runners]; leaves it. */
@@ -240,48 +180,39 @@ class ModelDownloads internal constructor(
         }
     }
 
-    private suspend fun runOne(want: ModelWant<*>) =
-        lockOf(want).withLock {
+    private suspend fun runOne(component: Component) =
+        lockOf(component).withLock {
             val run = currentCoroutineContext().job
-            val registered = decisions.withLock { (want in wants.all()).also { if (it) running[want] = run } }
+            val registered = decisions.withLock { (component in wants.all()).also { if (it) running[component] = run } }
             // Another runner ended it, or it was cancelled before it started.
             if (!registered) return@withLock
             try {
-                val gate = gateFor(want)
-
-                suspend fun fetch() =
-                    when (want) {
-                        is ModelWant.Turn -> features.download(want.component, gate)
-                        is ModelWant.Mode -> features.setMode(want.to, gate)
-                    }
-                var ended: Any? = fetch()
-                while (brokeOff(ended) && waitedForNetwork()) ended = fetch()
-                wants.remove(want)
-                ends.remove(want)?.complete(Outcome.Ended(ended))
-                // After the want goes, so what a failed mode change installed goes with it.
+                val gate = gateFor(component)
+                var ended = features.download(component, gate)
+                while (brokeOff(ended) && waitedForNetwork()) ended = features.download(component, gate)
+                wants.remove(component)
+                ends.remove(component)?.complete(Outcome.Ended(ended))
                 features.tidy()
             } catch (e: CancellationException) {
                 // Withdrawn, the caller learns it here; stopped with its job or the process, the next run resumes it.
-                if (want !in wants.all()) ends.remove(want)?.complete(Outcome.Cancelled)
+                if (component !in wants.all()) ends.remove(component)?.complete(Outcome.Cancelled)
                 throw e
             } catch (e: Exception) {
                 log.error("model download failed", e)
                 // Dropped, or every start would fail the same way again.
-                wants.remove(want)
-                ends.remove(want)?.complete(Outcome.Failed(e))
+                wants.remove(component)
+                ends.remove(component)?.complete(Outcome.Failed(e))
             } finally {
-                running.remove(want, run)
-                committed -= want
+                running.remove(component, run)
             }
         }
 
-    private fun gateFor(want: ModelWant<*>) =
-        CommitGate { final, commit ->
+    private fun gateFor(component: Component) =
+        CommitGate { commit ->
             decisions.withLock {
-                if (want !in wants.all()) throw CancellationException("Cancelled by the user")
+                if (component !in wants.all()) throw CancellationException("Cancelled by the user")
                 currentCoroutineContext().ensureActive()
                 commit()
-                if (final) committed += want
             }
         }
 
@@ -292,32 +223,25 @@ class ModelDownloads internal constructor(
         return true
     }
 
-    private fun brokeOff(ended: Any?): Boolean {
-        val failure =
-            (ended as? SmartFeatures.Download.Failed)?.failure ?: (ended as? SmartFeatures.ModeChange.Failed)?.failure
-        return (failure as? ModelFetcher.Outcome.Unreachable)?.resumable == true
-    }
+    private fun brokeOff(ended: SmartFeatures.Download): Boolean =
+        ((ended as? SmartFeatures.Download.Failed)?.failure as? ModelFetcher.Outcome.Unreachable)?.resumable == true
 
-    private suspend fun withdraw(withdrawn: Collection<ModelWant<*>>) {
+    private suspend fun withdraw(withdrawn: Collection<Component>) {
         if (withdrawn.isEmpty()) return
-        for (want in withdrawn) {
-            val late =
-                decisions.withLock {
-                    (want in committed).also {
-                        if (!it) {
-                            wants.remove(want)
-                            running[want]?.cancel()
-                        }
-                    }
+        for (component in withdrawn) {
+            decisions.withLock {
+                wants.remove(component)
+                running[component]?.cancel()
+            }
+            // Waits for any run to release staging before discarding it.
+            lockOf(component).withLock {
+                if (component !in wants.all()) {
+                    features.discardPartial(component)
+                    ends.remove(component)?.complete(Outcome.Cancelled)
                 }
-            if (late) continue
-            // Once its run has ended, so nothing writes what is discarded. A run that committed first
-            // told the caller Done; one a job stop ended just before this told them nothing.
-            lockOf(want).withLock { features.discardPartial(want) }
-            ends.remove(want)?.complete(Outcome.Cancelled)
+            }
         }
-        features.tidy()
     }
 
-    private fun lockOf(want: ModelWant<*>) = locks.computeIfAbsent(want) { Mutex() }
+    private fun lockOf(component: Component) = locks.computeIfAbsent(component) { Mutex() }
 }

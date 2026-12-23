@@ -9,18 +9,21 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * The reference is Hugging Face's tokenizer on each query as the engine sends it, lowercased
- * (`tools/fixtures/siglip2_tokens.py`), with the padding left out.
+ * The reference is Hugging Face's tokenizer on each query as the engine sends it, lowercased,
+ * with the padding left out.
  */
 class SentencePieceTest {
     private val model =
-        File(System.getProperty("lightview.fixtures") ?: ".cache/fixtures", "models/siglip2-tokenizer.model")
+        File(System.getProperty("lightview.fixtures") ?: ".cache/fixtures", "models")
+            .listFiles { file -> file.isFile && file.extension == "model" }
+            ?.singleOrNull()
+            ?: File(".missing-tokenizer-model")
 
     @Test
     fun `gives the reference IDs for every query`() {
         assumeTrue(model.isFile, "fixtures not built; run tools/fixtures/build.sh")
         val tokenizer = SentencePiece.read(model).orElse { error(it.detail) }
-        val reference = JSONObject(javaClass.getResource("/siglip2-tokens.json")!!.readText())
+        val reference = JSONObject(javaClass.getResource("/tokenizer-tokens.json")!!.readText())
         val length = reference.getInt("length")
         val cases = reference.getJSONArray("cases")
         val wrong =

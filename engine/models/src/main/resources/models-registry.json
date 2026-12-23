@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "models": {
+    "face_detector": {
+      "67d4b0f220e041362c77fecec997f1d7f9557a55d6de99ccc0371594d4383b8c": {
+        "component": "people",
+        "file": "face_detector.onnx",
+        "bytes": 11023306,
+        "session_bytes": 125829120,
+        "urls": [
+          "https://github.com/PradyumnaKrishna/lightview/releases/download/models-people-v1/face_detector.onnx"
+        ],
+        "licence": {
+          "name": "GPL-3.0",
+          "url": "https://github.com/deepcam-cn/yolov5-face/blob/master/LICENSE",
+          "text": "YOLO5Face by deepcam-cn, licensed under the GNU General Public License, version 3. Converted to ONNX by Light View."
+        },
+        "preprocessor": {
+          "size": { "width": 640, "height": 640 },
+          "do_rescale": true,
+          "rescale_factor": 0.00392156862745098,
+          "image_mean": [0.0, 0.0, 0.0],
+          "image_std": [1.0, 1.0, 1.0],
+          "data_format": "channels_first",
+          "pad_value": 114,
+          "input": "input",
+          "outputs": ["detections"]
+        }
+      }
+    },
+    "face_recognizer": {
+      "b829887eaba447e8281103ef1c232ac122f614ba359fc0196fb94027b16c297f": {
+        "component": "people",
+        "file": "face_recognizer.onnx",
+        "bytes": 16280421,
+        "session_bytes": 94371840,
+        "urls": [
+          "https://github.com/PradyumnaKrishna/lightview/releases/download/models-people-v1/face_recognizer.onnx"
+        ],
+        "licence": {
+          "name": "MIT",
+          "url": "https://github.com/HamadYA/GhostFaceNets/blob/master/LICENSE",
+          "text": "GhostFaceNets by Mohamad Alansari and others, licensed under the MIT License. Converted to ONNX by Light View."
+        },
+        "preprocessor": {
+          "size": { "width": 112, "height": 112 },
+          "do_rescale": false,
+          "image_mean": [127.5, 127.5, 127.5],
+          "image_std": [128.0, 128.0, 128.0],
+          "data_format": "channels_last",
+          "input": "input",
+          "outputs": ["embedding"],
+          "dimension": 512
+        }
+      }
+    },
+    "image_encoder": {
+      "a30ebb7b3ee15eaa68a18f9ab6a2ed740c15c343d25d898dc482317473320854": {
+        "component": "photoSearch",
+        "file": "siglip2_base_224_fp16.tflite",
+        "bytes": 185437744,
+        "session_bytes": 592445440,
+        "accelerator": "gpu",
+        "urls": [
+          "https://huggingface.co/litert-community/SigLIP2-base-patch16-224/resolve/509b5cbcf1a849f37696be08f8297c6cd3050bf4/siglip2_base_224_fp16.tflite"
+        ],
+        "licence": {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0",
+          "text": "SigLIP 2 by Google, converted to LiteRT by litert-community. Licensed under the Apache License, Version 2.0."
+        },
+        "preprocessor_url": "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/preprocessor_config.json",
+        "preprocessor": {
+          "size": { "width": 224, "height": 224 },
+          "do_rescale": true,
+          "rescale_factor": 0.00392156862745098,
+          "image_mean": [0.5, 0.5, 0.5],
+          "image_std": [0.5, 0.5, 0.5],
+          "data_format": "channels_first",
+          "pad_value": 0,
+          "input": "args_0",
+          "outputs": ["output_0"],
+          "dimension": 768
+        }
+      }
+    },
+    "text_encoder": {
+      "596e67924c3d4b15d30f7532d892da13cfe26fbc229b4442a911bfce16498154": {
+        "component": "photoSearch",
+        "file": "text_model_q4f16.onnx",
+        "bytes": 442779433,
+        "session_bytes": 429916160,
+        "urls": [
+          "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/ba1f3b0843f24bc5417d38e19c37b287d719b2f4/onnx/text_model_q4f16.onnx"
+        ],
+        "licence": {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0",
+          "text": "SigLIP 2 by Google, the text tower converted to ONNX by onnx-community. Licensed under the Apache License, Version 2.0."
+        },
+        "preprocessor": {
+          "input": "input_ids",
+          "outputs": ["pooler_output"],
+          "length": 64,
+          "dimension": 768
+        }
+      }
+    },
+    "tokenizer": {
+      "61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2": {
+        "component": "photoSearch",
+        "file": "tokenizer.model",
+        "bytes": 4241003,
+        "session_bytes": 41943040,
+        "urls": [
+          "https://huggingface.co/google/siglip2-base-patch16-224/resolve/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/tokenizer.model"
+        ],
+        "licence": {
+          "name": "Apache-2.0",
+          "url": "https://www.apache.org/licenses/LICENSE-2.0",
+          "text": "Gemma tokenizer from Google's SigLIP 2 release, licensed under the Apache License, Version 2.0."
+        }
+      }
+    }
+  }
+}

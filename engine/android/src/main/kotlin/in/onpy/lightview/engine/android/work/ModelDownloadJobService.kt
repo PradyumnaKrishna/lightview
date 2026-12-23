@@ -130,13 +130,8 @@ internal class ModelNotice(context: Context, private val ongoing: Boolean) {
             .build()
     }
 
-    fun title(want: ModelDownloads.Want?): String {
-        val name =
-            when (want) {
-                is ModelDownloads.Want.Mode -> R.string.lv_models_most_accurate
-                is ModelDownloads.Want.Turn -> name(want.component)
-                null -> return app.getString(R.string.lv_models_downloading)
-            }
+    fun title(want: Component?): String {
+        val name = want?.let(::name) ?: return app.getString(R.string.lv_models_downloading)
         return app.getString(R.string.lv_models_downloading_title, app.getString(name))
     }
 
