@@ -116,6 +116,6 @@ internal class LibraryWork(
     }
 }
 
-/** Lost access or an expired sign-in waits for the user, so retrying it would only spend battery. */
+/** Lost access, an expired sign-in or a missing crypt config waits for the user, so retrying it would only spend battery. */
 private val SourceError.mayPassOnItsOwn: Boolean
-    get() = this != SourceError.PermissionRevoked && this != SourceError.AuthExpired
+    get() = this !in setOf(SourceError.PermissionRevoked, SourceError.AuthExpired, SourceError.KeyMismatch)

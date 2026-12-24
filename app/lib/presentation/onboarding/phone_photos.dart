@@ -49,11 +49,11 @@ class PhotosWhere extends ConsumerWidget {
                 subtitle: l10n.phoneDriveDetail,
                 chevron: true,
                 onTap: () async {
-                  final signedIn = await ref.read(accountProvider.future) != null;
+                  final signedIn = (await ref.read(accountsProvider.future)).any((a) => a.signedIn);
                   if (!context.mounted) return;
                   if (signedIn) {
-                    await context.push(Routes.addFolder);
-                  } else if (await signIn(context, ref) && context.mounted) {
+                    await addDriveFolder(context, ref);
+                  } else if (await signIn(context, ref) != null && context.mounted) {
                     await context.push(Routes.firstRun);
                   }
                 },

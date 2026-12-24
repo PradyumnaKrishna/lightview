@@ -3,7 +3,7 @@ package `in`.onpy.lightview.engine.system.status
 
 import `in`.onpy.lightview.engine.browse.timeline.Timeline
 import `in`.onpy.lightview.engine.common.Basics
-import `in`.onpy.lightview.engine.library.connections.DriveAccount
+import `in`.onpy.lightview.engine.library.connections.Accounts
 import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.system.health.Health
 import `in`.onpy.lightview.engine.system.health.Severity
@@ -25,7 +25,7 @@ import java.time.Instant
 class Status internal constructor(
     private val feed: StatusFeed,
     private val timeline: Timeline,
-    private val account: Flow<DriveAccount?>,
+    private val accounts: Accounts,
     private val health: Health,
     private val network: Flow<NetworkClass>,
     scope: CoroutineScope,
@@ -53,10 +53,10 @@ class Status internal constructor(
             flow,
             // The first emission is generation 0, not a change, so a page opening loads once.
             timeline.changes(LIBRARY_EVERY).map { changes++ },
-            account,
+            accounts.signedIn,
             network,
             ticks,
-        ) { s, generation, account, network, _ ->
+        ) { s, generation, _, network, _ ->
             if (Duration.between(checkedAt, basics.clock.instant()) >= CHECKS_EVERY) {
                 failingChecks = health.checks().count { it.severity == Severity.NeedsYou && !it.ignored }
                 checkedAt = basics.clock.instant()
@@ -64,7 +64,7 @@ class Status internal constructor(
             val (phone, drive) = s.folders.partition { FolderKind.of(it.kind) == FolderKind.Phone }
             LibraryStatus.of(
                 StatusFacts(
-                    signedIn = account != null,
+                    signedIn = !accounts.allSignedOut(),
                     driveFolders = drive.isNotEmpty(),
                     paused = s.settings.work.downloadsPaused,
                     storagePaused = s.storagePaused,

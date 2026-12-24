@@ -3,22 +3,22 @@ import '../../domain/models/drive_folders.dart';
 import '../../domain/models/outcome.dart';
 import 'cause.dart';
 import 'clients.dart';
+import 'pigeon/accounts.g.dart' as accounts_api;
 import 'pigeon/google_client.g.dart' as client;
 import 'pigeon/sources.g.dart' as pigeon;
 
 class PigeonSources implements SourcesClient {
-  PigeonSources([pigeon.SourcesApi? api, client.GoogleClientApi? clientApi])
-    : _api = api ?? pigeon.SourcesApi(),
-      _client = clientApi ?? client.GoogleClientApi();
-
-  final pigeon.SourcesApi _api;
-  final client.GoogleClientApi _client;
+  final _api = pigeon.SourcesApi();
+  final _accounts = accounts_api.AccountsApi();
+  final _client = client.GoogleClientApi();
 
   @override
-  Future<String?> account() => _api.account();
+  Future<List<DriveAccount>> accounts() async => [
+    for (final a in await _accounts.accounts()) (email: a.email, label: a.label, signedIn: a.signedIn),
+  ];
 
   @override
-  Future<String?> googleClient() async => (await _client.googleClient())?.id;
+  Future<String?> googleClient() => _client.googleClient();
 
   @override
   Future<ClientImport> importGoogleClient() async => switch (await _client.importGoogleClient()) {
@@ -35,76 +35,79 @@ class PigeonSources implements SourcesClient {
   Future<void> forgetGoogleClient() => _client.forgetGoogleClient();
 
   @override
-  Future<SignIn> signIn() async => switch (await _api.signIn()) {
-    pigeon.SignedInMessage(:final email) => SignedIn(email),
-    pigeon.SignInNoClientMessage() => const SignInNoClient(),
-    pigeon.SignInClientRefusedMessage() => const SignInClientRefused(),
-    pigeon.SignInCancelledMessage() => const SignInCancelled(),
-    pigeon.SignInOtherAccountMessage(:final expected) => SignInOtherAccount(expected),
-    pigeon.SignInFailedMessage(:final cause) => SignInFailed(causeOf(cause)),
+  Future<SignIn> signIn({String? account}) async => switch (await _accounts.signIn(account)) {
+    accounts_api.SignedInMessage(:final email) => SignedIn(email),
+    accounts_api.SignInNoClientMessage() => const SignInNoClient(),
+    accounts_api.SignInClientRefusedMessage() => const SignInClientRefused(),
+    accounts_api.SignInCancelledMessage() => const SignInCancelled(),
+    accounts_api.SignInFailedMessage(:final cause) => SignInFailed(causeOf(cause)),
   };
 
   @override
-  Future<void> signOut() => _api.signOut();
+  Future<void> renameAccount(String email, String label) => _accounts.renameAccount(email, label);
 
   @override
-  Future<String?> cryptRemote() => _api.cryptRemote();
+  Future<void> signOut(String email) => _accounts.signOut(email);
+
+  @override
+  Future<void> removeAccount(String email) => _accounts.removeAccount(email);
 
   @override
   Future<CryptImport> importCrypt() async => switch (await _api.importCrypt()) {
-    pigeon.CryptImportedMessage(:final remote) => CryptImported(remote),
-    pigeon.CryptUnusableMessage(:final problem, :final subject, :final cause) => CryptUnusable(
-      switch (problem) {
-        pigeon.CryptProblemMessage.fileUnreadable => CryptProblem.fileUnreadable,
-        pigeon.CryptProblemMessage.encryptedConfig => CryptProblem.encryptedConfig,
-        pigeon.CryptProblemMessage.noSuchRemote => CryptProblem.noSuchRemote,
-        pigeon.CryptProblemMessage.noCryptRemote => CryptProblem.noCryptRemote,
-        pigeon.CryptProblemMessage.severalRemotes => CryptProblem.severalRemotes,
-        pigeon.CryptProblemMessage.noPassword => CryptProblem.noPassword,
-        pigeon.CryptProblemMessage.unknownNameMode => CryptProblem.unknownNameMode,
-        pigeon.CryptProblemMessage.unsupportedEncoding => CryptProblem.unsupportedEncoding,
-        pigeon.CryptProblemMessage.cantCheck => CryptProblem.cantCheck,
-        pigeon.CryptProblemMessage.doesNotOpenFolder => CryptProblem.doesNotOpenFolder,
-        pigeon.CryptProblemMessage.doesNotOpenLibrary => CryptProblem.doesNotOpenLibrary,
-      },
-      subject: subject ?? '',
-      cause: cause == null ? Cause.unknown : causeOf(cause),
-    ),
+    pigeon.CryptImportedMessage(:final remotes) => CryptImported([for (final r in remotes) _remote(r)]),
+    pigeon.CryptUnusableMessage(:final problem, :final encoding) => CryptUnusable(switch (problem) {
+      pigeon.CryptProblemMessage.fileUnreadable => CryptProblem.fileUnreadable,
+      pigeon.CryptProblemMessage.encryptedConfig => CryptProblem.encryptedConfig,
+      pigeon.CryptProblemMessage.noCryptRemote => CryptProblem.noCryptRemote,
+      pigeon.CryptProblemMessage.noPassword => CryptProblem.noPassword,
+      pigeon.CryptProblemMessage.unknownNameMode => CryptProblem.unknownNameMode,
+      pigeon.CryptProblemMessage.unsupportedEncoding => CryptProblem.unsupportedEncoding,
+    }, encoding: encoding ?? ''),
     pigeon.CryptImportCancelledMessage() => const CryptImportCancelled(),
   };
 
-  // The crypt remote's folder is named here: the engine knows it only by its ID.
-  @override
-  Future<Browse> browseTop(Encryption encryption) async => _browse(
-    await _api.browseTop(_encryption(encryption)),
-    name: switch (encryption) {
-      Encryption.plain => '',
-      Encryption.crypt => await _api.cryptRemote() ?? '',
-    },
-  );
+  static CryptRemote _remote(pigeon.CryptRemoteMessage r) => (key: r.key, name: r.name, wraps: r.wraps);
 
   @override
-  Future<Browse> browse(String id, Encryption encryption) async =>
-      _browse(await _api.browse(id, _encryption(encryption)), name: '');
+  Future<ReplaceCrypt> replaceCrypt(int folderId, CryptRemote remote) async =>
+      switch (await _api.replaceCrypt(folderId, remote.key)) {
+        pigeon.CryptReplacedMessage() => const CryptReplaced(),
+        pigeon.CryptDoesNotOpenMessage() => const CryptDoesNotOpen(),
+        pigeon.CryptCantCheckMessage(:final cause) => CryptCantCheck(causeOf(cause)),
+      };
+
+  // The crypt remote's folder is named here: its own name is plain, which the engine can't decrypt.
+  @override
+  Future<Browse> browseTop(String account, CryptRemote? crypt) async =>
+      _browse(await _api.browseTop(account, crypt?.key), name: crypt?.name ?? '');
 
   @override
-  Future<Browse> browseLink(String link, Encryption encryption) async =>
-      _browse(await _api.browseLink(link, _encryption(encryption)), name: '');
+  Future<Browse> browse(String account, String id, CryptRemote? crypt) async =>
+      _browse(await _api.browse(account, id, crypt?.key), name: '');
 
   @override
-  Future<AddFolderResult> addFolder(PickableFolder folder, Encryption encryption) async =>
-      _addResult(await _api.addFolder(folder.id, folder.name, _encryption(encryption)));
+  Future<Browse> browseLink(String account, String link, CryptRemote? crypt) async =>
+      _browse(await _api.browseLink(account, link, crypt?.key), name: crypt?.name ?? '');
+
+  @override
+  Future<AddFolderResult> addFolder(String account, PickableFolder folder, CryptRemote? crypt) async =>
+      _addResult(await _api.addFolder(account, folder.id, folder.name, crypt?.key));
 
   static AddFolderResult _addResult(pigeon.AddFolderMessage m) => switch (m) {
-    pigeon.FolderAddedMessage(:final sourceId) => FolderAdded(sourceId),
-    pigeon.FolderAlreadyAddedMessage(:final sourceId) => FolderAlreadyAdded(sourceId),
-    pigeon.FolderOverlapsMessage(:final sourceId, :final inside) => FolderOverlaps(sourceId, inside: inside),
+    pigeon.FolderAddedMessage() => const FolderAdded(),
+    pigeon.FolderAlreadyAddedMessage() => const FolderAlreadyAdded(),
+    pigeon.FolderInLibraryMessage() => const FolderInLibrary(),
+    pigeon.FolderOverlapsMessage(:final inside) => FolderOverlaps(inside: inside),
     pigeon.FolderUnreadableMessage(:final cause) => FolderUnreadable(causeOf(cause)),
   };
 
   @override
-  Future<AddFolderResult> reconnectFolder(int sourceId, PickableFolder folder, Encryption encryption) async =>
-      _addResult(await _api.reconnectFolder(sourceId, folder.id, _encryption(encryption)));
+  Future<AddFolderResult> reconnectFolder(
+    int sourceId,
+    String account,
+    PickableFolder folder,
+    CryptRemote? crypt,
+  ) async => _addResult(await _api.reconnectFolder(sourceId, account, folder.id, crypt?.key));
 
   @override
   Future<List<LibraryFolder>> libraryFolders() async => [
@@ -119,22 +122,19 @@ class PigeonSources implements SourcesClient {
         onPhone: f.onPhone,
         photos: f.photos,
         videos: f.videos,
-        missing: f.missing,
-        unreadable: f.unreadable,
         awaitingDetails: f.awaitingDetails,
         scan: switch (f.scan) {
-          pigeon.ScanListingMessage(:final found, :final waitingFor) => ScanListing(
-            found,
+          pigeon.ScanListingMessage(:final waitingFor) => ScanListing(
             waitingFor: waitingFor == null ? null : causeOf(waitingFor),
           ),
-          pigeon.ScanCompleteMessage(:final at, :final added, :final changed, :final missing) => ScanComplete(
-            DateTime.fromMillisecondsSinceEpoch(at),
-            added: added,
-            changed: changed,
-            missing: missing,
-          ),
+          pigeon.ScanCompleteMessage(:final at) => ScanComplete(DateTime.fromMillisecondsSinceEpoch(at)),
           pigeon.ScanIncompleteMessage(:final at) => ScanIncomplete(DateTime.fromMillisecondsSinceEpoch(at)),
           pigeon.ScanFailedMessage(:final cause) => ScanFailed(causeOf(cause)),
+        },
+        account: f.account,
+        crypt: switch (f.crypt) {
+          null => null,
+          final crypt => _remote(crypt),
         },
       ),
   ];
@@ -156,20 +156,11 @@ class PigeonSources implements SourcesClient {
   Future<AddFolderResult> addPhone() async => _addResult(await _api.addPhone());
 
   @override
-  Future<RemoveFolderResult> removeFolder(int id, {required bool fromLibrary}) async =>
-      await _api.removeFolder(id, fromLibrary) ? RemoveFolderResult.removed : RemoveFolderResult.notFound;
+  Future<void> removeFolder(int id, {required bool fromLibrary}) => _api.removeFolder(id, fromLibrary);
 
   @override
   Future<List<LibraryOnlyFolder>> notShownFolders() async => [
-    for (final f in await _api.notShownFolders())
-      (
-        key: f.key,
-        name: f.name,
-        encryption: switch (f.encryption) {
-          pigeon.EncryptionMessage.plain => Encryption.plain,
-          pigeon.EncryptionMessage.crypt => Encryption.crypt,
-        },
-      ),
+    for (final f in await _api.notShownFolders()) (key: f.key, name: f.name),
   ];
 
   @override
@@ -190,18 +181,7 @@ class PigeonSources implements SourcesClient {
   @override
   Future<List<Subfolder>> subfolders(int folderId, String path) async => [
     for (final f in await _api.subfolders(folderId, path))
-      (
-        name: f.name,
-        path: f.path,
-        photos: f.photos,
-        videos: f.videos,
-        folders: f.folders,
-        shown: f.shown,
-        everywhere: f.everywhere,
-        byId: f.byId,
-        hiddenBelow: f.hiddenBelow,
-        coverId: f.coverId,
-      ),
+      (name: f.name, path: f.path, shown: f.shown, everywhere: f.everywhere, byId: f.byId, cover: _cover(f.cover)),
   ];
 
   @override
@@ -240,8 +220,6 @@ class PigeonSources implements SourcesClient {
     pigeon.BrowseFailedMessage(:final cause) => BrowseFailed(causeOf(cause)),
   };
 
-  static pigeon.EncryptionMessage _encryption(Encryption e) => switch (e) {
-    Encryption.plain => pigeon.EncryptionMessage.plain,
-    Encryption.crypt => pigeon.EncryptionMessage.crypt,
-  };
+  static FolderCover? _cover(pigeon.CoverMessage? c) =>
+      c == null ? null : (itemId: c.itemId, thumbnailPath: c.thumbnailPath);
 }

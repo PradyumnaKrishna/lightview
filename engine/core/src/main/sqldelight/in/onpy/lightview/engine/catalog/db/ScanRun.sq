@@ -103,7 +103,7 @@ DELETE FROM scan_run WHERE id IN ?;
 accessLost:
 SELECT s.display_name FROM folder s
 JOIN scan_run r ON r.id = (SELECT max(id) FROM scan_run WHERE source_id = s.id)
-WHERE r.cause = 'PermissionRevoked' AND s.on_phone = 0
+WHERE r.cause IN ('PermissionRevoked', 'NotFound', 'KeyMismatch') AND s.on_phone = 0
 ORDER BY s.id;
 
 walkedInFull:

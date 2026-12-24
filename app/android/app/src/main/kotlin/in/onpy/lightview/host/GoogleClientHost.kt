@@ -6,17 +6,13 @@ import `in`.onpy.lightview.engine.library.connections.ClientFile
 import `in`.onpy.lightview.engine.library.connections.GoogleClient
 import `in`.onpy.lightview.host.googleclient.ClientImportMessage
 import `in`.onpy.lightview.host.googleclient.GoogleClientApi
-import `in`.onpy.lightview.host.googleclient.GoogleClientMessage
 
 internal class GoogleClientHost(
     private val engine: EngineCalls,
     private val requests: ActivityRequests,
     private val resolver: ContentResolver,
 ) : GoogleClientApi {
-    override suspend fun googleClient(): GoogleClientMessage? =
-        engine {
-            drive.client()
-        }?.let { GoogleClientMessage(it.id) }
+    override suspend fun googleClient(): String? = engine { drive.client() }?.id
 
     override suspend fun importGoogleClient(): ClientImportMessage {
         val uri =

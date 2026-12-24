@@ -16,6 +16,7 @@ import `in`.onpy.lightview.host.settings.PreviewScopeMessage
 import `in`.onpy.lightview.host.settings.SetAnalysisWhileChargingOnlyMessage
 import `in`.onpy.lightview.host.settings.SetBackupsWhileChargingOnlyMessage
 import `in`.onpy.lightview.host.settings.SetDailyLimitMessage
+import `in`.onpy.lightview.host.settings.SetFolderColumnsMessage
 import `in`.onpy.lightview.host.settings.SetGroupByDateMessage
 import `in`.onpy.lightview.host.settings.SetOnMobileMessage
 import `in`.onpy.lightview.host.settings.SetOriginalCacheMessage
@@ -85,6 +86,10 @@ internal class SettingsHost(private val scope: CoroutineScope, private val engin
 
                     is SetGroupByDateMessage -> {
                         s.copy(groupByDate = change.on)
+                    }
+
+                    is SetFolderColumnsMessage -> {
+                        s.copy(folderColumns = change.columns.toInt())
                     }
 
                     is SetTimelineColumnsMessage -> {
@@ -160,6 +165,7 @@ internal fun EngineSettings.toMessage() =
         originalCacheBytes = originalCacheBytes,
         groupByDate = groupByDate,
         timelineColumns = timelineColumns?.toLong(),
+        folderColumns = folderColumns?.toLong(),
         syncBackup =
             when (syncBackup) {
                 BackupLevel.Data -> SyncBackupMessage.DATA

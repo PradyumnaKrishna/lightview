@@ -10,6 +10,7 @@ import 'package:light_view/domain/models/photo_search.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/search_query.dart';
 import 'package:light_view/infrastructure/engine/cause.dart';
+import 'package:light_view/infrastructure/engine/pigeon/accounts.g.dart' as accounts;
 import 'package:light_view/infrastructure/engine/pigeon/backup.g.dart' as backup;
 import 'package:light_view/infrastructure/engine/pigeon/device.g.dart' as device;
 import 'package:light_view/infrastructure/engine/pigeon/health.g.dart' as health;
@@ -108,6 +109,7 @@ void main() {
       device.CauseMessage.values,
       health.CauseMessage.values,
       sources.CauseMessage.values,
+      accounts.CauseMessage.values,
     ]) {
       expect(values.map(causeOf), Cause.values);
     }

@@ -12,6 +12,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import `in`.onpy.lightview.engine.Engine
 import `in`.onpy.lightview.engine.EngineConfig
 import `in`.onpy.lightview.engine.Platform
+import `in`.onpy.lightview.engine.android.auth.google.AccountLabels
 import `in`.onpy.lightview.engine.android.auth.google.DriveAccess
 import `in`.onpy.lightview.engine.android.auth.google.DriveAuth
 import `in`.onpy.lightview.engine.android.auth.google.FakeDriveAccess
@@ -59,7 +60,7 @@ import `in`.onpy.lightview.engine.data.choices.ItemsChange
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.db.Databases
 import `in`.onpy.lightview.engine.library.LibraryPorts
-import `in`.onpy.lightview.engine.library.connections.Account
+import `in`.onpy.lightview.engine.library.connections.Accounts
 import `in`.onpy.lightview.engine.library.folders.Folders
 import `in`.onpy.lightview.engine.library.tidy.GoneDeletion
 import `in`.onpy.lightview.engine.library.tidy.Repairs
@@ -94,7 +95,7 @@ import java.time.Clock
  *
  * @example
  *   val engine = LightViewEngine.create(context, appScope) // off the main thread: opens databases
- *   engine.folders.addDrive(folderId, name, Encryption.RcloneCrypt) // listed once, then indexed
+ *   engine.folders.addDrive(account, folderId, name, cryptKey = null) // listed once, then indexed
  *   engine.status.flow.collect { render(it) }
  */
 class LightViewEngine internal constructor(
@@ -188,7 +189,9 @@ class LightViewEngine internal constructor(
 
     val folders: Folders = engine.folders
 
-    val account: Account = engine.account
+    val accounts: Accounts = engine.accounts
+
+    val accountLabels = AccountLabels(context)
 
     internal val lanes: Lanes = engine.lanes
 
@@ -199,7 +202,7 @@ class LightViewEngine internal constructor(
             context = context,
             index = engine.phoneIndex,
             started = ::start,
-            updated = account::checkAccess,
+            updated = accounts::checkAccess,
         )
 
     internal val playback = Playback(descriptors, activity, locate = engine.viewer::forPlayer)
@@ -287,7 +290,7 @@ class LightViewEngine internal constructor(
                 databases = EngineDatabases.open(app),
                 settingsStore = SettingsStore(app),
                 schedule = Schedule(app),
-                drive = if (fake != null) FakeDriveAccess else DriveAuth(app),
+                drive = if (fake != null) FakeDriveAccess() else DriveAuth(app),
                 config = if (fake != null) EngineConfig(driveApi = fake) else EngineConfig.RELEASE,
             ).apply {
                 followTheApp(scope)

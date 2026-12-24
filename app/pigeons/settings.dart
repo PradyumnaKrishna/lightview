@@ -59,6 +59,9 @@ class SettingsMessage {
   /// Null for the default at the screen's width.
   int? timelineColumns;
 
+  /// As [timelineColumns], for a folder's tiles.
+  int? folderColumns;
+
   SyncBackupMessage syncBackup;
   bool analysisWhileChargingOnly;
 }
@@ -115,6 +118,11 @@ class SetGroupByDateMessage extends SettingChangeMessage {
 
 class SetTimelineColumnsMessage extends SettingChangeMessage {
   SetTimelineColumnsMessage({required this.columns});
+  int columns;
+}
+
+class SetFolderColumnsMessage extends SettingChangeMessage {
+  SetFolderColumnsMessage({required this.columns});
   int columns;
 }
 

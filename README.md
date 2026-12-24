@@ -17,6 +17,17 @@ Light View indexes the photos and videos you keep in cloud storage and builds ev
 
 Works with Google Drive folders, plain or encrypted with [rclone crypt](https://rclone.org/crypt/). Android 12 or later, arm64.
 
+## Connecting Google Drive
+
+Light View signs in through a Google Cloud client of your own, so your photos go through no one else's project. Set it up once, in **Settings › Google client**, which links to each page:
+
+1. Create a project and turn on the Google Drive API.
+2. Fill in the consent screen, then create an OAuth client of type **Desktop app**.
+3. Publish the app under **Audience**. Left in Testing, Google ends access after 7 days.
+4. Import the client's JSON file, or paste its ID and secret, then sign in. Google warns that the app isn't verified: it is your own project.
+
+Signing in asks for read-only access. If you used Light View before 0.9.5, your folders stay and wait for you to do this.
+
 ## Building
 
 You need JDK 17, the Android SDK and Flutter (stable).

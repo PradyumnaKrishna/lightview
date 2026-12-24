@@ -23,5 +23,8 @@ val SourceError.cause: Cause
             SourceError.Unknown, SourceError.Unavailable -> Cause.Unknown
         }
 
+/** For a library folder's root: one Drive no longer finds was moved or unshared, which reconnecting mends too. */
+val SourceError.folderCause: Cause get() = if (this == SourceError.NotFound) Cause.NoPermission else cause
+
 /** A failure caused by a full disk is [Cause.NoSpace]; any other, [Cause.Unreadable]. */
 fun IOException.ownerCause(): Cause = if (diskFullIn(this) != null) Cause.NoSpace else Cause.Unreadable

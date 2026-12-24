@@ -114,6 +114,7 @@ class SettingsMessage {
     required this.originalCacheBytes,
     required this.groupByDate,
     this.timelineColumns,
+    this.folderColumns,
     required this.syncBackup,
     required this.analysisWhileChargingOnly,
   });
@@ -142,6 +143,9 @@ class SettingsMessage {
   /// Null for the default at the screen's width.
   int? timelineColumns;
 
+  /// As [timelineColumns], for a folder's tiles.
+  int? folderColumns;
+
   SyncBackupMessage syncBackup;
 
   bool analysisWhileChargingOnly;
@@ -158,6 +162,7 @@ class SettingsMessage {
       originalCacheBytes,
       groupByDate,
       timelineColumns,
+      folderColumns,
       syncBackup,
       analysisWhileChargingOnly,
     ];
@@ -180,8 +185,9 @@ class SettingsMessage {
       originalCacheBytes: result[7]! as int,
       groupByDate: result[8]! as bool,
       timelineColumns: result[9] as int?,
-      syncBackup: result[10]! as SyncBackupMessage,
-      analysisWhileChargingOnly: result[11]! as bool,
+      folderColumns: result[10] as int?,
+      syncBackup: result[11]! as SyncBackupMessage,
+      analysisWhileChargingOnly: result[12]! as bool,
     );
   }
 
@@ -204,6 +210,7 @@ class SettingsMessage {
         _deepEquals(originalCacheBytes, other.originalCacheBytes) &&
         _deepEquals(groupByDate, other.groupByDate) &&
         _deepEquals(timelineColumns, other.timelineColumns) &&
+        _deepEquals(folderColumns, other.folderColumns) &&
         _deepEquals(syncBackup, other.syncBackup) &&
         _deepEquals(analysisWhileChargingOnly, other.analysisWhileChargingOnly);
   }
@@ -214,7 +221,7 @@ class SettingsMessage {
 
   @override
   String toString() {
-    return 'SettingsMessage(dailyLimit: $dailyLimit, onMobile: $onMobile, previewsWhileChargingOnly: $previewsWhileChargingOnly, backupsWhileChargingOnly: $backupsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, originalCacheBytes: $originalCacheBytes, groupByDate: $groupByDate, timelineColumns: $timelineColumns, syncBackup: $syncBackup, analysisWhileChargingOnly: $analysisWhileChargingOnly)';
+    return 'SettingsMessage(dailyLimit: $dailyLimit, onMobile: $onMobile, previewsWhileChargingOnly: $previewsWhileChargingOnly, backupsWhileChargingOnly: $backupsWhileChargingOnly, previewScope: $previewScope, pause: $pause, pausedUntil: $pausedUntil, originalCacheBytes: $originalCacheBytes, groupByDate: $groupByDate, timelineColumns: $timelineColumns, folderColumns: $folderColumns, syncBackup: $syncBackup, analysisWhileChargingOnly: $analysisWhileChargingOnly)';
   }
 }
 
@@ -625,6 +632,46 @@ class SetTimelineColumnsMessage extends SettingChangeMessage {
   }
 }
 
+class SetFolderColumnsMessage extends SettingChangeMessage {
+  SetFolderColumnsMessage({required this.columns});
+
+  int columns;
+
+  List<Object?> _toList() {
+    return <Object?>[columns];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SetFolderColumnsMessage decode(Object result) {
+    result as List<Object?>;
+    return SetFolderColumnsMessage(columns: result[0]! as int);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SetFolderColumnsMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(columns, other.columns);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SetFolderColumnsMessage(columns: $columns)';
+  }
+}
+
 class SetSyncBackupMessage extends SettingChangeMessage {
   SetSyncBackupMessage({required this.value});
 
@@ -723,8 +770,11 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is SetTimelineColumnsMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is SetSyncBackupMessage) {
+    } else if (value is SetFolderColumnsMessage) {
       buffer.putUint8(146);
+      writeValue(buffer, value.encode());
+    } else if (value is SetSyncBackupMessage) {
+      buffer.putUint8(147);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -775,6 +825,8 @@ class _PigeonCodec extends StandardMessageCodec {
       case 145:
         return SetTimelineColumnsMessage.decode(readValue(buffer)!);
       case 146:
+        return SetFolderColumnsMessage.decode(readValue(buffer)!);
+      case 147:
         return SetSyncBackupMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

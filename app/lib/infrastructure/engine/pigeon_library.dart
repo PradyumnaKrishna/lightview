@@ -106,14 +106,9 @@ class PigeonLibrary implements LibraryClient {
   ];
 
   @override
-  Future<List<LibraryDay>> days(LibraryScope scope) async => switch (scope) {
-    // The library's root folder holds no items of its own here: its children are library folders.
-    FolderScope(path: '') => const [],
-    _ => [
-      for (final d in await _library.days(_query(scope)))
-        (day: _day(d.epochDay), count: d.count, signature: d.signature),
-    ],
-  };
+  Future<List<LibraryDay>> days(LibraryScope scope) async => [
+    for (final d in await _library.days(_query(scope))) (day: _day(d.epochDay), count: d.count, signature: d.signature),
+  ];
 
   @override
   Future<List<MediaItem>> itemsBetween(LibraryScope scope, DateTime from, DateTime until) async => [

@@ -7,6 +7,7 @@ import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.backup.keys.BackupKey
 import `in`.onpy.lightview.engine.backup.keys.BackupKeys
 import `in`.onpy.lightview.engine.backup.keys.Passphrase
+import `in`.onpy.lightview.engine.data.choices.FolderAccess
 import java.io.ByteArrayOutputStream
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,7 +28,7 @@ class BackupFileTest {
 
     private fun write(keys: BackupKeys, encrypt: Boolean = true): ByteArray? {
         val phone = PipelineHarness()
-        phone.choices.folders.addFolder("drive-crypt", "root", "Library", cryptCheck = check)
+        phone.choices.folders.addFolder("drive-crypt", "root", "Library", FolderAccess(null, null, check))
         val writing = phone.backupFile(keys).writing(encrypt) ?: return null
         val out = ByteArrayOutputStream()
         writing.write(out, BackupLevel.Data, "test", "test") { _, _ -> }

@@ -5,8 +5,10 @@ import android.content.Context
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.onpy.lightview.engine.common.SecretStore
 import `in`.onpy.lightview.engine.library.connections.ConsentScreen
+import `in`.onpy.lightview.engine.library.connections.GoogleClient
 import `in`.onpy.lightview.engine.library.connections.GoogleOAuth
 import `in`.onpy.lightview.engine.library.connections.SignInResult
+import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.drive.Token
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -20,10 +22,10 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
+import kotlin.test.assertIs
 
 class DriveAuthTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -46,17 +48,20 @@ class DriveAuthTest {
                     .build()
             }.build()
 
+    private var email: String? = USER
+
+    private val tokens = ConcurrentHashMap<String, Memory>()
+
     private val auth =
         DriveAuth(
             context,
-            DriveAuth.Secrets(
+            DriveAuth.Stores(
                 client = Memory("1-abc.apps.googleusercontent.com\nsecret"),
-                media = Memory(),
-                appData = Memory(),
+                token = { name -> tokens.getOrPut(name) { Memory() } },
             ),
             io = Dispatchers.IO,
             oauth = { client -> GoogleOAuth(client, google) },
-            accountEmail = { "user@example.com" },
+            accountEmail = { email },
         )
 
     @Before
@@ -69,26 +74,100 @@ class DriveAuthTest {
     }
 
     @Test
-    fun aRevokedGrantSignsOut() =
+    fun aRevokedGrantSignsItsAccountOutAlone() =
         runBlocking {
             assertEquals(SignInResult.SignedIn("user@example.com"), auth.signIn(GoogleAnswers()))
-            auth.invalidate("access")
+            email = "other@example.com"
+            auth.signIn(GoogleAnswers())
+            val revoked = auth.tokens("user@example.com")
+            revoked.invalidate("access")
             tokenAnswer = 400 to """{"error":"invalid_grant"}"""
 
-            assertEquals(Token.SignInNeeded, auth.token())
-            assertNull(auth.account.value)
+            assertEquals(Token.SignInNeeded, revoked.token())
+            assertEquals(listOf("other@example.com"), auth.accounts.value)
         }
 
     @Test
     fun aBrokenClientKeepsTheGrant() =
         runBlocking {
             auth.signIn(GoogleAnswers())
-            auth.invalidate("access")
+            auth.tokens(USER).invalidate("access")
             tokenAnswer = 401 to """{"error":"invalid_client"}"""
 
-            assertEquals(Token.SignInNeeded, auth.token())
-            assertNotNull(auth.account.value)
+            assertEquals(Token.SignInNeeded, auth.tokens(USER).token())
+            assertEquals(listOf(USER), auth.accounts.value)
         }
+
+    @Test
+    fun syncStaysWithItsAccountWhileThatIsSignedOut() =
+        runBlocking {
+            auth.signIn(GoogleAnswers())
+            auth.allowAppData(GoogleAnswers(), starting = true)
+            email = "other@example.com"
+            auth.signIn(GoogleAnswers())
+            auth.signOut("user@example.com")
+
+            assertIs<SignInResult.Failed>(auth.allowAppData(GoogleAnswers(), starting = false))
+            assertEquals(Token.SignInNeeded, auth.appData.token())
+        }
+
+    @Test
+    fun appDataGrantedByAnotherAccountIsRefused() =
+        runBlocking {
+            auth.signIn(GoogleAnswers())
+            email = "other@example.com"
+
+            assertIs<SignInResult.Failed>(auth.allowAppData(GoogleAnswers(), starting = true))
+            assertEquals(Token.SignInNeeded, auth.appData.token())
+        }
+
+    @Test
+    fun appDataGrantedByAnAccountDriveDoesNotNameIsRefused() =
+        runBlocking {
+            auth.signIn(GoogleAnswers())
+            email = null
+
+            assertIs<SignInResult.Failed>(auth.allowAppData(GoogleAnswers(), starting = true))
+            assertEquals(Token.SignInNeeded, auth.appData.token())
+        }
+
+    @Test
+    fun anotherClientEndsSyncsGrantOfAnAccountAlreadySignedOut() =
+        runBlocking {
+            auth.signIn(GoogleAnswers())
+            auth.allowAppData(GoogleAnswers(), starting = true)
+            val media = auth.tokens(USER)
+            media.invalidate("access")
+            tokenAnswer = 400 to """{"error":"invalid_grant"}"""
+            media.token()
+            auth.setClient(GoogleClient("2-abc.apps.googleusercontent.com", "secret"))
+
+            assertEquals(emptyList(), tokens.values.mapNotNull { it.load() })
+        }
+
+    @Test
+    fun aPassingErrorAtGoogleIsNotASignOut() =
+        runBlocking {
+            auth.signIn(GoogleAnswers())
+            auth.tokens(USER).invalidate("access")
+            tokenAnswer = 503 to "{}"
+
+            assertEquals(Token.Unavailable(SourceError.Unavailable), auth.tokens(USER).token())
+            assertEquals(listOf(USER), auth.accounts.value)
+        }
+
+    @Test
+    fun anotherClientSignsEveryAccountOut() =
+        runBlocking {
+            auth.signIn(GoogleAnswers())
+            auth.setClient(GoogleClient("2-abc.apps.googleusercontent.com", "secret"))
+
+            assertEquals(emptyList(), auth.accounts.value)
+        }
+
+    private companion object {
+        const val USER = "user@example.com"
+    }
 
     /** Plays the browser: Google sends it straight back to the app with a code. */
     private class GoogleAnswers : ConsentScreen {

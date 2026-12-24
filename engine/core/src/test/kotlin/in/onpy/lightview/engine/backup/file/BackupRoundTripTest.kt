@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.backup.keys.BackupKey
 import `in`.onpy.lightview.engine.backup.keys.Passphrase
 import `in`.onpy.lightview.engine.backup.sync.fakeDerive
 import `in`.onpy.lightview.engine.data.choices.ChoiceLog
+import `in`.onpy.lightview.engine.data.choices.FolderAccess
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.choices.logOldAlbum
 import `in`.onpy.lightview.engine.data.choices.markSnapshot
@@ -234,10 +235,10 @@ class BackupRoundTripTest {
         }
 
     @Test
-    fun `an unencrypted backup leaves out folders' crypt checks, an encrypted one keeps them`() {
+    fun `an unencrypted backup leaves out folders' accounts and crypt checks, an encrypted one keeps them`() {
         val phone = PipelineHarness()
         val check = "0123456789abcdef".repeat(2)
-        phone.choices.folders.addFolder("drive-crypt", "root", "Library", cryptCheck = check)
+        phone.choices.folders.addFolder("drive-crypt", "root", "Library", FolderAccess("a@example.com", null, check))
         val text = { key: BackupKey? ->
             val written = phone.write(BackupLevel.Data, key).inputStream()
             val opened = key?.let { BackupCipher.open(written) { _, _ -> it } as BackupCipher.Opened.Open }
@@ -246,8 +247,10 @@ class BackupRoundTripTest {
             }
         }
 
-        assertFalse(check in text(null))
-        assertTrue(check in text(fakeDerive(Passphrase.random(), ByteArray(16))))
+        val plain = text(null)
+        val encrypted = text(fakeDerive(Passphrase.random(), ByteArray(16)))
+        assertFalse(check in plain || "a@example.com" in plain)
+        assertTrue(check in encrypted && "a@example.com" in encrypted)
     }
 
     @Test

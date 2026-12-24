@@ -18,6 +18,7 @@ import '../../providers/settings_providers.dart';
 import '../../ui/components/action_sheet.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/floating_pill.dart';
+import '../../ui/components/pinch_zoom.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/first_frame.dart';
 import '../../ui/tokens.dart';
@@ -25,7 +26,6 @@ import 'timeline_drag_select.dart';
 import 'timeline_layout.dart';
 import 'timeline_list.dart';
 import 'timeline_moving.dart';
-import 'timeline_pinch_zoom.dart';
 import 'timeline_row.dart';
 import 'timeline_scrubber.dart';
 import 'timeline_selection.dart';
@@ -334,7 +334,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
             children: [
               MediaQuery(
                 data: media.copyWith(padding: media.padding.copyWith(bottom: media.padding.bottom + sheet)),
-                child: TimelinePinchZoom(
+                child: PinchZoom(
                   columns: layout.columns,
                   minColumns: range.$1,
                   maxColumns: range.$2,

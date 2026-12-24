@@ -3,34 +3,26 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/scope.dart';
-import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
-import '../../ui/components/group_title.dart';
 import '../../ui/components/page_note.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../timeline/item_tile.dart';
 import '../timeline/timeline_thumbnails.dart';
-import '../timeline/timeline_view.dart';
+import 'folder_tile.dart';
 
 class OwnPhotosSection extends ConsumerStatefulWidget {
-  const OwnPhotosSection({
-    super.key,
-    required this.scope,
-    required this.hidden,
-    required this.divider,
-    this.titled = true,
-  });
+  const OwnPhotosSection({super.key, required this.scope, required this.hidden, required this.columns});
 
   final Scope scope;
 
-  /// Where the folder is hidden, said in place of its photos; null while shown.
+  /// Where the folder is hidden, said above its photos, which show nowhere else; null while shown.
   final String? hidden;
 
-  final bool divider;
+  /// Twice the folders' above, so that two photos are as wide as a folder.
+  final int columns;
 
-  /// False where the photos are all the page holds, so a heading would only repeat its title.
-  final bool titled;
+  static const double gap = Space.xs;
 
   @override
   ConsumerState<OwnPhotosSection> createState() => _OwnPhotosSectionState();
@@ -42,35 +34,29 @@ class _OwnPhotosSectionState extends ConsumerState<OwnPhotosSection> {
   @override
   Widget build(BuildContext context) {
     final scope = widget.scope;
-    // A hidden folder's files are out of the library, so its scope is empty.
-    if (widget.hidden case final hidden?) {
-      return SliverList.list(
-        children: [
-          if (widget.titled) GroupTitle(context.l10n.foldersPhotos, divider: widget.divider),
-          PageNote(hidden, padding: const EdgeInsets.symmetric(horizontal: Space.l)),
-        ],
-      );
-    }
     final index = ref.watch(libraryIndexProvider(scope)).value;
-    if (index == null || index.itemCount == 0) return const SliverToBoxAdapter();
+    final note = switch (widget.hidden) {
+      null => null,
+      final hidden => SliverToBoxAdapter(child: PageNote(hidden, icon: Icons.visibility_off_outlined)),
+    };
+    if (index == null || index.itemCount == 0) return note ?? const SliverToBoxAdapter();
     final thisYear = DateTime.now().year;
-    return SliverMainAxisGroup(
-      slivers: [
-        if (widget.titled) SliverToBoxAdapter(child: GroupTitle(context.l10n.foldersPhotos, divider: widget.divider)),
-        SliverLayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.crossAxisExtent;
-            final columns = ((width + Space.gap) / (TimelineView.defaultTile + Space.gap)).ceil().clamp(1, 100);
-            final extent = (width - Space.gap * (columns - 1)) / columns;
-            return SliverGrid.builder(
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                mainAxisSpacing: Space.gap,
-                crossAxisSpacing: Space.gap,
-              ),
-              itemCount: index.itemCount,
-              // Each tile watches its month: the builder runs after this build.
-              itemBuilder: (context, number) => Consumer(
+    final photos = SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: Space.l),
+      sliver: SliverLayoutBuilder(
+        builder: (context, constraints) {
+          final extent = (constraints.crossAxisExtent - OwnPhotosSection.gap * (widget.columns - 1)) / widget.columns;
+          return SliverGrid.builder(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: widget.columns,
+              mainAxisSpacing: OwnPhotosSection.gap,
+              crossAxisSpacing: OwnPhotosSection.gap,
+            ),
+            itemCount: index.itemCount,
+            // Each tile watches its month: the builder runs after this build.
+            itemBuilder: (context, number) => ClipRRect(
+              borderRadius: _corners(number, index.itemCount),
+              child: Consumer(
                 builder: (context, ref, _) {
                   final (day, at) = index.locate(number);
                   final items = ref.watch(chunkProvider((scope, index.chunks[index.chunkOfDay[day]]))).value;
@@ -88,10 +74,23 @@ class _OwnPhotosSectionState extends ConsumerState<OwnPhotosSection> {
                   );
                 },
               ),
-            );
-          },
-        ),
-      ],
+            ),
+          );
+        },
+      ),
+    );
+    return note == null ? photos : SliverMainAxisGroup(slivers: [note, photos]);
+  }
+
+  /// A full first row takes the folders' corners at the page's edges; one that stops short lines up with neither.
+  BorderRadius _corners(int number, int count) {
+    const own = Radius.circular(Radii.xs);
+    final full = count >= widget.columns;
+    return BorderRadius.only(
+      topLeft: full && number == 0 ? FolderTile.corner : own,
+      topRight: full && number == widget.columns - 1 ? FolderTile.corner : own,
+      bottomLeft: own,
+      bottomRight: own,
     );
   }
 }

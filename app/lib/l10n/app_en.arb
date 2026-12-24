@@ -1995,6 +1995,19 @@
       }
     }
   },
+  "accountsChoose": "Choose account",
+  "accountsAdd": "Add account",
+  "accountsRename": "Rename account",
+  "accountsRemove": "Remove account",
+  "accountsRemoveTitle": "Remove {account}?",
+  "@accountsRemoveTitle": {
+    "placeholders": {
+      "account": {
+        "type": "String"
+      }
+    }
+  },
+  "accountsRemoveDetail": "Its folders leave your library on every device. Favorites stay; Drive doesn't change.",
   "foldersMyDrive": "My Drive",
   "@foldersMyDrive": {
     "description": "Where browsing Drive starts."
@@ -2014,16 +2027,7 @@
   },
   "foldersCryptFileUnreadable": "This file can't be read.",
   "foldersCryptEncrypted": "This config is encrypted: export a plain copy with `rclone config show`.",
-  "foldersCryptNoSuchRemote": "No crypt remote named \"{remote}\".",
-  "@foldersCryptNoSuchRemote": {
-    "placeholders": {
-      "remote": {
-        "type": "String"
-      }
-    }
-  },
   "foldersCryptNoCryptRemote": "No crypt remote in this config.",
-  "foldersCryptSeveralRemotes": "Several crypt remotes: choose one.",
   "foldersCryptNoPassword": "The remote has no password.",
   "foldersCryptUnknownNameMode": "Light View doesn't know this config's filename_encryption.",
   "foldersCryptUnsupportedEncoding": "Light View reads base32 and base64 names, not {encoding}.",
@@ -2034,48 +2038,10 @@
       }
     }
   },
-  "foldersCryptCantCheckOffline": "Couldn't check this config against {folder}. Try again when online.",
-  "@foldersCryptCantCheckOffline": {
-    "placeholders": {
-      "folder": {
-        "type": "String"
-      }
-    }
-  },
-  "foldersCryptCantCheckSignedOut": "Couldn't check this config against {folder}. Sign in to Drive first.",
-  "@foldersCryptCantCheckSignedOut": {
-    "placeholders": {
-      "folder": {
-        "type": "String"
-      }
-    }
-  },
-  "foldersCryptCantCheck": "Couldn't check this config against {folder}. Try again later.",
-  "@foldersCryptCantCheck": {
-    "placeholders": {
-      "folder": {
-        "type": "String"
-      }
-    }
-  },
   "foldersCryptDoesNotOpenFolder": "This config doesn't open the files in {folder}: its passwords or name settings are not the ones they were encrypted with.",
   "@foldersCryptDoesNotOpenFolder": {
     "placeholders": {
       "folder": {
-        "type": "String"
-      }
-    }
-  },
-  "foldersCryptDoesNotOpenLibrary": "This config doesn't open your library's encrypted folders: its passwords or name settings are not the ones they were encrypted with.",
-  "foldersCount": "{noun, select, photo{{count, plural, =1{{count} photo} other{{count} photos}}} video{{count, plural, =1{{count} video} other{{count} videos}}} folder{{count, plural, =1{{count} folder} other{{count} folders}}} other{{count, plural, =1{{count} file} other{{count} files}}}}",
-  "@foldersCount": {
-    "description": "A count of photos, videos, folders or files: \"1,204 photos\".",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "noun": {
         "type": "String"
       }
     }
@@ -2097,25 +2063,17 @@
     }
   },
   "commonSignIn": "Sign in",
-  "foldersPlain": "A Drive folder",
-  "foldersCrypt": "Encrypted (rclone)",
-  "foldersNoConfigMessage": "Light View keeps only its crypt section, to read your encrypted folder.",
   "foldersNotFoundMessage": "The encrypted folder isn't where the config says. Paste its Drive link instead.",
   "foldersUseThis": "Use this folder",
-  "foldersUseWholeRemote": "Use whole remote",
   "foldersAddThis": "Add this folder",
-  "foldersOpenToAdd": "Open the folder that holds your photos, then add it.",
   "foldersOverlapsInside": "This folder is inside a folder already in your library, so its photos are there already.",
   "foldersOverlapsHolds": "This folder holds a folder already in your library. Remove that one first, then add this one.",
+  "foldersInLibraryElsewhere": "This folder is already in your library, read through another account or as an encrypted folder. Show it from Folders instead.",
   "foldersHiddenEverywhere": "Hidden on all devices",
   "foldersHiddenHere": "Hidden on this phone",
   "foldersRename": "Rename",
   "foldersRemoveHere": "Remove from this phone",
   "foldersRemoveFromLibrary": "Remove from library",
-  "foldersRemove": "Remove folder",
-  "@foldersRemove": {
-    "description": "Removes a Drive folder from the library when sync is off, so this phone is the whole library"
-  },
   "foldersRemoveTitle": "Remove this folder?",
   "foldersRemoveMessage": "Its favorites stay. Drive doesn't change.",
   "foldersNoLongerInLibrary": "This folder is no longer in your library",
@@ -2123,57 +2081,24 @@
   "foldersRenameMessage": "On all your devices. Drive keeps its own name.",
   "foldersRenameFailed": "Couldn't rename this folder",
   "foldersNameLength": "A folder's name needs 1 to 100 characters",
-  "foldersRemoveFromLibraryTitle": "Remove from library?",
-  "foldersRemoveHereTitle": "Remove from this phone?",
   "foldersRemoveFromLibraryMessage": "No device will show it. Favorites and backups stay; Drive doesn't change.",
   "foldersRemoveHereMessage": "Your other devices keep it. Favorites and backups stay.",
-  "foldersThisFolder": "This folder",
-  "foldersGoneCount": "{count} gone from Drive",
-  "@foldersGoneCount": {
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
   "foldersReconnect": "Reconnect",
-  "foldersReconnectHint": "If it moved in Drive. Its photos stay.",
   "foldersCloudTitle": "Folders",
   "foldersGoogleDrive": "Google Drive",
   "@foldersGoogleDrive": {
-    "description": "The Folders section with the Drive folders, the Drive account and the rclone crypt config."
+    "description": "The + menu's Drive item, the Drive browser's title, and the section of folders with no account yet."
   },
-  "foldersAddDrive": "Add a Drive folder",
   "foldersInLibrary": "In your library",
   "@foldersInLibrary": {
     "description": "The library's folders this phone doesn't show."
   },
-  "foldersReadOnly": "Read only",
-  "foldersSignOutTitle": "Sign out of Drive?",
-  "foldersSignOutMessage": "Your library stays on this phone. New photos and originals wait until you sign in.",
   "foldersSignOut": "Sign out",
-  "foldersCryptConfig": "rclone crypt config",
-  "foldersNoneLoaded": "None loaded",
-  "foldersImport": "Import",
-  "foldersUpdate": "Update",
   "foldersNoneInside": "No folders inside",
-  "foldersFound": "{count} found",
-  "@foldersFound": {
-    "description": "Files found so far while listing a folder.",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
   "foldersWaitingConnection": "Waiting for a connection",
-  "foldersSignInToRead": "Sign in to Drive to read it",
-  "foldersCantOpen": "Can't open it in Drive · Reconnect",
   "foldersCantReadKeys": "Can't read it with these keys",
   "foldersStorageLow": "Phone storage is low",
-  "foldersCouldntRead": "Couldn't read it · Check now",
+  "foldersCouldntRead": "Couldn't read it",
   "foldersPartlyRead": "Partly read {when}",
   "@foldersPartlyRead": {
     "placeholders": {
@@ -2182,66 +2107,83 @@
       }
     }
   },
-  "foldersReadOf": "{read} of {total}",
-  "@foldersReadOf": {
-    "description": "Files whose details are read, of all.",
-    "placeholders": {
-      "read": {
-        "type": "int",
-        "format": "decimalPattern"
-      },
-      "total": {
-        "type": "int",
-        "format": "decimalPattern"
-      }
-    }
-  },
-  "foldersEncrypted": "Encrypted",
-  "foldersReadingState": "Reading, {state}",
-  "@foldersReadingState": {
-    "description": "What a screen reader says of a folder being read.",
-    "placeholders": {
-      "state": {
-        "type": "String"
-      }
-    }
-  },
-  "foldersCheckedAt": "checked {when}",
-  "@foldersCheckedAt": {
-    "description": "When Drive was last checked: a time today, else a day.",
-    "placeholders": {
-      "when": {
-        "type": "String"
-      }
-    }
-  },
-  "foldersNotChecked": "not checked yet",
   "foldersChecking": "Checking…",
   "foldersCheckNow": "Check now",
   "foldersNeedsConfig": "Import the rclone crypt config first",
   "foldersConfigDoesNotFit": "The crypt config on this phone doesn't open this folder",
   "foldersShowHere": "Show on this phone",
-  "foldersPhotos": "Photos",
-  "foldersOtherAccount": "Another account",
-  "foldersOtherAccountMessage": "Your library's folders are in {account}. Sign in with that account, or remove the folders first.",
-  "@foldersOtherAccountMessage": {
-    "placeholders": {
-      "account": {
-        "type": "String"
-      }
-    }
-  },
-  "foldersHideTitle": "Hide this folder",
-  "foldersChoose": "Choose folders",
-  "@foldersChoose": {
-    "description": "Tooltip: on the phone's folders, ticks which of them show in the timeline."
-  },
-  "foldersOnAllDevices": "On all devices",
-  "foldersOnThisPhone": "On this phone",
   "foldersCouldntShow": "Couldn't show this folder",
   "foldersCouldntHide": "Couldn't hide this folder",
   "foldersRemovedFromLibrary": "This folder was removed from the library",
   "foldersNoLongerInDrive": "This folder is no longer in Drive",
+  "foldersEmpty": "No folders yet",
+  "foldersSignedOut": "Signed out",
+  "foldersAccessLost": "Access lost",
+  "foldersAccessLostNote": "Access lost. Reconnect to keep it synced.",
+  "foldersSignedOutNote": "Signed out. Sign in to keep it synced.",
+  "foldersReading": "Reading",
+  "foldersReadingPercent": "Reading {percent}%",
+  "@foldersReadingPercent": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "foldersSyncedNow": "Synced just now",
+  "foldersSyncedMinutes": "Synced {minutes}m ago",
+  "@foldersSyncedMinutes": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "foldersSyncedHours": "Synced {hours}h ago",
+  "@foldersSyncedHours": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
+  "foldersSyncedDays": "Synced {days}d ago",
+  "@foldersSyncedDays": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "foldersHidden": "Hidden",
+  "foldersShow": "Show",
+  "foldersHideTitle": "{count, plural, =1{Hide this folder} other{Hide these folders}}",
+  "@foldersHideTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "foldersOnThisPhone": "On this phone",
+  "foldersOnAllDevices": "On all devices",
+  "foldersEncryption": "Encryption",
+  "foldersInfo": "Info",
+  "foldersConfFile": "rclone.conf",
+  "@foldersConfFile": {
+    "description": "The imported config, as the start of the path to its remotes."
+  },
+  "foldersAnotherConfig": "Import another rclone.conf",
+  "foldersWithoutEncryption": "Browse without encryption",
+  "foldersLooksEncrypted": "Looks encrypted · use Encryption",
+  "foldersCryptReplaced": "This folder now opens with {remote}",
+  "@foldersCryptReplaced": {
+    "placeholders": {
+      "remote": {
+        "type": "String"
+      }
+    }
+  },
   "onboardingCouldntReachDrive": "Couldn't reach Drive",
   "onboardingLooking": "Looking for your library",
   "onboardingGettingFolders": "Getting your folders",
@@ -3056,10 +2998,10 @@
   "phonePickMore": "Pick more",
   "phoneNoAccessBanner": "Light View can't see this phone's photos",
   "phoneAllow": "Allow",
-  "phoneAdd": "Add this phone's photos",
   "phoneNoAccess": "No access to photos",
   "phoneRemoveTitle": "Remove this phone's photos?",
   "phoneRemoveMessage": "They leave Light View; nothing on the phone changes. Favorites stay.",
+  "phonePhotos": "Phone photos",
   "commonTrash": "Trash",
   "@commonTrash": {
     "description": "Action: move the phone's own photos to Android's trash."
@@ -3131,16 +3073,11 @@
     }
   },
   "settingsGoogleClient": "Google client",
-  "googleClientTitle": "Google client",
-  "@googleClientTitle": {
+  "@settingsGoogleClient": {
     "description": "Settings page for the user's own Google Cloud OAuth client, which Light View signs in through"
   },
-  "googleClientIntro": "Light View signs in to Google through a client in your own Google Cloud project. It's free and takes about 5 minutes, easiest on a computer. One client serves all your accounts and your family's.",
+  "googleClientIntro": "Light View signs in through a client in your own Google Cloud project. It's free and takes about 5 minutes, easiest on a computer.",
   "googleClientWarning": "At sign-in, Google says it hasn't verified the app. That's expected: it's your own project. Tap Advanced, then go to your app.",
-  "googleClientSteps": "Setting one up",
-  "@googleClientSteps": {
-    "description": "Heading above the setup steps, once a client is set"
-  },
   "googleClientStepProject": "Create a project",
   "googleClientStepProjectHint": "Any name, such as “My Light View”",
   "googleClientStepDrive": "Turn on the Google Drive API",
@@ -3154,21 +3091,23 @@
   "googleClientStepPublish": "Publish the app",
   "googleClientStepPublishHint": "Under Audience. Left in Testing, access stops after 7 days.",
   "googleClientOpenConsole": "Open in Cloud Console",
-  "googleClientImport": "Import client file",
-  "googleClientPaste": "Paste instead",
+  "googleClientImport": "Import file",
+  "googleClientPaste": "Paste",
   "googleClientPasteTitle": "Paste client",
   "googleClientIdLabel": "Client ID",
   "googleClientSecretLabel": "Client secret",
   "googleClientInvalid": "That isn't a Google client ID and secret.",
   "googleClientNotDesktop": "This client isn't a Desktop app. Create one of type Desktop app and import its file.",
   "googleClientUnreadable": "This file isn't a Google client file.",
-  "googleClientSaved": "Client saved. Sign in to Drive again.",
-  "googleClientCurrent": "Your client",
-  "googleClientReplace": "Replace with a client file",
-  "googleClientForget": "Forget client",
+  "googleClientSaved": "Client saved",
+  "googleClientReplace": "Replace",
+  "googleClientReplaceTitle": "Replace this client?",
+  "googleClientForget": "Forget",
   "googleClientForgetTitle": "Forget this client?",
   "googleClientForgetMessage": "Light View signs out of Drive. Your folders stay and wait for sign-in.",
   "googleClientNoBrowser": "No browser could open the page.",
+  "googleClientSet": "Your client is set up",
+  "googleClientStepSignIn": "Sign in",
   "foldersClientRefused": "Google refused your client",
   "foldersClientRefusedMessage": "Check it in Settings › Google client: it may have been deleted or turned off in your project."
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
+import '../palette.dart';
 import '../tokens.dart';
 
 /// A page with a top bar while it has a [title], a [titleWidget] or [close]. [close] puts a close
@@ -11,15 +12,28 @@ class PageScaffold extends StatelessWidget {
     super.key,
     this.title,
     this.titleWidget,
+    this.subtitle,
     this.close = false,
+    this.onClose,
+    this.floating,
     this.actions = const [],
     this.bottomBar,
     required this.body,
-  }) : assert(title == null || titleWidget == null);
+  }) : assert(title == null || titleWidget == null),
+       assert(subtitle == null || title != null);
 
   final String? title;
   final Widget? titleWidget;
+
+  /// Under the [title], what the page is about.
+  final String? subtitle;
   final bool close;
+
+  /// In place of leaving the page, such as ending a selection.
+  final VoidCallback? onClose;
+
+  /// A button at the page's lower corner.
+  final Widget? floating;
   final List<Widget> actions;
   final Widget? bottomBar;
   final Widget body;
@@ -31,13 +45,29 @@ class PageScaffold extends StatelessWidget {
     return Scaffold(
       appBar: bar
           ? AppBar(
-              leading: close ? const CloseButton() : null,
-              title: titleWidget ?? (title == null ? null : Text(title)),
+              leading: close ? CloseButton(onPressed: onClose) : null,
+              title:
+                  titleWidget ??
+                  switch ((title, subtitle)) {
+                    (null, _) => null,
+                    (final title?, null) => Text(title),
+                    (final title?, final subtitle?) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title),
+                        Text(
+                          subtitle,
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: context.palette.muted),
+                        ),
+                      ],
+                    ),
+                  },
               actions: actions,
               actionsPadding: const EdgeInsets.only(right: Space.xs),
             )
           : null,
       bottomNavigationBar: bottomBar,
+      floatingActionButton: floating,
       body: SafeArea(top: !bar, child: body),
     );
   }

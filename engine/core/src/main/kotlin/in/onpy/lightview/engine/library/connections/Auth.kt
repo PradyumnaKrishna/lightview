@@ -3,65 +3,88 @@ package `in`.onpy.lightview.engine.library.connections
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.common.Preference
+import `in`.onpy.lightview.engine.data.choices.FolderAccess
+import `in`.onpy.lightview.engine.data.choices.FolderChoices
+import `in`.onpy.lightview.engine.data.choices.LibraryFolder
 import `in`.onpy.lightview.engine.library.scan.folderWalks
 import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.drive.Token
 import `in`.onpy.lightview.engine.source.drive.TokenProvider
 import `in`.onpy.lightview.engine.work.WorkPreferences
 import kotlinx.coroutines.flow.StateFlow
 import java.time.Clock
 
-/** A signed-in account; [email] is null when Drive didn't give one. */
-data class DriveAccount(val email: String?)
+/** The signed-in Google accounts' tokens: read-only ones for the media, and [appData]'s for sync's hidden folder. */
+interface Auth {
+    /** The emails of the accounts signed in, in the order they were added. */
+    val accounts: StateFlow<List<String>>
 
-/** The Google account's tokens: read-only ones for the media, and [appData]'s for sync's hidden folder. */
-interface Auth : TokenProvider {
-    /** Null when signed out. */
-    val account: StateFlow<DriveAccount?>
+    /** An account not signed in gives [Token.SignInNeeded]. */
+    fun tokens(account: String): TokenProvider
 
-    /** Kept after signing out: the library's folders are its. */
-    val lastAccount: String?
-
-    /** A grant of its own, so the media tokens stay read-only. */
+    /** Of the one account sync keeps its files with. A grant of its own, so the media tokens stay read-only. */
     val appData: TokenProvider
 
-    /** Persists [email] as the library's expected account once [Account.signIn] accepts it. */
-    fun rememberAccount(email: String) = Unit
+    /** The one account a release before several could be signed in used; the library's folders were its. */
+    val formerAccount: String?
 
-    suspend fun signOut()
+    /** Its folders stay, waiting for it to sign in again. */
+    suspend fun signOut(account: String)
 }
 
-/** The library's Google account, as its Drive folders need it. Blocks on the catalog: call on IO. */
-class Account internal constructor(
+/** The Google accounts the library's Drive folders read through. Blocks on the databases: call on IO. */
+class Accounts internal constructor(
     private val auth: Auth,
+    private val choices: FolderChoices,
     private val notices: AccessNotices,
     private val database: CatalogDatabase,
     private val clock: Clock,
     private val work: Preference<WorkPreferences>,
-    private val walkNow: suspend () -> Unit,
+    // What an account's folders need once they can be read, or are given to it.
+    private val foldersChanged: suspend () -> Unit,
 ) {
-    /** Refuses another account than the library's: its folder IDs would read every file as gone. */
+    val signedIn: StateFlow<List<String>> get() = auth.accounts
+
+    /** Signing in adds the account. */
     suspend fun signIn(signIn: suspend () -> SignInResult): SignInResult {
-        val hasDriveFolders = hasDriveFolders()
-        val expected = auth.lastAccount?.takeIf { hasDriveFolders }
         val result = signIn()
         if (result !is SignInResult.SignedIn) return result
-        if (expected != null && result.email != null && result.email != expected) {
-            auth.signOut()
-            return SignInResult.OtherAccount(expected)
-        }
-        result.email?.let(auth::rememberAccount)
-        if (hasDriveFolders) walkNow()
+        adoptOlder()
+        if (drive.any { it.account == result.email }) foldersChanged()
         return result
     }
 
-    fun needsSignIn(): Boolean = auth.account.value == null && hasDriveFolders()
+    /**
+     * Folders from before accounts were kept, here or on a device not updated yet, go to the account that read them,
+     * or to the first signed in when none is known. True when any did.
+     */
+    internal fun adoptOlder(): Boolean {
+        val to = reader(null)?.takeIf { it in auth.accounts.value } ?: return false
+        val older = drive.filter { it.account == null }
+        older.forEach { choices.setAccess(it.key, FolderAccess(to, null, null)) }
+        return older.isNotEmpty()
+    }
+
+    private fun reader(account: String?): String? = account ?: auth.formerAccount ?: auth.accounts.value.firstOrNull()
+
+    /** Some shown Drive folder's account is signed out: the user is told, while the other folders go on. */
+    fun someSignedOut(): Boolean = shownBySignIn().any { !it }
+
+    /** No shown Drive folder can be read, so nothing that needs the network runs. */
+    fun allSignedOut(): Boolean = shownBySignIn().let { it.isNotEmpty() && it.none { signedIn -> signedIn } }
+
+    private fun shownBySignIn(): List<Boolean> =
+        drive.filter { it.shown }.map { reader(it.account) in auth.accounts.value }
+
+    /** The accounts signed in, then those only the library's folders name. */
+    fun known(): List<String> = (auth.accounts.value + drive.mapNotNull { it.account }).distinct()
 
     /** Alerts the user when Drive needs them: signed out, a folder's access lost, a folder long unchecked. */
     fun checkAccess() {
         notices.show(
             AccessAlert.of(
-                signedIn = auth.account.value != null,
+                signedIn = !someSignedOut(),
                 walks = database.runLogQueries.folderWalks(),
                 lost = database.scanRunQueries.accessLost().executeAsList(),
                 now = clock.instant(),
@@ -70,23 +93,29 @@ class Account internal constructor(
         )
     }
 
-    suspend fun signOut() = auth.signOut()
+    /** Takes the account's folders out of the library on every device, then signs it out. */
+    suspend fun remove(account: String, removeFolder: suspend (key: String) -> Unit) {
+        drive.filter { it.account == account }.forEach { removeFolder(it.key) }
+        auth.signOut(account)
+    }
 
-    private fun hasDriveFolders(): Boolean =
-        database.librarySourceQueries
-            .all()
-            .executeAsList()
-            .any { FolderKind.of(it.kind)?.signsIn == true }
+    internal fun tokens(account: String?): TokenProvider = reader(account)?.let(auth::tokens) ?: SignedOutTokens
+
+    private val drive: List<LibraryFolder>
+        get() = choices.folded().folders.filter { FolderKind.of(it.kind)?.signsIn == true }
+}
+
+/** For an account not signed in, or none. */
+object SignedOutTokens : TokenProvider {
+    override fun token() = Token.SignInNeeded
+
+    override fun invalidate(token: String) = Unit
 }
 
 sealed interface SignInResult {
-    /** [email] is null when Drive didn't give one. */
-    data class SignedIn(val email: String?) : SignInResult
+    data class SignedIn(val email: String) : SignInResult
 
     data object Cancelled : SignInResult
-
-    /** Another account's files would read as gone. */
-    data class OtherAccount(val expected: String) : SignInResult
 
     data class Failed(val error: SourceError) : SignInResult
 

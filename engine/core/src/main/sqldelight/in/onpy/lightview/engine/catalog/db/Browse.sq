@@ -3,7 +3,7 @@
 
 -- live_video: the still's Live Photo video is present, so it can play. A still whose video was
 -- never added carries the ID but is a plain photo.
-CREATE VIEW timeline_asset AS
+CREATE VIEW present_asset AS
 SELECT a.id, a.source_object_id, a.kind, a.local_date_time, so.source_id, so.parent_path, so.name, so.size,
        coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
                 so.locator || '|' || so.size || '|' || so.modified_at) AS content_key,
@@ -22,15 +22,19 @@ FROM asset a
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN asset_metadata m ON m.asset_id = a.id
 LEFT JOIN processing_state ps ON ps.asset_id = a.id
-WHERE so.missing_since IS NULL AND so.id NOT IN (SELECT id FROM skipped_object)
+WHERE so.missing_since IS NULL
   AND (a.kind != 'video' OR m.live_photo_id IS NULL OR NOT EXISTS (
     SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
     WHERE still.live_photo_id = m.live_photo_id AND sa.kind = 'image'
   ));
 
+CREATE VIEW timeline_asset AS
+SELECT * FROM present_asset WHERE source_object_id NOT IN (SELECT id FROM skipped_object);
+
+-- in_hidden_folder: only the folder's own page shows it.
 CREATE VIEW browse_item AS
-SELECT t.*, p.thumb_tier, p.thumb_version
-FROM timeline_asset t
+SELECT t.*, t.source_object_id IN (SELECT id FROM skipped_object) AS in_hidden_folder, p.thumb_tier, p.thumb_version
+FROM present_asset t
 LEFT JOIN preview_state p ON p.content_key = t.content_key;
 
 -- The photos search and its names leave out: missing, skipped, the video half of a Live Photo,
@@ -76,7 +80,7 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'archived' THEN b.hidden =
                  ELSE b.hidden = 0 AND b.archived = 0 END
   AND (:mark IS NOT 'favorite' OR b.favorite = 1)
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
-  AND (:path IS NULL OR b.parent_path = :path)
+  AND (:path IS NOT NULL OR b.in_hidden_folder = 0) AND (:path IS NULL OR b.parent_path = :path)
   AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM asset_face WHERE person_id = :personId))
   AND (:since IS NULL OR b.local_date_time >= :since)
 GROUP BY day
@@ -94,18 +98,18 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'archived' THEN b.hidden =
                  ELSE b.hidden = 0 AND b.archived = 0 END
   AND (:mark IS NOT 'favorite' OR b.favorite = 1)
   AND (:sourceId IS NULL OR b.source_id = :sourceId)
-  AND (:path IS NULL OR b.parent_path = :path)
+  AND (:path IS NOT NULL OR b.in_hidden_folder = 0) AND (:path IS NULL OR b.parent_path = :path)
   AND (:personId IS NULL OR b.fingerprint IN (SELECT fingerprint FROM asset_face WHERE person_id = :personId))
   AND b.local_date_time >= :fromMillis AND b.local_date_time < :toMillis
 ORDER BY b.local_date_time DESC, b.id;
 
 shownWithIds:
-SELECT * FROM browse_item WHERE id IN ? AND hidden = 0 AND archived = 0;
+SELECT * FROM browse_item WHERE id IN ? AND in_hidden_folder = 0 AND hidden = 0 AND archived = 0;
 
 details:
 SELECT t.*, so.locator, so.modified_at, ps.error,
        city.name AS city, region.name AS region, country.name AS country, pl.place_id
-FROM timeline_asset t
+FROM present_asset t
 JOIN source_object so ON so.id = t.source_object_id
 LEFT JOIN processing_state ps ON ps.asset_id = t.id
 LEFT JOIN asset_place pl ON pl.asset_id = t.id
@@ -120,7 +124,7 @@ WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'archived' THEN hidden = 0 A
                  ELSE hidden = 0 AND archived = 0 END
   AND (:mark IS NOT 'favorite' OR favorite = 1)
   AND (:sourceId IS NULL OR source_id = :sourceId)
-  AND (:path IS NULL OR parent_path = :path)
+  AND (:path IS NOT NULL OR in_hidden_folder = 0) AND (:path IS NULL OR parent_path = :path)
   AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM asset_face WHERE person_id = :personId))
 ORDER BY local_date_time DESC, id
 LIMIT :limit OFFSET :offset;
@@ -131,7 +135,7 @@ WHERE CASE :mark WHEN 'hidden' THEN hidden = 1 WHEN 'archived' THEN hidden = 0 A
                  ELSE hidden = 0 AND archived = 0 END
   AND (:mark IS NOT 'favorite' OR favorite = 1)
   AND (:sourceId IS NULL OR source_id = :sourceId)
-  AND (:path IS NULL OR parent_path = :path)
+  AND (:path IS NOT NULL OR in_hidden_folder = 0) AND (:path IS NULL OR parent_path = :path)
   AND (:personId IS NULL OR fingerprint IN (SELECT fingerprint FROM asset_face WHERE person_id = :personId));
 
 cameras:

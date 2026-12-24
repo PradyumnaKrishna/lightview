@@ -154,57 +154,44 @@ SELECT EXISTS (
           WHERE a.source_object_id = so.id AND um.kind IN ('hidden', 'archived'))
 );
 
--- Split from filesUnder so SQLite uses a B-tree range scan on source_object_folder instead of CASE.
--- Hidden and archived files leave the count, as they leave the folder's page.
-filesAtRoot:
-SELECT so.parent_path,
-       CAST(sum(so.kind = 'image') AS INTEGER) AS photos,
-       CAST(sum(so.kind = 'video' AND NOT EXISTS (
-           SELECT 1 FROM asset a
-           JOIN asset_metadata m ON m.asset_id = a.id
-           JOIN asset_metadata still ON still.live_photo_id = m.live_photo_id
-           JOIN asset sa ON sa.id = still.asset_id
-           WHERE a.source_object_id = so.id AND m.live_photo_id IS NOT NULL AND sa.kind = 'image')) AS INTEGER) AS videos
-FROM source_object so
+-- The folders with files of their own; hidden and archived files don't count, as they leave the folder's page.
+-- Split from foldersUnder so SQLite uses a B-tree range scan on source_object_folder instead of CASE.
+foldersOf:
+SELECT DISTINCT so.parent_path FROM source_object so
 WHERE so.source_id = :sourceId AND so.missing_since IS NULL AND so.parent_path != ''
   AND so.id NOT IN (
       SELECT a.source_object_id FROM user_mark um
       CROSS JOIN processing_state ps ON ps.fingerprint = um.fingerprint
       JOIN asset a ON a.id = ps.asset_id
-      WHERE um.kind IN ('hidden', 'archived'))
-GROUP BY so.parent_path;
+      WHERE um.kind IN ('hidden', 'archived'));
 
 -- Paths below a folder sort from path || '/' to just before path || '0'; not LIKE, as '_' and '%'
 -- are common in names.
-filesUnder:
-SELECT so.parent_path,
-       CAST(sum(so.kind = 'image') AS INTEGER) AS photos,
-       CAST(sum(so.kind = 'video' AND NOT EXISTS (
-           SELECT 1 FROM asset a
-           JOIN asset_metadata m ON m.asset_id = a.id
-           JOIN asset_metadata still ON still.live_photo_id = m.live_photo_id
-           JOIN asset sa ON sa.id = still.asset_id
-           WHERE a.source_object_id = so.id AND m.live_photo_id IS NOT NULL AND sa.kind = 'image')) AS INTEGER) AS videos
-FROM source_object so
+foldersUnder:
+SELECT DISTINCT so.parent_path FROM source_object so
 WHERE so.source_id = :sourceId AND so.missing_since IS NULL
   AND so.parent_path >= :from AND so.parent_path < :to
   AND so.id NOT IN (
       SELECT a.source_object_id FROM user_mark um
       CROSS JOIN processing_state ps ON ps.fingerprint = um.fingerprint
       JOIN asset a ON a.id = ps.asset_id
-      WHERE um.kind IN ('hidden', 'archived'))
-GROUP BY so.parent_path;
+      WHERE um.kind IN ('hidden', 'archived'));
 
 onPhone:
 SELECT id FROM folder WHERE on_phone;
 
--- Each folder's newest shown item, scoped to this source without scanning unshown_asset across all sources.
+-- Each folder's newest item with a picture, for its tile; a hidden folder keeps its own. SQLite takes the bare
+-- columns from the row holding max().
 folderCovers:
-SELECT so.parent_path, a.id, max(a.local_date_time) AS newest
+SELECT so.parent_path, a.id, p.content_key, p.thumb_tier, p.thumb_version, max(a.local_date_time) AS newest
 FROM source_object so
+JOIN folder f ON f.id = so.source_id
 JOIN asset a ON a.source_object_id = so.id
+LEFT JOIN processing_state st ON st.asset_id = a.id
+LEFT JOIN preview_state p ON p.content_key = st.content_key AND p.thumb_tier IS NOT NULL
 WHERE so.source_id = :sourceId AND so.missing_since IS NULL
-  AND so.id NOT IN (SELECT id FROM skipped_object)
+  AND (f.on_phone OR p.content_key IS NOT NULL)
+  AND so.parent_path >= :from AND so.parent_path < :to
   AND a.id NOT IN (
       SELECT ps.asset_id FROM user_mark um
       CROSS JOIN processing_state ps ON ps.fingerprint = um.fingerprint

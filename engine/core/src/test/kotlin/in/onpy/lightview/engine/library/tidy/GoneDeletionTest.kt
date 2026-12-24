@@ -78,7 +78,7 @@ class GoneDeletionTest {
             val key = pipeline.contentKey("a.jpg")
             // Another folder of the library, not shown here: a copy of a.jpg may sit there.
             val choices = pipeline.catalog.choices(pipeline.user)
-            choices.folders.addFolder("drive", "other", "Other", cryptCheck = null)
+            choices.folders.addFolder("drive", "other", "Other")
             choices.folders.removeFolder(folderKey("drive", "other"), fromLibrary = false)
             pipeline.source.remove("a.jpg")
             pipeline.list()

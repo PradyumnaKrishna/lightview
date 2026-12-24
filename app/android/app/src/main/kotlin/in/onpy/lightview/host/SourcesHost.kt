@@ -9,9 +9,12 @@ import android.os.Build
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
 import `in`.onpy.lightview.engine.data.db.ScanStatus
 import `in`.onpy.lightview.engine.data.identity.DisplayName
-import `in`.onpy.lightview.engine.library.connections.SignInResult
+import `in`.onpy.lightview.engine.library.connections.CryptImport
+import `in`.onpy.lightview.engine.library.connections.CryptRemote
 import `in`.onpy.lightview.engine.library.folders.AddFolderResult
+import `in`.onpy.lightview.engine.library.folders.FolderCover
 import `in`.onpy.lightview.engine.library.folders.RemoveFolderResult
+import `in`.onpy.lightview.engine.library.folders.ReplaceConfigResult
 import `in`.onpy.lightview.engine.library.folders.ShowFolderResult
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.Encryption
@@ -19,9 +22,9 @@ import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.PhoneAccess
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.cause
-import `in`.onpy.lightview.engine.source.crypt.CryptConfig
 import `in`.onpy.lightview.engine.source.crypt.CryptProblem
 import `in`.onpy.lightview.engine.source.drive.Browse
+import `in`.onpy.lightview.engine.source.folderCause
 import `in`.onpy.lightview.engine.system.status.FolderStatus
 import `in`.onpy.lightview.engine.work.Start
 import `in`.onpy.lightview.host.sources.AddFolderMessage
@@ -31,14 +34,20 @@ import `in`.onpy.lightview.host.sources.BrowseMessage
 import `in`.onpy.lightview.host.sources.BrowseNoConfigMessage
 import `in`.onpy.lightview.host.sources.BrowseNotFoundMessage
 import `in`.onpy.lightview.host.sources.CauseMessage
+import `in`.onpy.lightview.host.sources.CoverMessage
+import `in`.onpy.lightview.host.sources.CryptCantCheckMessage
+import `in`.onpy.lightview.host.sources.CryptDoesNotOpenMessage
 import `in`.onpy.lightview.host.sources.CryptImportCancelledMessage
 import `in`.onpy.lightview.host.sources.CryptImportMessage
 import `in`.onpy.lightview.host.sources.CryptImportedMessage
 import `in`.onpy.lightview.host.sources.CryptProblemMessage
+import `in`.onpy.lightview.host.sources.CryptRemoteMessage
+import `in`.onpy.lightview.host.sources.CryptReplacedMessage
 import `in`.onpy.lightview.host.sources.CryptUnusableMessage
 import `in`.onpy.lightview.host.sources.EncryptionMessage
 import `in`.onpy.lightview.host.sources.FolderAddedMessage
 import `in`.onpy.lightview.host.sources.FolderAlreadyAddedMessage
+import `in`.onpy.lightview.host.sources.FolderInLibraryMessage
 import `in`.onpy.lightview.host.sources.FolderOverlapsMessage
 import `in`.onpy.lightview.host.sources.FolderUnreadableMessage
 import `in`.onpy.lightview.host.sources.LibraryFolderMessage
@@ -46,6 +55,7 @@ import `in`.onpy.lightview.host.sources.LibraryOnlyFolderMessage
 import `in`.onpy.lightview.host.sources.PhoneAccessMessage
 import `in`.onpy.lightview.host.sources.PickableFolderMessage
 import `in`.onpy.lightview.host.sources.RenameFolderMessage
+import `in`.onpy.lightview.host.sources.ReplaceCryptMessage
 import `in`.onpy.lightview.host.sources.ScanCompleteMessage
 import `in`.onpy.lightview.host.sources.ScanFailedMessage
 import `in`.onpy.lightview.host.sources.ScanIncompleteMessage
@@ -53,13 +63,6 @@ import `in`.onpy.lightview.host.sources.ScanListingMessage
 import `in`.onpy.lightview.host.sources.ScanMessage
 import `in`.onpy.lightview.host.sources.ShowFolderMessage
 import `in`.onpy.lightview.host.sources.ShowSubfolderMessage
-import `in`.onpy.lightview.host.sources.SignInCancelledMessage
-import `in`.onpy.lightview.host.sources.SignInClientRefusedMessage
-import `in`.onpy.lightview.host.sources.SignInFailedMessage
-import `in`.onpy.lightview.host.sources.SignInMessage
-import `in`.onpy.lightview.host.sources.SignInNoClientMessage
-import `in`.onpy.lightview.host.sources.SignInOtherAccountMessage
-import `in`.onpy.lightview.host.sources.SignedInMessage
 import `in`.onpy.lightview.host.sources.SourcesApi
 import `in`.onpy.lightview.host.sources.SubfolderMessage
 
@@ -72,103 +75,66 @@ internal class SourcesHost(
 ) : SourcesApi {
     private val prefs get() = activity.getPreferences(Context.MODE_PRIVATE)
 
-    override suspend fun account(): String? = engine { drive.account.value?.let { it.email.orEmpty() } }
-
-    override suspend fun signIn(): SignInMessage =
-        when (val result = engine { account.signIn { drive.signIn(requests.consentScreen) } }) {
-            is SignInResult.SignedIn -> SignedInMessage(result.email.orEmpty())
-            SignInResult.NoClient -> SignInNoClientMessage()
-            SignInResult.ClientRefused -> SignInClientRefusedMessage()
-            SignInResult.Cancelled -> SignInCancelledMessage()
-            is SignInResult.OtherAccount -> SignInOtherAccountMessage(result.expected)
-            is SignInResult.Failed -> SignInFailedMessage(result.error.cause.toMessage())
-        }
-
-    override suspend fun signOut() = engine { account.signOut() }
-
-    override suspend fun cryptRemote(): String? = engine { folders.crypt.remote() }
-
     override suspend fun importCrypt(): CryptImportMessage {
         // rclone.conf has no MIME type of its own: pickers show it as text or as bytes.
         val uri = requests.document("text/*", "application/octet-stream") ?: return CryptImportCancelledMessage()
         val text =
             engine { resolver.readSmall(uri) } ?: return CryptUnusableMessage(CryptProblemMessage.FILE_UNREADABLE)
-        return engine {
-            when (val parsed = folders.crypt.import(text)) {
-                is CryptConfig.Parsed.Valid -> CryptImportedMessage(folders.crypt.remote().orEmpty())
-                is CryptConfig.Parsed.Invalid -> parsed.problem.toMessage()
+        return when (val imported = engine { folders.crypt.import(text) }) {
+            is CryptImport.Remotes -> {
+                CryptImportedMessage(imported.remotes.map { it.toMessage() })
+            }
+
+            is CryptImport.Unusable -> {
+                imported.problem.toMessage()
             }
         }
     }
 
-    private fun CryptProblem.toMessage() =
-        when (this) {
-            CryptProblem.EncryptedConfig -> {
-                CryptUnusableMessage(CryptProblemMessage.ENCRYPTED_CONFIG)
-            }
-
-            is CryptProblem.NoSuchRemote -> {
-                CryptUnusableMessage(CryptProblemMessage.NO_SUCH_REMOTE, subject = remote)
-            }
-
-            CryptProblem.NoCryptRemote -> {
-                CryptUnusableMessage(CryptProblemMessage.NO_CRYPT_REMOTE)
-            }
-
-            CryptProblem.SeveralRemotes -> {
-                CryptUnusableMessage(CryptProblemMessage.SEVERAL_REMOTES)
-            }
-
-            CryptProblem.NoPassword -> {
-                CryptUnusableMessage(CryptProblemMessage.NO_PASSWORD)
-            }
-
-            CryptProblem.UnknownNameMode -> {
-                CryptUnusableMessage(CryptProblemMessage.UNKNOWN_NAME_MODE)
-            }
-
-            is CryptProblem.UnsupportedEncoding -> {
-                CryptUnusableMessage(CryptProblemMessage.UNSUPPORTED_ENCODING, subject = encoding)
-            }
-
-            is CryptProblem.CantCheck -> {
-                CryptUnusableMessage(CryptProblemMessage.CANT_CHECK, subject = folder, cause = error.cause.toMessage())
-            }
-
-            is CryptProblem.DoesNotOpen -> {
-                CryptUnusableMessage(CryptProblemMessage.DOES_NOT_OPEN_FOLDER, subject = folder)
-            }
-
-            CryptProblem.DoesNotOpenLibrary -> {
-                CryptUnusableMessage(CryptProblemMessage.DOES_NOT_OPEN_LIBRARY)
-            }
+    override suspend fun replaceCrypt(folderId: Long, cryptKey: String): ReplaceCryptMessage =
+        when (val replaced = engine { folders.encrypted.replace(folderId, cryptKey) }) {
+            ReplaceConfigResult.Replaced -> CryptReplacedMessage()
+            ReplaceConfigResult.DoesNotOpen, ReplaceConfigResult.NotFound -> CryptDoesNotOpenMessage()
+            is ReplaceConfigResult.CantCheck -> CryptCantCheckMessage(replaced.error.cause.toMessage())
         }
 
-    override suspend fun browseTop(encryption: EncryptionMessage): BrowseMessage =
-        engine { folders.sources.browseTop(encryption.toEngine()) }.toMessage()
+    override suspend fun browseTop(account: String, cryptKey: String?): BrowseMessage =
+        engine { folders.sources.browseTop(account, cryptKey) }.toMessage()
 
-    override suspend fun browse(id: String, encryption: EncryptionMessage): BrowseMessage =
-        engine { folders.sources.browse(id, encryption.toEngine()) }.toMessage()
+    override suspend fun browse(account: String, id: String, cryptKey: String?): BrowseMessage =
+        engine { folders.sources.browse(account, id, cryptKey) }.toMessage()
 
-    override suspend fun browseLink(link: String, encryption: EncryptionMessage): BrowseMessage =
-        engine { folders.sources.browseLink(link, encryption.toEngine()) }.toMessage()
+    override suspend fun browseLink(account: String, link: String, cryptKey: String?): BrowseMessage =
+        engine { folders.sources.browseLink(account, link, cryptKey) }.toMessage()
 
-    override suspend fun addFolder(id: String, name: String, encryption: EncryptionMessage): AddFolderMessage =
-        engine { folders.addDrive(id, name, encryption.toEngine()) }.toMessage()
+    override suspend fun addFolder(account: String, id: String, name: String, cryptKey: String?): AddFolderMessage =
+        engine { folders.addDrive(account, id, name, cryptKey) }.toMessage()
 
     private fun AddFolderResult.toMessage(): AddFolderMessage =
         when (this) {
-            is AddFolderResult.Added -> FolderAddedMessage(sourceId)
-            is AddFolderResult.AlreadyAdded -> FolderAlreadyAddedMessage(sourceId)
-            is AddFolderResult.Overlaps -> FolderOverlapsMessage(sourceId, inside)
+            is AddFolderResult.Added -> FolderAddedMessage()
+            is AddFolderResult.AlreadyAdded -> FolderAlreadyAddedMessage()
+            is AddFolderResult.Overlaps -> FolderOverlapsMessage(inside)
+            AddFolderResult.InLibrary -> FolderInLibraryMessage()
             is AddFolderResult.FolderUnreadable -> FolderUnreadableMessage(error.cause.toMessage())
         }
 
-    override suspend fun reconnectFolder(sourceId: Long, id: String, encryption: EncryptionMessage): AddFolderMessage =
-        engine { folders.reconnect(sourceId, id, encryption.toEngine()) }.toMessage()
+    override suspend fun reconnectFolder(
+        sourceId: Long,
+        account: String,
+        id: String,
+        cryptKey: String?,
+    ): AddFolderMessage = engine { folders.reconnect(sourceId, account, id, cryptKey) }.toMessage()
 
     override suspend fun libraryFolders(): List<LibraryFolderMessage> =
-        engine { status.folders() }.map { it.toMessage() }
+        engine {
+            status.folders().map {
+                it.toMessage(
+                    folders.accountOf(it.id),
+                    folders.encrypted.configOf(it.id),
+                )
+            }
+        }
 
     /** As for contacts: once Android has explained and stops explaining, it no longer asks. */
     override fun phoneAccess(): PhoneAccessMessage {
@@ -195,13 +161,7 @@ internal class SourcesHost(
         engine { folders.remove(id, fromLibrary) } == RemoveFolderResult.Removed
 
     override suspend fun notShownFolders(): List<LibraryOnlyFolderMessage> =
-        engine { folders.notShown() }.map {
-            LibraryOnlyFolderMessage(
-                it.key,
-                it.name,
-                FolderKind.of(it.kind)?.encryption.toMessage(),
-            )
-        }
+        engine { folders.notShown() }.map { LibraryOnlyFolderMessage(it.key, it.name) }
 
     override suspend fun showFolder(key: String): ShowFolderMessage =
         when (engine { folders.show(key) }) {
@@ -221,14 +181,10 @@ internal class SourcesHost(
             SubfolderMessage(
                 name = it.name,
                 path = it.path,
-                photos = it.photos,
-                videos = it.videos,
-                folders = it.folders.toLong(),
                 shown = !it.hidden,
                 everywhere = it.everywhere,
                 byId = it.byId,
-                hiddenBelow = it.hiddenBelow,
-                coverId = it.coverId,
+                cover = it.cover?.toMessage(),
             )
         }
 
@@ -267,13 +223,7 @@ internal class SourcesHost(
         }
 
     override suspend fun resolveHeldSweep(folderId: Long, hide: Boolean): Long =
-        engine { folders.resolveHeld(folderId, hide) }
-
-    private fun EncryptionMessage.toEngine() =
-        when (this) {
-            EncryptionMessage.PLAIN -> Encryption.None
-            EncryptionMessage.CRYPT -> Encryption.RcloneCrypt
-        }
+        engine { folders.subfolders.resolveHeld(folderId, hide) }
 
     private fun Browse.toMessage(): BrowseMessage =
         when (this) {
@@ -283,7 +233,7 @@ internal class SourcesHost(
             is Browse.Failed -> BrowseFailedMessage(error.cause.toMessage())
         }
 
-    private fun FolderStatus.toMessage() =
+    private fun FolderStatus.toMessage(account: String?, crypt: CryptRemote?) =
         LibraryFolderMessage(
             id = id,
             name = displayName,
@@ -291,20 +241,20 @@ internal class SourcesHost(
             onPhone = FolderKind.of(kind) == FolderKind.Phone,
             photos = presentFiles - videos,
             videos = videos,
-            missing = missingFiles,
-            unreadable = unreadableFiles,
             awaitingDetails = pendingMetadata,
             scan = scanMessage(),
+            account = account,
+            crypt = crypt?.toMessage(),
         )
 
     private fun FolderStatus.scanMessage(): ScanMessage {
-        val scan = lastScan ?: return ScanListingMessage(found = 0)
+        val scan = lastScan ?: return ScanListingMessage()
         val at = (scan.finishedAt ?: scan.startedAt).toEpochMilli()
         return when (scan.status) {
-            ScanStatus.Running -> ScanListingMessage(scan.seen, scan.cause?.cause?.toMessage())
-            ScanStatus.Complete -> ScanCompleteMessage(at, scan.added, scan.changed, scan.missing)
+            ScanStatus.Running -> ScanListingMessage(scan.cause?.folderCause?.toMessage())
+            ScanStatus.Complete -> ScanCompleteMessage(at)
             ScanStatus.Incomplete, ScanStatus.Interrupted -> ScanIncompleteMessage(at)
-            ScanStatus.Failed -> ScanFailedMessage((scan.cause ?: SourceError.Unknown).cause.toMessage())
+            ScanStatus.Failed -> ScanFailedMessage((scan.cause ?: SourceError.Unknown).folderCause.toMessage())
         }
     }
 
@@ -349,3 +299,30 @@ private fun Cause.toMessage() =
 
 private fun Encryption?.toMessage() =
     if (this == Encryption.RcloneCrypt) EncryptionMessage.CRYPT else EncryptionMessage.PLAIN
+
+private fun CryptRemote.toMessage() = CryptRemoteMessage(key, name, wraps)
+
+private fun FolderCover.toMessage() = CoverMessage(itemId, thumbnailPath)
+
+private fun CryptProblem.toMessage(): CryptUnusableMessage =
+    when (this) {
+        CryptProblem.EncryptedConfig -> {
+            CryptUnusableMessage(CryptProblemMessage.ENCRYPTED_CONFIG)
+        }
+
+        CryptProblem.NoPassword -> {
+            CryptUnusableMessage(CryptProblemMessage.NO_PASSWORD)
+        }
+
+        CryptProblem.UnknownNameMode -> {
+            CryptUnusableMessage(CryptProblemMessage.UNKNOWN_NAME_MODE)
+        }
+
+        is CryptProblem.UnsupportedEncoding -> {
+            CryptUnusableMessage(CryptProblemMessage.UNSUPPORTED_ENCODING, encoding)
+        }
+
+        CryptProblem.NoCryptRemote -> {
+            CryptUnusableMessage(CryptProblemMessage.NO_CRYPT_REMOTE)
+        }
+    }

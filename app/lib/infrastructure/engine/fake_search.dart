@@ -135,7 +135,7 @@ class FakeSearch implements SearchClient {
   }
 
   @override
-  Future<List<LibraryDay>> days(List<Clause> chosen) async => _engine._count(_matcher(chosen));
+  Future<List<LibraryDay>> days(List<Clause> chosen) async => _engine._count(_engine._items.where(_matcher(chosen)));
 
   @override
   Future<List<String>> between(List<Clause> chosen, DateTime from, DateTime until) async {

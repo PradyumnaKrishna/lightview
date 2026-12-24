@@ -12,21 +12,15 @@ import 'package:pigeon/pigeon.dart';
     copyrightHeader: 'pigeons/copyright.txt',
   ),
 )
-/// The user's own Google client; the secret stays in the engine.
-class GoogleClientMessage {
-  GoogleClientMessage({required this.id});
-
-  String id;
-}
-
 enum ClientImportMessage { imported, notDesktop, unreadable, cancelled }
 
 /// The client every Google account signs in through. Changing or forgetting it signs out: tokens are
 /// only good with the client that issued them.
 @HostApi()
 abstract class GoogleClientApi {
+  /// Its ID, null until one is set; the secret stays in the engine.
   @async
-  GoogleClientMessage? googleClient();
+  String? googleClient();
 
   /// Reads the client JSON the Cloud Console downloads, from a file the user picks.
   @async

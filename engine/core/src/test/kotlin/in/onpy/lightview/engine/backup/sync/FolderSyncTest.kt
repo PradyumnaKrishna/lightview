@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
 import `in`.onpy.lightview.engine.backup.sync.space.DriveSpace
 import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
+import `in`.onpy.lightview.engine.data.choices.FolderAccess
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.choices.PHONE_KEY
 import `in`.onpy.lightview.engine.data.choices.folderKey
@@ -62,7 +63,7 @@ class FolderSyncTest {
     fun `the phone's own folder and what it hides stay on that phone`() {
         val phone = Device("phone")
         val tablet = Device("tablet")
-        phone.choices.folders.addFolder(FolderKind.Phone.dbValue, "", "phone", cryptCheck = null)
+        phone.choices.folders.addFolder(FolderKind.Phone.dbValue, "", "phone")
         phone.choices.folders.skipHere(PHONE_KEY, "DCIM/Screenshots", skipped = true)
         phone.sync()
         tablet.sync()
@@ -82,7 +83,7 @@ class FolderSyncTest {
     fun `a folder renamed on one device shows its new name on another`() {
         val phone = Device("phone")
         val tablet = Device("tablet")
-        phone.choices.folders.addFolder(KIND, ROOT, "Library", cryptCheck = null)
+        phone.choices.folders.addFolder(KIND, ROOT, "Library")
         phone.sync()
         tablet.sync()
         tablet.choices.folders.showFolder(key)
@@ -100,7 +101,7 @@ class FolderSyncTest {
         val phone = Device("phone")
         val tablet = Device("tablet")
         val a = Fingerprint("a".repeat(64))
-        phone.choices.folders.addFolder(KIND, ROOT, "Library", cryptCheck = null)
+        phone.choices.folders.addFolder(KIND, ROOT, "Library")
         phone.choices.marks.mark(setOf(a), Mark.Favorite, on = true)
         phone.sync()
         tablet.sync()
@@ -121,7 +122,7 @@ class FolderSyncTest {
         runTest {
             val phone = Device("phone")
             val tablet = Device("tablet")
-            phone.choices.folders.addFolder(KIND, ROOT, "Library", cryptCheck = null)
+            phone.choices.folders.addFolder(KIND, ROOT, "Library")
             // FakeMediaSource names each folder by its path.
             phone.choices.folders.excludeEverywhere(key, "trip", excluded = true)
             phone.sync()
@@ -149,7 +150,7 @@ class FolderSyncTest {
         runTest {
             val phone = Device("phone")
             val tablet = Device("tablet")
-            phone.choices.folders.addFolder(KIND, ROOT, "Library", cryptCheck = null)
+            phone.choices.folders.addFolder(KIND, ROOT, "Library")
             phone.sync()
             tablet.sync()
             tablet.choices.folders.showFolder(key)
@@ -164,7 +165,7 @@ class FolderSyncTest {
             )
 
             phone.later()
-            phone.choices.folders.reconnectFolder(key, KIND, "folder-2", cryptCheck = null)
+            phone.choices.folders.reconnectFolder(key, KIND, "folder-2", FolderAccess.NONE)
             phone.sync()
             tablet.sync()
 
@@ -188,7 +189,7 @@ class FolderSyncTest {
     fun `a rebuilt catalog keeps the library's folders as named`() {
         val user = testUser()
         val choices = testChoices(user, TestCatalog().db, clock).also { it.syncMirror() }
-        choices.folders.addFolder(KIND, ROOT, "Library", cryptCheck = null)
+        choices.folders.addFolder(KIND, ROOT, "Library")
         clock.advance(Duration.ofMinutes(1))
         choices.folders.renameFolder(key, DisplayName.parse("Holidays")!!)
 
@@ -212,7 +213,12 @@ class FolderSyncTest {
         val opens = config("off")
         val other = config("standard")
         val keys = CryptKeys.derive(opens)
-        phone.choices.folders.addFolder("drive-crypt", ROOT, "Library", ConfigCheck.value(opens, keys, ROOT))
+        phone.choices.folders.addFolder(
+            "drive-crypt",
+            ROOT,
+            "Library",
+            FolderAccess(null, null, ConfigCheck.value(opens, keys, ROOT)),
+        )
         phone.sync()
         tablet.sync()
 

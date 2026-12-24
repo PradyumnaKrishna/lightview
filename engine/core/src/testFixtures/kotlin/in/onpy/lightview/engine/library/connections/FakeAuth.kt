@@ -5,19 +5,31 @@ import `in`.onpy.lightview.engine.source.drive.Token
 import `in`.onpy.lightview.engine.source.drive.TokenProvider
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** Signed in as [email], with [token] for the media and sync's folder alike; signing out forgets the account. */
-class FakeAuth(private val token: String, email: String = "user@example.com") : Auth {
-    override val account = MutableStateFlow<DriveAccount?>(DriveAccount(email))
+/** Every account signed in reads with [token], except those [refused]. */
+class FakeAuth(private val token: String, vararg emails: String = arrayOf("user@example.com")) : Auth {
+    override val accounts = MutableStateFlow(emails.toList())
 
-    override val lastAccount: String = email
+    /** Google gives these a token of their own, which the library's Drive doesn't take. */
+    var refused: Set<String> = emptySet()
 
-    override val appData: TokenProvider = this
+    override var formerAccount: String? = null
 
-    override fun token() = account.value?.let { Token.Granted(token) } ?: Token.SignInNeeded
+    override val appData: TokenProvider = Tokens(emails.firstOrNull().orEmpty())
 
-    override fun invalidate(token: String) = Unit
+    override fun tokens(account: String): TokenProvider = Tokens(account)
 
-    override suspend fun signOut() {
-        account.value = null
+    override suspend fun signOut(account: String) {
+        accounts.value -= account
+    }
+
+    private inner class Tokens(private val account: String) : TokenProvider {
+        override fun token() =
+            when (account) {
+                !in accounts.value -> Token.SignInNeeded
+                in refused -> Token.Granted("another account's")
+                else -> Token.Granted(token)
+            }
+
+        override fun invalidate(token: String) = Unit
     }
 }

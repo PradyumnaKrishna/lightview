@@ -30,7 +30,8 @@ sealed interface ConfigCheck {
                 val dir = pending.removeFirst()
                 when (val listing = plain.list(dir)) {
                     is Listing.Failed -> {
-                        return CantCheck(listing.error)
+                        // No name decodes with these keys.
+                        return if (listing.error == SourceError.KeyMismatch) DoesNotOpen else CantCheck(listing.error)
                     }
 
                     is Listing.Listed -> {

@@ -9,39 +9,100 @@ import '../../l10n/l10n.dart';
 import '../../providers/folders_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
+import '../../ui/components/async_body.dart';
+import '../../ui/components/bottom_actions.dart';
 import '../../ui/components/dialogs.dart';
+import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/tokens.dart';
+import 'crypt_import.dart';
 import 'folder_browser.dart';
 import 'folders_text.dart';
 import 'sign_in.dart';
 
-class AddFolderPage extends ConsumerStatefulWidget {
-  const AddFolderPage({super.key, this.reconnect});
+/// Browses an account's Drive for a folder to add, or for where library folder [reconnect] moved.
+class AddFolderPage extends ConsumerWidget {
+  const AddFolderPage({super.key, this.account, this.reconnect});
 
-  final ({int id, String name})? reconnect;
+  /// Null for the folder's own, or else the first signed in.
+  final String? account;
+  final int? reconnect;
 
   @override
-  ConsumerState<AddFolderPage> createState() => _AddFolderPageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    final accounts = ref.watch(accountsProvider);
+    final folders = ref.watch(libraryFoldersProvider);
+    // Kept as opened: a listing that starts meanwhile changes the folders, and must not start browsing over.
+    if (!accounts.hasValue || !folders.hasValue) {
+      return PageScaffold(
+        close: true,
+        body: AsyncBody(
+          values: [accounts, folders],
+          onRetry: () => ref
+            ..invalidate(accountsProvider)
+            ..invalidate(libraryFoldersProvider),
+          builder: (_) => const SizedBox.shrink(),
+        ),
+      );
+    }
+    final folder = folders.requireValue.where((f) => f.id == reconnect).firstOrNull;
+    final email = account ?? folder?.account;
+    final from = accounts.requireValue.where((a) => a.signedIn && (email == null || a.email == email)).firstOrNull;
+    if (from == null) {
+      return PageScaffold(
+        title: l10n.foldersGoogleDrive,
+        close: true,
+        body: StateView.empty(
+          icon: Icons.cloud_outlined,
+          title: l10n.foldersSignInTitle,
+          message: l10n.foldersSignInMessage,
+          action: AppButton(
+            onPressed: () => signIn(context, ref, account: email),
+            label: l10n.commonSignIn,
+          ),
+        ),
+      );
+    }
+    return _Browsing(key: ValueKey(from.email), account: from, reconnect: folder);
+  }
 }
 
-class _AddFolderPageState extends ConsumerState<AddFolderPage> {
-  DriveBrowser get _browser => ref.read(driveBrowsingProvider.notifier);
+class _Browsing extends ConsumerStatefulWidget {
+  const _Browsing({super.key, required this.account, required this.reconnect});
 
-  void _restart() => _browser.restart();
+  final DriveAccount account;
+  final LibraryFolder? reconnect;
+
+  @override
+  ConsumerState<_Browsing> createState() => _BrowsingState();
+}
+
+class _BrowsingState extends ConsumerState<_Browsing> {
+  late final _provider = driveBrowsingProvider((account: widget.account.email, crypt: widget.reconnect?.crypt));
+
+  DriveBrowser get _browser => ref.read(_provider.notifier);
 
   Future<void> _import() async {
-    final result = await ref.read(cryptRemoteProvider.notifier).import();
-    if (!mounted) return;
-    switch (result) {
-      case CryptImported():
-        _restart();
-      case final CryptUnusable unusable:
-        await tell(context, title: context.l10n.foldersImportConf, message: cryptUnusableText(context.l10n, unusable));
-      case CryptImportCancelled():
-    }
+    final remotes = await importCrypt(context, ref);
+    if (remotes.isNotEmpty && mounted) _browser.imported(remotes);
+  }
+
+  /// With a config open, it can also be left.
+  Future<void> _encryption() async {
+    if (ref.read(_provider).remotes.isEmpty) return _import();
+    final l10n = context.l10n;
+    final another = await chooseOne(
+      context,
+      title: l10n.foldersEncryption,
+      options: const [true, false],
+      plain: true,
+      icon: (another) => another ? Icons.key_outlined : Icons.lock_open_outlined,
+      label: (another) => another ? l10n.foldersAnotherConfig : l10n.foldersWithoutEncryption,
+    );
+    if (another == null || !mounted) return;
+    another ? await _import() : _browser.plain();
   }
 
   Future<void> _pasteLink() async {
@@ -53,17 +114,16 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
       label: l10n.foldersLinkLabel,
       keyboardType: TextInputType.url,
     );
-    if (link == null || !mounted) return;
-    _browser.openLink(link);
+    if (link != null && mounted) _browser.openLink(link);
   }
 
-  Future<void> _add(PickableFolder folder, Encryption encryption) async {
+  Future<void> _add(PickableFolder folder, CryptRemote? crypt) async {
     final folders = ref.read(libraryFoldersProvider.notifier);
     final reconnect = widget.reconnect;
     final l10n = context.l10n;
     final result = reconnect == null
-        ? await folders.add(folder, encryption)
-        : await folders.reconnect(reconnect.id, folder, encryption);
+        ? await folders.add(widget.account.email, folder, crypt)
+        : await folders.reconnect(reconnect.id, widget.account.email, folder, crypt);
     if (!mounted) return;
     switch (result) {
       case FolderAdded() when reconnect != null:
@@ -74,6 +134,8 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
         context.go(Routes.photos);
       case FolderAlreadyAdded():
         showToast(context, l10n.foldersAlreadyAdded);
+      case FolderInLibrary():
+        await tell(context, title: l10n.foldersCantAdd, message: l10n.foldersInLibraryElsewhere);
       case FolderOverlaps(:final inside):
         await tell(
           context,
@@ -87,86 +149,117 @@ class _AddFolderPageState extends ConsumerState<AddFolderPage> {
 
   @override
   Widget build(BuildContext context) {
-    final signedIn = ref.watch(accountProvider).value != null;
     final l10n = context.l10n;
-    if (!signedIn) {
-      return PageScaffold(
-        title: widget.reconnect == null ? l10n.foldersAddTitle : l10n.foldersReconnectTitle(widget.reconnect!.name),
-        body: StateView.empty(
-          icon: Icons.cloud_outlined,
-          title: l10n.foldersSignInTitle,
-          message: l10n.foldersSignInMessage,
-          action: AppButton(onPressed: () => signIn(context, ref), label: l10n.commonSignIn),
-        ),
-      );
-    }
-    final (:encryption, :path, :fromLink, :browse) = ref.watch(driveBrowsingProvider);
-    // My Drive itself is not a library folder; the crypt remote's own folder is "the whole remote".
-    final atStart = path.length <= 1;
-    final crumbs = [
-      for (final (i, f) in path.indexed)
-        i > 0 || f.name.isNotEmpty
-            ? f.name
-            : fromLink
-            ? l10n.foldersLinked
-            : (encryption == Encryption.plain ? l10n.foldersMyDrive : ''),
-    ];
+    final browsing = ref.watch(_provider);
+    final (:remotes, :crypt, :path, :fromLink, :browse) = browsing;
+    final listing = remotes.isNotEmpty && crypt == null;
+    // My Drive itself is not a library folder; a crypt remote's own folder is the whole remote.
+    final addable = !listing && browse.value is BrowseAt && path.isNotEmpty && (crypt != null || path.length > 1);
     return PageScaffold(
-      title: widget.reconnect == null ? l10n.foldersAddTitle : l10n.foldersReconnectTitle(widget.reconnect!.name),
+      title: widget.reconnect == null ? l10n.foldersGoogleDrive : l10n.foldersReconnectTitle(widget.reconnect!.name),
+      subtitle: [
+        accountName(widget.account),
+        if (listing) l10n.foldersConfFile,
+        if (crypt != null) crypt.name,
+      ].join(' · '),
+      close: true,
+      actions: [
+        if (!listing)
+          IconButton(tooltip: l10n.foldersPasteLink, onPressed: _pasteLink, icon: const Icon(Icons.add_link)),
+      ],
+      bottomBar: BottomActions(
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            heightFactor: 1,
+            child: AppButton(
+              emphasis: ButtonEmphasis.tonal,
+              icon: crypt == null ? Icons.key_outlined : Icons.lock_outline,
+              label: crypt?.name ?? l10n.foldersEncryption,
+              onPressed: _encryption,
+            ),
+          ),
+          if (addable)
+            Align(
+              alignment: Alignment.centerRight,
+              heightFactor: 1,
+              child: AppButton(
+                label: widget.reconnect == null ? l10n.foldersAddThis : l10n.foldersUseThis,
+                onPressed: () => _add(path.last, crypt),
+              ),
+            ),
+        ],
+      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.all(Space.l),
-            child: SegmentedButton<Encryption>(
-              segments: [
-                ButtonSegment(value: Encryption.plain, label: Text(l10n.foldersPlain)),
-                ButtonSegment(value: Encryption.crypt, label: Text(l10n.foldersCrypt)),
-              ],
-              selected: {encryption},
-              onSelectionChanged: (s) => _browser.restart(s.single),
-            ),
-          ),
+          Align(alignment: Alignment.centerLeft, child: FolderPath(_crumbs(l10n, browsing))),
           Expanded(
-            child: switch (browse) {
-              AsyncError() => StateView.error(
-                title: l10n.foldersCause(Cause.unknown.name),
-                action: AppButton(onPressed: _restart, label: l10n.commonOpen),
-              ),
-              AsyncLoading() => const StateView.loading(),
-              AsyncData(value: BrowseNoConfig()) => StateView.empty(
-                icon: Icons.key_outlined,
-                title: l10n.foldersImportConf,
-                message: l10n.foldersNoConfigMessage,
-                action: AppButton(onPressed: _import, label: l10n.foldersImportConf),
-              ),
-              AsyncData(value: BrowseNotFound()) => StateView.empty(
-                icon: Icons.link,
-                title: l10n.foldersPasteLink,
-                message: l10n.foldersNotFoundMessage,
-                action: AppButton(onPressed: _pasteLink, label: l10n.foldersPasteLink),
-              ),
-              AsyncData(value: BrowseFailed(:final cause)) => StateView.error(
-                title: l10n.foldersCause(cause.name),
-                action: AppButton(onPressed: _restart, label: l10n.commonOpen),
-              ),
-              AsyncData(value: BrowseAt(:final folders)) => FolderBrowser(
-                crumbs: crumbs,
-                folders: folders,
-                onCrumb: _browser.crumb,
-                onOpen: _browser.open,
-                addLabel: widget.reconnect != null
-                    ? l10n.foldersUseThis
-                    : (atStart && encryption == Encryption.crypt ? l10n.foldersUseWholeRemote : l10n.foldersAddThis),
-                note: atStart && encryption == Encryption.plain ? l10n.foldersOpenToAdd : null,
-                onAdd: (atStart && encryption == Encryption.plain) || path.isEmpty
-                    ? null
-                    : () => _add(path.last, encryption),
-              ),
-            },
+            child: listing
+                ? ListView(
+                    children: [
+                      for (final remote in remotes)
+                        ListRow(
+                          icon: Icons.lock_outline,
+                          title: remote.name,
+                          subtitle: remote.wraps.isEmpty ? null : remote.wraps,
+                          onTap: () => _browser.openRemote(remote),
+                        ),
+                    ],
+                  )
+                : _folders(l10n, browse, plain: crypt == null),
           ),
         ],
       ),
     );
+  }
+
+  List<Crumb> _crumbs(AppLocalizations l10n, DriveBrowsing at) {
+    final crypt = at.crypt;
+    final start = at.fromLink ? l10n.foldersLinked : crypt?.name ?? l10n.foldersMyDrive;
+    return [
+      if (at.remotes.isNotEmpty)
+        (name: l10n.foldersConfFile, locked: true, onTap: crypt == null ? null : _browser.listRemotes),
+      if (at.remotes.isEmpty || crypt != null)
+        if (at.path.isEmpty)
+          (name: start, locked: crypt != null, onTap: null)
+        else
+          for (final (i, folder) in at.path.indexed)
+            (
+              name: i == 0 ? start : folder.name,
+              locked: i == 0 && crypt != null,
+              onTap: i == at.path.length - 1 ? null : () => _browser.crumb(i),
+            ),
+    ];
+  }
+
+  Widget _folders(AppLocalizations l10n, AsyncValue<Browse> browse, {required bool plain}) => switch (browse) {
+    AsyncError() => _failed(l10n, Cause.unknown),
+    AsyncLoading() => const StateView.loading(),
+    AsyncData(value: BrowseFailed(:final cause)) => _failed(l10n, cause),
+    AsyncData(value: BrowseNoConfig()) => StateView.empty(
+      icon: Icons.key_outlined,
+      title: l10n.foldersImportConf,
+      action: AppButton(onPressed: _import, label: l10n.foldersImportConf),
+    ),
+    AsyncData(value: BrowseNotFound()) => StateView.empty(
+      icon: Icons.link,
+      title: l10n.foldersPasteLink,
+      message: plain ? null : l10n.foldersNotFoundMessage,
+      action: AppButton(onPressed: _pasteLink, label: l10n.foldersPasteLink),
+    ),
+    AsyncData(value: BrowseAt(:final folders)) => FolderList(folders: folders, plain: plain, onOpen: _browser.open),
+  };
+
+  Widget _failed(AppLocalizations l10n, Cause cause) => StateView.error(
+    title: l10n.foldersCause(cause.name),
+    action: cause == Cause.signedOut
+        ? AppButton(onPressed: _signIn, label: l10n.commonSignIn)
+        : AppButton(onPressed: _browser.restart, label: l10n.commonTryAgain),
+  );
+
+  /// Signing in also says when the Google client is what's wrong.
+  Future<void> _signIn() async {
+    if (await signIn(context, ref, account: widget.account.email) != null && mounted) _browser.restart();
   }
 }

@@ -73,7 +73,7 @@ class SizeArchitectureTest {
                 "host.HealthHost" to 20,
                 "host.PeopleHost" to 23,
                 "host.SearchHost" to 15,
-                "host.SourcesHost" to 28,
+                "host.SourcesHost" to 23,
                 "host.SyncHost" to 13,
             )
     }

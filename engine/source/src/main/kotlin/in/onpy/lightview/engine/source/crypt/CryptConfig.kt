@@ -33,7 +33,7 @@ data class CryptConfig(
     }
 
     companion object {
-        /** Reads the only crypt section when [remote] is null. */
+        /** Reads the first crypt section when [remote] is null. */
         fun parse(text: String, remote: String? = null): Parsed {
             if (text.lineSequence().any { it.startsWith("RCLONE_ENCRYPT_V0:") }) {
                 return Parsed.Invalid(CryptProblem.EncryptedConfig)
@@ -41,24 +41,8 @@ data class CryptConfig(
             val all = sections(text)
             val sections = all.filterValues { it["type"] == "crypt" }
             val name =
-                when {
-                    remote != null -> {
-                        remote.takeIf { it in sections }
-                            ?: return Parsed.Invalid(CryptProblem.NoSuchRemote(remote))
-                    }
-
-                    sections.size == 1 -> {
-                        sections.keys.single()
-                    }
-
-                    sections.isEmpty() -> {
-                        return Parsed.Invalid(CryptProblem.NoCryptRemote)
-                    }
-
-                    else -> {
-                        return Parsed.Invalid(CryptProblem.SeveralRemotes)
-                    }
-                }
+                (remote ?: sections.keys.firstOrNull())?.takeIf { it in sections }
+                    ?: return Parsed.Invalid(CryptProblem.NoCryptRemote)
             val section = sections.getValue(name)
             // Only "name:path" on a remote in this file is described: guessing where another starts
             // could open a same-named folder elsewhere. A crypt remote inside it isn't followed.
@@ -125,6 +109,9 @@ data class CryptConfig(
                             }.orEmpty(),
             )
         }
+
+        /** The crypt remotes [text] describes, in its order; [parse] reads each by name. */
+        fun remotes(text: String): List<String> = sections(text).filterValues { it["type"] == "crypt" }.keys.toList()
 
         /** Where a wrapped remote starts, as rclone's backends name it. */
         private val KEPT = setOf("root_folder_id", "team_drive")

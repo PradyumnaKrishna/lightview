@@ -2,8 +2,8 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
-class TimelinePinchZoom extends StatefulWidget {
-  const TimelinePinchZoom({
+class PinchZoom extends StatefulWidget {
+  const PinchZoom({
     super.key,
     required this.columns,
     required this.minColumns,
@@ -25,10 +25,10 @@ class TimelinePinchZoom extends StatefulWidget {
   final Widget child;
 
   @override
-  State<TimelinePinchZoom> createState() => _TimelinePinchZoomState();
+  State<PinchZoom> createState() => _PinchZoomState();
 }
 
-class _TimelinePinchZoomState extends State<TimelinePinchZoom> {
+class _PinchZoomState extends State<PinchZoom> {
   int _startColumns = 0;
 
   @override

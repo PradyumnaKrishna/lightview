@@ -103,7 +103,11 @@ CREATE TABLE library_folder (
     folder TEXT NOT NULL PRIMARY KEY,
     kind TEXT NOT NULL,
     name TEXT NOT NULL,
-    crypt_check TEXT
+    crypt_check TEXT,
+    -- Drive folders: the Google account's email. Null for the phone's, and for folders no account took yet.
+    account TEXT,
+    -- Encrypted folders: the crypt config that opens it, by the hash of its rclone section.
+    crypt TEXT
 );
 
 CREATE TABLE folder_excluded (

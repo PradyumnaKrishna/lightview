@@ -92,14 +92,14 @@ class ChoiceLog internal constructor(
     )
 
     /**
-     * Oldest first, without this phone's clean-up. Without [cryptChecks], crypt checks are left out: a check
-     * lets whoever holds it test rclone passwords offline.
+     * Oldest first, without this phone's clean-up. For an [unencrypted] file, what only its owner should read is left
+     * out: the accounts' emails, and crypt checks, which let whoever holds one test rclone passwords offline.
      */
-    fun ops(cryptChecks: Boolean = true): List<LoggedOp> =
+    fun ops(unencrypted: Boolean = false): List<LoggedOp> =
         choices
             .allOps()
             .executeAsList()
-            .filter { it.origin != LOCAL && (cryptChecks || it.field_ != FolderChoices.CRYPT_CHECK) }
+            .filter { it.origin != LOCAL && !(unencrypted && it.field_ in FolderChoices.PRIVATE) }
             .map { it.toLogged() }
 
     /** Every key's winning operation, tombstones included. */
@@ -259,7 +259,7 @@ class ChoiceLog internal constructor(
 
     internal companion object {
         /** Raise whenever a kind's fields or its fold change: a log folded with a lower one is folded again. */
-        const val FOLD_VERSION = 5L
+        const val FOLD_VERSION = 6L
 
         private val AHEAD: Duration = Duration.ofDays(1)
         const val ON = "1"

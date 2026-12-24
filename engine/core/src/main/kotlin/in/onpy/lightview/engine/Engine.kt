@@ -32,8 +32,8 @@ import `in`.onpy.lightview.engine.data.db.Databases
 import `in`.onpy.lightview.engine.data.db.LocalStorage
 import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.library.LibraryWork
-import `in`.onpy.lightview.engine.library.connections.Account
-import `in`.onpy.lightview.engine.library.connections.FolderCrypt
+import `in`.onpy.lightview.engine.library.connections.Accounts
+import `in`.onpy.lightview.engine.library.connections.CryptConfigs
 import `in`.onpy.lightview.engine.library.connections.Sources
 import `in`.onpy.lightview.engine.library.details.DetailsStage
 import `in`.onpy.lightview.engine.library.details.MetadataProcessor
@@ -41,6 +41,7 @@ import `in`.onpy.lightview.engine.library.details.PlaceProcessor
 import `in`.onpy.lightview.engine.library.details.detailsDownloadBytes
 import `in`.onpy.lightview.engine.library.folders.Folders
 import `in`.onpy.lightview.engine.library.folders.LibrarySourceRows
+import `in`.onpy.lightview.engine.library.folders.Subfolders
 import `in`.onpy.lightview.engine.library.previews.KeptMasters
 import `in`.onpy.lightview.engine.library.previews.MasterReader
 import `in`.onpy.lightview.engine.library.previews.Masters
@@ -391,11 +392,24 @@ class Engine(
             platform.basics,
         )
 
-    private val crypt =
-        FolderCrypt(choices.folders, platform.library.cryptConfig, auth, config.driveApi, changed = sync::requestSoon)
+    private val crypt = CryptConfigs(choices.folders, platform.library.cryptConfig)
+
+    val accounts: Accounts =
+        Accounts(auth, choices.folders, platform.library.access, database, clock, workPrefs) {
+            sync.requestSoon()
+            now.walk()
+        }
 
     private val sources =
-        Sources(database, crypt, auth, config.driveApi, platform.library.phoneMedia, config.sources)
+        Sources(
+            database,
+            choices.folders,
+            crypt,
+            accounts,
+            config.driveApi,
+            platform.library.phoneMedia,
+            config.sources,
+        )
 
     private val sweep = Sweep(database, clock)
 
@@ -412,12 +426,16 @@ class Engine(
     val phoneTrash: PhoneTrash = PhoneTrash(database, sweep, io)
 
     val folders =
-        Folders(database, choices.folders, sources, crypt, sweep, changed = sync::requestSoon) { kind ->
+        Folders(
+            database,
+            choices.folders,
+            Subfolders(database, choices.folders, sweep, files, changed = sync::requestSoon),
+            sources,
+            crypt,
+            changed = sync::requestSoon,
+        ) { kind ->
             if (kind == FolderKind.Phone) laneAsks.askPhone() else now.walk()
         }
-
-    val account: Account =
-        Account(auth, platform.library.access, database, clock, workPrefs, walkNow = { now.walk() })
 
     private val libraryWork =
         LibraryWork(database, sources, ownerReads, budget, clock, settings::previewsSince) { storagePause.value = it }
@@ -443,7 +461,7 @@ class Engine(
         WalkStage(libraryWork, walkScanner, Feed(database, clock, io), requests, laneAsks, clock) { changed ->
             if (changed) derive.catalogChanged()
             tidy.walked()
-            account.checkAccess()
+            accounts.checkAccess()
         }
 
     private val remoteDetails =
@@ -459,7 +477,7 @@ class Engine(
             storage = localStorage,
         )
 
-    private val details = DetailsStage(libraryWork, remoteDetails, sync.others, account, derive::catalogChanged)
+    private val details = DetailsStage(libraryWork, remoteDetails, sync.others, accounts, derive::catalogChanged)
 
     private val pipelineStages =
         sync.stages +
@@ -478,7 +496,7 @@ class Engine(
                 object : NowActions.Remote {
                     override suspend fun present() = withContext(io) { libraryWork.remote().isNotEmpty() }
 
-                    override suspend fun signedOut() = withContext(io) { account.needsSignIn() }
+                    override suspend fun signedOut() = withContext(io) { accounts.allSignedOut() }
 
                     override suspend fun estimate(stages: Set<StageId>): Long {
                         val details =
@@ -571,7 +589,7 @@ class Engine(
                 platform.basics,
             ),
             timeline,
-            auth.account,
+            accounts,
             health,
             platform.work.phone.map { it.network },
             onDemand,
@@ -609,7 +627,7 @@ class Engine(
                         .filter { it }
                         .collect {
                             try {
-                                account.checkAccess()
+                                accounts.checkAccess()
                             } catch (e: Exception) {
                                 log.error("access not checked", e)
                             }
@@ -635,8 +653,7 @@ class Engine(
         choices.syncMirror()
         platform.system.files.legacyIntentSecrets
             .delete()
-        // Checks for crypt folders kept before the library held them, for other devices' configs.
-        onDemand.launch { crypt.recordChecks() }
+        onDemand.launch { if (crypt.adoptOlder() or accounts.adoptOlder()) sync.requestSoon() }
         attempts.closeInterrupted()
         platform.work.notices.clearLeftOverWork()
         // So status counts are right before any run.
@@ -645,7 +662,7 @@ class Engine(
         smartFeatures.recover(exit.stoppedByUser, analysis.saved, onDemand)
         smartFeatures.people.start(laneAsks, platform.basics.elapsed, analysis.saved, onDemand, regroupThread)
         onDemand.launch { device.lastExit(exit.device) }
-        onDemand.launch { account.checkAccess() }
+        onDemand.launch { accounts.checkAccess() }
         onDemand.launch { settings.reconcile() }
     }
 
@@ -700,7 +717,7 @@ class Engine(
         storagePause.value = low
         val phone = platform.work.phone.value
         return Conditions(
-            signedIn = !account.needsSignIn(),
+            signedIn = !accounts.allSignedOut(),
             online = phone.online,
             metered = phone.metered,
             power = phone.power,

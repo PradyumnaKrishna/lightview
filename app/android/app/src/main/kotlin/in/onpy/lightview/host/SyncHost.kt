@@ -11,6 +11,7 @@ import `in`.onpy.lightview.engine.backup.sync.Unlock
 import `in`.onpy.lightview.engine.backup.sync.crypto.TurnOnRefusal
 import `in`.onpy.lightview.engine.backup.sync.state.IntentKind
 import `in`.onpy.lightview.engine.backup.sync.state.IntentState
+import `in`.onpy.lightview.engine.library.connections.ConsentScreen
 import `in`.onpy.lightview.engine.library.connections.SignInResult
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.host.sync.DeleteDriveDataCancelledMessage
@@ -48,22 +49,10 @@ import kotlinx.coroutines.flow.combine
 
 internal class SyncHost(private val engine: EngineCalls, private val requests: ActivityRequests) : SyncApi {
     override suspend fun turnOn(passphrase: String?): TurnOnMessage {
-        when (val allowed = engine { drive.allowAppData(requests.consentScreen) }) {
-            is SignInResult.SignedIn -> {
-                Unit
-            }
-
-            SignInResult.Cancelled -> {
-                return TurnOnCancelledMessage()
-            }
-
-            is SignInResult.Failed -> {
-                return TurnOnFailedMessage(allowed.error.toMessage())
-            }
-
-            is SignInResult.OtherAccount, SignInResult.NoClient, SignInResult.ClientRefused -> {
-                return TurnOnFailedMessage(SyncProblemMessage.SIGNED_OUT)
-            }
+        when (val asked = engine.askForAppData(requests.consentScreen, starting = true)) {
+            AppData.Allowed -> Unit
+            AppData.Cancelled -> return TurnOnCancelledMessage()
+            is AppData.Refused -> return TurnOnFailedMessage(asked.problem)
         }
         // Only the form is checked here; whether it opens the library is the engine's, later.
         val given = typed(passphrase) ?: return TurnOnWrongPassphraseMessage()
@@ -124,45 +113,36 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
 
     override suspend fun findDriveData(): DriveDataMessage =
         // No consent screen: a consent that would be needed reads as cancelled.
-        when (engine { drive.allowAppData(null) }) {
+        when (engine { drive.allowAppData(null, starting = false) }) {
             is SignInResult.SignedIn -> {
                 driveData()
             }
 
-            // Never given on this account: no device of it ever synced.
+            // Never given on this phone.
             SignInResult.Cancelled -> {
                 DriveDataMessage.NONE
             }
 
-            is SignInResult.Failed, is SignInResult.OtherAccount, SignInResult.NoClient, SignInResult.ClientRefused -> {
+            is SignInResult.Failed, SignInResult.NoClient, SignInResult.ClientRefused -> {
                 DriveDataMessage.UNKNOWN
             }
         }
 
     override suspend fun deleteDriveData(): DeleteDriveDataMessage {
-        when (val allowed = engine { drive.allowAppData(requests.consentScreen) }) {
-            is SignInResult.SignedIn -> {
-                Unit
-            }
-
-            SignInResult.Cancelled -> {
-                return DeleteDriveDataCancelledMessage()
-            }
-
-            is SignInResult.Failed -> {
-                return DeleteDriveDataFailedMessage(allowed.error.toMessage())
-            }
-
-            is SignInResult.OtherAccount, SignInResult.NoClient, SignInResult.ClientRefused -> {
-                return DeleteDriveDataFailedMessage(SyncProblemMessage.SIGNED_OUT)
-            }
+        when (val asked = engine.askForAppData(requests.consentScreen, starting = false)) {
+            AppData.Allowed -> Unit
+            AppData.Cancelled -> return DeleteDriveDataCancelledMessage()
+            is AppData.Refused -> return DeleteDriveDataFailedMessage(asked.problem)
         }
         engine { sync.control.deleteDriveData() }
         return DeleteDriveDataStartedMessage()
     }
 
-    override suspend fun syncNow(onMobileData: Boolean): SyncStatusMessage =
-        engine { syncNow(onMobileData).toMessage(sync.intents.value) }
+    /** Asks for sync's own grant again where it was lost, as signing out or Google withdrawing it does. */
+    override suspend fun syncNow(onMobileData: Boolean): SyncStatusMessage {
+        if (engine { sync.status.value.on }) engine.askForAppData(requests.consentScreen, starting = false)
+        return engine { syncNow(onMobileData).toMessage(sync.intents.value) }
+    }
 
     override suspend fun cancelIntent(id: Long) {
         engine { sync.cancelIntent(id) }
@@ -262,3 +242,19 @@ private fun SourceError.toMessage() =
         SourceError.Offline, SourceError.RateLimited -> SyncProblemMessage.OFFLINE
         else -> SyncProblemMessage.UNKNOWN
     }
+
+private suspend fun EngineCalls.askForAppData(screen: ConsentScreen, starting: Boolean): AppData =
+    when (val asked = this { drive.allowAppData(screen, starting) }) {
+        is SignInResult.SignedIn -> AppData.Allowed
+        SignInResult.Cancelled -> AppData.Cancelled
+        is SignInResult.Failed -> AppData.Refused(asked.error.toMessage())
+        SignInResult.NoClient, SignInResult.ClientRefused -> AppData.Refused(SyncProblemMessage.SIGNED_OUT)
+    }
+
+private sealed interface AppData {
+    data object Allowed : AppData
+
+    data object Cancelled : AppData
+
+    data class Refused(val problem: SyncProblemMessage) : AppData
+}

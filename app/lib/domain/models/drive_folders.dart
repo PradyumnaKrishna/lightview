@@ -5,7 +5,6 @@ sealed class SignIn {
   const SignIn();
 }
 
-/// [email] is "" when Drive didn't say.
 final class SignedIn extends SignIn {
   const SignedIn(this.email);
   final String email;
@@ -13,11 +12,6 @@ final class SignedIn extends SignIn {
 
 final class SignInCancelled extends SignIn {
   const SignInCancelled();
-}
-
-final class SignInOtherAccount extends SignIn {
-  const SignInOtherAccount(this.expected);
-  final String expected;
 }
 
 /// No Google client is set up yet.
@@ -34,6 +28,10 @@ final class SignInFailed extends SignIn {
   const SignInFailed(this.cause);
   final Cause cause;
 }
+
+/// A Google account folders read through. [label] is the user's own name for it on this phone. Signed out, its
+/// folders stay and wait for it.
+typedef DriveAccount = ({String email, String? label, bool signedIn});
 
 enum Encryption { plain, crypt }
 
@@ -70,35 +68,44 @@ sealed class CryptImport {
   const CryptImport();
 }
 
+/// One crypt remote of an rclone.conf, kept under [key]. [wraps] is the remote and path it keeps its files in.
+typedef CryptRemote = ({String key, String name, String wraps});
+
+/// Every crypt remote in the file, at least one.
 final class CryptImported extends CryptImport {
-  const CryptImported(this.remote);
-  final String remote;
+  const CryptImported(this.remotes);
+  final List<CryptRemote> remotes;
 }
 
-enum CryptProblem {
-  fileUnreadable,
-  encryptedConfig,
-  noSuchRemote,
-  noCryptRemote,
-  severalRemotes,
-  noPassword,
-  unknownNameMode,
-  unsupportedEncoding,
-  cantCheck,
-  doesNotOpenFolder,
-  doesNotOpenLibrary,
-}
+enum CryptProblem { fileUnreadable, encryptedConfig, noCryptRemote, noPassword, unknownNameMode, unsupportedEncoding }
 
-/// [subject] is what [problem] names (the remote, the name encoding or the library folder), else empty.
+/// [encoding] is the name encoding for [CryptProblem.unsupportedEncoding], else empty.
 final class CryptUnusable extends CryptImport {
-  const CryptUnusable(this.problem, {this.subject = '', this.cause = Cause.unknown});
+  const CryptUnusable(this.problem, {this.encoding = ''});
   final CryptProblem problem;
-  final String subject;
-  final Cause cause;
+  final String encoding;
 }
 
 final class CryptImportCancelled extends CryptImport {
   const CryptImportCancelled();
+}
+
+sealed class ReplaceCrypt {
+  const ReplaceCrypt();
+}
+
+final class CryptReplaced extends ReplaceCrypt {
+  const CryptReplaced();
+}
+
+/// The folder keeps the config it had.
+final class CryptDoesNotOpen extends ReplaceCrypt {
+  const CryptDoesNotOpen();
+}
+
+final class CryptCantCheck extends ReplaceCrypt {
+  const CryptCantCheck(this.cause);
+  final Cause cause;
 }
 
 /// Adding lists the folder once, so an unreadable folder is never added.
@@ -107,19 +114,21 @@ sealed class AddFolderResult {
 }
 
 final class FolderAdded extends AddFolderResult {
-  const FolderAdded(this.sourceId);
-  final int sourceId;
+  const FolderAdded();
 }
 
 final class FolderAlreadyAdded extends AddFolderResult {
-  const FolderAlreadyAdded(this.sourceId);
-  final int sourceId;
+  const FolderAlreadyAdded();
+}
+
+/// In the library through another account or config, and not shown here.
+final class FolderInLibrary extends AddFolderResult {
+  const FolderInLibrary();
 }
 
 /// Its files would be listed twice, so nothing was added.
 final class FolderOverlaps extends AddFolderResult {
-  const FolderOverlaps(this.sourceId, {required this.inside});
-  final int sourceId;
+  const FolderOverlaps({required this.inside});
   final bool inside;
 }
 
@@ -134,17 +143,13 @@ sealed class ScanState {
 
 /// [waitingFor] is set only when the folder itself stopped answering.
 final class ScanListing extends ScanState {
-  const ScanListing(this.found, {this.waitingFor});
-  final int found;
+  const ScanListing({this.waitingFor});
   final Cause? waitingFor;
 }
 
 final class ScanComplete extends ScanState {
-  const ScanComplete(this.at, {required this.added, required this.changed, required this.missing});
+  const ScanComplete(this.at);
   final DateTime at;
-  final int added;
-  final int changed;
-  final int missing;
 }
 
 /// Partly listed: nothing was marked missing.
@@ -158,14 +163,17 @@ final class ScanFailed extends ScanState {
   final Cause cause;
 }
 
-enum RemoveFolderResult { removed, notFound }
-
 /// [invalidName] when the trimmed name isn't 1 to 100 characters.
 enum RenameFolderResult { renamed, notFound, invalidName }
 
+/// The item whose picture stands for a folder; [thumbnailPath] is null for the phone's, which Android draws.
+typedef FolderCover = ({String itemId, String? thumbnailPath});
+
 /// [id] is the engine's source ID, not Drive's. [photos] and [videos] leave out subfolders
 /// hidden on this phone.
-/// [onPhone]: the phone's own photos, whose [name] is not for showing.
+/// [onPhone]: the phone's own photos, whose [name] is not for showing. [account] is the email it reads through;
+/// null for the phone's, and until an account takes a folder from before accounts were kept. [crypt] is the config
+/// that opens an encrypted folder; null while this phone has none that does.
 typedef LibraryFolder = ({
   int id,
   String name,
@@ -173,30 +181,19 @@ typedef LibraryFolder = ({
   bool onPhone,
   int photos,
   int videos,
-  int missing,
-  int unreadable,
   int awaitingDetails,
   ScanState scan,
+  String? account,
+  CryptRemote? crypt,
 });
 
 /// Hiding takes only the files directly in it out of the library; nothing is deleted and the
 /// folders inside keep their own choice. [byId]: a walk found its Drive ID, so it can be hidden everywhere.
-typedef Subfolder = ({
-  String name,
-  String path,
-  int photos,
-  int videos,
-  int folders,
-  bool shown,
-  bool everywhere,
-  bool byId,
-  bool hiddenBelow,
-  String? coverId,
-});
+typedef Subfolder = ({String name, String path, bool shown, bool everywhere, bool byId, FolderCover? cover});
 
 enum ShowSubfolderResult { done, notFound, noSuchSubfolder }
 
-typedef LibraryOnlyFolder = ({String key, String name, Encryption encryption});
+typedef LibraryOnlyFolder = ({String key, String name});
 
 enum ShowFolderResult { shown, notFound, needsConfig, configDoesNotFit }
 

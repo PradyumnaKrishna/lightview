@@ -67,8 +67,7 @@ class FakeEngine
     this.namedPeople = 6,
     Duration photoSearchTime = Duration.zero,
   }) : smartFeatures = smartFeatures ?? FakeSmartFeatures(),
-       _account = signedIn ? 'user@example.com' : null,
-       _crypt = itemCount > 0 ? 'gcrypt:Library' : null {
+       _signedIn = [if (signedIn) userEmail] {
     if (!signedIn) _status = const LibraryStatus(state: SyncState.signedOut);
     search = FakeSearch(this, photoSearchTime: photoSearchTime);
     final random = Random(seed);
@@ -94,10 +93,10 @@ class FakeEngine
         onPhone: false,
         photos: itemCount - videos,
         videos: videos,
-        missing: 3,
-        unreadable: 0,
         awaitingDetails: 0,
-        scan: ScanComplete(DateTime.now().subtract(const Duration(hours: 3)), added: 4, changed: 0, missing: 0),
+        scan: ScanComplete(DateTime.now().subtract(const Duration(hours: 3))),
+        account: userEmail,
+        crypt: gcrypt,
       ));
     }
   }
@@ -123,6 +122,10 @@ class FakeEngine
 
   final List<_Fake> _items = [];
   final Map<LibraryScope, List<LibraryDay>> _days = {};
+
+  /// A hidden folder's items are away from every page but its own.
+  Iterable<_Fake> _in(LibraryScope scope) =>
+      [..._items, if (scope case FolderScope(:final path)) ...?_inHiddenFolders[path]].where(_filter(scope));
 
   bool Function(_Fake) _filter(LibraryScope scope) => switch (scope) {
     TimelineScope() => (f) => f.shown,
@@ -268,6 +271,7 @@ class FakeEngine
       originalCacheBytes: change is SetOriginalCache ? change.bytes : s.originalCacheBytes,
       groupByDate: change is SetGroupByDate ? change.on : s.groupByDate,
       timelineColumns: change is SetTimelineColumns ? change.columns : s.timelineColumns,
+      folderColumns: change is SetFolderColumns ? change.columns : s.folderColumns,
       syncBackup: change is SetSyncBackup ? change.level : s.syncBackup,
       analysisWhileChargingOnly: change is SetAnalysisWhileChargingOnly ? change.on : s.analysisWhileChargingOnly,
     );
@@ -342,25 +346,25 @@ class FakeEngine
   @override
   Future<String> appVersion() async => '1.0.0 (1)';
 
-  final List<String> openedPages = [];
-
   @override
-  Future<bool> openWebPage(String url) async {
-    openedPages.add(url);
-    return true;
-  }
+  Future<bool> openWebPage(String url) async => true;
 
   final List<String> sharedDiagnostics = [];
 
   @override
   Future<void> shareDiagnostics(String preface) async => sharedDiagnostics.add(preface);
 
-  String? _account;
-  String? _crypt;
+  static const userEmail = 'user@example.com';
+
+  static const CryptRemote gcrypt = (key: 'gcrypt', name: 'gcrypt', wraps: 'gdrive:Library');
+
+  final List<String> _signedIn;
+  final Map<String, String> accountLabels = {};
   final List<LibraryFolder> _folders = [];
 
-  SignIn signInGives = const SignedIn('user@example.com');
-  CryptImport importGives = const CryptImported('gcrypt:Library');
+  SignIn signInGives = const SignedIn(userEmail);
+  CryptImport importGives = const CryptImported([gcrypt]);
+  ReplaceCrypt replaceGives = const CryptReplaced();
 
   static final Map<String, List<PickableFolder>> _drive = {
     'root': [(id: 'lib', name: 'Library'), (id: 'backups', name: 'Backups'), (id: 'docs', name: 'Documents')],
@@ -371,74 +375,80 @@ class FakeEngine
   };
 
   String? googleClientId = 'fake.apps.googleusercontent.com';
-  ClientImport clientImportGives = ClientImport.imported;
 
   @override
-  Future<String?> account() async => _account;
+  Future<List<DriveAccount>> accounts() async => [
+    for (final email in {..._signedIn, ..._folders.map((f) => f.account).nonNulls})
+      (email: email, label: accountLabels[email], signedIn: _signedIn.contains(email)),
+  ];
 
   @override
   Future<String?> googleClient() async => googleClientId;
 
   @override
   Future<ClientImport> importGoogleClient() async {
-    if (clientImportGives == ClientImport.imported) googleClientId = 'imported.apps.googleusercontent.com';
-    return clientImportGives;
+    googleClientId = 'imported.apps.googleusercontent.com';
+    _signedIn.clear();
+    return ClientImport.imported;
   }
 
   @override
   Future<bool> setGoogleClient(String id, String secret) async {
     if (!id.trim().endsWith('.apps.googleusercontent.com') || secret.trim().isEmpty) return false;
     googleClientId = id.trim();
-    _account = null;
+    _signedIn.clear();
     return true;
   }
 
   @override
   Future<void> forgetGoogleClient() async {
     googleClientId = null;
-    _account = null;
+    _signedIn.clear();
   }
 
   @override
-  Future<SignIn> signIn() async {
+  Future<SignIn> signIn({String? account}) async {
     if (googleClientId == null) return const SignInNoClient();
     if (signInGives case SignedIn(:final email)) {
-      _account = email;
+      if (!_signedIn.contains(email)) _signedIn.add(email);
       setStatus(LibraryStatus(state: SyncState.upToDate, lastCheck: _status.lastCheck));
     }
     return signInGives;
   }
 
   @override
-  Future<void> signOut() async {
-    _account = null;
+  Future<void> renameAccount(String email, String label) async =>
+      label.trim().isEmpty ? accountLabels.remove(email) : accountLabels[email] = label.trim();
+
+  @override
+  Future<void> signOut(String email) async {
+    _signedIn.remove(email);
     setStatus(LibraryStatus(state: SyncState.signedOut, lastCheck: _status.lastCheck));
   }
 
   @override
-  Future<String?> cryptRemote() async => _crypt;
-
-  int cryptImports = 0;
+  Future<void> removeAccount(String email) async {
+    _folders.removeWhere((f) => f.account == email);
+    _signedIn.remove(email);
+  }
 
   @override
   Future<CryptImport> importCrypt() async {
-    cryptImports++;
-    if (importGives case CryptImported(:final remote)) _crypt = remote;
     return importGives;
   }
 
   @override
-  Future<Browse> browseTop(Encryption encryption) async => switch (encryption) {
-    Encryption.plain => _at('root'),
-    Encryption.crypt when _crypt == null => const BrowseNoConfig(),
-    Encryption.crypt => _at('lib'),
-  };
+  Future<ReplaceCrypt> replaceCrypt(int folderId, CryptRemote remote) async => replaceGives;
 
   @override
-  Future<Browse> browse(String id, Encryption encryption) async => _at(id);
+  Future<Browse> browseTop(String account, CryptRemote? crypt) async =>
+      crypt == null ? _at('root') : BrowseAt('lib', crypt.name, _drive['lib']!);
 
   @override
-  Future<Browse> browseLink(String link, Encryption encryption) async {
+  Future<Browse> browse(String account, String id, CryptRemote? crypt) async => _at(id);
+
+  @override
+  Future<Browse> browseLink(String account, String link, CryptRemote? crypt) async {
     final id = Uri.tryParse(link)?.pathSegments.lastOrNull;
     return id != null && _drive.containsKey(id) ? _at(id) : const BrowseNotFound();
   }
@@ -450,28 +460,32 @@ class FakeEngine
   }, _drive[id] ?? const []);
 
   @override
-  Future<AddFolderResult> addFolder(PickableFolder folder, Encryption encryption) async {
+  Future<AddFolderResult> addFolder(String account, PickableFolder folder, CryptRemote? crypt) async {
     final existing = _folders.where((f) => f.name == folder.name).firstOrNull;
-    if (existing != null) return FolderAlreadyAdded(existing.id);
+    if (existing != null) return const FolderAlreadyAdded();
     final id = _folders.fold(0, (top, f) => max(top, f.id)) + 1;
     _folders.add((
       id: id,
       name: folder.name,
-      encryption: encryption,
+      encryption: crypt == null ? Encryption.plain : Encryption.crypt,
       onPhone: false,
       photos: 0,
       videos: 0,
-      missing: 0,
-      unreadable: 0,
       awaitingDetails: 0,
-      scan: const ScanListing(0),
+      scan: const ScanListing(),
+      account: account,
+      crypt: crypt,
     ));
-    return FolderAdded(id);
+    return const FolderAdded();
   }
 
   @override
-  Future<AddFolderResult> reconnectFolder(int sourceId, PickableFolder folder, Encryption encryption) async =>
-      FolderAdded(sourceId);
+  Future<AddFolderResult> reconnectFolder(
+    int sourceId,
+    String account,
+    PickableFolder folder,
+    CryptRemote? crypt,
+  ) async => const FolderAdded();
 
   @override
   Future<List<LibraryFolder>> libraryFolders() async => List.unmodifiable(_folders);
@@ -490,7 +504,7 @@ class FakeEngine
   @override
   Future<AddFolderResult> addPhone() async {
     final existing = _folders.where((f) => f.onPhone).firstOrNull;
-    if (existing != null) return FolderAlreadyAdded(existing.id);
+    if (existing != null) return const FolderAlreadyAdded();
     final id = _folders.fold(0, (top, f) => max(top, f.id)) + 1;
     _folders.add((
       id: id,
@@ -499,12 +513,12 @@ class FakeEngine
       onPhone: true,
       photos: 0,
       videos: 0,
-      missing: 0,
-      unreadable: 0,
       awaitingDetails: 0,
-      scan: ScanComplete(DateTime.now(), added: 0, changed: 0, missing: 0),
+      scan: ScanComplete(DateTime.now()),
+      account: null,
+      crypt: null,
     ));
-    return FolderAdded(id);
+    return const FolderAdded();
   }
 
   void setFolderScan(int id, ScanState scan, {int awaitingDetails = 0}) {
@@ -517,10 +531,10 @@ class FakeEngine
       onPhone: f.onPhone,
       photos: f.photos,
       videos: f.videos,
-      missing: f.missing,
-      unreadable: f.unreadable,
       awaitingDetails: awaitingDetails,
       scan: scan,
+      account: f.account,
+      crypt: f.crypt,
     );
   }
 
@@ -537,10 +551,10 @@ class FakeEngine
       onPhone: f.onPhone,
       photos: f.photos,
       videos: f.videos,
-      missing: f.missing,
-      unreadable: f.unreadable,
       awaitingDetails: f.awaitingDetails,
       scan: f.scan,
+      account: f.account,
+      crypt: f.crypt,
     );
     return RenameFolderResult.renamed;
   }
@@ -560,21 +574,20 @@ class FakeEngine
   Future<ShowFolderResult> showFolder(String key) async {
     final folder = notShown.where((f) => f.key == key).firstOrNull;
     if (folder == null) return ShowFolderResult.notFound;
-    if (folder.encryption == Encryption.crypt && _crypt == null) return ShowFolderResult.needsConfig;
-    if (folder.encryption == Encryption.crypt && !cryptFits) return ShowFolderResult.configDoesNotFit;
+    if (!cryptFits) return ShowFolderResult.needsConfig;
     notShown.remove(folder);
     _folders.add((
       id: _folders.fold(0, (top, f) => max(top, f.id)) + 1,
       name: folder.name,
-      encryption: folder.encryption,
+      encryption: Encryption.plain,
       onPhone: false,
       photos: 0,
       videos: 0,
-      missing: 0,
-      unreadable: 0,
       awaitingDetails: 0,
       // Read at once: a listing's bar would keep tests from settling.
-      scan: ScanComplete(DateTime.now(), added: 0, changed: 0, missing: 0),
+      scan: ScanComplete(DateTime.now()),
+      account: userEmail,
+      crypt: null,
     ));
     return ShowFolderResult.shown;
   }
@@ -585,38 +598,22 @@ class FakeEngine
   Future<List<Subfolder>> subfolders(int folderId, String path) async {
     if (folderId != 1) return const [];
     final prefix = path.isEmpty ? '' : '$path/';
-    final own = <String, ({int photos, int videos})>{};
-    final inside = <String, Set<String>>{};
-    for (final f in [..._items, ..._inHiddenFolders.values.expand((away) => away)]) {
-      if (!f.folder.startsWith(prefix)) continue;
-      final rest = f.folder.substring(prefix.length);
-      final name = rest.split('/').first;
-      final counts = own[name] ?? (photos: 0, videos: 0);
-      if (rest != name) {
-        inside.putIfAbsent(name, () => {}).add(rest.split('/')[1]);
-        own[name] = counts;
-      } else if (f.item.kind == MediaKind.video) {
-        own[name] = (photos: counts.photos, videos: counts.videos + 1);
-      } else {
-        own[name] = (photos: counts.photos + 1, videos: counts.videos);
-      }
-    }
+    final names = {
+      for (final f in [..._items, ..._inHiddenFolders.values.expand((away) => away)])
+        if (f.folder.startsWith(prefix)) f.folder.substring(prefix.length).split('/').first,
+    };
     final hidden = hiddenSubfolders[folderId] ?? const {};
     final everywhere = hiddenEverywhere[folderId] ?? const {};
     bool hides(String path) => hidden.contains(path) || everywhere.contains(path);
     return [
-      for (final name in own.keys.toList()..sort())
+      for (final name in names.toList()..sort())
         (
           name: name,
           path: '$prefix$name',
-          photos: own[name]!.photos,
-          videos: own[name]!.videos,
-          folders: inside[name]?.length ?? 0,
           shown: !hides('$prefix$name'),
           everywhere: everywhere.contains('$prefix$name'),
           byId: true,
-          hiddenBelow: [...hidden, ...everywhere].any((h) => h.startsWith('$prefix$name/')),
-          coverId: null,
+          cover: null,
         ),
     ];
   }
@@ -666,10 +663,10 @@ class FakeEngine
         onPhone: f.onPhone,
         photos: _items.length - videos,
         videos: videos,
-        missing: f.missing,
-        unreadable: f.unreadable,
         awaitingDetails: f.awaitingDetails,
         scan: f.scan,
+        account: f.account,
+        crypt: f.crypt,
       );
     }
     _libraryChanged();
@@ -677,12 +674,11 @@ class FakeEngine
   }
 
   @override
-  Future<RemoveFolderResult> removeFolder(int id, {required bool fromLibrary}) async {
+  Future<void> removeFolder(int id, {required bool fromLibrary}) async {
     final folder = _folders.where((f) => f.id == id).firstOrNull;
-    if (folder == null) return RemoveFolderResult.notFound;
+    if (folder == null) return;
     _folders.remove(folder);
-    if (!fromLibrary) notShown.add((key: 'drive:$id', name: folder.name, encryption: folder.encryption));
-    return RemoveFolderResult.removed;
+    if (!fromLibrary) notShown.add((key: 'drive:$id', name: folder.name));
   }
 
   final Set<CheckKind> _ignoredChecks = {};
@@ -781,23 +777,6 @@ class FakeEngine
   Future<GoneDeletion> deleteGone(Set<int> ids) async {
     final before = _gone.length;
     _gone.removeWhere((f) => ids.contains(f.id));
-    // Folder 1 holds every gone file, so its count follows what is left.
-    final i = _folders.indexWhere((f) => f.id == 1);
-    if (i >= 0) {
-      final f = _folders[i];
-      _folders[i] = (
-        id: f.id,
-        name: f.name,
-        encryption: f.encryption,
-        onPhone: f.onPhone,
-        photos: f.photos,
-        videos: f.videos,
-        missing: _gone.length,
-        unreadable: f.unreadable,
-        awaitingDetails: f.awaitingDetails,
-        scan: f.scan,
-      );
-    }
     return (outcome: GoneDeletionOutcome.deleted, deleted: before - _gone.length);
   }
 
@@ -1225,11 +1204,11 @@ class FakeEngine
     return _daysOf(scope);
   }
 
-  List<LibraryDay> _daysOf(LibraryScope scope) => _days.putIfAbsent(scope, () => _count(_filter(scope)));
+  List<LibraryDay> _daysOf(LibraryScope scope) => _days.putIfAbsent(scope, () => _count(_in(scope)));
 
-  List<LibraryDay> _count(bool Function(_Fake) inScope) {
+  List<LibraryDay> _count(Iterable<_Fake> items) {
     final days = <LibraryDay>[];
-    for (final f in _items.where(inScope)) {
+    for (final f in items) {
       final day = _dayOf(f.item);
       // Signed by its items and their marks, as the engine's days are.
       final mark = Object.hash(f.item.id, f.item.isFavorite, f.item.isMarkable);
@@ -1245,10 +1224,9 @@ class FakeEngine
 
   @override
   Future<List<MediaItem>> itemsBetween(LibraryScope scope, DateTime from, DateTime until) async {
-    final inScope = _filter(scope);
     return [
-      for (final f in _items)
-        if (!_dayOf(f.item).isBefore(from) && _dayOf(f.item).isBefore(until) && inScope(f)) f.item,
+      for (final f in _in(scope))
+        if (!_dayOf(f.item).isBefore(from) && _dayOf(f.item).isBefore(until)) f.item,
     ];
   }
 

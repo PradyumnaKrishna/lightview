@@ -96,7 +96,7 @@ The background work, in lanes ([overview](README.md#background-work)). `Lanes` r
 
 The library in the cloud and on the phone, from listing to previews.
 
-- **`library.connections`**: `Auth` and `Account`, the signed-in account; `FolderCrypt`, the library's one rclone crypt config, kept as a secret; `Sources`, which builds each folder's source.
+- **`library.connections`**: `Auth` and `Accounts`, the signed-in Google accounts and the folders that read through each; `CryptConfigs`, the rclone crypt configs imported here, kept as one secret; `Sources`, which builds each folder's source from its account and config.
 - **`library.folders`**: `Folders` adds, shows and hides folders.
 - **`library.scan`**: `Scanner`, described in the [overview](README.md#from-a-file-in-the-cloud-to-a-tile-on-screen), with `Sweep`, `SweepGuard` and `Feed`; `WalkStage`. The phone's own photos are indexed apart, by `PhoneIndex`.
 - **`library.details`**: `MetadataProcessor` and `DetailsStage` turn tag dumps into catalog facts. `PlaceProcessor` names each photo after its nearest place, records the cities whose area or nearby ring holds it (a city's area grows with its population, so a photo named after a suburb is inside its city) and the country, region and district codes a search matches exactly, and reads no files.

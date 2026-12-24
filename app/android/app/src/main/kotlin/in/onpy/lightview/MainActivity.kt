@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.lifecycle.lifecycleScope
 import `in`.onpy.lightview.engine.android.EngineHost
+import `in`.onpy.lightview.host.AccountsHost
 import `in`.onpy.lightview.host.ActivityHost
 import `in`.onpy.lightview.host.ActivityRequests
 import `in`.onpy.lightview.host.AnalysisHost
@@ -34,6 +35,7 @@ import `in`.onpy.lightview.host.StatusHost
 import `in`.onpy.lightview.host.SyncHost
 import `in`.onpy.lightview.host.SyncStatusHost
 import `in`.onpy.lightview.host.ViewerHost
+import `in`.onpy.lightview.host.accounts.AccountsApi
 import `in`.onpy.lightview.host.analysis.AnalysisApi
 import `in`.onpy.lightview.host.analysis.SmartFeaturesStreamHandler
 import `in`.onpy.lightview.host.backup.BackupApi
@@ -106,6 +108,7 @@ class MainActivity : FlutterFragmentActivity() {
         SearchApi.setUp(messenger, SearchHost(lifecycleScope, engine))
         ChoicesApi.setUp(messenger, ChoicesHost(engine))
         ViewerApi.setUp(messenger, ViewerHost(lifecycleScope, engine, this, ::show))
+        AccountsApi.setUp(messenger, AccountsHost(engine, requests))
         SourcesApi.setUp(messenger, SourcesHost(this, engine, requests, contentResolver, ::showAppSettings))
         GoogleClientApi.setUp(messenger, GoogleClientHost(engine, requests, contentResolver))
         HealthApi.setUp(messenger, HealthHost(engine, ::show, ::showAppSettings))

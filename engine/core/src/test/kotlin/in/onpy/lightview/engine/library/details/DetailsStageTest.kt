@@ -2,15 +2,13 @@
 package `in`.onpy.lightview.engine.library.details
 
 import `in`.onpy.lightview.engine.PipelineHarness
-import `in`.onpy.lightview.engine.common.MemoryPreference
-import `in`.onpy.lightview.engine.library.connections.Account
 import `in`.onpy.lightview.engine.library.connections.FakeAuth
+import `in`.onpy.lightview.engine.library.folders.testAccounts
 import `in`.onpy.lightview.engine.noZones
 import `in`.onpy.lightview.engine.source.FakeMediaSource
 import `in`.onpy.lightview.engine.source.MediaSource
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.work.Pipeline
-import `in`.onpy.lightview.engine.work.WorkPreferences
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -27,7 +25,7 @@ class DetailsStageTest {
 
                 override suspend fun freshen() = Unit
             },
-            Account(FakeAuth("token"), {}, h.catalog.db, h.clock, MemoryPreference(WorkPreferences())) {},
+            testAccounts(FakeAuth("token"), h.choices.folders, h.catalog.db),
             changed = {},
         )
 

@@ -51,6 +51,7 @@ class SettingsStoreTest {
                     originalCacheBytes = 42,
                     groupByDate = false,
                     timelineColumns = 5,
+                    folderColumns = 3,
                     ignoredHealth = setOf(CheckKind.PowerSave, CheckKind.Storage),
                     syncBackup = BackupLevel.Complete,
                 )
@@ -71,6 +72,7 @@ class SettingsStoreTest {
                     "original_cache_bytes",
                     "group_by_date",
                     "timeline_columns",
+                    "folder_columns",
                     "ignored_health",
                     "sync_backup",
                     "analysis_while_charging_only",

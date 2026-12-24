@@ -16,7 +16,8 @@ abstract final class Routes {
   static const activity = '/activity';
   static const cloudFolders = '/cloud-folders';
   static const addFolderPattern = 'add';
-  static const addFolder = '$cloudFolders/$addFolderPattern';
+  static String addFolder([String? account]) =>
+      Uri(path: '$cloudFolders/$addFolderPattern', queryParameters: {'account': ?account}).toString();
 
   static const firstRun = '/first-run';
 
@@ -29,8 +30,7 @@ abstract final class Routes {
       Uri(path: '${cloudFolder(id)}/$cloudSubfolderPattern', queryParameters: {'path': path}).toString();
   static const cloudSubfolderPattern = 'sub';
 
-  static String reconnectFolder(int id, String name) =>
-      Uri(path: '$cloudFolders/reconnect/$id', queryParameters: {'name': name}).toString();
+  static String reconnectFolder(int id) => '$cloudFolders/reconnect/$id';
   static const reconnectFolderPattern = 'reconnect/:id';
 
   static const health = '/health';

@@ -54,6 +54,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : PrefsS
             prefs[ORIGINAL_CACHE] = updated.originalCacheBytes
             prefs[GROUP_BY_DATE] = updated.groupByDate
             updated.timelineColumns?.let { prefs[TIMELINE_COLUMNS] = it } ?: prefs.remove(TIMELINE_COLUMNS)
+            updated.folderColumns?.let { prefs[FOLDER_COLUMNS] = it } ?: prefs.remove(FOLDER_COLUMNS)
             prefs[IGNORED_HEALTH] = updated.ignoredHealth.map { it.name }.toSet()
             prefs[SYNC_BACKUP] = updated.syncBackup.wire
             prefs[ANALYSIS_WHILE_CHARGING_ONLY] = updated.work.analysisWhileChargingOnly
@@ -84,6 +85,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : PrefsS
             originalCacheBytes = prefs[ORIGINAL_CACHE]?.takeIf { it >= 0 } ?: defaults.originalCacheBytes,
             groupByDate = prefs[GROUP_BY_DATE] ?: defaults.groupByDate,
             timelineColumns = prefs[TIMELINE_COLUMNS]?.takeIf { it > 0 },
+            folderColumns = prefs[FOLDER_COLUMNS]?.takeIf { it > 0 },
             ignoredHealth =
                 prefs[IGNORED_HEALTH]
                     .orEmpty()
@@ -105,6 +107,7 @@ internal class SettingsStore(private val store: DataStore<Preferences>) : PrefsS
         val DOWNLOADS_PAUSED = booleanPreferencesKey("downloads_paused")
         val GROUP_BY_DATE = booleanPreferencesKey("group_by_date")
         val TIMELINE_COLUMNS = intPreferencesKey("timeline_columns")
+        val FOLDER_COLUMNS = intPreferencesKey("folder_columns")
         val IGNORED_HEALTH = stringSetPreferencesKey("ignored_health")
         val SYNC_BACKUP = stringPreferencesKey("sync_backup")
         val ANALYSIS_WHILE_CHARGING_ONLY = booleanPreferencesKey("analysis_while_charging_only")

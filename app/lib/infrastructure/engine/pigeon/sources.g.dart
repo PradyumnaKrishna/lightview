@@ -95,15 +95,10 @@ enum EncryptionMessage { plain, crypt }
 enum CryptProblemMessage {
   fileUnreadable,
   encryptedConfig,
-  noSuchRemote,
   noCryptRemote,
-  severalRemotes,
   noPassword,
   unknownNameMode,
   unsupportedEncoding,
-  cantCheck,
-  doesNotOpenFolder,
-  doesNotOpenLibrary,
 }
 
 /// [partial]: only photos the user picked. [settings]: Android no longer asks, so only its settings can grant it.
@@ -114,236 +109,6 @@ enum ShowFolderMessage { shown, notFound, needsConfig, configDoesNotFit }
 enum RenameFolderMessage { renamed, notFound, invalidName }
 
 enum ShowSubfolderMessage { done, notFound, noSuchSubfolder }
-
-sealed class SignInMessage {}
-
-/// [email] "" when Drive didn't say.
-class SignedInMessage extends SignInMessage {
-  SignedInMessage({required this.email});
-
-  String email;
-
-  List<Object?> _toList() {
-    return <Object?>[email];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static SignedInMessage decode(Object result) {
-    result as List<Object?>;
-    return SignedInMessage(email: result[0]! as String);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! SignedInMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(email, other.email);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'SignedInMessage(email: $email)';
-  }
-}
-
-class SignInCancelledMessage extends SignInMessage {
-  SignInCancelledMessage();
-
-  List<Object?> _toList() {
-    return <Object?>[];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static SignInCancelledMessage decode(Object result) {
-    result as List<Object?>;
-    return SignInCancelledMessage();
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! SignInCancelledMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    return true;
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'SignInCancelledMessage()';
-  }
-}
-
-class SignInOtherAccountMessage extends SignInMessage {
-  SignInOtherAccountMessage({required this.expected});
-
-  String expected;
-
-  List<Object?> _toList() {
-    return <Object?>[expected];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static SignInOtherAccountMessage decode(Object result) {
-    result as List<Object?>;
-    return SignInOtherAccountMessage(expected: result[0]! as String);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! SignInOtherAccountMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(expected, other.expected);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'SignInOtherAccountMessage(expected: $expected)';
-  }
-}
-
-/// No Google client is set up yet: Settings › Google client comes first.
-class SignInNoClientMessage extends SignInMessage {
-  SignInNoClientMessage();
-
-  List<Object?> _toList() {
-    return <Object?>[];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static SignInNoClientMessage decode(Object result) {
-    result as List<Object?>;
-    return SignInNoClientMessage();
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! SignInNoClientMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    return true;
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'SignInNoClientMessage()';
-  }
-}
-
-/// Google refused the user's client: deleted, disabled or mistyped in their project.
-class SignInClientRefusedMessage extends SignInMessage {
-  SignInClientRefusedMessage();
-
-  List<Object?> _toList() {
-    return <Object?>[];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static SignInClientRefusedMessage decode(Object result) {
-    result as List<Object?>;
-    return SignInClientRefusedMessage();
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! SignInClientRefusedMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    return true;
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'SignInClientRefusedMessage()';
-  }
-}
-
-class SignInFailedMessage extends SignInMessage {
-  SignInFailedMessage({required this.cause});
-
-  CauseMessage cause;
-
-  List<Object?> _toList() {
-    return <Object?>[cause];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static SignInFailedMessage decode(Object result) {
-    result as List<Object?>;
-    return SignInFailedMessage(cause: result[0]! as CauseMessage);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! SignInFailedMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(cause, other.cause);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'SignInFailedMessage(cause: $cause)';
-  }
-}
 
 class PickableFolderMessage {
   PickableFolderMessage({required this.id, required this.name});
@@ -546,13 +311,59 @@ class BrowseFailedMessage extends BrowseMessage {
 
 sealed class CryptImportMessage {}
 
-class CryptImportedMessage extends CryptImportMessage {
-  CryptImportedMessage({required this.remote});
+/// [wraps] is the remote and path it keeps its files in, as the file says.
+class CryptRemoteMessage {
+  CryptRemoteMessage({required this.key, required this.name, required this.wraps});
 
-  String remote;
+  String key;
+
+  String name;
+
+  String wraps;
 
   List<Object?> _toList() {
-    return <Object?>[remote];
+    return <Object?>[key, name, wraps];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static CryptRemoteMessage decode(Object result) {
+    result as List<Object?>;
+    return CryptRemoteMessage(key: result[0]! as String, name: result[1]! as String, wraps: result[2]! as String);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CryptRemoteMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(key, other.key) && _deepEquals(name, other.name) && _deepEquals(wraps, other.wraps);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CryptRemoteMessage(key: $key, name: $name, wraps: $wraps)';
+  }
+}
+
+/// Every crypt remote in the file; one imported before keeps its key.
+class CryptImportedMessage extends CryptImportMessage {
+  CryptImportedMessage({required this.remotes});
+
+  List<CryptRemoteMessage> remotes;
+
+  List<Object?> _toList() {
+    return <Object?>[remotes];
   }
 
   Object encode() {
@@ -561,7 +372,7 @@ class CryptImportedMessage extends CryptImportMessage {
 
   static CryptImportedMessage decode(Object result) {
     result as List<Object?>;
-    return CryptImportedMessage(remote: result[0]! as String);
+    return CryptImportedMessage(remotes: (result[0]! as List<Object?>).cast<CryptRemoteMessage>());
   }
 
   @override
@@ -573,7 +384,7 @@ class CryptImportedMessage extends CryptImportMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(remote, other.remote);
+    return _deepEquals(remotes, other.remotes);
   }
 
   @override
@@ -582,23 +393,20 @@ class CryptImportedMessage extends CryptImportMessage {
 
   @override
   String toString() {
-    return 'CryptImportedMessage(remote: $remote)';
+    return 'CryptImportedMessage(remotes: $remotes)';
   }
 }
 
-/// [subject] is the remote, the encoding or the library folder's name, by [problem]; [cause] only for
-/// [CryptProblemMessage.cantCheck].
+/// [encoding] only for [CryptProblemMessage.unsupportedEncoding].
 class CryptUnusableMessage extends CryptImportMessage {
-  CryptUnusableMessage({required this.problem, this.subject, this.cause});
+  CryptUnusableMessage({required this.problem, this.encoding});
 
   CryptProblemMessage problem;
 
-  String? subject;
-
-  CauseMessage? cause;
+  String? encoding;
 
   List<Object?> _toList() {
-    return <Object?>[problem, subject, cause];
+    return <Object?>[problem, encoding];
   }
 
   Object encode() {
@@ -607,11 +415,7 @@ class CryptUnusableMessage extends CryptImportMessage {
 
   static CryptUnusableMessage decode(Object result) {
     result as List<Object?>;
-    return CryptUnusableMessage(
-      problem: result[0]! as CryptProblemMessage,
-      subject: result[1] as String?,
-      cause: result[2] as CauseMessage?,
-    );
+    return CryptUnusableMessage(problem: result[0]! as CryptProblemMessage, encoding: result[1] as String?);
   }
 
   @override
@@ -623,9 +427,7 @@ class CryptUnusableMessage extends CryptImportMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(problem, other.problem) &&
-        _deepEquals(subject, other.subject) &&
-        _deepEquals(cause, other.cause);
+    return _deepEquals(problem, other.problem) && _deepEquals(encoding, other.encoding);
   }
 
   @override
@@ -634,7 +436,7 @@ class CryptUnusableMessage extends CryptImportMessage {
 
   @override
   String toString() {
-    return 'CryptUnusableMessage(problem: $problem, subject: $subject, cause: $cause)';
+    return 'CryptUnusableMessage(problem: $problem, encoding: $encoding)';
   }
 }
 
@@ -673,15 +475,126 @@ class CryptImportCancelledMessage extends CryptImportMessage {
   }
 }
 
+sealed class ReplaceCryptMessage {}
+
+class CryptReplacedMessage extends ReplaceCryptMessage {
+  CryptReplacedMessage();
+
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static CryptReplacedMessage decode(Object result) {
+    result as List<Object?>;
+    return CryptReplacedMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CryptReplacedMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CryptReplacedMessage()';
+  }
+}
+
+/// The folder stays on the config it had.
+class CryptDoesNotOpenMessage extends ReplaceCryptMessage {
+  CryptDoesNotOpenMessage();
+
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static CryptDoesNotOpenMessage decode(Object result) {
+    result as List<Object?>;
+    return CryptDoesNotOpenMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CryptDoesNotOpenMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CryptDoesNotOpenMessage()';
+  }
+}
+
+class CryptCantCheckMessage extends ReplaceCryptMessage {
+  CryptCantCheckMessage({required this.cause});
+
+  CauseMessage cause;
+
+  List<Object?> _toList() {
+    return <Object?>[cause];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static CryptCantCheckMessage decode(Object result) {
+    result as List<Object?>;
+    return CryptCantCheckMessage(cause: result[0]! as CauseMessage);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CryptCantCheckMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(cause, other.cause);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CryptCantCheckMessage(cause: $cause)';
+  }
+}
+
 sealed class AddFolderMessage {}
 
 class FolderAddedMessage extends AddFolderMessage {
-  FolderAddedMessage({required this.sourceId});
-
-  int sourceId;
+  FolderAddedMessage();
 
   List<Object?> _toList() {
-    return <Object?>[sourceId];
+    return <Object?>[];
   }
 
   Object encode() {
@@ -690,7 +603,7 @@ class FolderAddedMessage extends AddFolderMessage {
 
   static FolderAddedMessage decode(Object result) {
     result as List<Object?>;
-    return FolderAddedMessage(sourceId: result[0]! as int);
+    return FolderAddedMessage();
   }
 
   @override
@@ -699,10 +612,7 @@ class FolderAddedMessage extends AddFolderMessage {
     if (other is! FolderAddedMessage || other.runtimeType != runtimeType) {
       return false;
     }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(sourceId, other.sourceId);
+    return true;
   }
 
   @override
@@ -711,17 +621,15 @@ class FolderAddedMessage extends AddFolderMessage {
 
   @override
   String toString() {
-    return 'FolderAddedMessage(sourceId: $sourceId)';
+    return 'FolderAddedMessage()';
   }
 }
 
 class FolderAlreadyAddedMessage extends AddFolderMessage {
-  FolderAlreadyAddedMessage({required this.sourceId});
-
-  int sourceId;
+  FolderAlreadyAddedMessage();
 
   List<Object?> _toList() {
-    return <Object?>[sourceId];
+    return <Object?>[];
   }
 
   Object encode() {
@@ -730,7 +638,7 @@ class FolderAlreadyAddedMessage extends AddFolderMessage {
 
   static FolderAlreadyAddedMessage decode(Object result) {
     result as List<Object?>;
-    return FolderAlreadyAddedMessage(sourceId: result[0]! as int);
+    return FolderAlreadyAddedMessage();
   }
 
   @override
@@ -739,10 +647,7 @@ class FolderAlreadyAddedMessage extends AddFolderMessage {
     if (other is! FolderAlreadyAddedMessage || other.runtimeType != runtimeType) {
       return false;
     }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(sourceId, other.sourceId);
+    return true;
   }
 
   @override
@@ -751,20 +656,54 @@ class FolderAlreadyAddedMessage extends AddFolderMessage {
 
   @override
   String toString() {
-    return 'FolderAlreadyAddedMessage(sourceId: $sourceId)';
+    return 'FolderAlreadyAddedMessage()';
   }
 }
 
-/// [inside] library folder [sourceId], or holds it.
-class FolderOverlapsMessage extends AddFolderMessage {
-  FolderOverlapsMessage({required this.sourceId, required this.inside});
+/// In the library through another account or config, and not shown here.
+class FolderInLibraryMessage extends AddFolderMessage {
+  FolderInLibraryMessage();
 
-  int sourceId;
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static FolderInLibraryMessage decode(Object result) {
+    result as List<Object?>;
+    return FolderInLibraryMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! FolderInLibraryMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'FolderInLibraryMessage()';
+  }
+}
+
+/// Its files would be listed twice: it is [inside] a library folder, or holds one.
+class FolderOverlapsMessage extends AddFolderMessage {
+  FolderOverlapsMessage({required this.inside});
 
   bool inside;
 
   List<Object?> _toList() {
-    return <Object?>[sourceId, inside];
+    return <Object?>[inside];
   }
 
   Object encode() {
@@ -773,7 +712,7 @@ class FolderOverlapsMessage extends AddFolderMessage {
 
   static FolderOverlapsMessage decode(Object result) {
     result as List<Object?>;
-    return FolderOverlapsMessage(sourceId: result[0]! as int, inside: result[1]! as bool);
+    return FolderOverlapsMessage(inside: result[0]! as bool);
   }
 
   @override
@@ -785,7 +724,7 @@ class FolderOverlapsMessage extends AddFolderMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(sourceId, other.sourceId) && _deepEquals(inside, other.inside);
+    return _deepEquals(inside, other.inside);
   }
 
   @override
@@ -794,7 +733,7 @@ class FolderOverlapsMessage extends AddFolderMessage {
 
   @override
   String toString() {
-    return 'FolderOverlapsMessage(sourceId: $sourceId, inside: $inside)';
+    return 'FolderOverlapsMessage(inside: $inside)';
   }
 }
 
@@ -842,14 +781,12 @@ sealed class ScanMessage {}
 
 /// [waitingFor] says why when the folder itself stopped answering, else null.
 class ScanListingMessage extends ScanMessage {
-  ScanListingMessage({required this.found, this.waitingFor});
-
-  int found;
+  ScanListingMessage({this.waitingFor});
 
   CauseMessage? waitingFor;
 
   List<Object?> _toList() {
-    return <Object?>[found, waitingFor];
+    return <Object?>[waitingFor];
   }
 
   Object encode() {
@@ -858,7 +795,7 @@ class ScanListingMessage extends ScanMessage {
 
   static ScanListingMessage decode(Object result) {
     result as List<Object?>;
-    return ScanListingMessage(found: result[0]! as int, waitingFor: result[1] as CauseMessage?);
+    return ScanListingMessage(waitingFor: result[0] as CauseMessage?);
   }
 
   @override
@@ -870,7 +807,7 @@ class ScanListingMessage extends ScanMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(found, other.found) && _deepEquals(waitingFor, other.waitingFor);
+    return _deepEquals(waitingFor, other.waitingFor);
   }
 
   @override
@@ -879,24 +816,18 @@ class ScanListingMessage extends ScanMessage {
 
   @override
   String toString() {
-    return 'ScanListingMessage(found: $found, waitingFor: $waitingFor)';
+    return 'ScanListingMessage(waitingFor: $waitingFor)';
   }
 }
 
 /// [at] in epoch ms.
 class ScanCompleteMessage extends ScanMessage {
-  ScanCompleteMessage({required this.at, required this.added, required this.changed, required this.missing});
+  ScanCompleteMessage({required this.at});
 
   int at;
 
-  int added;
-
-  int changed;
-
-  int missing;
-
   List<Object?> _toList() {
-    return <Object?>[at, added, changed, missing];
+    return <Object?>[at];
   }
 
   Object encode() {
@@ -905,12 +836,7 @@ class ScanCompleteMessage extends ScanMessage {
 
   static ScanCompleteMessage decode(Object result) {
     result as List<Object?>;
-    return ScanCompleteMessage(
-      at: result[0]! as int,
-      added: result[1]! as int,
-      changed: result[2]! as int,
-      missing: result[3]! as int,
-    );
+    return ScanCompleteMessage(at: result[0]! as int);
   }
 
   @override
@@ -922,10 +848,7 @@ class ScanCompleteMessage extends ScanMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(at, other.at) &&
-        _deepEquals(added, other.added) &&
-        _deepEquals(changed, other.changed) &&
-        _deepEquals(missing, other.missing);
+    return _deepEquals(at, other.at);
   }
 
   @override
@@ -934,7 +857,7 @@ class ScanCompleteMessage extends ScanMessage {
 
   @override
   String toString() {
-    return 'ScanCompleteMessage(at: $at, added: $added, changed: $changed, missing: $missing)';
+    return 'ScanCompleteMessage(at: $at)';
   }
 }
 
@@ -1019,16 +942,59 @@ class ScanFailedMessage extends ScanMessage {
   }
 }
 
+/// The item whose picture stands for a folder; [thumbnailPath] is null for the phone's, which Android draws.
+class CoverMessage {
+  CoverMessage({required this.itemId, this.thumbnailPath});
+
+  String itemId;
+
+  String? thumbnailPath;
+
+  List<Object?> _toList() {
+    return <Object?>[itemId, thumbnailPath];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static CoverMessage decode(Object result) {
+    result as List<Object?>;
+    return CoverMessage(itemId: result[0]! as String, thumbnailPath: result[1] as String?);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! CoverMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(itemId, other.itemId) && _deepEquals(thumbnailPath, other.thumbnailPath);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'CoverMessage(itemId: $itemId, thumbnailPath: $thumbnailPath)';
+  }
+}
+
 class LibraryFolderMessage {
   LibraryFolderMessage({
     required this.id,
     required this.name,
     required this.encryption,
+    this.account,
+    this.crypt,
     required this.onPhone,
     required this.photos,
     required this.videos,
-    required this.missing,
-    required this.unreadable,
     required this.awaitingDetails,
     required this.scan,
   });
@@ -1039,6 +1005,12 @@ class LibraryFolderMessage {
 
   EncryptionMessage encryption;
 
+  /// The email of the Google account it reads through; null for the phone's.
+  String? account;
+
+  /// The config that opens an encrypted folder; null while this phone has none that does.
+  CryptRemoteMessage? crypt;
+
   /// The phone's own photos rather than a cloud folder; its [name] is not for showing.
   bool onPhone;
 
@@ -1047,16 +1019,12 @@ class LibraryFolderMessage {
 
   int videos;
 
-  int missing;
-
-  int unreadable;
-
   int awaitingDetails;
 
   ScanMessage scan;
 
   List<Object?> _toList() {
-    return <Object?>[id, name, encryption, onPhone, photos, videos, missing, unreadable, awaitingDetails, scan];
+    return <Object?>[id, name, encryption, account, crypt, onPhone, photos, videos, awaitingDetails, scan];
   }
 
   Object encode() {
@@ -1069,11 +1037,11 @@ class LibraryFolderMessage {
       id: result[0]! as int,
       name: result[1]! as String,
       encryption: result[2]! as EncryptionMessage,
-      onPhone: result[3]! as bool,
-      photos: result[4]! as int,
-      videos: result[5]! as int,
-      missing: result[6]! as int,
-      unreadable: result[7]! as int,
+      account: result[3] as String?,
+      crypt: result[4] as CryptRemoteMessage?,
+      onPhone: result[5]! as bool,
+      photos: result[6]! as int,
+      videos: result[7]! as int,
       awaitingDetails: result[8]! as int,
       scan: result[9]! as ScanMessage,
     );
@@ -1091,11 +1059,11 @@ class LibraryFolderMessage {
     return _deepEquals(id, other.id) &&
         _deepEquals(name, other.name) &&
         _deepEquals(encryption, other.encryption) &&
+        _deepEquals(account, other.account) &&
+        _deepEquals(crypt, other.crypt) &&
         _deepEquals(onPhone, other.onPhone) &&
         _deepEquals(photos, other.photos) &&
         _deepEquals(videos, other.videos) &&
-        _deepEquals(missing, other.missing) &&
-        _deepEquals(unreadable, other.unreadable) &&
         _deepEquals(awaitingDetails, other.awaitingDetails) &&
         _deepEquals(scan, other.scan);
   }
@@ -1106,7 +1074,7 @@ class LibraryFolderMessage {
 
   @override
   String toString() {
-    return 'LibraryFolderMessage(id: $id, name: $name, encryption: $encryption, onPhone: $onPhone, photos: $photos, videos: $videos, missing: $missing, unreadable: $unreadable, awaitingDetails: $awaitingDetails, scan: $scan)';
+    return 'LibraryFolderMessage(id: $id, name: $name, encryption: $encryption, account: $account, crypt: $crypt, onPhone: $onPhone, photos: $photos, videos: $videos, awaitingDetails: $awaitingDetails, scan: $scan)';
   }
 }
 
@@ -1114,26 +1082,15 @@ class SubfolderMessage {
   SubfolderMessage({
     required this.name,
     required this.path,
-    required this.photos,
-    required this.videos,
-    required this.folders,
     required this.shown,
     required this.everywhere,
     required this.byId,
-    required this.hiddenBelow,
-    this.coverId,
+    this.cover,
   });
 
   String name;
 
   String path;
-
-  /// Counted as the timeline counts them.
-  int photos;
-
-  int videos;
-
-  int folders;
 
   /// False when hidden here: its own files leave the library and are read no further. Folders inside keep
   /// their own choice.
@@ -1144,13 +1101,11 @@ class SubfolderMessage {
 
   bool byId;
 
-  bool hiddenBelow;
-
-  /// The phone's folders only: the item whose thumbnail its tile shows.
-  String? coverId;
+  /// Of the newest photo in it or the folders inside, hidden or not.
+  CoverMessage? cover;
 
   List<Object?> _toList() {
-    return <Object?>[name, path, photos, videos, folders, shown, everywhere, byId, hiddenBelow, coverId];
+    return <Object?>[name, path, shown, everywhere, byId, cover];
   }
 
   Object encode() {
@@ -1162,14 +1117,10 @@ class SubfolderMessage {
     return SubfolderMessage(
       name: result[0]! as String,
       path: result[1]! as String,
-      photos: result[2]! as int,
-      videos: result[3]! as int,
-      folders: result[4]! as int,
-      shown: result[5]! as bool,
-      everywhere: result[6]! as bool,
-      byId: result[7]! as bool,
-      hiddenBelow: result[8]! as bool,
-      coverId: result[9] as String?,
+      shown: result[2]! as bool,
+      everywhere: result[3]! as bool,
+      byId: result[4]! as bool,
+      cover: result[5] as CoverMessage?,
     );
   }
 
@@ -1184,14 +1135,10 @@ class SubfolderMessage {
     }
     return _deepEquals(name, other.name) &&
         _deepEquals(path, other.path) &&
-        _deepEquals(photos, other.photos) &&
-        _deepEquals(videos, other.videos) &&
-        _deepEquals(folders, other.folders) &&
         _deepEquals(shown, other.shown) &&
         _deepEquals(everywhere, other.everywhere) &&
         _deepEquals(byId, other.byId) &&
-        _deepEquals(hiddenBelow, other.hiddenBelow) &&
-        _deepEquals(coverId, other.coverId);
+        _deepEquals(cover, other.cover);
   }
 
   @override
@@ -1200,21 +1147,19 @@ class SubfolderMessage {
 
   @override
   String toString() {
-    return 'SubfolderMessage(name: $name, path: $path, photos: $photos, videos: $videos, folders: $folders, shown: $shown, everywhere: $everywhere, byId: $byId, hiddenBelow: $hiddenBelow, coverId: $coverId)';
+    return 'SubfolderMessage(name: $name, path: $path, shown: $shown, everywhere: $everywhere, byId: $byId, cover: $cover)';
   }
 }
 
 class LibraryOnlyFolderMessage {
-  LibraryOnlyFolderMessage({required this.key, required this.name, required this.encryption});
+  LibraryOnlyFolderMessage({required this.key, required this.name});
 
   String key;
 
   String name;
 
-  EncryptionMessage encryption;
-
   List<Object?> _toList() {
-    return <Object?>[key, name, encryption];
+    return <Object?>[key, name];
   }
 
   Object encode() {
@@ -1223,11 +1168,7 @@ class LibraryOnlyFolderMessage {
 
   static LibraryOnlyFolderMessage decode(Object result) {
     result as List<Object?>;
-    return LibraryOnlyFolderMessage(
-      key: result[0]! as String,
-      name: result[1]! as String,
-      encryption: result[2]! as EncryptionMessage,
-    );
+    return LibraryOnlyFolderMessage(key: result[0]! as String, name: result[1]! as String);
   }
 
   @override
@@ -1239,7 +1180,7 @@ class LibraryOnlyFolderMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(key, other.key) && _deepEquals(name, other.name) && _deepEquals(encryption, other.encryption);
+    return _deepEquals(key, other.key) && _deepEquals(name, other.name);
   }
 
   @override
@@ -1248,7 +1189,7 @@ class LibraryOnlyFolderMessage {
 
   @override
   String toString() {
-    return 'LibraryOnlyFolderMessage(key: $key, name: $name, encryption: $encryption)';
+    return 'LibraryOnlyFolderMessage(key: $key, name: $name)';
   }
 }
 
@@ -1280,70 +1221,70 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ShowSubfolderMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.index);
-    } else if (value is SignedInMessage) {
+    } else if (value is PickableFolderMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is SignInCancelledMessage) {
+    } else if (value is BrowseAtMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is SignInOtherAccountMessage) {
+    } else if (value is BrowseNotFoundMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is SignInNoClientMessage) {
+    } else if (value is BrowseNoConfigMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is SignInClientRefusedMessage) {
+    } else if (value is BrowseFailedMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is SignInFailedMessage) {
+    } else if (value is CryptRemoteMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is PickableFolderMessage) {
+    } else if (value is CryptImportedMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseAtMessage) {
+    } else if (value is CryptUnusableMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseNotFoundMessage) {
+    } else if (value is CryptImportCancelledMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseNoConfigMessage) {
+    } else if (value is CryptReplacedMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseFailedMessage) {
+    } else if (value is CryptDoesNotOpenMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is CryptImportedMessage) {
+    } else if (value is CryptCantCheckMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is CryptUnusableMessage) {
+    } else if (value is FolderAddedMessage) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is CryptImportCancelledMessage) {
+    } else if (value is FolderAlreadyAddedMessage) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is FolderAddedMessage) {
+    } else if (value is FolderInLibraryMessage) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is FolderAlreadyAddedMessage) {
+    } else if (value is FolderOverlapsMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is FolderOverlapsMessage) {
+    } else if (value is FolderUnreadableMessage) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    } else if (value is FolderUnreadableMessage) {
+    } else if (value is ScanListingMessage) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    } else if (value is ScanListingMessage) {
+    } else if (value is ScanCompleteMessage) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    } else if (value is ScanCompleteMessage) {
+    } else if (value is ScanIncompleteMessage) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    } else if (value is ScanIncompleteMessage) {
+    } else if (value is ScanFailedMessage) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is ScanFailedMessage) {
+    } else if (value is CoverMessage) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
     } else if (value is LibraryFolderMessage) {
@@ -1385,49 +1326,49 @@ class _PigeonCodec extends StandardMessageCodec {
         final value = readValue(buffer) as int?;
         return value == null ? null : ShowSubfolderMessage.values[value];
       case 136:
-        return SignedInMessage.decode(readValue(buffer)!);
-      case 137:
-        return SignInCancelledMessage.decode(readValue(buffer)!);
-      case 138:
-        return SignInOtherAccountMessage.decode(readValue(buffer)!);
-      case 139:
-        return SignInNoClientMessage.decode(readValue(buffer)!);
-      case 140:
-        return SignInClientRefusedMessage.decode(readValue(buffer)!);
-      case 141:
-        return SignInFailedMessage.decode(readValue(buffer)!);
-      case 142:
         return PickableFolderMessage.decode(readValue(buffer)!);
-      case 143:
+      case 137:
         return BrowseAtMessage.decode(readValue(buffer)!);
-      case 144:
+      case 138:
         return BrowseNotFoundMessage.decode(readValue(buffer)!);
-      case 145:
+      case 139:
         return BrowseNoConfigMessage.decode(readValue(buffer)!);
-      case 146:
+      case 140:
         return BrowseFailedMessage.decode(readValue(buffer)!);
-      case 147:
+      case 141:
+        return CryptRemoteMessage.decode(readValue(buffer)!);
+      case 142:
         return CryptImportedMessage.decode(readValue(buffer)!);
-      case 148:
+      case 143:
         return CryptUnusableMessage.decode(readValue(buffer)!);
-      case 149:
+      case 144:
         return CryptImportCancelledMessage.decode(readValue(buffer)!);
-      case 150:
+      case 145:
+        return CryptReplacedMessage.decode(readValue(buffer)!);
+      case 146:
+        return CryptDoesNotOpenMessage.decode(readValue(buffer)!);
+      case 147:
+        return CryptCantCheckMessage.decode(readValue(buffer)!);
+      case 148:
         return FolderAddedMessage.decode(readValue(buffer)!);
-      case 151:
+      case 149:
         return FolderAlreadyAddedMessage.decode(readValue(buffer)!);
-      case 152:
+      case 150:
+        return FolderInLibraryMessage.decode(readValue(buffer)!);
+      case 151:
         return FolderOverlapsMessage.decode(readValue(buffer)!);
-      case 153:
+      case 152:
         return FolderUnreadableMessage.decode(readValue(buffer)!);
-      case 154:
+      case 153:
         return ScanListingMessage.decode(readValue(buffer)!);
-      case 155:
+      case 154:
         return ScanCompleteMessage.decode(readValue(buffer)!);
-      case 156:
+      case 155:
         return ScanIncompleteMessage.decode(readValue(buffer)!);
-      case 157:
+      case 156:
         return ScanFailedMessage.decode(readValue(buffer)!);
+      case 157:
+        return CoverMessage.decode(readValue(buffer)!);
       case 158:
         return LibraryFolderMessage.decode(readValue(buffer)!);
       case 159:
@@ -1453,75 +1394,7 @@ class SourcesApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  /// "" when unknown, null when signed out. On a cold start it waits for the engine to open.
-  Future<String?> account() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.account$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: true,
-    );
-    return pigeonVar_replyValue as String?;
-  }
-
-  /// Read-only Drive access; shows Google's consent screen when needed.
-  Future<SignInMessage> signIn() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.signIn$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: false,
-    );
-    return pigeonVar_replyValue! as SignInMessage;
-  }
-
-  Future<void> signOut() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.signOut$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
-  }
-
-  Future<String?> cryptRemote() async {
-    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.cryptRemote$pigeonVar_messageChannelSuffix';
-    final pigeonVar_channel = BasicMessageChannel<Object?>(
-      pigeonVar_channelName,
-      pigeonChannelCodec,
-      binaryMessenger: pigeonVar_binaryMessenger,
-    );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
-    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
-
-    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
-      pigeonVar_replyList,
-      pigeonVar_channelName,
-      isNullValid: true,
-    );
-    return pigeonVar_replyValue as String?;
-  }
-
+  /// Keeps every crypt remote of an rclone.conf the user picks.
   Future<CryptImportMessage> importCrypt() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.importCrypt$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1540,14 +1413,35 @@ class SourcesApi {
     return pigeonVar_replyValue! as CryptImportMessage;
   }
 
-  Future<BrowseMessage> browseTop(EncryptionMessage encryption) async {
+  /// Opens an encrypted library folder with another imported config, once it reads the folder's files.
+  Future<ReplaceCryptMessage> replaceCrypt(int folderId, String cryptKey) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.SourcesApi.replaceCrypt$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[folderId, cryptKey]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as ReplaceCryptMessage;
+  }
+
+  /// [cryptKey] is an imported config's to browse decrypted, null to browse plain; so for the calls below.
+  Future<BrowseMessage> browseTop(String account, String? cryptKey) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.browseTop$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[encryption]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[account, cryptKey]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1558,14 +1452,14 @@ class SourcesApi {
     return pigeonVar_replyValue! as BrowseMessage;
   }
 
-  Future<BrowseMessage> browse(String id, EncryptionMessage encryption) async {
+  Future<BrowseMessage> browse(String account, String id, String? cryptKey) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.browse$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id, encryption]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[account, id, cryptKey]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1576,14 +1470,14 @@ class SourcesApi {
     return pigeonVar_replyValue! as BrowseMessage;
   }
 
-  Future<BrowseMessage> browseLink(String link, EncryptionMessage encryption) async {
+  Future<BrowseMessage> browseLink(String account, String link, String? cryptKey) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.browseLink$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[link, encryption]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[account, link, cryptKey]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1594,14 +1488,14 @@ class SourcesApi {
     return pigeonVar_replyValue! as BrowseMessage;
   }
 
-  Future<AddFolderMessage> addFolder(String id, String name, EncryptionMessage encryption) async {
+  Future<AddFolderMessage> addFolder(String account, String id, String name, String? cryptKey) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SourcesApi.addFolder$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[id, name, encryption]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[account, id, name, cryptKey]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -1612,8 +1506,8 @@ class SourcesApi {
     return pigeonVar_replyValue! as AddFolderMessage;
   }
 
-  /// Its photos stay, matched by the walk.
-  Future<AddFolderMessage> reconnectFolder(int sourceId, String id, EncryptionMessage encryption) async {
+  /// Its photos stay, matched by the walk; from then on it reads through [account].
+  Future<AddFolderMessage> reconnectFolder(int sourceId, String account, String id, String? cryptKey) async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.SourcesApi.reconnectFolder$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1621,7 +1515,7 @@ class SourcesApi {
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[sourceId, id, encryption]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[sourceId, account, id, cryptKey]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

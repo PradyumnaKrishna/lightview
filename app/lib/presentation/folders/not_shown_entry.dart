@@ -8,6 +8,7 @@ import '../../providers/folders_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/toast.dart';
+import 'crypt_import.dart';
 
 class NotShownEntry extends ConsumerStatefulWidget {
   const NotShownEntry({super.key, required this.folder});
@@ -23,7 +24,11 @@ class _NotShownEntryState extends ConsumerState<NotShownEntry> {
 
   Future<void> _show() async {
     setState(() => _busy = true);
-    final result = await ref.read(libraryFoldersProvider.notifier).show(widget.folder.key);
+    final folders = ref.read(libraryFoldersProvider.notifier);
+    var result = await folders.show(widget.folder.key);
+    if (result case ShowFolderResult.needsConfig || ShowFolderResult.configDoesNotFit when mounted) {
+      if ((await importCrypt(context, ref)).isNotEmpty) result = await folders.show(widget.folder.key);
+    }
     if (!mounted) return;
     setState(() => _busy = false);
     final l10n = context.l10n;
@@ -40,7 +45,6 @@ class _NotShownEntryState extends ConsumerState<NotShownEntry> {
   Widget build(BuildContext context) => ListRow(
     icon: Icons.folder_outlined,
     title: widget.folder.name,
-    subtitle: widget.folder.encryption == Encryption.crypt ? context.l10n.foldersEncrypted : null,
     trailing: AppButton(
       emphasis: ButtonEmphasis.plain,
       onPressed: _busy ? null : _show,

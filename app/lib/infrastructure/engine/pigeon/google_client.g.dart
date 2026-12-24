@@ -28,108 +28,7 @@ Object? _extractReplyValueOrThrow(List<Object?>? replyList, String channelName, 
   return replyList.firstOrNull;
 }
 
-bool _deepEquals(Object? a, Object? b) {
-  if (identical(a, b)) {
-    return true;
-  }
-  if (a is double && b is double) {
-    if (a.isNaN && b.isNaN) {
-      return true;
-    }
-    return a == b;
-  }
-  if (a is List && b is List) {
-    return a.length == b.length && a.indexed.every(((int, dynamic) item) => _deepEquals(item.$2, b[item.$1]));
-  }
-  if (a is Map && b is Map) {
-    if (a.length != b.length) {
-      return false;
-    }
-    for (final MapEntry<Object?, Object?> entryA in a.entries) {
-      bool found = false;
-      for (final MapEntry<Object?, Object?> entryB in b.entries) {
-        if (_deepEquals(entryA.key, entryB.key)) {
-          if (_deepEquals(entryA.value, entryB.value)) {
-            found = true;
-            break;
-          } else {
-            return false;
-          }
-        }
-      }
-      if (!found) {
-        return false;
-      }
-    }
-    return true;
-  }
-  return a == b;
-}
-
-int _deepHash(Object? value) {
-  if (value is List) {
-    return Object.hashAll(value.map(_deepHash));
-  }
-  if (value is Map) {
-    int result = 0;
-    for (final MapEntry<Object?, Object?> entry in value.entries) {
-      result += (_deepHash(entry.key) * 31) ^ _deepHash(entry.value);
-    }
-    return result;
-  }
-  if (value is double && value.isNaN) {
-    // Normalize NaN to a consistent hash.
-    return 0x7FF8000000000000.hashCode;
-  }
-  if (value is double && value == 0.0) {
-    // Normalize -0.0 to 0.0 so they have the same hash code.
-    return 0.0.hashCode;
-  }
-  return value.hashCode;
-}
-
 enum ClientImportMessage { imported, notDesktop, unreadable, cancelled }
-
-/// The user's own Google client; the secret stays in the engine.
-class GoogleClientMessage {
-  GoogleClientMessage({required this.id});
-
-  String id;
-
-  List<Object?> _toList() {
-    return <Object?>[id];
-  }
-
-  Object encode() {
-    return _toList();
-  }
-
-  static GoogleClientMessage decode(Object result) {
-    result as List<Object?>;
-    return GoogleClientMessage(id: result[0]! as String);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  bool operator ==(Object other) {
-    if (other is! GoogleClientMessage || other.runtimeType != runtimeType) {
-      return false;
-    }
-    if (identical(this, other)) {
-      return true;
-    }
-    return _deepEquals(id, other.id);
-  }
-
-  @override
-  // ignore: avoid_equals_and_hash_code_on_mutable_classes
-  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
-
-  @override
-  String toString() {
-    return 'GoogleClientMessage(id: $id)';
-  }
-}
 
 class _PigeonCodec extends StandardMessageCodec {
   const _PigeonCodec();
@@ -141,9 +40,6 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ClientImportMessage) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is GoogleClientMessage) {
-      buffer.putUint8(130);
-      writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
     }
@@ -155,8 +51,6 @@ class _PigeonCodec extends StandardMessageCodec {
       case 129:
         final value = readValue(buffer) as int?;
         return value == null ? null : ClientImportMessage.values[value];
-      case 130:
-        return GoogleClientMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
     }
@@ -178,7 +72,8 @@ class GoogleClientApi {
 
   final String pigeonVar_messageChannelSuffix;
 
-  Future<GoogleClientMessage?> googleClient() async {
+  /// Its ID, null until one is set; the secret stays in the engine.
+  Future<String?> googleClient() async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.light_view.GoogleClientApi.googleClient$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -194,7 +89,7 @@ class GoogleClientApi {
       pigeonVar_channelName,
       isNullValid: true,
     );
-    return pigeonVar_replyValue as GoogleClientMessage?;
+    return pigeonVar_replyValue as String?;
   }
 
   /// Reads the client JSON the Cloud Console downloads, from a file the user picks.

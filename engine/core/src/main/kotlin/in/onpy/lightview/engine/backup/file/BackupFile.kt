@@ -157,7 +157,7 @@ internal class BackupWriter(
         progress: (done: Int, total: Int) -> Unit,
     ): BackupManifest {
         val sink = key?.let { BackupCipher.encrypting(out, it) } ?: out
-        val ops = choices.log.ops(cryptChecks = key != null)
+        val ops = choices.log.ops(unencrypted = key == null)
         val contents = if (level == BackupLevel.Data) emptyList() else kept.contents.all()
         val plan = plan(level)
         val ids = contents.map { it.first }.toSet()

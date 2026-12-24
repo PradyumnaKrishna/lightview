@@ -88,7 +88,7 @@ Future<void> tell(
 );
 
 /// Tapping the [current] option closes and gives it back; with [plain], [current] is ignored. [leading]
-/// stands in for [icon] where an option shows more than an icon, such as a face.
+/// stands in for [icon] where an option shows more than an icon, such as a face. A [destructive] option is red.
 Future<T?> chooseOne<T>(
   BuildContext context, {
   required String title,
@@ -99,6 +99,7 @@ Future<T?> chooseOne<T>(
   String? Function(T option)? detail,
   IconData? Function(T option)? icon,
   Widget? Function(T option)? leading,
+  bool Function(T option)? destructive,
 }) => showDialog<T>(
   context: context,
   builder: (context) {
@@ -116,6 +117,7 @@ Future<T?> chooseOne<T>(
                     leading: leading?.call(option),
                     title: label(option),
                     subtitle: detail?.call(option),
+                    destructive: destructive?.call(option) ?? false,
                     onTap: () => Navigator.pop(context, option),
                   ),
               ],
@@ -138,6 +140,24 @@ Future<T?> chooseOne<T>(
     );
   },
 );
+
+/// A removal to agree to, as the dialog's one choice; tapping outside leaves things as they are.
+Future<bool> confirmRemoval(
+  BuildContext context, {
+  required String title,
+  required String action,
+  required String detail,
+}) async =>
+    await chooseOne(
+      context,
+      title: title,
+      options: const [true],
+      plain: true,
+      label: (_) => action,
+      detail: (_) => detail,
+      destructive: (_) => true,
+    ) ??
+    false;
 
 /// [private] keeps the text out of the keyboard's suggestions, autocorrection and learning.
 Future<String?> askText(

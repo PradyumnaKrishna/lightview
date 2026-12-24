@@ -33,7 +33,7 @@ class FacadeArchitectureTest {
     private companion object {
         val ENGINE =
             sortedSetOf(
-                "account",
+                "accounts",
                 "backup",
                 "close",
                 "deleteGone",
@@ -68,7 +68,8 @@ class FacadeArchitectureTest {
 
         val ANDROID_ENGINE =
             sortedSetOf(
-                "account",
+                "accountLabels",
+                "accounts",
                 "activity",
                 "backups",
                 "create",

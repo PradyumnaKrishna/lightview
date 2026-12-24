@@ -71,7 +71,7 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
       await _firstSync();
       final notShown = await ref.read(libraryFoldersProvider.notifier).notShown();
       if (!mounted) return;
-      context.pushReplacement(notShown.isEmpty ? Routes.addFolder : Routes.cloudFolders);
+      context.pushReplacement(notShown.isEmpty ? Routes.addFolder() : Routes.cloudFolders);
     } catch (_) {
       if (mounted) setState(() => _gathering = false);
       rethrow;
@@ -95,7 +95,7 @@ class _FirstRunPageState extends ConsumerState<FirstRunPage> {
     }
   }
 
-  void _toFolders() => context.pushReplacement(Routes.addFolder);
+  void _toFolders() => context.pushReplacement(Routes.addFolder());
 
   @override
   Widget build(BuildContext context) {

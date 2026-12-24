@@ -4,14 +4,17 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:intl/intl.dart';
+import 'package:go_router/go_router.dart';
 import 'package:light_view/domain/models/drive_folders.dart';
+import 'package:light_view/domain/models/library_status.dart';
 import 'package:light_view/domain/models/outcome.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/presentation/folders/add_folder_page.dart';
-import 'package:light_view/presentation/folders/phone_folder_tile.dart';
+import 'package:light_view/presentation/folders/folder_tile.dart';
+import 'package:light_view/routing/routes.dart';
+import 'package:light_view/ui/components/action_pill.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 import 'pump_app.dart';
@@ -42,13 +45,26 @@ void main() {
     expect((await engine.libraryFolders()).map((f) => f.name), ['Library']);
   });
 
-  testWidgets('with no Google client yet, signing in opens its setup first', (tester) async {
+  testWidgets('with no Google client yet, setting one up comes first and signing in goes on', (tester) async {
     await start(tester, FakeEngine(itemCount: 0, signedIn: false)..googleClientId = null);
     await tap(tester, find.text('Google Drive'));
-    await tap(tester, find.text('Import client file'));
+    await tap(tester, find.text('Import file'));
 
-    expect(await engine.googleClient(), isNotNull);
-    expect(find.text('Your client'), findsOneWidget);
+    expect(find.text('Your client is set up'), findsNothing, reason: 'signing in goes on by itself');
+    await tap(tester, find.text('Library'));
+    await tap(tester, find.text('Add this folder'));
+    expect((await engine.libraryFolders()).map((f) => f.account), [FakeEngine.userEmail]);
+  });
+
+  testWidgets('replacing the Google client asks first, as it signs every account out', (tester) async {
+    await start(tester, FakeEngine(itemCount: 30));
+    unawaited(GoRouter.of(tester.element(find.byType(Scaffold).first)).push(Routes.settingsGoogleClient));
+    await tester.pumpAndSettle();
+    await tap(tester, find.byTooltip('Replace'));
+    expect((await engine.accounts()).any((a) => a.signedIn), isTrue);
+
+    await tap(tester, find.text('Replace'));
+    expect((await engine.accounts()).any((a) => a.signedIn), isFalse);
   });
 
   testWidgets('the phone\'s photos join the library from the first question, without an account', (tester) async {
@@ -93,7 +109,7 @@ void main() {
   testWidgets('joining a library with folders lands on them, to pick which this phone shows', (tester) async {
     final fake = FakeEngine(itemCount: 0, signedIn: false)
       ..libraryPassphrase = 'K7M29QXAH4TB0WZ1R8CDNP3E'
-      ..notShown.add((key: 'drive:tablet', name: 'Tablet photos', encryption: Encryption.plain));
+      ..notShown.add((key: 'drive:tablet', name: 'Tablet photos'));
     await start(tester, fake);
     await tap(tester, find.text('Google Drive'));
     await tap(tester, find.text('Continue'));
@@ -106,31 +122,42 @@ void main() {
     expect((await engine.libraryFolders()).map((f) => f.name), ['Tablet photos']);
   });
 
-  testWidgets('a crypt remote asks for rclone.conf once, then browses its folder', (tester) async {
-    await start(tester, FakeEngine(itemCount: 0));
+  Future<void> browseDrive(WidgetTester tester, FakeEngine fake) async {
+    await start(tester, fake);
     await tap(tester, find.text('Google Drive'));
-    await tap(tester, find.text('Encrypted (rclone)'));
-    await tap(tester, find.text('Import rclone.conf').last);
-    expect(find.text('2024'), findsOneWidget);
+    await tap(tester, find.text(FakeEngine.userEmail).last);
+  }
 
-    // Kept: switching away and back browses at once.
-    await tap(tester, find.text('A Drive folder'));
-    await tap(tester, find.text('Encrypted (rclone)'));
-    expect(engine.cryptImports, 1);
-    expect(find.text('2024'), findsOneWidget);
+  testWidgets('an rclone.conf\'s remotes are listed, and a folder added inside one opens with it', (tester) async {
+    const scans = (key: 'scans', name: 'scans', wraps: 'gdrive:Scans');
+    await browseDrive(tester, FakeEngine(itemCount: 0)..importGives = const CryptImported([FakeEngine.gcrypt, scans]));
+    await tap(tester, find.text('Encryption'));
+    expect(find.text('Add this folder'), findsNothing);
+    await tap(tester, find.text('scans'));
+    await tap(tester, find.text('2024'));
+    await tap(tester, find.text('Add this folder'));
+
+    expect((await engine.libraryFolders()).single.crypt, scans);
   });
 
-  testWidgets('a config that doesn\'t open the library is explained and not kept', (tester) async {
-    await start(
-      tester,
-      FakeEngine(itemCount: 0)..importGives = const CryptUnusable(CryptProblem.doesNotOpenFolder, subject: 'Library'),
-    );
-    await tap(tester, find.text('Google Drive'));
-    await tap(tester, find.text('Encrypted (rclone)'));
-    await tap(tester, find.text('Import rclone.conf').last);
+  testWidgets('the path goes back up, to the config\'s remotes too', (tester) async {
+    await browseDrive(tester, FakeEngine(itemCount: 0));
+    await tap(tester, find.text('Encryption'));
+    await tap(tester, find.text('2024'));
+    await tap(tester, find.text('gcrypt').first);
+    expect(find.text('2023'), findsOneWidget);
+
+    await tap(tester, find.text('rclone.conf'));
+    expect(find.text('gdrive:Library'), findsOneWidget);
+  });
+
+  testWidgets('a file without a crypt remote is explained, and Drive stays open', (tester) async {
+    await browseDrive(tester, FakeEngine(itemCount: 0)..importGives = const CryptUnusable(CryptProblem.noCryptRemote));
+    await tap(tester, find.text('Encryption'));
 
     expect(find.byType(AlertDialog), findsOneWidget);
-    expect(await engine.cryptRemote(), isNull);
+    await tap(tester, find.text('OK'));
+    expect(find.text('My Drive'), findsOneWidget);
   });
 
   testWidgets('signed out, the library stays on the phone under a banner', (tester) async {
@@ -165,15 +192,15 @@ void main() {
     addTearDown(tester.view.reset);
   }
 
-  testWidgets('with sync on, removing a folder from this phone asks first, and keeps it in the library', (
+  testWidgets('with sync on, removing a folder asks from where, and from this phone keeps it in the library', (
     tester,
   ) async {
     await start(tester, FakeEngine(itemCount: 2000)..choiceSync = const SyncStatus(on: true));
     await openFolder(tester);
-    await tap(tester, find.text('Remove from this phone'));
-    expect(await engine.libraryFolders(), isNotEmpty, reason: 'nothing changes before the user agrees');
+    await tap(tester, find.byTooltip('Remove'));
+    expect(await engine.libraryFolders(), isNotEmpty, reason: 'nothing changes before the user chooses');
 
-    await tap(tester, find.widgetWithText(FilledButton, 'Remove'));
+    await tap(tester, find.text('Remove from this phone'));
     expect(await engine.libraryFolders(), isEmpty);
     expect(await engine.notShownFolders(), isNotEmpty, reason: 'still in the library');
   });
@@ -181,8 +208,8 @@ void main() {
   testWidgets('with sync off, removing a folder takes it out of the library, nowhere to show again', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await openFolder(tester);
-    await tap(tester, find.text('Remove folder'));
-    await tap(tester, find.widgetWithText(FilledButton, 'Remove'));
+    await tap(tester, find.byTooltip('Remove'));
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Remove')));
 
     expect(await engine.libraryFolders(), isEmpty);
     expect(await engine.notShownFolders(), isEmpty);
@@ -190,7 +217,7 @@ void main() {
 
   testWidgets('an encrypted library folder needs this phone\'s crypt config to show', (tester) async {
     final fake = FakeEngine(itemCount: 0)
-      ..notShown.add((key: 'drive:vault', name: 'Vault', encryption: Encryption.crypt))
+      ..notShown.add((key: 'drive:vault', name: 'Vault'))
       ..cryptFits = false;
     await start(tester, fake);
     await tap(tester, find.bySemanticsLabel('Library'));
@@ -212,68 +239,158 @@ void main() {
     expect(find.text('Pictures'), findsOneWidget, reason: 'Cloud folders shows it too');
   });
 
-  Finder tick(String name) => find.descendant(of: find.widgetWithText(ListTile, name), matching: find.byType(Checkbox));
+  Future<int> own(String path) async => (await engine.days(FolderScope(1, path))).fold<int>(0, (n, d) => n + d.count);
 
-  testWidgets('unticking a folder hides it on this phone, ticking shows it again', (tester) async {
+  Finder tile(String name) => find.widgetWithText(FolderTile, name);
+
+  Future<void> select(WidgetTester tester, String name) async {
+    await tester.ensureVisible(tile(name));
+    await tester.pumpAndSettle();
+    await tester.longPress(tile(name));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('selected folders hide on this phone, and show again', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await openFolder(tester);
-    await tap(tester, tick('2026'));
+    await select(tester, '2026');
+    await tap(tester, tile('2025'));
+    await tap(tester, find.byTooltip('Hide'));
     await tap(tester, find.text('On this phone'));
-    expect(engine.hiddenSubfolders[1], {'2026'});
+    expect(engine.hiddenSubfolders[1], {'2026', '2025'});
 
-    await tap(tester, tick('2026'));
-    expect(engine.hiddenSubfolders[1], isEmpty);
+    await select(tester, '2026');
+    await tap(tester, find.byTooltip('Show'));
+    expect(engine.hiddenSubfolders[1], {'2025'});
   });
 
-  testWidgets('choosing the phone\'s folders, unticking one hides it and ticking shows it again', (tester) async {
-    final fake = FakeEngine(itemCount: 2000);
+  testWidgets('a folder can be hidden on all devices, and showing it shows it everywhere', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    await openFolder(tester);
+    await select(tester, '2026');
+    await tap(tester, find.byTooltip('Hide'));
+    await tap(tester, find.text('On all devices'));
+    expect(engine.hiddenEverywhere[1], {'2026'});
+
+    await select(tester, '2026');
+    await tap(tester, find.byTooltip('Show'));
+    expect(engine.hiddenEverywhere[1], isEmpty);
+  });
+
+  testWidgets('pinching out shows larger folder tiles, and the size is kept', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    await openFolder(tester);
+    final before = tester.getSize(find.byType(FolderTile).first).width;
+    final center = tester.getCenter(find.byType(CustomScrollView).last);
+    final one = await tester.startGesture(center - const Offset(40, 0));
+    final two = await tester.startGesture(center + const Offset(40, 0));
+    for (var i = 0; i < 6; i++) {
+      await one.moveBy(const Offset(-15, 0));
+      await two.moveBy(const Offset(15, 0));
+      await tester.pump();
+    }
+    await one.up();
+    await two.up();
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(FolderTile).first).width, greaterThan(before));
+
+    final pinched = tester.getSize(find.byType(FolderTile).first).width;
+    await tap(tester, find.byTooltip('Back'));
+    await tap(tester, find.text('Library').last);
+    expect(tester.getSize(find.byType(FolderTile).first).width, pinched);
+  });
+
+  testWidgets('back ends a selection before it leaves the folder', (tester) async {
+    await start(tester, FakeEngine(itemCount: 2000));
+    await openFolder(tester);
+    await select(tester, '2026');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(tile('2026'), findsOneWidget);
+    expect(find.byTooltip('Info'), findsOneWidget, reason: "the folder's own actions are back");
+  });
+
+  Future<void> openPhone(WidgetTester tester, FakeEngine fake) async {
     // The phone takes the library's place, so its folders are the fake's.
     await fake.removeFolder(1, fromLibrary: true);
     await fake.addPhone();
     await start(tester, fake);
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.text('Folders'));
-    await tap(tester, find.text('On this phone').last);
-    await tap(tester, find.byTooltip('Choose folders'));
+    await tap(tester, find.text('Phone photos'));
+  }
 
-    await tap(tester, find.text('2026'));
+  testWidgets('the phone\'s folders show actions only once one is selected', (tester) async {
+    await openPhone(tester, FakeEngine(itemCount: 2000));
+    expect(find.byType(ActionPill), findsNothing);
+
+    await select(tester, '2026');
+    await tap(tester, find.byTooltip('Hide'));
     expect(engine.hiddenSubfolders[1], {'2026'});
-    await tap(tester, find.text('2026'));
-    expect(engine.hiddenSubfolders[1], isEmpty);
+    expect(find.byType(ActionPill), findsNothing);
+  });
+
+  testWidgets('a long press on the phone\'s photos removes them, once agreed', (tester) async {
+    final fake = FakeEngine(itemCount: 2000);
+    await fake.addPhone();
+    await start(tester, fake);
+    await tap(tester, find.bySemanticsLabel('Library'));
+    await tap(tester, find.text('Folders'));
+    await tester.longPress(find.text('Phone photos'));
+    await tester.pumpAndSettle();
+    expect((await engine.libraryFolders()).any((f) => f.onPhone), isTrue);
+
+    await tap(tester, find.text('Remove'));
+    expect((await engine.libraryFolders()).map((f) => f.name), ['Library']);
+  });
+
+  testWidgets('a hidden folder still shows what is inside it', (tester) async {
+    tallScreen(tester);
+    await start(tester, FakeEngine(itemCount: 2000));
+    final photos = await own('2026');
+    await openFolder(tester);
+    await select(tester, '2026');
+    await tap(tester, find.byTooltip('Hide'));
+    await tap(tester, find.text('On this phone'));
+    await tap(tester, tile('2026'));
+
+    expect(find.text('Hidden on this phone'), findsOneWidget);
+    expect(find.byType(MediaTile), findsNWidgets(photos));
   });
 
   testWidgets('a folder gone from Drive since it was listed stays as it was', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await openFolder(tester);
     engine.goneSubfolders.add('2026');
-    await tap(tester, tick('2026'));
+    await select(tester, '2026');
+    await tap(tester, find.byTooltip('Hide'));
     await tap(tester, find.text('On this phone'));
 
     expect(engine.hiddenSubfolders[1] ?? {}, isEmpty);
-    expect(tester.widget<Checkbox>(tick('2026')).value, isTrue, reason: 'the tick goes back');
+    expect(find.text('This folder is no longer in Drive'), findsOneWidget);
   });
 
-  testWidgets('a folder can be hidden on all devices, and ticking shows it everywhere again', (tester) async {
-    await start(tester, FakeEngine(itemCount: 2000));
+  testWidgets('hiding that fails says so and keeps the selection', (tester) async {
+    await start(tester, _FailingFolders(itemCount: 2000));
     await openFolder(tester);
-    await tap(tester, tick('2026'));
-    await tap(tester, find.text('On all devices'));
-    expect(engine.hiddenEverywhere[1], {'2026'});
+    await select(tester, '2026');
+    await tap(tester, find.byTooltip('Hide'));
+    await tap(tester, find.text('On this phone'));
 
-    await tap(tester, tick('2026'));
-    expect(engine.hiddenEverywhere[1], isEmpty);
+    expect(find.text("Couldn't hide this folder"), findsOneWidget);
+    expect(find.text('1 selected'), findsOneWidget);
   });
 
-  Future<int> own(String path) async => (await engine.days(FolderScope(1, path))).fold<int>(0, (n, d) => n + d.count);
-
-  testWidgets('a folder lists its folders with ticks above its own photos', (tester) async {
+  testWidgets('a folder lists its folders above its own photos', (tester) async {
+    tallScreen(tester);
     await start(tester, FakeEngine(itemCount: 2000));
-    final year = (await engine.subfolders(1, '')).firstWhere((s) => s.folders > 0 && s.photos + s.videos > 0);
+    final year = (await engine.subfolders(1, '')).firstWhere((s) => s.name == '2026');
     await openFolder(tester);
     await tap(tester, find.text(year.name));
 
     final month = (await engine.subfolders(1, year.path)).first.name;
-    expect(tester.getTopLeft(tick(month)).dy, lessThan(tester.getTopLeft(find.byType(MediaTile).first).dy));
+    expect(tester.getTopLeft(tile(month)).dy, lessThan(tester.getTopLeft(find.byType(MediaTile).first).dy));
   });
 
   testWidgets('a folder opened from its parent shows the photos directly in it', (tester) async {
@@ -287,17 +404,18 @@ void main() {
     expect(find.byType(MediaTile), findsNWidgets(await own(month.path)));
   });
 
-  testWidgets('a folder opens its own folders, and fills in part above a hidden one', (tester) async {
+  testWidgets('inside a library folder, a folder is selected to hide it, never removed', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await openFolder(tester);
-    await tap(tester, find.text('2026'));
-    final month = (await engine.subfolders(1, '2026')).first.name;
-    await tap(tester, tick(month));
-    await tap(tester, find.text('On this phone'));
-    expect(engine.hiddenSubfolders[1], {'2026/$month'});
+    await tap(tester, tile('2026'));
+    expect(find.byType(ActionPill), findsNothing);
 
-    await tap(tester, find.byTooltip('Back'));
-    expect(tester.widget<Checkbox>(tick('2026')).value, isNull, reason: 'shown, with a folder inside hidden');
+    final month = (await engine.subfolders(1, '2026')).first;
+    await select(tester, month.name);
+    expect(find.byTooltip('Remove'), findsNothing);
+    await tap(tester, find.byTooltip('Hide'));
+    await tap(tester, find.text('On this phone'));
+    expect(engine.hiddenSubfolders[1], {month.path});
   });
 
   Future<void> openCloudFolders(WidgetTester tester, FakeEngine fake) async {
@@ -306,38 +424,94 @@ void main() {
     await tap(tester, find.text('Folders'));
   }
 
-  testWidgets('an idle folder row shows what the folder holds', (tester) async {
+  testWidgets('a folder row says when it was last synced', (tester) async {
     await openCloudFolders(tester, FakeEngine(itemCount: 2000));
-    final f = (await engine.libraryFolders()).single;
 
-    expect(find.textContaining(NumberFormat('#,##0', 'en').format(f.photos)), findsOneWidget);
+    expect(find.text('Synced 3h ago'), findsOneWidget);
+  });
+
+  testWidgets('a folder is added to the account chosen for it', (tester) async {
+    final fake = FakeEngine(itemCount: 2000)..signInGives = const SignedIn('work@example.com');
+    await openCloudFolders(tester, fake);
+    await tap(tester, find.byTooltip('Add a folder'));
+    await tap(tester, find.text('Google Drive'));
+    await tap(tester, find.text('Add account'));
+    await tap(tester, find.text('Backups'));
+    await tap(tester, find.text('Add this folder'));
+
+    expect(
+      {for (final f in await engine.libraryFolders()) f.name: f.account},
+      {'Library': FakeEngine.userEmail, 'Backups': 'work@example.com'},
+    );
+  });
+
+  testWidgets('removing an account removes its folders, once agreed', (tester) async {
+    await openCloudFolders(tester, FakeEngine(itemCount: 2000));
+    await tap(tester, find.byTooltip('More'));
+    await tap(tester, find.text('Remove account'));
+    expect(await engine.libraryFolders(), isNotEmpty);
+
+    await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Remove account')));
+    expect(await engine.libraryFolders(), isEmpty);
+    expect(await engine.accounts(), isEmpty);
+  });
+
+  testWidgets('an open folder lists the subfolders its first index finds', (tester) async {
+    final fake = _FillingFolders(itemCount: 2000);
+    await openCloudFolders(tester, fake);
+    await tap(tester, find.text('Library').last);
+    expect(find.text('2026'), findsNothing);
+
+    fake.indexed = true;
+    fake.setStatus(const LibraryStatus(state: SyncState.upToDate, libraryGeneration: 7));
+    await tester.pumpAndSettle();
+    expect(find.text('2026'), findsWidgets);
+  });
+
+  testWidgets('a signed-out account keeps its folders, and signs in from one of them', (tester) async {
+    await openCloudFolders(tester, FakeEngine(itemCount: 2000));
+    await tap(tester, find.byTooltip('More'));
+    await tap(tester, find.text('Sign out'));
+    expect(find.text('Signed out'), findsOneWidget);
+
+    await tap(tester, find.text('Library').last);
+    await tap(tester, find.byTooltip('Sign in'));
+    expect((await engine.accounts()).single.signedIn, isTrue);
+  });
+
+  testWidgets('another config opens an encrypted folder only when it fits', (tester) async {
+    await openCloudFolders(tester, FakeEngine(itemCount: 2000)..replaceGives = const CryptDoesNotOpen());
+    await tap(tester, find.text('Library').last);
+    await tap(tester, find.byTooltip('Info'));
+    await tap(tester, find.text('Encryption'));
+
+    expect(find.textContaining("doesn't open the files in Library"), findsOneWidget);
   });
 
   testWidgets('a folder row shows how far reading its details has come', (tester) async {
     final fake = FakeEngine(itemCount: 2000);
-    fake.setFolderScan(1, ScanComplete(DateTime.now(), added: 0, changed: 0, missing: 0), awaitingDetails: 500);
+    fake.setFolderScan(1, ScanComplete(DateTime.now()), awaitingDetails: 500);
     await openCloudFolders(tester, fake);
 
-    expect(find.textContaining('1,500'), findsOneWidget);
+    expect(find.text('Reading 75%'), findsOneWidget);
   });
 
   testWidgets('a folder Drive no longer opens leads to reconnecting it', (tester) async {
     final fake = FakeEngine(itemCount: 2000);
-    fake.setFolderScan(1, const ScanListing(120, waitingFor: Cause.noPermission));
+    fake.setFolderScan(1, const ScanListing(waitingFor: Cause.noPermission));
     await openCloudFolders(tester, fake);
     await tap(tester, find.text('Library').last);
-    await tap(tester, find.text('Reconnect'));
+    await tap(tester, find.byTooltip('Reconnect'));
 
-    expect(find.byWidgetPredicate((w) => w is AddFolderPage && w.reconnect?.id == 1), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is AddFolderPage && w.reconnect == 1), findsOneWidget);
   });
 
   testWidgets('gone files selected and deleted leave the list; the others stay', (tester) async {
     await start(tester, FakeEngine(itemCount: 2000));
     await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Folders'));
-    // Gone files are listed from their folder's page, not its row.
-    await tap(tester, find.text('Library').last);
-    await tap(tester, find.text('3 gone from Drive'));
+    await tap(tester, find.text('Library health'));
+    await tester.scrollUntilVisible(find.text('Gone from Drive'), 200, scrollable: find.byType(Scrollable).last);
+    await tap(tester, find.text('Gone from Drive'));
     await tester.longPress(find.text('IMG_0412.jpg'));
     await tester.pumpAndSettle();
     await tap(tester, find.byTooltip('Delete from this phone'));
@@ -346,76 +520,20 @@ void main() {
     expect(find.text('IMG_0412.jpg'), findsNothing);
     expect(find.text('IMG_0413.jpg'), findsOneWidget);
   });
-
-  testWidgets('hiding a phone folder flips optimistically and rolls back with a toast on failure', (tester) async {
-    final pending = Completer<ShowSubfolderResult>();
-    final fake = _SlowPhoneFolders(itemCount: 2000, onShow: () => pending.future);
-    await fake.removeFolder(1, fromLibrary: true);
-    await fake.addPhone();
-    await start(tester, fake);
-    await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Folders'));
-    await tap(tester, find.text('On this phone').last);
-    await tap(tester, find.byTooltip('Choose folders'));
-
-    final tile = find.byType(PhoneFolderTile).first;
-    expect(
-      tester.widget<SelectionTick>(find.descendant(of: tile, matching: find.byType(SelectionTick))).selected,
-      isTrue,
-    );
-
-    await tester.tap(tile);
-    await tester.pump();
-
-    // Flipped immediately while the engine call is still in flight.
-    expect(
-      tester.widget<SelectionTick>(find.descendant(of: tile, matching: find.byType(SelectionTick))).selected,
-      isFalse,
-    );
-    expect(find.descendant(of: tile, matching: find.text('Hidden on this phone')), findsOneWidget);
-
-    pending.completeError(PlatformException(code: 'io'));
-    await tester.pumpAndSettle();
-
-    expect(
-      tester.widget<SelectionTick>(find.descendant(of: tile, matching: find.byType(SelectionTick))).selected,
-      isTrue,
-    );
-    expect(find.text("Couldn't hide this folder"), findsOneWidget);
-  });
-
-  testWidgets('hiding a phone folder from its own page flips optimistically and rolls back on failure', (tester) async {
-    final pending = Completer<ShowSubfolderResult>();
-    final fake = _SlowPhoneFolders(itemCount: 2000, onShow: () => pending.future);
-    await fake.removeFolder(1, fromLibrary: true);
-    await fake.addPhone();
-    await start(tester, fake);
-    await tap(tester, find.bySemanticsLabel('Library'));
-    await tap(tester, find.text('Folders'));
-    await tap(tester, find.text('On this phone').last);
-    await tap(tester, find.byType(PhoneFolderTile).first);
-
-    expect(find.byTooltip('Hide this folder'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('Hide this folder'));
-    await tester.pump();
-
-    // Flipped immediately while the engine call is still in flight.
-    expect(find.byTooltip('Show on this phone'), findsOneWidget);
-    expect(find.text('Hidden on this phone'), findsOneWidget);
-
-    pending.completeError(PlatformException(code: 'io'));
-    await tester.pumpAndSettle();
-
-    expect(find.byTooltip('Hide this folder'), findsOneWidget);
-    expect(find.text("Couldn't hide this folder"), findsOneWidget);
-  });
 }
 
-class _SlowPhoneFolders extends FakeEngine {
-  _SlowPhoneFolders({required super.itemCount, required this.onShow});
+class _FillingFolders extends FakeEngine {
+  _FillingFolders({required super.itemCount});
 
-  final Future<ShowSubfolderResult> Function() onShow;
+  bool indexed = false;
+
+  @override
+  Future<List<Subfolder>> subfolders(int folderId, String path) async =>
+      indexed ? super.subfolders(folderId, path) : const [];
+}
+
+class _FailingFolders extends FakeEngine {
+  _FailingFolders({required super.itemCount});
 
   @override
   Future<ShowSubfolderResult> showSubfolder(
@@ -423,5 +541,5 @@ class _SlowPhoneFolders extends FakeEngine {
     String path, {
     required bool shown,
     bool everywhere = false,
-  }) => onShow();
+  }) => throw PlatformException(code: 'io');
 }

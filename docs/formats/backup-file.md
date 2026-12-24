@@ -90,6 +90,7 @@ The user's choices as an operation log (`backup/file/ChoiceLogFile.kt`, `data/ch
 | `favorite`, `archived`, `hidden` | fingerprint | | `1` / `0` |
 | `folder` | folder key | | kind (`drive`, `drive-crypt`), or null once removed |
 | `folderName`; `cryptCheck` | folder key | | 1–100 characters; 32 hex, or null |
+| `account`; `crypt` | folder key | | the Google account's email; 64 hex, the hash of an rclone crypt section |
 | `excluded` | folder key | ID of a folder inside | `1` / `0` |
 | `movedTo` | folder key | | folder key of its new place |
 | `person`, `personHidden` | person ID | | `1` / `0` |
@@ -105,7 +106,8 @@ The user's choices as an operation log (`backup/file/ChoiceLogFile.kt`, `data/ch
   key** is `<fingerprint>:<box>`. Boxes match a detector's faces by overlap.
 - `cryptCheck` (`source/crypt/ConfigCheck.kt`): the first 16 bytes, hex, of HMAC-SHA256 keyed by rclone's data key ‖ name key ‖
   name tweak, over `lightview-crypt-check`, the folder ID, name mode, name encoding, whether directory names are
-  encrypted, and the suffix, joined by 0x00. An unencrypted backup leaves every `cryptCheck` out.
+  encrypted, and the suffix, joined by 0x00. An unencrypted backup leaves every
+  `cryptCheck`, `account` and `crypt` out.
 
 A reader keeps an operation on an unknown `field` in its log, unfolded, and writes it back in what it exports and syncs.
 It refolds the whole log when `ChoiceLog.FOLD_VERSION` rises. It skips and counts a malformed operation on a known field,

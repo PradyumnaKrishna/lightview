@@ -2,14 +2,18 @@
 package `in`.onpy.lightview.engine.library.folders
 import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.browse.FakePhoneMedia
+import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
+import `in`.onpy.lightview.engine.browse.timeline.Timeline
 import `in`.onpy.lightview.engine.common.SecretStore
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
+import `in`.onpy.lightview.engine.library.connections.CryptImport
 import `in`.onpy.lightview.engine.library.connections.FakeAuth
 import `in`.onpy.lightview.engine.library.scan.Scanner
-import `in`.onpy.lightview.engine.source.Encryption
+import `in`.onpy.lightview.engine.smart.people.PersonMoves
 import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.PhoneSource
+import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.source.drive.FakeDrive
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.io.TempDir
@@ -17,6 +21,8 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class FoldersTest {
@@ -56,33 +62,6 @@ class FoldersTest {
         }
 
     @Test
-    fun `the crypt config is forgotten once the last encrypted folder goes, and not for a plain folder`() =
-        runBlocking {
-            var deleted = 0
-            val secrets =
-                object : SecretStore {
-                    override fun save(text: String) = Unit
-
-                    override fun load(): String? = null
-
-                    override fun delete() {
-                        deleted++
-                    }
-                }
-            val folders = testFolders(pipeline.catalog.db, pipeline.choices.folders, secrets = secrets)
-            val crypt = (folders.add(FolderKind.DriveCrypt.dbValue, "c", "Crypt") as AddFolderResult.Added).sourceId
-            val last = (folders.add(FolderKind.DriveCrypt.dbValue, "d", "Crypt 2") as AddFolderResult.Added).sourceId
-            val plain = (folders.add(FolderKind.Drive.dbValue, "p", "Plain") as AddFolderResult.Added).sourceId
-
-            folders.remove(crypt, fromLibrary = false)
-            assertEquals(0, deleted)
-            folders.remove(last, fromLibrary = false)
-            assertEquals(1, deleted)
-            folders.remove(plain, fromLibrary = false)
-            assertEquals(1, deleted)
-        }
-
-    @Test
     fun `a Drive folder inside one already added is refused, when added and when reconnected`(
         @TempDir drive: File,
     ): Unit =
@@ -92,33 +71,154 @@ class FoldersTest {
             FakeDrive(drive).use { server ->
                 val folders =
                     testFolders(pipeline.catalog.db, pipeline.choices.folders, FakeAuth(server.token), server.api)
-                val photos = folders.addDrive(server.id("Photos"), "Photos", Encryption.None) as AddFolderResult.Added
-                val other = folders.addDrive(server.id("Other"), "Other", Encryption.None) as AddFolderResult.Added
+                val photos =
+                    folders.addDrive(
+                        USER,
+                        server.id("Photos"),
+                        "Photos",
+                        cryptKey = null,
+                    ) as AddFolderResult.Added
+                val other =
+                    folders.addDrive(
+                        USER,
+                        server.id("Other"),
+                        "Other",
+                        cryptKey = null,
+                    ) as AddFolderResult.Added
                 val inside = AddFolderResult.Overlaps(photos.sourceId, inside = true)
 
-                assertEquals(inside, folders.addDrive(server.id("Photos/Trip"), "Trip", Encryption.None))
-                assertEquals(inside, folders.reconnect(other.sourceId, server.id("Photos/Trip"), Encryption.None))
+                assertEquals(inside, folders.addDrive(USER, server.id("Photos/Trip"), "Trip", cryptKey = null))
+                assertEquals(inside, folders.reconnect(other.sourceId, USER, server.id("Photos/Trip"), cryptKey = null))
             }
         }
 
     @Test
-    fun `a folder's tile counts only the photos its page shows`() =
+    fun `a shared folder one account reads is not taken over by another`(
+        @TempDir drive: File,
+    ): Unit =
         runBlocking {
-            pipeline.indexed("trip/a.jpg", "trip/b.jpg", "trip/c.jpg")
-            val fingerprint = { locator: String ->
-                Fingerprint(
-                    pipeline.catalog.db.assetMetadataQueries
-                        .fingerprintsOf(listOf(pipeline.catalog.assetAt(locator)!!.id))
-                        .executeAsOne()
-                        .fingerprint!!,
-                )
+            File(drive, "Shared").mkdirs()
+            File(drive, "Moved").mkdirs()
+            FakeDrive(drive).use { server ->
+                val other = "other@example.com"
+                val auth = FakeAuth(server.token, USER, other)
+                val folders = testFolders(pipeline.catalog.db, pipeline.choices.folders, auth, server.api)
+                val shared = folders.addDrive(USER, server.id("Shared"), "Shared", null) as AddFolderResult.Added
+                val moved = folders.addDrive(other, server.id("Moved"), "Moved", null) as AddFolderResult.Added
+
+                val taken = folders.reconnect(moved.sourceId, other, server.id("Shared"), cryptKey = null)
+
+                assertEquals(AddFolderResult.AlreadyAdded(shared.sourceId), taken)
+                assertEquals(USER, folders.accountOf(shared.sourceId))
             }
+        }
 
-            pipeline.choices.marks.mark(setOf(fingerprint("trip/a.jpg")), Mark.Archived, true)
-            pipeline.choices.marks.mark(setOf(fingerprint("trip/b.jpg")), Mark.Hidden, true)
+    @Test
+    fun `a folder is read through its own account`(
+        @TempDir drive: File,
+    ): Unit =
+        runBlocking {
+            File(drive, "Shared").mkdirs()
+            FakeDrive(drive).use { server ->
+                val other = "other@example.com"
+                val auth = FakeAuth(server.token, USER, other).apply { refused = setOf(USER) }
+                val folders = testFolders(pipeline.catalog.db, pipeline.choices.folders, auth, server.api)
 
-            val tile = folders.subfolders.subfolders(pipeline.catalog.sourceId, "").single()
-            assertEquals(1, tile.photos)
+                assertIs<AddFolderResult.FolderUnreadable>(folders.addDrive(USER, server.id("Shared"), "Shared", null))
+                val added = folders.addDrive(other, server.id("Shared"), "Shared", null) as AddFolderResult.Added
+                assertNull(folders.sources.of(added.sourceId).check())
+            }
+        }
+
+    @Test
+    fun `a folder other devices read through another account is not taken over from here`(
+        @TempDir drive: File,
+    ): Unit =
+        runBlocking {
+            File(drive, "Shared").mkdirs()
+            FakeDrive(drive).use { server ->
+                val other = "other@example.com"
+                val folders =
+                    testFolders(
+                        pipeline.catalog.db,
+                        pipeline.choices.folders,
+                        FakeAuth(server.token, USER, other),
+                        server.api,
+                    )
+                val shared = folders.addDrive(USER, server.id("Shared"), "Shared", null) as AddFolderResult.Added
+                folders.remove(shared.sourceId, fromLibrary = false)
+
+                val taken = folders.addDrive(other, server.id("Shared"), "Shared", null)
+
+                assertEquals(AddFolderResult.InLibrary, taken)
+                assertEquals(USER, folders.notShown().single().account)
+            }
+        }
+
+    @Test
+    fun `another config replaces a folder's only once it opens its files`(
+        @TempDir drive: File,
+    ): Unit =
+        runBlocking {
+            val cases = File(System.getProperty("lightview.crypt"))
+            File(cases, "standard/cipher").copyRecursively(File(drive, "Vault"))
+            FakeDrive(drive).use { server ->
+                var kept: String? = null
+                val secrets =
+                    object : SecretStore {
+                        override fun save(text: String) {
+                            kept = text
+                        }
+
+                        override fun load() = kept
+
+                        override fun delete() {
+                            kept = null
+                        }
+                    }
+                val auth = FakeAuth(server.token)
+                val choices = pipeline.choices.folders
+                val folders = testFolders(pipeline.catalog.db, choices, auth, server.api, secrets = secrets)
+                val import = { case: String ->
+                    (folders.crypt.import(File(cases, "$case/rclone.conf").readText()) as CryptImport.Remotes)
+                        .remotes
+                        .single()
+                        .key
+                }
+                val opens = import("standard")
+                val vault = folders.addDrive(USER, server.id("Vault"), "Vault", opens) as AddFolderResult.Added
+
+                assertEquals(ReplaceConfigResult.DoesNotOpen, folders.encrypted.replace(vault.sourceId, import("off")))
+                assertEquals(opens, folders.encrypted.configOf(vault.sourceId)?.key)
+            }
+        }
+
+    @Test
+    fun `a hidden folder's own page shows its photos, and nothing else does`() =
+        runBlocking {
+            pipeline.indexed("trip/a.jpg", "b.jpg")
+            val id = pipeline.catalog.sourceId
+            pipeline.catalog.db.librarySourceQueries
+                .skip(id, "trip")
+            val timeline = Timeline(pipeline.catalog.db, pipeline.files, PersonMoves())
+
+            assertEquals(listOf("a.jpg"), timeline.items(ItemQuery.Folder(id, "trip")).map { it.name })
+            assertEquals(listOf("b.jpg"), timeline.items(ItemQuery.Timeline).map { it.name })
+        }
+
+    @Test
+    fun `a folder whose photos are all archived is not listed`() =
+        runBlocking {
+            pipeline.indexed("trip/a.jpg", "other/b.jpg")
+            val fingerprint =
+                pipeline.catalog.db.assetMetadataQueries
+                    .fingerprintsOf(listOf(pipeline.catalog.assetAt("trip/a.jpg")!!.id))
+                    .executeAsOne()
+                    .fingerprint!!
+
+            pipeline.choices.marks.mark(setOf(Fingerprint(fingerprint)), Mark.Archived, true)
+
+            assertEquals(listOf("other"), folders.subfolders.subfolders(pipeline.catalog.sourceId, "").map { it.name })
         }
 
     @Test
@@ -196,4 +296,8 @@ class FoldersTest {
                     .executeAsList(),
             )
         }
+
+    private companion object {
+        const val USER = "user@example.com"
+    }
 }

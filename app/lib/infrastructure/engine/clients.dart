@@ -118,7 +118,8 @@ abstract interface class SettingsClient {
 abstract interface class SourcesClient {
   Future<Outcome<void>> checkNow({bool onMobileData = false});
 
-  Future<String?> account();
+  /// Those signed in first, then those only folders still name.
+  Future<List<DriveAccount>> accounts();
 
   /// The user's own Google client's ID; null until one is set.
   Future<String?> googleClient();
@@ -131,24 +132,34 @@ abstract interface class SourcesClient {
   /// Signs out too.
   Future<void> forgetGoogleClient();
 
-  Future<SignIn> signIn();
+  /// Adds [account], or without one the account the user picks on Google's page.
+  Future<SignIn> signIn({String? account});
 
-  Future<void> signOut();
+  /// Blank goes back to the email.
+  Future<void> renameAccount(String email, String label);
 
-  Future<String?> cryptRemote();
+  Future<void> signOut(String email);
 
+  /// Takes its folders out of the library on every device, and signs it out.
+  Future<void> removeAccount(String email);
+
+  /// Keeps every crypt remote of an rclone.conf the user picks.
   Future<CryptImport> importCrypt();
 
-  Future<Browse> browseTop(Encryption encryption);
+  /// Opens an encrypted library folder with another imported config, once it reads the folder's files.
+  Future<ReplaceCrypt> replaceCrypt(int folderId, CryptRemote remote);
 
-  Future<Browse> browse(String id, Encryption encryption);
+  /// [crypt] browses decrypted, null plain; so for the calls below.
+  Future<Browse> browseTop(String account, CryptRemote? crypt);
 
-  Future<Browse> browseLink(String link, Encryption encryption);
+  Future<Browse> browse(String account, String id, CryptRemote? crypt);
 
-  Future<AddFolderResult> addFolder(PickableFolder folder, Encryption encryption);
+  Future<Browse> browseLink(String account, String link, CryptRemote? crypt);
 
-  /// For a folder that moved: its photos stay, and the next walk matches them at the new place.
-  Future<AddFolderResult> reconnectFolder(int sourceId, PickableFolder folder, Encryption encryption);
+  Future<AddFolderResult> addFolder(String account, PickableFolder folder, CryptRemote? crypt);
+
+  /// For a folder that moved: its photos stay, and the next walk matches them at the new place, read through [account].
+  Future<AddFolderResult> reconnectFolder(int sourceId, String account, PickableFolder folder, CryptRemote? crypt);
 
   Future<List<LibraryFolder>> libraryFolders();
 
@@ -176,7 +187,7 @@ abstract interface class SourcesClient {
   Future<ShowSubfolderResult> showSubfolder(int folderId, String path, {required bool shown, bool everywhere = false});
 
   /// With [fromLibrary], removes it on every device. Nothing in Drive changes.
-  Future<RemoveFolderResult> removeFolder(int id, {required bool fromLibrary});
+  Future<void> removeFolder(int id, {required bool fromLibrary});
 
   Future<int> resolveHeldSweep(int folderId, {required bool hide});
 

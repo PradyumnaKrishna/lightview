@@ -18,6 +18,10 @@ data class LibraryFolder(
     val name: String,
     val cryptCheck: String?,
     val shown: Boolean,
+    /** The Google account that reads a Drive folder; null for the phone's, or until an account takes it. */
+    val account: String? = null,
+    /** The crypt config that opens an encrypted folder, by its key among those imported. */
+    val crypt: String? = null,
 ) {
     val root: String get() = key.substringAfter(':')
 }
@@ -33,12 +37,19 @@ val PHONE_KEY = folderKey(FolderKind.Phone.dbValue, "")
  * catalog rebuild; what this device shows or hides inside stays here. `folder` follows the fold.
  */
 class FolderChoices internal constructor(private val log: ChoiceLog, private val projection: Kind, user: UserDatabase) {
-    private val choices = user.userQueries
+    internal val choices = user.userQueries
 
-    fun folded(): FolderFold = choices.folded()
+    @Volatile private var lastFold: Pair<Long, FolderFold>? = null
+
+    /** Asked for every file read in the background, so kept until the next choice. */
+    fun folded(): FolderFold {
+        val generation = choices.generation().executeAsOne()
+        return lastFold?.takeIf { it.first == generation }?.second
+            ?: choices.folded().also { lastFold = generation to it }
+    }
 
     /** Also shows the folder here; one already in the library keeps its name. */
-    fun addFolder(kind: String, root: String, name: String, cryptCheck: String?) =
+    fun addFolder(kind: String, root: String, name: String, access: FolderAccess = FolderAccess.NONE) =
         log.locked {
             val key = folderKey(kind, root)
             val now = choices.libraryFolder(key).executeAsOneOrNull()
@@ -46,8 +57,7 @@ class FolderChoices internal constructor(private val log: ChoiceLog, private val
                 listOfNotNull(
                     Op(key, FOLDER, value = kind).takeIf { now?.kind != kind },
                     Op(key, FOLDER_NAME, value = folderName(name, root)).takeIf { now == null },
-                    cryptCheck?.let { Op(key, CRYPT_CHECK, value = it) }?.takeIf { now?.crypt_check != cryptCheck },
-                )
+                ) + access.ops(key, now)
             log.write(ops, copy = projection::follow, local = { choices.show(key) })
         }
 
@@ -74,9 +84,9 @@ class FolderChoices internal constructor(private val log: ChoiceLog, private val
             true
         }
 
-    fun setCryptCheck(key: String, check: String) {
-        folderWrite(key) { listOf(Op(key, CRYPT_CHECK, value = check)) }
-    }
+    /** Nulls leave what the folder reads with as it is. */
+    fun setAccess(key: String, access: FolderAccess): Boolean =
+        folderWrite(key) { access.ops(key, choices.libraryFolder(key).executeAsOneOrNull()) }
 
     /** Only files directly in [dir]; folders inside it keep their own choice. */
     fun excludeEverywhere(key: String, dir: String, excluded: Boolean): Boolean =
@@ -105,7 +115,7 @@ class FolderChoices internal constructor(private val log: ChoiceLog, private val
      * Records the move ([MOVED_TO]) so every device that showed [from] shows the new place with what it hid
      * there, and its catalog folder keeps its files for the next walk to match.
      */
-    fun reconnectFolder(from: String, kind: String, root: String, cryptCheck: String?) =
+    fun reconnectFolder(from: String, kind: String, root: String, access: FolderAccess) =
         log.locked {
             val old = choices.libraryFolder(from).executeAsOneOrNull() ?: return@locked
             val key = folderKey(kind, root)
@@ -117,8 +127,7 @@ class FolderChoices internal constructor(private val log: ChoiceLog, private val
                     Op(from, MOVED_TO, value = key).takeIf { moved },
                     Op(key, FOLDER, value = kind),
                     Op(key, FOLDER_NAME, value = old.name),
-                    cryptCheck?.let { Op(key, CRYPT_CHECK, value = it) },
-                ) + excluded.map { Op(key, EXCLUDED, it.item, ON) }
+                ) + access.ops(key, null) + excluded.map { Op(key, EXCLUDED, it.item, ON) }
             log.write(ops, copy = projection::follow)
         }
 
@@ -133,6 +142,8 @@ class FolderChoices internal constructor(private val log: ChoiceLog, private val
         const val FOLDER = "folder"
         const val FOLDER_NAME = "folderName"
         const val CRYPT_CHECK = "cryptCheck"
+        const val ACCOUNT = "account"
+        const val CRYPT = "crypt"
         const val EXCLUDED = "excluded"
 
         /** On a folder removed because it moved: the key of its new place. */
@@ -140,7 +151,12 @@ class FolderChoices internal constructor(private val log: ChoiceLog, private val
 
         val CHECK = Regex("[0-9a-f]{32}")
 
-        val FIELDS = setOf(FOLDER, FOLDER_NAME, CRYPT_CHECK, EXCLUDED, MOVED_TO)
+        val CRYPT_KEY = Regex("[0-9a-f]{64}")
+
+        /** Left out of an unencrypted backup. */
+        val PRIVATE = setOf(CRYPT_CHECK, ACCOUNT, CRYPT)
+
+        val FIELDS = setOf(FOLDER, FOLDER_NAME, CRYPT_CHECK, ACCOUNT, CRYPT, EXCLUDED, MOVED_TO)
     }
 
     internal class Kind(user: UserDatabase, private val rows: FolderRows) : ChoiceKind {
@@ -155,6 +171,8 @@ class FolderChoices internal constructor(private val log: ChoiceLog, private val
                     FOLDER_NAME -> item.isEmpty() && value != null && DisplayName.parse(value)?.value == value
                     MOVED_TO -> ':' in subject && item.isEmpty() && value != null && ':' in value && value != subject
                     CRYPT_CHECK -> item.isEmpty() && (value == null || value.matches(CHECK))
+                    ACCOUNT -> item.isEmpty() && value != null && '@' in value
+                    CRYPT -> item.isEmpty() && value != null && value.matches(CRYPT_KEY)
                     EXCLUDED -> item.isNotEmpty() && value in SWITCH
                     else -> false
                 }
@@ -182,6 +200,8 @@ class FolderChoices internal constructor(private val log: ChoiceLog, private val
                     kind = kind,
                     name = choices.winner(key, FOLDER_NAME, "").executeAsOneOrNull()?.value_ ?: key.substringAfter(':'),
                     crypt_check = choices.winner(key, CRYPT_CHECK, "").executeAsOneOrNull()?.value_,
+                    account = choices.winner(key, ACCOUNT, "").executeAsOneOrNull()?.value_,
+                    crypt = choices.winner(key, CRYPT, "").executeAsOneOrNull()?.value_,
                 ),
             )
             choices.clearExcluded(key)
@@ -252,7 +272,7 @@ internal fun UserQueries.folded(): FolderFold =
     FolderFold(
         library =
             libraryFolders().executeAsList().associate {
-                it.folder to LibraryFolder(it.folder, it.kind, it.name, it.crypt_check, shown = false)
+                it.folder to it.toFolder()
             },
         excluded = excluded().executeAsList().groupBy({ it.folder }, { it.dir }).mapValues { it.value.toSet() },
         removed =
@@ -275,3 +295,29 @@ private fun folderName(raw: String, root: String): String =
         .take(DisplayName.MAX_LENGTH)
         .trim()
         .ifEmpty { root.take(DisplayName.MAX_LENGTH) }
+
+/** What a Drive folder is read with: its account, and for an encrypted one its crypt config and check. */
+data class FolderAccess(val account: String?, val crypt: String?, val cryptCheck: String?) {
+    internal fun ops(key: String, now: Library_folder?): List<Op> =
+        listOfNotNull(
+            account?.let { Op(key, FolderChoices.ACCOUNT, value = it) }?.takeIf { now?.account != account },
+            crypt?.let { Op(key, FolderChoices.CRYPT, value = it) }?.takeIf { now?.crypt != crypt },
+            cryptCheck
+                ?.let {
+                    Op(
+                        key,
+                        FolderChoices.CRYPT_CHECK,
+                        value = it,
+                    )
+                }?.takeIf { now?.crypt_check != cryptCheck },
+        )
+
+    companion object {
+        val NONE = FolderAccess(null, null, null)
+    }
+}
+
+/** As in the library, without whether it is shown here: one row, where [FolderChoices.folded] reads them all. */
+fun FolderChoices.folder(key: String): LibraryFolder? = choices.libraryFolder(key).executeAsOneOrNull()?.toFolder()
+
+private fun Library_folder.toFolder() = LibraryFolder(folder, kind, name, crypt_check, shown = false, account, crypt)

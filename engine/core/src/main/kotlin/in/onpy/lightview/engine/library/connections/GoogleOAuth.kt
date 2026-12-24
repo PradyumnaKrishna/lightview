@@ -96,8 +96,9 @@ class GoogleOAuth(
             .addQueryParameter("response_type", "code")
             .addQueryParameter("scope", scope)
             .addQueryParameter("access_type", "offline")
-            // A refresh token is only issued again when consent is shown again.
-            .addQueryParameter("prompt", "consent")
+            // A refresh token is only issued again when consent is shown again. With no account named, Google asks
+            // which one, so another account can be added while one is signed in.
+            .addQueryParameter("prompt", if (account == null) "select_account consent" else "consent")
             .addQueryParameter("code_challenge", pkce.challenge)
             .addQueryParameter("code_challenge_method", "S256")
             .addQueryParameter("state", state)

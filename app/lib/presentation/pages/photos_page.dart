@@ -28,7 +28,7 @@ class PhotosPage extends ConsumerWidget {
     if (loading) {
       body = const StateView.loading();
     } else if (index.hasError || hasItems) {
-      body = _timeline(context, ref, signedOut: _signedOutOfDrive(ref));
+      body = _timeline(context, ref, signedOut: ref.watch(someDriveSignedOutProvider));
     } else {
       body = const _NoItems();
     }
@@ -44,30 +44,25 @@ class _NoItems extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final account = ref.watch(accountProvider);
+    final accounts = ref.watch(accountsProvider);
     final folders = ref.watch(libraryFoldersProvider);
-    if ((account.hasError && !account.hasValue) || (folders.hasError && !folders.hasValue)) {
+    if ((accounts.hasError && !accounts.hasValue) || (folders.hasError && !folders.hasValue)) {
       return StateView.error(
         title: context.l10n.commonLoadFailed,
         action: AppButton(
           onPressed: () => ref
-            ..invalidate(accountProvider)
+            ..invalidate(accountsProvider)
             ..invalidate(libraryFoldersProvider),
           label: context.l10n.commonTryAgain,
         ),
       );
     }
-    if (!account.hasValue || !folders.hasValue) return const StateView.loading();
+    if (!accounts.hasValue || !folders.hasValue) return const StateView.loading();
     final library = folders.requireValue;
     if (library.isEmpty) return const PhotosWhere();
-    return _timeline(context, ref, signedOut: _signedOutOfDrive(ref));
+    return _timeline(context, ref, signedOut: ref.watch(someDriveSignedOutProvider));
   }
 }
-
-// Signing out of Drive leaves the phone's own photos as they were.
-bool _signedOutOfDrive(WidgetRef ref) =>
-    ref.watch(accountProvider.select((a) => a.hasValue && a.value == null)) &&
-    ref.watch(libraryFoldersProvider.select((f) => f.value?.any((folder) => !folder.onPhone) ?? false));
 
 /// One shape signed in or out, so the timeline keeps its place and decodes when the account answers.
 Widget _timeline(BuildContext context, WidgetRef ref, {required bool signedOut}) => PhoneAccessBanner(

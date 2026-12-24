@@ -1,5 +1,5 @@
 name: light_view
-description: "Private gallery for an rclone-crypt Google Drive library"
+description: "A private gallery for photos kept in Google Drive and on the phone"
 publish_to: 'none'
 version: 0.9.4+68
 

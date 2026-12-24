@@ -229,15 +229,10 @@ enum class EncryptionMessage(val raw: Int) {
 enum class CryptProblemMessage(val raw: Int) {
   FILE_UNREADABLE(0),
   ENCRYPTED_CONFIG(1),
-  NO_SUCH_REMOTE(2),
-  NO_CRYPT_REMOTE(3),
-  SEVERAL_REMOTES(4),
-  NO_PASSWORD(5),
-  UNKNOWN_NAME_MODE(6),
-  UNSUPPORTED_ENCODING(7),
-  CANT_CHECK(8),
-  DOES_NOT_OPEN_FOLDER(9),
-  DOES_NOT_OPEN_LIBRARY(10);
+  NO_CRYPT_REMOTE(2),
+  NO_PASSWORD(3),
+  UNKNOWN_NAME_MODE(4),
+  UNSUPPORTED_ENCODING(5);
 
   companion object {
     fun ofRaw(raw: Int): CryptProblemMessage? {
@@ -294,224 +289,6 @@ enum class ShowSubfolderMessage(val raw: Int) {
     fun ofRaw(raw: Int): ShowSubfolderMessage? {
       return values().firstOrNull { it.raw == raw }
     }
-  }
-}
-
-/**
- * Generated class from Pigeon that represents data sent in messages.
- * This class should not be extended by any user class outside of the generated file.
- */
-sealed class SignInMessage 
-/**
- * [email] "" when Drive didn't say.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-data class SignedInMessage (
-  val email: String
-) : SignInMessage()
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): SignedInMessage {
-      val email = pigeonVar_list[0] as String
-      return SignedInMessage(email)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      email,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as SignedInMessage
-    return SourcesPigeonUtils.deepEquals(this.email, other.email)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.email)
-    return result
-  }
-  override fun toString(): String {
-    return "SignedInMessage(email=$email)"
-  }
-}
-
-/** Generated class from Pigeon that represents data sent in messages. */
-class SignInCancelledMessage  : SignInMessage() {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): SignInCancelledMessage {
-      return SignInCancelledMessage()
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    return true
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    return result
-  }
-  override fun toString(): String {
-    return "SignInCancelledMessage()"
-  }
-}
-
-/** Generated class from Pigeon that represents data sent in messages. */
-data class SignInOtherAccountMessage (
-  val expected: String
-) : SignInMessage()
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): SignInOtherAccountMessage {
-      val expected = pigeonVar_list[0] as String
-      return SignInOtherAccountMessage(expected)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      expected,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as SignInOtherAccountMessage
-    return SourcesPigeonUtils.deepEquals(this.expected, other.expected)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.expected)
-    return result
-  }
-  override fun toString(): String {
-    return "SignInOtherAccountMessage(expected=$expected)"
-  }
-}
-
-/**
- * No Google client is set up yet: Settings › Google client comes first.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-class SignInNoClientMessage  : SignInMessage() {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): SignInNoClientMessage {
-      return SignInNoClientMessage()
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    return true
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    return result
-  }
-  override fun toString(): String {
-    return "SignInNoClientMessage()"
-  }
-}
-
-/**
- * Google refused the user's client: deleted, disabled or mistyped in their project.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-class SignInClientRefusedMessage  : SignInMessage() {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): SignInClientRefusedMessage {
-      return SignInClientRefusedMessage()
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    return true
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    return result
-  }
-  override fun toString(): String {
-    return "SignInClientRefusedMessage()"
-  }
-}
-
-/** Generated class from Pigeon that represents data sent in messages. */
-data class SignInFailedMessage (
-  val cause: CauseMessage
-) : SignInMessage()
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): SignInFailedMessage {
-      val cause = pigeonVar_list[0] as CauseMessage
-      return SignInFailedMessage(cause)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      cause,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as SignInFailedMessage
-    return SourcesPigeonUtils.deepEquals(this.cause, other.cause)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.cause)
-    return result
-  }
-  override fun toString(): String {
-    return "SignInFailedMessage(cause=$cause)"
   }
 }
 
@@ -704,20 +481,73 @@ data class BrowseFailedMessage (
  * This class should not be extended by any user class outside of the generated file.
  */
 sealed class CryptImportMessage 
-/** Generated class from Pigeon that represents data sent in messages. */
-data class CryptImportedMessage (
-  val remote: String
-) : CryptImportMessage()
+/**
+ * [wraps] is the remote and path it keeps its files in, as the file says.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class CryptRemoteMessage (
+  val key: String,
+  val name: String,
+  val wraps: String
+)
  {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): CryptImportedMessage {
-      val remote = pigeonVar_list[0] as String
-      return CryptImportedMessage(remote)
+    fun fromList(pigeonVar_list: List<Any?>): CryptRemoteMessage {
+      val key = pigeonVar_list[0] as String
+      val name = pigeonVar_list[1] as String
+      val wraps = pigeonVar_list[2] as String
+      return CryptRemoteMessage(key, name, wraps)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      remote,
+      key,
+      name,
+      wraps,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as CryptRemoteMessage
+    return SourcesPigeonUtils.deepEquals(this.key, other.key) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.wraps, other.wraps)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.key)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.name)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.wraps)
+    return result
+  }
+  override fun toString(): String {
+    return "CryptRemoteMessage(key=$key, name=$name, wraps=$wraps)"
+  }
+}
+
+/**
+ * Every crypt remote in the file; one imported before keeps its key.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class CryptImportedMessage (
+  val remotes: List<CryptRemoteMessage>
+) : CryptImportMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CryptImportedMessage {
+      val remotes = pigeonVar_list[0] as List<CryptRemoteMessage>
+      return CryptImportedMessage(remotes)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      remotes,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -728,44 +558,40 @@ data class CryptImportedMessage (
       return true
     }
     val other = other as CryptImportedMessage
-    return SourcesPigeonUtils.deepEquals(this.remote, other.remote)
+    return SourcesPigeonUtils.deepEquals(this.remotes, other.remotes)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.remote)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.remotes)
     return result
   }
   override fun toString(): String {
-    return "CryptImportedMessage(remote=$remote)"
+    return "CryptImportedMessage(remotes=$remotes)"
   }
 }
 
 /**
- * [subject] is the remote, the encoding or the library folder's name, by [problem]; [cause] only for
- * [CryptProblemMessage.cantCheck].
+ * [encoding] only for [CryptProblemMessage.unsupportedEncoding].
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class CryptUnusableMessage (
   val problem: CryptProblemMessage,
-  val subject: String? = null,
-  val cause: CauseMessage? = null
+  val encoding: String? = null
 ) : CryptImportMessage()
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): CryptUnusableMessage {
       val problem = pigeonVar_list[0] as CryptProblemMessage
-      val subject = pigeonVar_list[1] as String?
-      val cause = pigeonVar_list[2] as CauseMessage?
-      return CryptUnusableMessage(problem, subject, cause)
+      val encoding = pigeonVar_list[1] as String?
+      return CryptUnusableMessage(problem, encoding)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       problem,
-      subject,
-      cause,
+      encoding,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -776,18 +602,17 @@ data class CryptUnusableMessage (
       return true
     }
     val other = other as CryptUnusableMessage
-    return SourcesPigeonUtils.deepEquals(this.problem, other.problem) && SourcesPigeonUtils.deepEquals(this.subject, other.subject) && SourcesPigeonUtils.deepEquals(this.cause, other.cause)
+    return SourcesPigeonUtils.deepEquals(this.problem, other.problem) && SourcesPigeonUtils.deepEquals(this.encoding, other.encoding)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + SourcesPigeonUtils.deepHash(this.problem)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.subject)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.cause)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.encoding)
     return result
   }
   override fun toString(): String {
-    return "CryptUnusableMessage(problem=$problem, subject=$subject, cause=$cause)"
+    return "CryptUnusableMessage(problem=$problem, encoding=$encoding)"
   }
 }
 
@@ -825,21 +650,16 @@ class CryptImportCancelledMessage  : CryptImportMessage() {
  * Generated class from Pigeon that represents data sent in messages.
  * This class should not be extended by any user class outside of the generated file.
  */
-sealed class AddFolderMessage 
+sealed class ReplaceCryptMessage 
 /** Generated class from Pigeon that represents data sent in messages. */
-data class FolderAddedMessage (
-  val sourceId: Long
-) : AddFolderMessage()
- {
+class CryptReplacedMessage  : ReplaceCryptMessage() {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): FolderAddedMessage {
-      val sourceId = pigeonVar_list[0] as Long
-      return FolderAddedMessage(sourceId)
+    fun fromList(pigeonVar_list: List<Any?>): CryptReplacedMessage {
+      return CryptReplacedMessage()
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      sourceId,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -849,77 +669,205 @@ data class FolderAddedMessage (
     if (this === other) {
       return true
     }
-    val other = other as FolderAddedMessage
-    return SourcesPigeonUtils.deepEquals(this.sourceId, other.sourceId)
+    return true
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.sourceId)
     return result
   }
   override fun toString(): String {
-    return "FolderAddedMessage(sourceId=$sourceId)"
-  }
-}
-
-/** Generated class from Pigeon that represents data sent in messages. */
-data class FolderAlreadyAddedMessage (
-  val sourceId: Long
-) : AddFolderMessage()
- {
-  companion object {
-    fun fromList(pigeonVar_list: List<Any?>): FolderAlreadyAddedMessage {
-      val sourceId = pigeonVar_list[0] as Long
-      return FolderAlreadyAddedMessage(sourceId)
-    }
-  }
-  fun toList(): List<Any?> {
-    return listOf(
-      sourceId,
-    )
-  }
-  override fun equals(other: Any?): Boolean {
-    if (other == null || other.javaClass != javaClass) {
-      return false
-    }
-    if (this === other) {
-      return true
-    }
-    val other = other as FolderAlreadyAddedMessage
-    return SourcesPigeonUtils.deepEquals(this.sourceId, other.sourceId)
-  }
-
-  override fun hashCode(): Int {
-    var result = javaClass.hashCode()
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.sourceId)
-    return result
-  }
-  override fun toString(): String {
-    return "FolderAlreadyAddedMessage(sourceId=$sourceId)"
+    return "CryptReplacedMessage()"
   }
 }
 
 /**
- * [inside] library folder [sourceId], or holds it.
+ * The folder stays on the config it had.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+class CryptDoesNotOpenMessage  : ReplaceCryptMessage() {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CryptDoesNotOpenMessage {
+      return CryptDoesNotOpenMessage()
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    return result
+  }
+  override fun toString(): String {
+    return "CryptDoesNotOpenMessage()"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class CryptCantCheckMessage (
+  val cause: CauseMessage
+) : ReplaceCryptMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CryptCantCheckMessage {
+      val cause = pigeonVar_list[0] as CauseMessage
+      return CryptCantCheckMessage(cause)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      cause,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as CryptCantCheckMessage
+    return SourcesPigeonUtils.deepEquals(this.cause, other.cause)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.cause)
+    return result
+  }
+  override fun toString(): String {
+    return "CryptCantCheckMessage(cause=$cause)"
+  }
+}
+
+/**
+ * Generated class from Pigeon that represents data sent in messages.
+ * This class should not be extended by any user class outside of the generated file.
+ */
+sealed class AddFolderMessage 
+/** Generated class from Pigeon that represents data sent in messages. */
+class FolderAddedMessage  : AddFolderMessage() {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): FolderAddedMessage {
+      return FolderAddedMessage()
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    return result
+  }
+  override fun toString(): String {
+    return "FolderAddedMessage()"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+class FolderAlreadyAddedMessage  : AddFolderMessage() {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): FolderAlreadyAddedMessage {
+      return FolderAlreadyAddedMessage()
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    return result
+  }
+  override fun toString(): String {
+    return "FolderAlreadyAddedMessage()"
+  }
+}
+
+/**
+ * In the library through another account or config, and not shown here.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+class FolderInLibraryMessage  : AddFolderMessage() {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): FolderInLibraryMessage {
+      return FolderInLibraryMessage()
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    return result
+  }
+  override fun toString(): String {
+    return "FolderInLibraryMessage()"
+  }
+}
+
+/**
+ * Its files would be listed twice: it is [inside] a library folder, or holds one.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class FolderOverlapsMessage (
-  val sourceId: Long,
   val inside: Boolean
 ) : AddFolderMessage()
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): FolderOverlapsMessage {
-      val sourceId = pigeonVar_list[0] as Long
-      val inside = pigeonVar_list[1] as Boolean
-      return FolderOverlapsMessage(sourceId, inside)
+      val inside = pigeonVar_list[0] as Boolean
+      return FolderOverlapsMessage(inside)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      sourceId,
       inside,
     )
   }
@@ -931,17 +879,16 @@ data class FolderOverlapsMessage (
       return true
     }
     val other = other as FolderOverlapsMessage
-    return SourcesPigeonUtils.deepEquals(this.sourceId, other.sourceId) && SourcesPigeonUtils.deepEquals(this.inside, other.inside)
+    return SourcesPigeonUtils.deepEquals(this.inside, other.inside)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.sourceId)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.inside)
     return result
   }
   override fun toString(): String {
-    return "FolderOverlapsMessage(sourceId=$sourceId, inside=$inside)"
+    return "FolderOverlapsMessage(inside=$inside)"
   }
 }
 
@@ -993,20 +940,17 @@ sealed class ScanMessage
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class ScanListingMessage (
-  val found: Long,
   val waitingFor: CauseMessage? = null
 ) : ScanMessage()
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): ScanListingMessage {
-      val found = pigeonVar_list[0] as Long
-      val waitingFor = pigeonVar_list[1] as CauseMessage?
-      return ScanListingMessage(found, waitingFor)
+      val waitingFor = pigeonVar_list[0] as CauseMessage?
+      return ScanListingMessage(waitingFor)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      found,
       waitingFor,
     )
   }
@@ -1018,17 +962,16 @@ data class ScanListingMessage (
       return true
     }
     val other = other as ScanListingMessage
-    return SourcesPigeonUtils.deepEquals(this.found, other.found) && SourcesPigeonUtils.deepEquals(this.waitingFor, other.waitingFor)
+    return SourcesPigeonUtils.deepEquals(this.waitingFor, other.waitingFor)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.found)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.waitingFor)
     return result
   }
   override fun toString(): String {
-    return "ScanListingMessage(found=$found, waitingFor=$waitingFor)"
+    return "ScanListingMessage(waitingFor=$waitingFor)"
   }
 }
 
@@ -1038,27 +981,18 @@ data class ScanListingMessage (
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class ScanCompleteMessage (
-  val at: Long,
-  val added: Long,
-  val changed: Long,
-  val missing: Long
+  val at: Long
 ) : ScanMessage()
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): ScanCompleteMessage {
       val at = pigeonVar_list[0] as Long
-      val added = pigeonVar_list[1] as Long
-      val changed = pigeonVar_list[2] as Long
-      val missing = pigeonVar_list[3] as Long
-      return ScanCompleteMessage(at, added, changed, missing)
+      return ScanCompleteMessage(at)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       at,
-      added,
-      changed,
-      missing,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1069,19 +1003,16 @@ data class ScanCompleteMessage (
       return true
     }
     val other = other as ScanCompleteMessage
-    return SourcesPigeonUtils.deepEquals(this.at, other.at) && SourcesPigeonUtils.deepEquals(this.added, other.added) && SourcesPigeonUtils.deepEquals(this.changed, other.changed) && SourcesPigeonUtils.deepEquals(this.missing, other.missing)
+    return SourcesPigeonUtils.deepEquals(this.at, other.at)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + SourcesPigeonUtils.deepHash(this.at)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.added)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.changed)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.missing)
     return result
   }
   override fun toString(): String {
-    return "ScanCompleteMessage(at=$at, added=$added, changed=$changed, missing=$missing)"
+    return "ScanCompleteMessage(at=$at)"
   }
 }
 
@@ -1163,18 +1094,65 @@ data class ScanFailedMessage (
   }
 }
 
+/**
+ * The item whose picture stands for a folder; [thumbnailPath] is null for the phone's, which Android draws.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class CoverMessage (
+  val itemId: String,
+  val thumbnailPath: String? = null
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): CoverMessage {
+      val itemId = pigeonVar_list[0] as String
+      val thumbnailPath = pigeonVar_list[1] as String?
+      return CoverMessage(itemId, thumbnailPath)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      itemId,
+      thumbnailPath,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as CoverMessage
+    return SourcesPigeonUtils.deepEquals(this.itemId, other.itemId) && SourcesPigeonUtils.deepEquals(this.thumbnailPath, other.thumbnailPath)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.itemId)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.thumbnailPath)
+    return result
+  }
+  override fun toString(): String {
+    return "CoverMessage(itemId=$itemId, thumbnailPath=$thumbnailPath)"
+  }
+}
+
 /** Generated class from Pigeon that represents data sent in messages. */
 data class LibraryFolderMessage (
   val id: Long,
   val name: String,
   val encryption: EncryptionMessage,
+  /** The email of the Google account it reads through; null for the phone's. */
+  val account: String? = null,
+  /** The config that opens an encrypted folder; null while this phone has none that does. */
+  val crypt: CryptRemoteMessage? = null,
   /** The phone's own photos rather than a cloud folder; its [name] is not for showing. */
   val onPhone: Boolean,
   /** Present files, outside the subfolders hidden on this phone. */
   val photos: Long,
   val videos: Long,
-  val missing: Long,
-  val unreadable: Long,
   val awaitingDetails: Long,
   val scan: ScanMessage
 )
@@ -1184,14 +1162,14 @@ data class LibraryFolderMessage (
       val id = pigeonVar_list[0] as Long
       val name = pigeonVar_list[1] as String
       val encryption = pigeonVar_list[2] as EncryptionMessage
-      val onPhone = pigeonVar_list[3] as Boolean
-      val photos = pigeonVar_list[4] as Long
-      val videos = pigeonVar_list[5] as Long
-      val missing = pigeonVar_list[6] as Long
-      val unreadable = pigeonVar_list[7] as Long
+      val account = pigeonVar_list[3] as String?
+      val crypt = pigeonVar_list[4] as CryptRemoteMessage?
+      val onPhone = pigeonVar_list[5] as Boolean
+      val photos = pigeonVar_list[6] as Long
+      val videos = pigeonVar_list[7] as Long
       val awaitingDetails = pigeonVar_list[8] as Long
       val scan = pigeonVar_list[9] as ScanMessage
-      return LibraryFolderMessage(id, name, encryption, onPhone, photos, videos, missing, unreadable, awaitingDetails, scan)
+      return LibraryFolderMessage(id, name, encryption, account, crypt, onPhone, photos, videos, awaitingDetails, scan)
     }
   }
   fun toList(): List<Any?> {
@@ -1199,11 +1177,11 @@ data class LibraryFolderMessage (
       id,
       name,
       encryption,
+      account,
+      crypt,
       onPhone,
       photos,
       videos,
-      missing,
-      unreadable,
       awaitingDetails,
       scan,
     )
@@ -1216,7 +1194,7 @@ data class LibraryFolderMessage (
       return true
     }
     val other = other as LibraryFolderMessage
-    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.encryption, other.encryption) && SourcesPigeonUtils.deepEquals(this.onPhone, other.onPhone) && SourcesPigeonUtils.deepEquals(this.photos, other.photos) && SourcesPigeonUtils.deepEquals(this.videos, other.videos) && SourcesPigeonUtils.deepEquals(this.missing, other.missing) && SourcesPigeonUtils.deepEquals(this.unreadable, other.unreadable) && SourcesPigeonUtils.deepEquals(this.awaitingDetails, other.awaitingDetails) && SourcesPigeonUtils.deepEquals(this.scan, other.scan)
+    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.encryption, other.encryption) && SourcesPigeonUtils.deepEquals(this.account, other.account) && SourcesPigeonUtils.deepEquals(this.crypt, other.crypt) && SourcesPigeonUtils.deepEquals(this.onPhone, other.onPhone) && SourcesPigeonUtils.deepEquals(this.photos, other.photos) && SourcesPigeonUtils.deepEquals(this.videos, other.videos) && SourcesPigeonUtils.deepEquals(this.awaitingDetails, other.awaitingDetails) && SourcesPigeonUtils.deepEquals(this.scan, other.scan)
   }
 
   override fun hashCode(): Int {
@@ -1224,17 +1202,17 @@ data class LibraryFolderMessage (
     result = 31 * result + SourcesPigeonUtils.deepHash(this.id)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.name)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.encryption)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.account)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.crypt)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.onPhone)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.photos)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.videos)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.missing)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.unreadable)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.awaitingDetails)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.scan)
     return result
   }
   override fun toString(): String {
-    return "LibraryFolderMessage(id=$id, name=$name, encryption=$encryption, onPhone=$onPhone, photos=$photos, videos=$videos, missing=$missing, unreadable=$unreadable, awaitingDetails=$awaitingDetails, scan=$scan)"
+    return "LibraryFolderMessage(id=$id, name=$name, encryption=$encryption, account=$account, crypt=$crypt, onPhone=$onPhone, photos=$photos, videos=$videos, awaitingDetails=$awaitingDetails, scan=$scan)"
   }
 }
 
@@ -1242,10 +1220,6 @@ data class LibraryFolderMessage (
 data class SubfolderMessage (
   val name: String,
   val path: String,
-  /** Counted as the timeline counts them. */
-  val photos: Long,
-  val videos: Long,
-  val folders: Long,
   /**
    * False when hidden here: its own files leave the library and are read no further. Folders inside keep
    * their own choice.
@@ -1254,38 +1228,29 @@ data class SubfolderMessage (
   /** Hidden by Drive folder ID on every device ([shown] is false too). */
   val everywhere: Boolean,
   val byId: Boolean,
-  val hiddenBelow: Boolean,
-  /** The phone's folders only: the item whose thumbnail its tile shows. */
-  val coverId: String? = null
+  /** Of the newest photo in it or the folders inside, hidden or not. */
+  val cover: CoverMessage? = null
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): SubfolderMessage {
       val name = pigeonVar_list[0] as String
       val path = pigeonVar_list[1] as String
-      val photos = pigeonVar_list[2] as Long
-      val videos = pigeonVar_list[3] as Long
-      val folders = pigeonVar_list[4] as Long
-      val shown = pigeonVar_list[5] as Boolean
-      val everywhere = pigeonVar_list[6] as Boolean
-      val byId = pigeonVar_list[7] as Boolean
-      val hiddenBelow = pigeonVar_list[8] as Boolean
-      val coverId = pigeonVar_list[9] as String?
-      return SubfolderMessage(name, path, photos, videos, folders, shown, everywhere, byId, hiddenBelow, coverId)
+      val shown = pigeonVar_list[2] as Boolean
+      val everywhere = pigeonVar_list[3] as Boolean
+      val byId = pigeonVar_list[4] as Boolean
+      val cover = pigeonVar_list[5] as CoverMessage?
+      return SubfolderMessage(name, path, shown, everywhere, byId, cover)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       name,
       path,
-      photos,
-      videos,
-      folders,
       shown,
       everywhere,
       byId,
-      hiddenBelow,
-      coverId,
+      cover,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1296,48 +1261,41 @@ data class SubfolderMessage (
       return true
     }
     val other = other as SubfolderMessage
-    return SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.path, other.path) && SourcesPigeonUtils.deepEquals(this.photos, other.photos) && SourcesPigeonUtils.deepEquals(this.videos, other.videos) && SourcesPigeonUtils.deepEquals(this.folders, other.folders) && SourcesPigeonUtils.deepEquals(this.shown, other.shown) && SourcesPigeonUtils.deepEquals(this.everywhere, other.everywhere) && SourcesPigeonUtils.deepEquals(this.byId, other.byId) && SourcesPigeonUtils.deepEquals(this.hiddenBelow, other.hiddenBelow) && SourcesPigeonUtils.deepEquals(this.coverId, other.coverId)
+    return SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.path, other.path) && SourcesPigeonUtils.deepEquals(this.shown, other.shown) && SourcesPigeonUtils.deepEquals(this.everywhere, other.everywhere) && SourcesPigeonUtils.deepEquals(this.byId, other.byId) && SourcesPigeonUtils.deepEquals(this.cover, other.cover)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + SourcesPigeonUtils.deepHash(this.name)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.path)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.photos)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.videos)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.folders)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.shown)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.everywhere)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.byId)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.hiddenBelow)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.coverId)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.cover)
     return result
   }
   override fun toString(): String {
-    return "SubfolderMessage(name=$name, path=$path, photos=$photos, videos=$videos, folders=$folders, shown=$shown, everywhere=$everywhere, byId=$byId, hiddenBelow=$hiddenBelow, coverId=$coverId)"
+    return "SubfolderMessage(name=$name, path=$path, shown=$shown, everywhere=$everywhere, byId=$byId, cover=$cover)"
   }
 }
 
 /** Generated class from Pigeon that represents data sent in messages. */
 data class LibraryOnlyFolderMessage (
   val key: String,
-  val name: String,
-  val encryption: EncryptionMessage
+  val name: String
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): LibraryOnlyFolderMessage {
       val key = pigeonVar_list[0] as String
       val name = pigeonVar_list[1] as String
-      val encryption = pigeonVar_list[2] as EncryptionMessage
-      return LibraryOnlyFolderMessage(key, name, encryption)
+      return LibraryOnlyFolderMessage(key, name)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       key,
       name,
-      encryption,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1348,18 +1306,17 @@ data class LibraryOnlyFolderMessage (
       return true
     }
     val other = other as LibraryOnlyFolderMessage
-    return SourcesPigeonUtils.deepEquals(this.key, other.key) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.encryption, other.encryption)
+    return SourcesPigeonUtils.deepEquals(this.key, other.key) && SourcesPigeonUtils.deepEquals(this.name, other.name)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + SourcesPigeonUtils.deepHash(this.key)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.name)
-    result = 31 * result + SourcesPigeonUtils.deepHash(this.encryption)
     return result
   }
   override fun toString(): String {
-    return "LibraryOnlyFolderMessage(key=$key, name=$name, encryption=$encryption)"
+    return "LibraryOnlyFolderMessage(key=$key, name=$name)"
   }
 }
 private open class SourcesPigeonCodec : StandardMessageCodec() {
@@ -1402,112 +1359,112 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SignedInMessage.fromList(it)
+          PickableFolderMessage.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SignInCancelledMessage.fromList(it)
+          BrowseAtMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SignInOtherAccountMessage.fromList(it)
+          BrowseNotFoundMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SignInNoClientMessage.fromList(it)
+          BrowseNoConfigMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SignInClientRefusedMessage.fromList(it)
+          BrowseFailedMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SignInFailedMessage.fromList(it)
+          CryptRemoteMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PickableFolderMessage.fromList(it)
+          CryptImportedMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseAtMessage.fromList(it)
+          CryptUnusableMessage.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseNotFoundMessage.fromList(it)
+          CryptImportCancelledMessage.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseNoConfigMessage.fromList(it)
+          CryptReplacedMessage.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseFailedMessage.fromList(it)
+          CryptDoesNotOpenMessage.fromList(it)
         }
       }
       147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptImportedMessage.fromList(it)
+          CryptCantCheckMessage.fromList(it)
         }
       }
       148.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptUnusableMessage.fromList(it)
+          FolderAddedMessage.fromList(it)
         }
       }
       149.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptImportCancelledMessage.fromList(it)
+          FolderAlreadyAddedMessage.fromList(it)
         }
       }
       150.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderAddedMessage.fromList(it)
+          FolderInLibraryMessage.fromList(it)
         }
       }
       151.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderAlreadyAddedMessage.fromList(it)
+          FolderOverlapsMessage.fromList(it)
         }
       }
       152.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderOverlapsMessage.fromList(it)
+          FolderUnreadableMessage.fromList(it)
         }
       }
       153.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderUnreadableMessage.fromList(it)
+          ScanListingMessage.fromList(it)
         }
       }
       154.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanListingMessage.fromList(it)
+          ScanCompleteMessage.fromList(it)
         }
       }
       155.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanCompleteMessage.fromList(it)
+          ScanIncompleteMessage.fromList(it)
         }
       }
       156.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanIncompleteMessage.fromList(it)
+          ScanFailedMessage.fromList(it)
         }
       }
       157.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanFailedMessage.fromList(it)
+          CoverMessage.fromList(it)
         }
       }
       158.toByte() -> {
@@ -1558,91 +1515,91 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
         stream.write(135)
         writeValue(stream, value.raw.toLong())
       }
-      is SignedInMessage -> {
+      is PickableFolderMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is SignInCancelledMessage -> {
+      is BrowseAtMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is SignInOtherAccountMessage -> {
+      is BrowseNotFoundMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is SignInNoClientMessage -> {
+      is BrowseNoConfigMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is SignInClientRefusedMessage -> {
+      is BrowseFailedMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is SignInFailedMessage -> {
+      is CryptRemoteMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is PickableFolderMessage -> {
+      is CryptImportedMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is BrowseAtMessage -> {
+      is CryptUnusableMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is BrowseNotFoundMessage -> {
+      is CryptImportCancelledMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is BrowseNoConfigMessage -> {
+      is CryptReplacedMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is BrowseFailedMessage -> {
+      is CryptDoesNotOpenMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is CryptImportedMessage -> {
+      is CryptCantCheckMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is CryptUnusableMessage -> {
+      is FolderAddedMessage -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is CryptImportCancelledMessage -> {
+      is FolderAlreadyAddedMessage -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is FolderAddedMessage -> {
+      is FolderInLibraryMessage -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is FolderAlreadyAddedMessage -> {
+      is FolderOverlapsMessage -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is FolderOverlapsMessage -> {
+      is FolderUnreadableMessage -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is FolderUnreadableMessage -> {
+      is ScanListingMessage -> {
         stream.write(153)
         writeValue(stream, value.toList())
       }
-      is ScanListingMessage -> {
+      is ScanCompleteMessage -> {
         stream.write(154)
         writeValue(stream, value.toList())
       }
-      is ScanCompleteMessage -> {
+      is ScanIncompleteMessage -> {
         stream.write(155)
         writeValue(stream, value.toList())
       }
-      is ScanIncompleteMessage -> {
+      is ScanFailedMessage -> {
         stream.write(156)
         writeValue(stream, value.toList())
       }
-      is ScanFailedMessage -> {
+      is CoverMessage -> {
         stream.write(157)
         writeValue(stream, value.toList())
       }
@@ -1666,19 +1623,17 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
 
 /** Generated interface from Pigeon that represents a handler of messages from Flutter. */
 interface SourcesApi {
-  /** "" when unknown, null when signed out. On a cold start it waits for the engine to open. */
-  suspend fun account(): String?
-  /** Read-only Drive access; shows Google's consent screen when needed. */
-  suspend fun signIn(): SignInMessage
-  suspend fun signOut()
-  suspend fun cryptRemote(): String?
+  /** Keeps every crypt remote of an rclone.conf the user picks. */
   suspend fun importCrypt(): CryptImportMessage
-  suspend fun browseTop(encryption: EncryptionMessage): BrowseMessage
-  suspend fun browse(id: String, encryption: EncryptionMessage): BrowseMessage
-  suspend fun browseLink(link: String, encryption: EncryptionMessage): BrowseMessage
-  suspend fun addFolder(id: String, name: String, encryption: EncryptionMessage): AddFolderMessage
-  /** Its photos stay, matched by the walk. */
-  suspend fun reconnectFolder(sourceId: Long, id: String, encryption: EncryptionMessage): AddFolderMessage
+  /** Opens an encrypted library folder with another imported config, once it reads the folder's files. */
+  suspend fun replaceCrypt(folderId: Long, cryptKey: String): ReplaceCryptMessage
+  /** [cryptKey] is an imported config's to browse decrypted, null to browse plain; so for the calls below. */
+  suspend fun browseTop(account: String, cryptKey: String?): BrowseMessage
+  suspend fun browse(account: String, id: String, cryptKey: String?): BrowseMessage
+  suspend fun browseLink(account: String, link: String, cryptKey: String?): BrowseMessage
+  suspend fun addFolder(account: String, id: String, name: String, cryptKey: String?): AddFolderMessage
+  /** Its photos stay, matched by the walk; from then on it reads through [account]. */
+  suspend fun reconnectFolder(sourceId: Long, account: String, id: String, cryptKey: String?): AddFolderMessage
   suspend fun libraryFolders(): List<LibraryFolderMessage>
   fun phoneAccess(): PhoneAccessMessage
   /**
@@ -1716,75 +1671,6 @@ interface SourcesApi {
     fun setUp(binaryMessenger: BinaryMessenger, api: SourcesApi?, messageChannelSuffix: String = "") {
       val separatedMessageChannelSuffix = if (messageChannelSuffix.isNotEmpty()) ".$messageChannelSuffix" else ""
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.account$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.account())
-              } catch (exception: Throwable) {
-                SourcesPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.signIn$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.signIn())
-              } catch (exception: Throwable) {
-                SourcesPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.signOut$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                api.signOut()
-                listOf(null)
-              } catch (exception: Throwable) {
-                SourcesPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.cryptRemote$separatedMessageChannelSuffix", codec)
-        if (api != null) {
-          channel.setMessageHandler { _, reply ->
-            CoroutineScope(Dispatchers.Main).launch {
-              val wrapped: List<Any?> = try {
-                listOf(api.cryptRemote())
-              } catch (exception: Throwable) {
-                SourcesPigeonUtils.wrapError(exception)
-              }
-              reply.reply(wrapped)
-            }
-          }
-        } else {
-          channel.setMessageHandler(null)
-        }
-      }
-      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.importCrypt$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { _, reply ->
@@ -1802,14 +1688,35 @@ interface SourcesApi {
         }
       }
       run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.replaceCrypt$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val folderIdArg = args[0] as Long
+            val cryptKeyArg = args[1] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.replaceCrypt(folderIdArg, cryptKeyArg))
+              } catch (exception: Throwable) {
+                SourcesPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
         val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.SourcesApi.browseTop$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val encryptionArg = args[0] as EncryptionMessage
+            val accountArg = args[0] as String
+            val cryptKeyArg = args[1] as String?
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.browseTop(encryptionArg))
+                listOf(api.browseTop(accountArg, cryptKeyArg))
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }
@@ -1825,11 +1732,12 @@ interface SourcesApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val idArg = args[0] as String
-            val encryptionArg = args[1] as EncryptionMessage
+            val accountArg = args[0] as String
+            val idArg = args[1] as String
+            val cryptKeyArg = args[2] as String?
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.browse(idArg, encryptionArg))
+                listOf(api.browse(accountArg, idArg, cryptKeyArg))
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }
@@ -1845,11 +1753,12 @@ interface SourcesApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val linkArg = args[0] as String
-            val encryptionArg = args[1] as EncryptionMessage
+            val accountArg = args[0] as String
+            val linkArg = args[1] as String
+            val cryptKeyArg = args[2] as String?
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.browseLink(linkArg, encryptionArg))
+                listOf(api.browseLink(accountArg, linkArg, cryptKeyArg))
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }
@@ -1865,12 +1774,13 @@ interface SourcesApi {
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
-            val idArg = args[0] as String
-            val nameArg = args[1] as String
-            val encryptionArg = args[2] as EncryptionMessage
+            val accountArg = args[0] as String
+            val idArg = args[1] as String
+            val nameArg = args[2] as String
+            val cryptKeyArg = args[3] as String?
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.addFolder(idArg, nameArg, encryptionArg))
+                listOf(api.addFolder(accountArg, idArg, nameArg, cryptKeyArg))
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }
@@ -1887,11 +1797,12 @@ interface SourcesApi {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val sourceIdArg = args[0] as Long
-            val idArg = args[1] as String
-            val encryptionArg = args[2] as EncryptionMessage
+            val accountArg = args[1] as String
+            val idArg = args[2] as String
+            val cryptKeyArg = args[3] as String?
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.reconnectFolder(sourceIdArg, idArg, encryptionArg))
+                listOf(api.reconnectFolder(sourceIdArg, accountArg, idArg, cryptKeyArg))
               } catch (exception: Throwable) {
                 SourcesPigeonUtils.wrapError(exception)
               }

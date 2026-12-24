@@ -19,7 +19,6 @@ import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.smart.ModelWants
 import `in`.onpy.lightview.engine.smart.SmartPorts
-import `in`.onpy.lightview.engine.source.Encryption
 import `in`.onpy.lightview.engine.source.TrashMove
 import `in`.onpy.lightview.engine.source.drive.FakeDrive
 import `in`.onpy.lightview.engine.system.SystemPorts
@@ -78,7 +77,7 @@ class EngineTest {
             withDriveEngine(photos) { engine, photosId ->
                 engine.start()
 
-                val added = engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                val added = engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
                 assertIs<AddFolderResult.Added>(added)
                 var runs = 0
                 while (engine.lanes
@@ -98,7 +97,7 @@ class EngineTest {
         runBlocking {
             withDriveEngine(mapOf("a.jpg" to jpeg())) { engine, photosId ->
                 engine.start()
-                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
 
                 withTimeout(RUN_WAIT) { engine.lanes.run(Instant.MAX, systemJob = true) }
 
@@ -223,7 +222,7 @@ class EngineTest {
             val scoped = FakePrefsStore(EngineSettings(previewScope = PreviewScope.LastYear))
             withDriveEngine(photos, system = { testSystem(it, scoped) }) { engine, photosId ->
                 engine.start()
-                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
 
                 withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Indexing]!!.run(Instant.MAX) }
 
@@ -242,7 +241,7 @@ class EngineTest {
                 system = { testSystem(it, noMobile) },
                 work = testWork(phone = metered),
             ) { engine, photosId ->
-                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
                 engine.now.check(onMobileData = true)
                 assertEquals(emptySet(), engine.now.mobileConsentNeeded(NowAction.Check))
 
@@ -263,7 +262,7 @@ class EngineTest {
                 work = testWork(phone = onBattery),
             ) { engine, photosId ->
                 engine.start()
-                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
                 withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Indexing]!!.run(Instant.MAX) }
 
                 engine.now.downloadPreviews(onMobileData = false)
@@ -281,7 +280,7 @@ class EngineTest {
         runBlocking {
             withDriveEngine(mapOf("a.jpg" to jpeg())) { engine, photosId ->
                 engine.start()
-                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
                 engine.settings.pause()
 
                 engine.now.check(onMobileData = false)
@@ -298,7 +297,7 @@ class EngineTest {
     fun `pausing again ends what a now action let through, keeping a timed pause's end`() =
         runBlocking {
             withDriveEngine(mapOf("notes.txt" to NOT_MEDIA)) { engine, photosId ->
-                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
                 val until = clock.instant().plus(Duration.ofHours(1))
                 engine.settings.pause(until)
                 engine.now.check(onMobileData = false)
@@ -342,7 +341,7 @@ class EngineTest {
         runBlocking {
             val shown = MutableStateFlow<AccessAlert?>(null)
             withDriveEngine(mapOf("a.jpg" to jpeg()), access = { shown.value = it }) { engine, photosId ->
-                engine.folders.addDrive(photosId, "Photos", Encryption.None)
+                engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
                 withTimeout(RUN_WAIT) { engine.lanes.pipelines[Lane.Indexing]!!.run(Instant.MAX) }
                 clock.advance(Duration.ofDays(4))
                 engine.start()

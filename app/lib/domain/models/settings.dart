@@ -52,6 +52,7 @@ class AppSettings {
     required this.groupByDate,
     required this.syncBackup,
     this.timelineColumns,
+    this.folderColumns,
     this.analysisWhileChargingOnly = true,
   });
 
@@ -74,6 +75,9 @@ class AppSettings {
 
   /// null for the default at the screen's width.
   final int? timelineColumns;
+
+  /// As [timelineColumns], for a folder's tiles.
+  final int? folderColumns;
 
   final BackupLevel syncBackup;
 
@@ -135,6 +139,11 @@ final class SetGroupByDate extends SettingChange {
 final class SetSyncBackup extends SettingChange {
   const SetSyncBackup(this.level);
   final BackupLevel level;
+}
+
+final class SetFolderColumns extends SettingChange {
+  const SetFolderColumns(this.columns);
+  final int columns;
 }
 
 final class SetTimelineColumns extends SettingChange {

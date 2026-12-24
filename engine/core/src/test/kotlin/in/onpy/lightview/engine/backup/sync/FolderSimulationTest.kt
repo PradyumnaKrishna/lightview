@@ -8,6 +8,7 @@ import `in`.onpy.lightview.engine.backup.sync.crypto.DataKey
 import `in`.onpy.lightview.engine.backup.sync.format.DeviceInfo
 import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
+import `in`.onpy.lightview.engine.data.choices.FolderAccess
 import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.testUser
@@ -107,13 +108,13 @@ class FolderSimulationTest {
                 .randomOrNull(random)
                 ?.key
         when (random.nextInt(10)) {
-            0 -> folders.addFolder(KIND, ROOTS.random(random), "Folder ${random.nextInt(100)}", cryptCheck = null)
+            0 -> folders.addFolder(KIND, ROOTS.random(random), "Folder ${random.nextInt(100)}")
             1 -> key?.let { folders.renameFolder(it, DisplayName.parse("Name ${random.nextInt(100)}")!!) }
             2 -> key?.let { folders.removeFolder(it, fromLibrary = random.nextBoolean()) }
             3 -> key?.let { folders.showFolder(it) }
             4 -> key?.let { folders.skipHere(it, PATHS.random(random), random.nextBoolean()) }
             5 -> key?.let { folders.excludeEverywhere(it, DIRS.random(random), random.nextBoolean()) }
-            6 -> key?.let { folders.reconnectFolder(it, KIND, ROOTS.random(random), cryptCheck = null) }
+            6 -> key?.let { folders.reconnectFolder(it, KIND, ROOTS.random(random), FolderAccess.NONE) }
             7 -> device.restart()
             else -> device.sync()
         }

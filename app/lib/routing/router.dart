@@ -89,7 +89,10 @@ GoRouter appRouter() => GoRouter(
       path: Routes.cloudFolders,
       builder: (_, _) => const CloudFoldersPage(),
       routes: [
-        GoRoute(path: Routes.addFolderPattern, builder: (_, _) => const AddFolderPage()),
+        GoRoute(
+          path: Routes.addFolderPattern,
+          builder: (_, state) => AddFolderPage(account: state.uri.queryParameters['account']),
+        ),
         GoRoute(
           path: Routes.cloudFolderPattern,
           builder: (_, state) => CloudFolderPage(id: int.tryParse(state.pathParameters['id']!)),
@@ -107,7 +110,7 @@ GoRouter appRouter() => GoRouter(
           path: Routes.reconnectFolderPattern,
           // A link naming no folder shows the folders, rather than reconnecting none.
           builder: (_, state) => switch (int.tryParse(state.pathParameters['id']!)) {
-            final id? => AddFolderPage(reconnect: (id: id, name: state.uri.queryParameters['name'] ?? '')),
+            final id? => AddFolderPage(reconnect: id),
             null => const CloudFoldersPage(),
           },
         ),
@@ -141,7 +144,10 @@ GoRouter appRouter() => GoRouter(
         GoRoute(path: Routes.settingsDataPattern, builder: (_, _) => const DataBatteryPage()),
         GoRoute(path: Routes.settingsDevicesPattern, builder: (_, _) => const DevicesPage()),
         GoRoute(path: Routes.settingsStoragePattern, builder: (_, _) => const StoragePage()),
-        GoRoute(path: Routes.settingsGoogleClientPattern, builder: (_, _) => const GoogleClientPage()),
+        GoRoute(
+          path: Routes.settingsGoogleClientPattern,
+          builder: (_, state) => GoogleClientPage(signingIn: state.extra == true),
+        ),
         GoRoute(path: Routes.settingsAboutPattern, builder: (_, _) => const AboutPage()),
         GoRoute(
           path: Routes.settingsSmartFeaturesPattern,

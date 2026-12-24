@@ -35,6 +35,7 @@ class PigeonSettings implements SettingsClient {
       originalCacheBytes: m.originalCacheBytes,
       groupByDate: m.groupByDate,
       timelineColumns: m.timelineColumns,
+      folderColumns: m.folderColumns,
       syncBackup: switch (m.syncBackup) {
         pigeon.SyncBackupMessage.data => BackupLevel.data,
         pigeon.SyncBackupMessage.details => BackupLevel.details,
@@ -72,6 +73,7 @@ class PigeonSettings implements SettingsClient {
     SetPause(pause: PausedIndefinitely()) => pigeon.SetPauseMessage(pause: pigeon.PauseKind.indefinitely),
     SetOriginalCache(:final bytes) => pigeon.SetOriginalCacheMessage(bytes: bytes),
     SetGroupByDate(:final on) => pigeon.SetGroupByDateMessage(on: on),
+    SetFolderColumns(:final columns) => pigeon.SetFolderColumnsMessage(columns: columns),
     SetTimelineColumns(:final columns) => pigeon.SetTimelineColumnsMessage(columns: columns),
     SetSyncBackup(:final level) => pigeon.SetSyncBackupMessage(
       value: switch (level) {

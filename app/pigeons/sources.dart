@@ -13,32 +13,6 @@ import 'package:pigeon/pigeon.dart';
 )
 enum CauseMessage { offline, signedOut, noPermission, noSpace, unreadable, unknown }
 
-sealed class SignInMessage {}
-
-/// [email] "" when Drive didn't say.
-class SignedInMessage extends SignInMessage {
-  SignedInMessage({required this.email});
-  String email;
-}
-
-class SignInCancelledMessage extends SignInMessage {}
-
-class SignInOtherAccountMessage extends SignInMessage {
-  SignInOtherAccountMessage({required this.expected});
-  String expected;
-}
-
-/// No Google client is set up yet: Settings › Google client comes first.
-class SignInNoClientMessage extends SignInMessage {}
-
-/// Google refused the user's client: deleted, disabled or mistyped in their project.
-class SignInClientRefusedMessage extends SignInMessage {}
-
-class SignInFailedMessage extends SignInMessage {
-  SignInFailedMessage({required this.cause});
-  CauseMessage cause;
-}
-
 enum EncryptionMessage { plain, crypt }
 
 class PickableFolderMessage {
@@ -66,52 +40,62 @@ class BrowseFailedMessage extends BrowseMessage {
 
 sealed class CryptImportMessage {}
 
+/// [wraps] is the remote and path it keeps its files in, as the file says.
+class CryptRemoteMessage {
+  CryptRemoteMessage({required this.key, required this.name, required this.wraps});
+  String key;
+  String name;
+  String wraps;
+}
+
+/// Every crypt remote in the file; one imported before keeps its key.
 class CryptImportedMessage extends CryptImportMessage {
-  CryptImportedMessage({required this.remote});
-  String remote;
+  CryptImportedMessage({required this.remotes});
+  List<CryptRemoteMessage> remotes;
 }
 
 enum CryptProblemMessage {
   fileUnreadable,
   encryptedConfig,
-  noSuchRemote,
   noCryptRemote,
-  severalRemotes,
   noPassword,
   unknownNameMode,
   unsupportedEncoding,
-  cantCheck,
-  doesNotOpenFolder,
-  doesNotOpenLibrary,
 }
 
-/// [subject] is the remote, the encoding or the library folder's name, by [problem]; [cause] only for
-/// [CryptProblemMessage.cantCheck].
+/// [encoding] only for [CryptProblemMessage.unsupportedEncoding].
 class CryptUnusableMessage extends CryptImportMessage {
   CryptUnusableMessage({required this.problem});
   CryptProblemMessage problem;
-  String? subject;
-  CauseMessage? cause;
+  String? encoding;
 }
 
 class CryptImportCancelledMessage extends CryptImportMessage {}
 
+sealed class ReplaceCryptMessage {}
+
+class CryptReplacedMessage extends ReplaceCryptMessage {}
+
+/// The folder stays on the config it had.
+class CryptDoesNotOpenMessage extends ReplaceCryptMessage {}
+
+class CryptCantCheckMessage extends ReplaceCryptMessage {
+  CryptCantCheckMessage({required this.cause});
+  CauseMessage cause;
+}
+
 sealed class AddFolderMessage {}
 
-class FolderAddedMessage extends AddFolderMessage {
-  FolderAddedMessage({required this.sourceId});
-  int sourceId;
-}
+class FolderAddedMessage extends AddFolderMessage {}
 
-class FolderAlreadyAddedMessage extends AddFolderMessage {
-  FolderAlreadyAddedMessage({required this.sourceId});
-  int sourceId;
-}
+class FolderAlreadyAddedMessage extends AddFolderMessage {}
 
-/// [inside] library folder [sourceId], or holds it.
+/// In the library through another account or config, and not shown here.
+class FolderInLibraryMessage extends AddFolderMessage {}
+
+/// Its files would be listed twice: it is [inside] a library folder, or holds one.
 class FolderOverlapsMessage extends AddFolderMessage {
-  FolderOverlapsMessage({required this.sourceId, required this.inside});
-  int sourceId;
+  FolderOverlapsMessage({required this.inside});
   bool inside;
 }
 
@@ -124,18 +108,14 @@ sealed class ScanMessage {}
 
 /// [waitingFor] says why when the folder itself stopped answering, else null.
 class ScanListingMessage extends ScanMessage {
-  ScanListingMessage({required this.found, this.waitingFor});
-  int found;
+  ScanListingMessage({this.waitingFor});
   CauseMessage? waitingFor;
 }
 
 /// [at] in epoch ms.
 class ScanCompleteMessage extends ScanMessage {
-  ScanCompleteMessage({required this.at, required this.added, required this.changed, required this.missing});
+  ScanCompleteMessage({required this.at});
   int at;
-  int added;
-  int changed;
-  int missing;
 }
 
 /// Nothing was marked missing.
@@ -149,6 +129,13 @@ class ScanFailedMessage extends ScanMessage {
   CauseMessage cause;
 }
 
+/// The item whose picture stands for a folder; [thumbnailPath] is null for the phone's, which Android draws.
+class CoverMessage {
+  CoverMessage({required this.itemId, this.thumbnailPath});
+  String itemId;
+  String? thumbnailPath;
+}
+
 class LibraryFolderMessage {
   LibraryFolderMessage({
     required this.id,
@@ -157,15 +144,21 @@ class LibraryFolderMessage {
     required this.onPhone,
     required this.photos,
     required this.videos,
-    required this.missing,
-    required this.unreadable,
     required this.awaitingDetails,
     required this.scan,
+    this.account,
+    this.crypt,
   });
 
   int id;
   String name;
   EncryptionMessage encryption;
+
+  /// The email of the Google account it reads through; null for the phone's.
+  String? account;
+
+  /// The config that opens an encrypted folder; null while this phone has none that does.
+  CryptRemoteMessage? crypt;
 
   /// The phone's own photos rather than a cloud folder; its [name] is not for showing.
   bool onPhone;
@@ -173,8 +166,6 @@ class LibraryFolderMessage {
   /// Present files, outside the subfolders hidden on this phone.
   int photos;
   int videos;
-  int missing;
-  int unreadable;
   int awaitingDetails;
   ScanMessage scan;
 }
@@ -183,21 +174,12 @@ class SubfolderMessage {
   SubfolderMessage({
     required this.name,
     required this.path,
-    required this.photos,
-    required this.videos,
-    required this.folders,
     required this.shown,
     required this.everywhere,
     required this.byId,
-    required this.hiddenBelow,
   });
   String name;
   String path;
-
-  /// Counted as the timeline counts them.
-  int photos;
-  int videos;
-  int folders;
 
   /// False when hidden here: its own files leave the library and are read no further. Folders inside keep
   /// their own choice.
@@ -206,17 +188,15 @@ class SubfolderMessage {
   /// Hidden by Drive folder ID on every device ([shown] is false too).
   bool everywhere;
   bool byId;
-  bool hiddenBelow;
 
-  /// The phone's folders only: the item whose thumbnail its tile shows.
-  String? coverId;
+  /// Of the newest photo in it or the folders inside, hidden or not.
+  CoverMessage? cover;
 }
 
 class LibraryOnlyFolderMessage {
-  LibraryOnlyFolderMessage({required this.key, required this.name, required this.encryption});
+  LibraryOnlyFolderMessage({required this.key, required this.name});
   String key;
   String name;
-  EncryptionMessage encryption;
 }
 
 /// [partial]: only photos the user picked. [settings]: Android no longer asks, so only its settings can grant it.
@@ -230,38 +210,30 @@ enum ShowSubfolderMessage { done, notFound, noSuchSubfolder }
 
 @HostApi()
 abstract class SourcesApi {
-  /// "" when unknown, null when signed out. On a cold start it waits for the engine to open.
-  @async
-  String? account();
-
-  /// Read-only Drive access; shows Google's consent screen when needed.
-  @async
-  SignInMessage signIn();
-
-  @async
-  void signOut();
-
-  @async
-  String? cryptRemote();
-
+  /// Keeps every crypt remote of an rclone.conf the user picks.
   @async
   CryptImportMessage importCrypt();
 
+  /// Opens an encrypted library folder with another imported config, once it reads the folder's files.
   @async
-  BrowseMessage browseTop(EncryptionMessage encryption);
+  ReplaceCryptMessage replaceCrypt(int folderId, String cryptKey);
+
+  /// [cryptKey] is an imported config's to browse decrypted, null to browse plain; so for the calls below.
+  @async
+  BrowseMessage browseTop(String account, String? cryptKey);
 
   @async
-  BrowseMessage browse(String id, EncryptionMessage encryption);
+  BrowseMessage browse(String account, String id, String? cryptKey);
 
   @async
-  BrowseMessage browseLink(String link, EncryptionMessage encryption);
+  BrowseMessage browseLink(String account, String link, String? cryptKey);
 
   @async
-  AddFolderMessage addFolder(String id, String name, EncryptionMessage encryption);
+  AddFolderMessage addFolder(String account, String id, String name, String? cryptKey);
 
-  /// Its photos stay, matched by the walk.
+  /// Its photos stay, matched by the walk; from then on it reads through [account].
   @async
-  AddFolderMessage reconnectFolder(int sourceId, String id, EncryptionMessage encryption);
+  AddFolderMessage reconnectFolder(int sourceId, String account, String id, String? cryptKey);
 
   @async
   List<LibraryFolderMessage> libraryFolders();

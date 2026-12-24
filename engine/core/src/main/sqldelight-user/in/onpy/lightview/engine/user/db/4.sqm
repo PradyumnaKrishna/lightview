@@ -1,0 +1,5 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Each Drive folder names the Google account that reads it, and an encrypted one the crypt config that
+-- opens it. Folders from before have neither: the first account signed in takes them.
+ALTER TABLE library_folder ADD COLUMN account TEXT;
+ALTER TABLE library_folder ADD COLUMN crypt TEXT;

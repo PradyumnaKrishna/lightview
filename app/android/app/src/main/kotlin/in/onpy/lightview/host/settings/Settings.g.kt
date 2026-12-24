@@ -293,6 +293,8 @@ data class SettingsMessage (
   val groupByDate: Boolean,
   /** Null for the default at the screen's width. */
   val timelineColumns: Long? = null,
+  /** As [timelineColumns], for a folder's tiles. */
+  val folderColumns: Long? = null,
   val syncBackup: SyncBackupMessage,
   val analysisWhileChargingOnly: Boolean
 )
@@ -309,9 +311,10 @@ data class SettingsMessage (
       val originalCacheBytes = pigeonVar_list[7] as Long
       val groupByDate = pigeonVar_list[8] as Boolean
       val timelineColumns = pigeonVar_list[9] as Long?
-      val syncBackup = pigeonVar_list[10] as SyncBackupMessage
-      val analysisWhileChargingOnly = pigeonVar_list[11] as Boolean
-      return SettingsMessage(dailyLimit, onMobile, previewsWhileChargingOnly, backupsWhileChargingOnly, previewScope, pause, pausedUntil, originalCacheBytes, groupByDate, timelineColumns, syncBackup, analysisWhileChargingOnly)
+      val folderColumns = pigeonVar_list[10] as Long?
+      val syncBackup = pigeonVar_list[11] as SyncBackupMessage
+      val analysisWhileChargingOnly = pigeonVar_list[12] as Boolean
+      return SettingsMessage(dailyLimit, onMobile, previewsWhileChargingOnly, backupsWhileChargingOnly, previewScope, pause, pausedUntil, originalCacheBytes, groupByDate, timelineColumns, folderColumns, syncBackup, analysisWhileChargingOnly)
     }
   }
   fun toList(): List<Any?> {
@@ -326,6 +329,7 @@ data class SettingsMessage (
       originalCacheBytes,
       groupByDate,
       timelineColumns,
+      folderColumns,
       syncBackup,
       analysisWhileChargingOnly,
     )
@@ -338,7 +342,7 @@ data class SettingsMessage (
       return true
     }
     val other = other as SettingsMessage
-    return SettingsPigeonUtils.deepEquals(this.dailyLimit, other.dailyLimit) && SettingsPigeonUtils.deepEquals(this.onMobile, other.onMobile) && SettingsPigeonUtils.deepEquals(this.previewsWhileChargingOnly, other.previewsWhileChargingOnly) && SettingsPigeonUtils.deepEquals(this.backupsWhileChargingOnly, other.backupsWhileChargingOnly) && SettingsPigeonUtils.deepEquals(this.previewScope, other.previewScope) && SettingsPigeonUtils.deepEquals(this.pause, other.pause) && SettingsPigeonUtils.deepEquals(this.pausedUntil, other.pausedUntil) && SettingsPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes) && SettingsPigeonUtils.deepEquals(this.groupByDate, other.groupByDate) && SettingsPigeonUtils.deepEquals(this.timelineColumns, other.timelineColumns) && SettingsPigeonUtils.deepEquals(this.syncBackup, other.syncBackup) && SettingsPigeonUtils.deepEquals(this.analysisWhileChargingOnly, other.analysisWhileChargingOnly)
+    return SettingsPigeonUtils.deepEquals(this.dailyLimit, other.dailyLimit) && SettingsPigeonUtils.deepEquals(this.onMobile, other.onMobile) && SettingsPigeonUtils.deepEquals(this.previewsWhileChargingOnly, other.previewsWhileChargingOnly) && SettingsPigeonUtils.deepEquals(this.backupsWhileChargingOnly, other.backupsWhileChargingOnly) && SettingsPigeonUtils.deepEquals(this.previewScope, other.previewScope) && SettingsPigeonUtils.deepEquals(this.pause, other.pause) && SettingsPigeonUtils.deepEquals(this.pausedUntil, other.pausedUntil) && SettingsPigeonUtils.deepEquals(this.originalCacheBytes, other.originalCacheBytes) && SettingsPigeonUtils.deepEquals(this.groupByDate, other.groupByDate) && SettingsPigeonUtils.deepEquals(this.timelineColumns, other.timelineColumns) && SettingsPigeonUtils.deepEquals(this.folderColumns, other.folderColumns) && SettingsPigeonUtils.deepEquals(this.syncBackup, other.syncBackup) && SettingsPigeonUtils.deepEquals(this.analysisWhileChargingOnly, other.analysisWhileChargingOnly)
   }
 
   override fun hashCode(): Int {
@@ -353,12 +357,13 @@ data class SettingsMessage (
     result = 31 * result + SettingsPigeonUtils.deepHash(this.originalCacheBytes)
     result = 31 * result + SettingsPigeonUtils.deepHash(this.groupByDate)
     result = 31 * result + SettingsPigeonUtils.deepHash(this.timelineColumns)
+    result = 31 * result + SettingsPigeonUtils.deepHash(this.folderColumns)
     result = 31 * result + SettingsPigeonUtils.deepHash(this.syncBackup)
     result = 31 * result + SettingsPigeonUtils.deepHash(this.analysisWhileChargingOnly)
     return result
   }
   override fun toString(): String {
-    return "SettingsMessage(dailyLimit=$dailyLimit, onMobile=$onMobile, previewsWhileChargingOnly=$previewsWhileChargingOnly, backupsWhileChargingOnly=$backupsWhileChargingOnly, previewScope=$previewScope, pause=$pause, pausedUntil=$pausedUntil, originalCacheBytes=$originalCacheBytes, groupByDate=$groupByDate, timelineColumns=$timelineColumns, syncBackup=$syncBackup, analysisWhileChargingOnly=$analysisWhileChargingOnly)"
+    return "SettingsMessage(dailyLimit=$dailyLimit, onMobile=$onMobile, previewsWhileChargingOnly=$previewsWhileChargingOnly, backupsWhileChargingOnly=$backupsWhileChargingOnly, previewScope=$previewScope, pause=$pause, pausedUntil=$pausedUntil, originalCacheBytes=$originalCacheBytes, groupByDate=$groupByDate, timelineColumns=$timelineColumns, folderColumns=$folderColumns, syncBackup=$syncBackup, analysisWhileChargingOnly=$analysisWhileChargingOnly)"
   }
 }
 
@@ -750,6 +755,43 @@ data class SetTimelineColumnsMessage (
 }
 
 /** Generated class from Pigeon that represents data sent in messages. */
+data class SetFolderColumnsMessage (
+  val columns: Long
+) : SettingChangeMessage()
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SetFolderColumnsMessage {
+      val columns = pigeonVar_list[0] as Long
+      return SetFolderColumnsMessage(columns)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      columns,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SetFolderColumnsMessage
+    return SettingsPigeonUtils.deepEquals(this.columns, other.columns)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SettingsPigeonUtils.deepHash(this.columns)
+    return result
+  }
+  override fun toString(): String {
+    return "SetFolderColumnsMessage(columns=$columns)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
 data class SetSyncBackupMessage (
   val value: SyncBackupMessage
 ) : SettingChangeMessage()
@@ -875,6 +917,11 @@ private open class SettingsPigeonCodec : StandardMessageCodec() {
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          SetFolderColumnsMessage.fromList(it)
+        }
+      }
+      147.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           SetSyncBackupMessage.fromList(it)
         }
       }
@@ -951,8 +998,12 @@ private open class SettingsPigeonCodec : StandardMessageCodec() {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is SetSyncBackupMessage -> {
+      is SetFolderColumnsMessage -> {
         stream.write(146)
+        writeValue(stream, value.toList())
+      }
+      is SetSyncBackupMessage -> {
+        stream.write(147)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

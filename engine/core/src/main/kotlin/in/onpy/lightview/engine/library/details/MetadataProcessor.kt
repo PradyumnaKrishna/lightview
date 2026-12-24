@@ -12,7 +12,7 @@ import `in`.onpy.lightview.engine.data.db.writing
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.library.LibraryWork
-import `in`.onpy.lightview.engine.library.connections.Account
+import `in`.onpy.lightview.engine.library.connections.Accounts
 import `in`.onpy.lightview.engine.media.tags.GeoPoint
 import `in`.onpy.lightview.engine.media.tags.MediaMetadata
 import `in`.onpy.lightview.engine.media.tags.MediaRules
@@ -300,7 +300,7 @@ internal class DetailsStage(
     private val library: LibraryWork,
     private val reader: MetadataProcessor,
     private val others: OtherDevices,
-    private val account: Account,
+    private val accounts: Accounts,
     private val changed: () -> Unit,
 ) : Pipeline.Stage {
     override val id = StageId.Details
@@ -330,7 +330,7 @@ internal class DetailsStage(
                 report.stop
             }
         } finally {
-            account.checkAccess()
+            accounts.checkAccess()
         }
     }
 }

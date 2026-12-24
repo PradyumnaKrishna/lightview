@@ -13,6 +13,7 @@ import `in`.onpy.lightview.engine.work.budget.DailyLimit
  * @property dailyLimit per local day, for background work only; opening an item is never limited.
  * @property originalCacheBytes 0 keeps only the original being viewed.
  * @property timelineColumns null for the default at the screen's width.
+ * @property folderColumns as [timelineColumns], for a folder's tiles.
  */
 data class EngineSettings(
     val work: WorkPreferences = WorkPreferences(),
@@ -23,9 +24,11 @@ data class EngineSettings(
     val originalCacheBytes: Long = 1_000_000_000,
     val groupByDate: Boolean = true,
     val timelineColumns: Int? = null,
+    val folderColumns: Int? = null,
 ) {
     init {
         require(timelineColumns == null || timelineColumns > 0) { "Columns must be positive" }
+        require(folderColumns == null || folderColumns > 0) { "Columns must be positive" }
         require(originalCacheBytes >= 0) { "The original cache cannot be negative" }
     }
 }
