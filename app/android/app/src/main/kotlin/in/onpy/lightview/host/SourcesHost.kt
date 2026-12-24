@@ -261,6 +261,7 @@ internal class SourcesHost(
             videos = videos,
             awaitingDetails = pendingMetadata,
             scan = scanMessage(),
+            shared = shared,
             account = account,
             crypt = crypt?.toMessage(),
         )

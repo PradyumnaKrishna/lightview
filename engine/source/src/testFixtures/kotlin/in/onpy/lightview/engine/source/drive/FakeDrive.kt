@@ -41,6 +41,12 @@ class FakeDrive(
     var requests = 0
         private set
 
+    /** False for a folder another account shares with this one. */
+    var ownedByMe = true
+
+    /** Another link for the account's picture than this server's own. */
+    var photoLink: String? = null
+
     val api: String get() = "http://127.0.0.1:${server.address.port}/drive/v3"
 
     init {
@@ -59,10 +65,18 @@ class FakeDrive(
                 reply(
                     it,
                     200,
-                    JSONObject().put("user", JSONObject().put("emailAddress", EMAIL)).toString(),
+                    JSONObject()
+                        .put(
+                            "user",
+                            JSONObject().put("emailAddress", EMAIL).put(
+                                "photoLink",
+                                photoLink ?: "$api/photo=s64",
+                            ),
+                        ).toString(),
                 )
             }
         }
+        server.createContext("/drive/v3/photo") { exchange -> exchange.use { reply(it, 200, it.requestURI.path) } }
         server.start()
     }
 
@@ -198,6 +212,7 @@ class FakeDrive(
                 .put("trashed", false)
                 .put("parents", parents)
                 .putOpt("driveId", sharedDrive)
+                .put("ownedByMe", ownedByMe && sharedDrive == null)
                 .toString(),
         )
     }

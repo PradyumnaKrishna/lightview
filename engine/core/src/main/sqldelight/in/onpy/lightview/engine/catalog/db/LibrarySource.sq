@@ -12,7 +12,9 @@ CREATE TABLE folder (
     -- Its change feed. Checked and no cursor: the source no longer took it, so a complete walk is due. Never
     -- checked: walks only.
     feed_cursor TEXT,
-    feed_checked_at INTEGER
+    feed_checked_at INTEGER,
+    -- Someone else's, shared with the account that reads it: as Drive said when the last walk started.
+    shared INTEGER NOT NULL DEFAULT 0
 );
 
 -- A folder can be in the library once; duplicates would share one grant and list every file twice.
@@ -60,6 +62,9 @@ SELECT * FROM folder WHERE id = ?;
 
 reconnect:
 UPDATE folder SET kind = :kind, root = :root, relocating = 1 WHERE id = :id;
+
+setShared:
+UPDATE folder SET shared = :shared WHERE id = :id;
 
 relocated:
 UPDATE folder SET relocating = 0 WHERE id = ?;
@@ -222,6 +227,7 @@ SELECT
     s.id,
     s.kind,
     s.display_name,
+    s.shared,
     CAST(coalesce(c.present, 0) AS INTEGER) AS present,
     CAST(coalesce(c.videos, 0) AS INTEGER) AS videos,
     CAST(coalesce(c.motion_clips, 0) AS INTEGER) AS motion_clips,

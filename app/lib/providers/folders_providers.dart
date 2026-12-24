@@ -48,6 +48,13 @@ class Accounts extends AsyncNotifier<List<DriveAccount>> {
   );
 }
 
+/// A file with the account's Google picture; null while it has none.
+final accountPhotoProvider = FutureProvider.family<String?, String>((ref, email) {
+  // Asked again as accounts sign in or are looked at anew: one offline then has its picture later.
+  ref.watch(accountsProvider);
+  return ref.watch(sourcesClientProvider).accountPhoto(email);
+});
+
 /// Whether some Drive folder shown here waits for its account to sign in.
 final someDriveSignedOutProvider = Provider.autoDispose<bool>((ref) {
   final accounts = ref.watch(accountsProvider).value;

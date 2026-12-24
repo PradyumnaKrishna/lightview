@@ -69,6 +69,7 @@ class FacadeArchitectureTest {
         val ANDROID_ENGINE =
             sortedSetOf(
                 "accountLabels",
+                "accountPhotos",
                 "accounts",
                 "activity",
                 "backups",

@@ -15,7 +15,8 @@ interface ChangeFeed {
 }
 
 sealed interface FeedCursor {
-    data class At(val value: String) : FeedCursor
+    /** @property shared the root is someone else's, who shared it with the account. */
+    data class At(val value: String, val shared: Boolean = false) : FeedCursor
 
     /** A source that tells no changes: walks only. */
     data object NoFeed : FeedCursor

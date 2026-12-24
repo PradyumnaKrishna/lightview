@@ -167,10 +167,13 @@ class DriveSource(
 
     override fun cursor(): FeedCursor =
         try {
-            val sharedDrive = json("files/${root.id}?fields=driveId&supportsAllDrives=true").optText("driveId")
+            val folder = json("files/${root.id}?fields=driveId,ownedByMe&supportsAllDrives=true")
+            val sharedDrive = folder.optText("driveId")
+            // Nobody owns what is in a shared drive.
+            val shared = sharedDrive == null && !folder.optBoolean("ownedByMe", true)
             json("changes/startPageToken?supportsAllDrives=true" + ChangeLog(sharedDrive).query)
                 .optText("startPageToken")
-                ?.let { FeedCursor.At(ChangeLog(sharedDrive).cursor(it)) }
+                ?.let { FeedCursor.At(ChangeLog(sharedDrive).cursor(it), shared) }
                 ?: FeedCursor.Failed(SourceError.Unknown)
         } catch (e: SourceException) {
             FeedCursor.Failed(e.error)

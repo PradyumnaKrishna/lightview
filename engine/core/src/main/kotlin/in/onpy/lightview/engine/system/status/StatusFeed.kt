@@ -131,6 +131,7 @@ internal class StatusFeed(
             tilesWaitingForMaster = p?.tiles_waiting ?: 0,
             heldMissing = held_missing ?: 0,
             lastScan = scanSummary(),
+            shared = shared != 0L,
         )
 
     private fun FolderStatusRow.scanSummary(): ScanSummary? {

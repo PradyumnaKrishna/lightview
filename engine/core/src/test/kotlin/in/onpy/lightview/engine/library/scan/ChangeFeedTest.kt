@@ -71,6 +71,25 @@ class ChangeFeedTest {
         }
 
     @Test
+    fun `a walk notes a folder someone else shared, not one in a shared drive`() =
+        runTest {
+            suspend fun shared(): Boolean {
+                walk()
+                return catalog.db.librarySourceQueries
+                    .byId(catalog.sourceId)
+                    .executeAsOne()
+                    .shared != 0L
+            }
+            assertFalse(shared())
+
+            drive.ownedByMe = false
+            assertTrue(shared())
+
+            drive.sharedDrive = "drive1"
+            assertFalse(shared())
+        }
+
+    @Test
     fun `a file added in a shared drive shows after one feed read`() =
         runTest {
             drive.sharedDrive = "team"

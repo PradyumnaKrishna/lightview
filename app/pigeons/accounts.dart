@@ -48,6 +48,10 @@ abstract class AccountsApi {
   @async
   List<AccountMessage> accounts();
 
+  /// A file with the account's Google picture; null while it has none. The first time, it is fetched.
+  @async
+  String? accountPhoto(String email);
+
   /// Read-only Drive access for [account], or null for the one the user picks on Google's page.
   @async
   SignInMessage signIn(String? account);

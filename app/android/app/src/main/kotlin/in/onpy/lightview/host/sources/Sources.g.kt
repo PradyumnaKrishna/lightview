@@ -1182,7 +1182,9 @@ data class LibraryFolderMessage (
   val photos: Long,
   val videos: Long,
   val awaitingDetails: Long,
-  val scan: ScanMessage
+  val scan: ScanMessage,
+  /** Someone else's folder, shared with [account]. */
+  val shared: Boolean
 )
  {
   companion object {
@@ -1197,7 +1199,8 @@ data class LibraryFolderMessage (
       val videos = pigeonVar_list[7] as Long
       val awaitingDetails = pigeonVar_list[8] as Long
       val scan = pigeonVar_list[9] as ScanMessage
-      return LibraryFolderMessage(id, name, encryption, account, crypt, onPhone, photos, videos, awaitingDetails, scan)
+      val shared = pigeonVar_list[10] as Boolean
+      return LibraryFolderMessage(id, name, encryption, account, crypt, onPhone, photos, videos, awaitingDetails, scan, shared)
     }
   }
   fun toList(): List<Any?> {
@@ -1212,6 +1215,7 @@ data class LibraryFolderMessage (
       videos,
       awaitingDetails,
       scan,
+      shared,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1222,7 +1226,7 @@ data class LibraryFolderMessage (
       return true
     }
     val other = other as LibraryFolderMessage
-    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.encryption, other.encryption) && SourcesPigeonUtils.deepEquals(this.account, other.account) && SourcesPigeonUtils.deepEquals(this.crypt, other.crypt) && SourcesPigeonUtils.deepEquals(this.onPhone, other.onPhone) && SourcesPigeonUtils.deepEquals(this.photos, other.photos) && SourcesPigeonUtils.deepEquals(this.videos, other.videos) && SourcesPigeonUtils.deepEquals(this.awaitingDetails, other.awaitingDetails) && SourcesPigeonUtils.deepEquals(this.scan, other.scan)
+    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.encryption, other.encryption) && SourcesPigeonUtils.deepEquals(this.account, other.account) && SourcesPigeonUtils.deepEquals(this.crypt, other.crypt) && SourcesPigeonUtils.deepEquals(this.onPhone, other.onPhone) && SourcesPigeonUtils.deepEquals(this.photos, other.photos) && SourcesPigeonUtils.deepEquals(this.videos, other.videos) && SourcesPigeonUtils.deepEquals(this.awaitingDetails, other.awaitingDetails) && SourcesPigeonUtils.deepEquals(this.scan, other.scan) && SourcesPigeonUtils.deepEquals(this.shared, other.shared)
   }
 
   override fun hashCode(): Int {
@@ -1237,10 +1241,11 @@ data class LibraryFolderMessage (
     result = 31 * result + SourcesPigeonUtils.deepHash(this.videos)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.awaitingDetails)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.scan)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.shared)
     return result
   }
   override fun toString(): String {
-    return "LibraryFolderMessage(id=$id, name=$name, encryption=$encryption, account=$account, crypt=$crypt, onPhone=$onPhone, photos=$photos, videos=$videos, awaitingDetails=$awaitingDetails, scan=$scan)"
+    return "LibraryFolderMessage(id=$id, name=$name, encryption=$encryption, account=$account, crypt=$crypt, onPhone=$onPhone, photos=$photos, videos=$videos, awaitingDetails=$awaitingDetails, scan=$scan, shared=$shared)"
   }
 }
 

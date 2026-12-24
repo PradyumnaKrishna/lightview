@@ -188,6 +188,9 @@ typedef LibraryFolder = ({
   int videos,
   int awaitingDetails,
   ScanState scan,
+
+  /// Someone else's, shared with [account].
+  bool shared,
   String? account,
   CryptRemote? crypt,
 });

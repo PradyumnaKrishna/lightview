@@ -525,6 +525,8 @@ private open class AccountsPigeonCodec : StandardMessageCodec() {
 interface AccountsApi {
   /** Those signed in, then those only folders still name. On a cold start it waits for the engine to open. */
   suspend fun accounts(): List<AccountMessage>
+  /** A file with the account's Google picture; null while it has none. The first time, it is fetched. */
+  suspend fun accountPhoto(email: String): String?
   /** Read-only Drive access for [account], or null for the one the user picks on Google's page. */
   suspend fun signIn(account: String?): SignInMessage
   /** Blank goes back to the email. */
@@ -549,6 +551,25 @@ interface AccountsApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.accounts())
+              } catch (exception: Throwable) {
+                AccountsPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.AccountsApi.accountPhoto$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val emailArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.accountPhoto(emailArg))
               } catch (exception: Throwable) {
                 AccountsPigeonUtils.wrapError(exception)
               }

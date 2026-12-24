@@ -121,6 +121,9 @@ abstract interface class SourcesClient {
   /// Those signed in first, then those only folders still name.
   Future<List<DriveAccount>> accounts();
 
+  /// A file with the account's Google picture; null while it has none.
+  Future<String?> accountPhoto(String email);
+
   /// The user's own Google client's ID; null until one is set.
   Future<String?> googleClient();
 

@@ -53,6 +53,7 @@ class FolderEntry extends StatelessWidget {
                   _ when folder.onPhone => Icons.smartphone_outlined,
                   _ when health == FolderHealth.lost => Icons.folder_off_outlined,
                   _ when folder.encryption == Encryption.crypt => Icons.lock_outline,
+                  _ when folder.shared => Icons.folder_shared_outlined,
                   _ => Icons.folder_outlined,
                 }, color: palette.text),
               ),

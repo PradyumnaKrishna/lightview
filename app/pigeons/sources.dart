@@ -156,6 +156,7 @@ class LibraryFolderMessage {
     required this.videos,
     required this.awaitingDetails,
     required this.scan,
+    required this.shared,
     this.account,
     this.crypt,
   });
@@ -178,6 +179,9 @@ class LibraryFolderMessage {
   int videos;
   int awaitingDetails;
   ScanMessage scan;
+
+  /// Someone else's folder, shared with [account].
+  bool shared;
 }
 
 class SubfolderMessage {

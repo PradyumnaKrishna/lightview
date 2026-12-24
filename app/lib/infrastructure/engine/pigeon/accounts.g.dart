@@ -414,6 +414,26 @@ class AccountsApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<AccountMessage>();
   }
 
+  /// A file with the account's Google picture; null while it has none. The first time, it is fetched.
+  Future<String?> accountPhoto(String email) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.AccountsApi.accountPhoto$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[email]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as String?;
+  }
+
   /// Read-only Drive access for [account], or null for the one the user picks on Google's page.
   Future<SignInMessage> signIn(String? account) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.AccountsApi.signIn$pigeonVar_messageChannelSuffix';

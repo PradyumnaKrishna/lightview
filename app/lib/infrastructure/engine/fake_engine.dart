@@ -95,6 +95,7 @@ class FakeEngine
         videos: videos,
         awaitingDetails: 0,
         scan: ScanComplete(DateTime.now().subtract(const Duration(hours: 3))),
+        shared: false,
         account: userEmail,
         crypt: gcrypt,
       ));
@@ -366,6 +367,9 @@ class FakeEngine
   CryptImport importGives = const CryptImported([gcrypt]);
   ReplaceCrypt replaceGives = const CryptReplaced();
 
+  /// Files with accounts' pictures, by email.
+  final Map<String, String> accountPhotos = {};
+
   /// Whether others share folders and drives with the accounts.
   bool driveShares = false;
 
@@ -394,6 +398,9 @@ class FakeEngine
     for (final email in {..._signedIn, ..._folders.map((f) => f.account).nonNulls})
       (email: email, label: accountLabels[email], signedIn: _signedIn.contains(email)),
   ];
+
+  @override
+  Future<String?> accountPhoto(String email) async => accountPhotos[email];
 
   @override
   Future<String?> googleClient() async => googleClientId;
@@ -494,6 +501,7 @@ class FakeEngine
       videos: 0,
       awaitingDetails: 0,
       scan: const ScanListing(),
+      shared: false,
       account: account,
       crypt: crypt,
     ));
@@ -536,6 +544,7 @@ class FakeEngine
       videos: 0,
       awaitingDetails: 0,
       scan: ScanComplete(DateTime.now()),
+      shared: false,
       account: null,
       crypt: null,
     ));
@@ -554,6 +563,7 @@ class FakeEngine
       videos: f.videos,
       awaitingDetails: awaitingDetails,
       scan: scan,
+      shared: f.shared,
       account: f.account,
       crypt: f.crypt,
     );
@@ -574,6 +584,7 @@ class FakeEngine
       videos: f.videos,
       awaitingDetails: f.awaitingDetails,
       scan: f.scan,
+      shared: f.shared,
       account: f.account,
       crypt: f.crypt,
     );
@@ -607,6 +618,7 @@ class FakeEngine
       awaitingDetails: 0,
       // Read at once: a listing's bar would keep tests from settling.
       scan: ScanComplete(DateTime.now()),
+      shared: false,
       account: userEmail,
       crypt: null,
     ));
@@ -686,6 +698,7 @@ class FakeEngine
         videos: videos,
         awaitingDetails: f.awaitingDetails,
         scan: f.scan,
+        shared: f.shared,
         account: f.account,
         crypt: f.crypt,
       );

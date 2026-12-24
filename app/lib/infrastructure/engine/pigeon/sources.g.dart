@@ -1017,6 +1017,7 @@ class LibraryFolderMessage {
     required this.videos,
     required this.awaitingDetails,
     required this.scan,
+    required this.shared,
   });
 
   int id;
@@ -1043,8 +1044,11 @@ class LibraryFolderMessage {
 
   ScanMessage scan;
 
+  /// Someone else's folder, shared with [account].
+  bool shared;
+
   List<Object?> _toList() {
-    return <Object?>[id, name, encryption, account, crypt, onPhone, photos, videos, awaitingDetails, scan];
+    return <Object?>[id, name, encryption, account, crypt, onPhone, photos, videos, awaitingDetails, scan, shared];
   }
 
   Object encode() {
@@ -1064,6 +1068,7 @@ class LibraryFolderMessage {
       videos: result[7]! as int,
       awaitingDetails: result[8]! as int,
       scan: result[9]! as ScanMessage,
+      shared: result[10]! as bool,
     );
   }
 
@@ -1085,7 +1090,8 @@ class LibraryFolderMessage {
         _deepEquals(photos, other.photos) &&
         _deepEquals(videos, other.videos) &&
         _deepEquals(awaitingDetails, other.awaitingDetails) &&
-        _deepEquals(scan, other.scan);
+        _deepEquals(scan, other.scan) &&
+        _deepEquals(shared, other.shared);
   }
 
   @override
@@ -1094,7 +1100,7 @@ class LibraryFolderMessage {
 
   @override
   String toString() {
-    return 'LibraryFolderMessage(id: $id, name: $name, encryption: $encryption, account: $account, crypt: $crypt, onPhone: $onPhone, photos: $photos, videos: $videos, awaitingDetails: $awaitingDetails, scan: $scan)';
+    return 'LibraryFolderMessage(id: $id, name: $name, encryption: $encryption, account: $account, crypt: $crypt, onPhone: $onPhone, photos: $photos, videos: $videos, awaitingDetails: $awaitingDetails, scan: $scan, shared: $shared)';
   }
 }
 

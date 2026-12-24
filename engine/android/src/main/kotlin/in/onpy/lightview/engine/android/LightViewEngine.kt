@@ -61,6 +61,7 @@ import `in`.onpy.lightview.engine.data.choices.ItemsChange
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.db.Databases
 import `in`.onpy.lightview.engine.library.LibraryPorts
+import `in`.onpy.lightview.engine.library.connections.AccountPhotos
 import `in`.onpy.lightview.engine.library.connections.Accounts
 import `in`.onpy.lightview.engine.library.folders.Folders
 import `in`.onpy.lightview.engine.library.tidy.GoneDeletion
@@ -68,6 +69,7 @@ import `in`.onpy.lightview.engine.library.tidy.Repairs
 import `in`.onpy.lightview.engine.media.MediaPorts
 import `in`.onpy.lightview.engine.smart.SmartFeaturesOnPhone
 import `in`.onpy.lightview.engine.source.TrashMove
+import `in`.onpy.lightview.engine.source.drive.DrivePicture
 import `in`.onpy.lightview.engine.system.diagnostics.LogFile
 import `in`.onpy.lightview.engine.system.health.Health
 import `in`.onpy.lightview.engine.system.health.Issues
@@ -193,6 +195,11 @@ class LightViewEngine internal constructor(
     val accounts: Accounts = engine.accounts
 
     val accountLabels = AccountLabels(context)
+
+    val accountPhotos =
+        AccountPhotos(File(context.noBackupFilesDir, "account-photos")) { account ->
+            DrivePicture(drive.tokens(account), config.driveApi).fetch()
+        }
 
     internal val lanes: Lanes = engine.lanes
 

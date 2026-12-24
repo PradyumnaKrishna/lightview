@@ -18,6 +18,9 @@ class PigeonSources implements SourcesClient {
   ];
 
   @override
+  Future<String?> accountPhoto(String email) => _accounts.accountPhoto(email);
+
+  @override
   Future<String?> googleClient() => _client.googleClient();
 
   @override
@@ -123,6 +126,7 @@ class PigeonSources implements SourcesClient {
         photos: f.photos,
         videos: f.videos,
         awaitingDetails: f.awaitingDetails,
+        shared: f.shared,
         scan: switch (f.scan) {
           pigeon.ScanListingMessage(:final waitingFor) => ScanListing(
             waitingFor: waitingFor == null ? null : causeOf(waitingFor),

@@ -20,6 +20,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DriveSourceTest {
@@ -39,6 +40,16 @@ class DriveSourceTest {
 
     @AfterTest
     fun stop() = drive.close()
+
+    @Test
+    fun `an account's picture comes at a sharp size, and only from Google`() {
+        val picture = DrivePicture(tokens, drive.api, DrivePacer(sleep = {}))
+        assertEquals("/drive/v3/photo=s192-c", picture.fetch()?.decodeToString())
+
+        drive.photoLink = "https://example.com/photo=s64"
+
+        assertNull(picture.fetch())
+    }
 
     @Test
     fun `an encrypted Drive folder lists and reads as the plain library`() {

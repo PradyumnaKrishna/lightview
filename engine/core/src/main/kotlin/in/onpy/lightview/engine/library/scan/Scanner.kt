@@ -121,6 +121,7 @@ class Scanner internal constructor(
     private suspend fun cursorBefore(sourceId: Long, source: MediaSource): String? =
         when (val cursor = (source as? ChangeFeed)?.let { withContext(io) { it.cursor() } }) {
             is FeedCursor.At -> {
+                db.librarySourceQueries.setShared(if (cursor.shared) 1 else 0, sourceId)
                 cursor.value
             }
 

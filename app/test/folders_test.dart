@@ -11,6 +11,7 @@ import 'package:light_view/domain/models/outcome.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
+import 'package:light_view/presentation/folders/account_avatar.dart';
 import 'package:light_view/presentation/folders/add_folder_page.dart';
 import 'package:light_view/presentation/folders/folder_tile.dart';
 import 'package:light_view/routing/routes.dart';
@@ -495,6 +496,15 @@ void main() {
     await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Remove account')));
     expect(await engine.libraryFolders(), isEmpty);
     expect(await engine.accounts(), isEmpty);
+  });
+
+  testWidgets('an account shows its Google picture', (tester) async {
+    final fake = FakeEngine(itemCount: 2000);
+    fake.accountPhotos[FakeEngine.userEmail] = '/photos/user';
+    await openCloudFolders(tester, fake);
+
+    final picture = tester.widget<Image>(find.descendant(of: find.byType(AccountAvatar), matching: find.byType(Image)));
+    expect((picture.image as FileImage).file.path, '/photos/user');
   });
 
   testWidgets('an open folder lists the subfolders its first index finds', (tester) async {

@@ -42,6 +42,8 @@ data class FolderStatus(
     val tilesWaitingForMaster: Long,
     val heldMissing: Long,
     val lastScan: ScanSummary?,
+    /** Someone else's folder, shared with the account that reads it. */
+    val shared: Boolean = false,
 ) {
     val encryption: Encryption get() = FolderKind.of(kind)?.encryption ?: Encryption.None
 }

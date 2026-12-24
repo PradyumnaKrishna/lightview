@@ -21,6 +21,8 @@ internal class AccountsHost(private val engine: EngineCalls, private val request
             accounts.known().map { AccountMessage(it, it in signedIn, accountLabels.of(it)) }
         }
 
+    override suspend fun accountPhoto(email: String): String? = engine { accountPhotos.of(email)?.path }
+
     override suspend fun signIn(account: String?): SignInMessage =
         when (val result = engine { accounts.signIn { drive.signIn(requests.consentScreen, account) } }) {
             is SignInResult.SignedIn -> {
@@ -53,6 +55,7 @@ internal class AccountsHost(private val engine: EngineCalls, private val request
         engine {
             accounts.remove(email) { folders.remove(it, fromLibrary = true) }
             accountLabels.set(email, "")
+            accountPhotos.forget(email)
         }
 }
 
