@@ -17,7 +17,7 @@ import `in`.onpy.lightview.engine.work.budget.DailyLimit
  */
 data class EngineSettings(
     val work: WorkPreferences = WorkPreferences(),
-    val dailyLimit: DailyLimit = DailyLimit.OneGb,
+    val dailyLimit: DailyLimit = DailyLimit.NotSet,
     val previewScope: PreviewScope = PreviewScope.All,
     val syncBackup: BackupLevel = BackupLevel.Data,
     val ignoredHealth: Set<CheckKind> = emptySet(),

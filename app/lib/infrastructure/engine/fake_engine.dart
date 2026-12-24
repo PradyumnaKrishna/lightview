@@ -138,7 +138,7 @@ class FakeEngine
   };
 
   AppSettings _settings = const AppSettings(
-    dailyLimit: DailyLimit.oneGb,
+    dailyLimit: DailyLimit.notSet,
     onMobile: {DataKind.opened, DataKind.check},
     previewsWhileChargingOnly: false,
     backupsWhileChargingOnly: false,

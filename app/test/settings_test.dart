@@ -81,8 +81,8 @@ void main() {
   testWidgets('the picked daily limit is kept', (tester) async {
     await openSettings(tester, ['Data and battery']);
     await tap(tester, find.text('Data limit'));
-    await tap(tester, find.text('No limit'));
-    expect((await engine.settings().first).dailyLimit, DailyLimit.notSet);
+    await tap(tester, find.textContaining('5'));
+    expect((await engine.settings().first).dailyLimit, DailyLimit.fiveGb);
   });
 
   testWidgets('a mobile data switch lets its kind of work use mobile data', (tester) async {

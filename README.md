@@ -13,7 +13,7 @@ Light View indexes the photos and videos you keep in cloud storage and builds ev
 - **Search** by place, date, camera, media type and person.
 - **Favorites, an archive and a hidden folder** behind your screen lock.
 - **Sync and backups** between your devices, end-to-end encrypted.
-- **Gentle on data and battery,** with a daily data limit and charging rules.
+- **Gentle on data and battery,** with charging rules and an optional daily data limit.
 
 Works with Google Drive folders, plain or encrypted with [rclone crypt](https://rclone.org/crypt/). Android 12 or later, arm64.
 
