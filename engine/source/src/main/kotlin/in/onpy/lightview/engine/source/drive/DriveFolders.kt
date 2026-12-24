@@ -3,14 +3,33 @@ package `in`.onpy.lightview.engine.source.drive
 
 import `in`.onpy.lightview.engine.source.Listing
 import `in`.onpy.lightview.engine.source.Presence
+import `in`.onpy.lightview.engine.source.SourceDir
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.WrappedRemote
 import java.text.Collator
 
-/** As rclone has it: `root_folder_id`, else `team_drive`, else `root`; a `/` inside a name is `／`. */
+/**
+ * What browsing passes through that is no folder, so can't be added. Their IDs hold a colon, which no
+ * Drive ID does.
+ */
+enum class DrivePlace(val id: String) {
+    /** Lists the other places the account has. */
+    Start(":start"),
+    MyDrive("root"),
+    SharedDrives(":shared-drives"),
+    SharedWithMe(":shared-with-me"),
+    ;
+
+    companion object {
+        fun of(id: String): DrivePlace? = entries.firstOrNull { it.id == id }
+    }
+}
+
+/** As rclone has it: `root_folder_id`, else `team_drive`, else what is shared with the user, else `root`; a `/` inside a name is `／`. */
 data class DriveLocation(val rootFolderId: String, val path: String) {
     companion object {
-        val PLAIN = DriveLocation("root", "")
+        val PLAIN = DriveLocation(DrivePlace.Start.id, "")
 
         /** Null for a remote that isn't on Drive. */
         fun of(remote: WrappedRemote): DriveLocation? =
@@ -18,7 +37,10 @@ data class DriveLocation(val rootFolderId: String, val path: String) {
                 null
             } else {
                 DriveLocation(
-                    remote.settings["root_folder_id"] ?: remote.settings["team_drive"] ?: "root",
+                    remote.settings["root_folder_id"]
+                        ?: remote.settings["team_drive"]
+                        ?: DrivePlace.SharedWithMe.id.takeIf { remote.settings["shared_with_me"] == "true" }
+                        ?: "root",
                     remote.path.trim('/'),
                 )
             }
@@ -31,6 +53,7 @@ data class DriveLocation(val rootFolderId: String, val path: String) {
  */
 class DriveFolders(
     private val drive: DriveSource,
+    private val places: DrivePlaces,
     private val location: DriveLocation?,
     private val names: (String) -> String? = { it },
 ) {
@@ -53,7 +76,7 @@ class DriveFolders(
 
     /** Whether the keys fit is not judged here (a plain folder reached by a link has none); adding checks it. */
     fun open(id: String): Browse =
-        when (val listing = folders(id)) {
+        when (val listing = if (id == DrivePlace.Start.id) return start() else folders(id)) {
             is Listing.Failed -> {
                 Browse.Failed(listing.error)
             }
@@ -68,9 +91,54 @@ class DriveFolders(
             }
         }
 
+    /** A pasted link's folder, with its own name, which no listing gave. */
+    fun openLinked(id: String): Browse =
+        when (val at = open(id)) {
+            is Browse.At -> {
+                try {
+                    at.copy(name = places.nameOf(id)?.let(names))
+                } catch (e: SourceException) {
+                    Browse.Failed(e.error)
+                }
+            }
+
+            else -> {
+                at
+            }
+        }
+
+    /** An account with nothing shared starts in My Drive itself. */
+    private fun start(): Browse =
+        try {
+            val shared =
+                listOfNotNull(
+                    DrivePlace.SharedDrives.takeIf { places.anySharedDrive() },
+                    DrivePlace.SharedWithMe.takeIf { places.anySharedWithMe() },
+                )
+            if (shared.isEmpty()) {
+                open(DrivePlace.MyDrive.id)
+            } else {
+                Browse.At(DrivePlace.Start.id, (listOf(DrivePlace.MyDrive) + shared).map { PickableFolder(it.id, "") })
+            }
+        } catch (e: SourceException) {
+            Browse.Failed(e.error)
+        }
+
     /** An ID not of Drive's shape never reaches a query. */
     private fun folders(id: String): Listing =
-        if (DRIVE_ID.matches(id)) drive.folders(id) else Listing.Failed(SourceError.NotFound)
+        when {
+            id == DrivePlace.SharedDrives.id -> listed(places::sharedDrives)
+            id == DrivePlace.SharedWithMe.id -> listed(places::sharedWithMe)
+            DRIVE_ID.matches(id) -> drive.folders(id)
+            else -> Listing.Failed(SourceError.NotFound)
+        }
+
+    private fun listed(folders: () -> List<PickableFolder>): Listing =
+        try {
+            Listing.Listed(emptyList(), folders().map { SourceDir(it.id, it.name) }, complete = true)
+        } catch (e: SourceException) {
+            Listing.Failed(e.error)
+        }
 
     companion object {
         private val LINK = Regex("""(?:/folders/|[?&]id=)([A-Za-z0-9_-]{10,})""")
@@ -86,7 +154,10 @@ class DriveFolders(
 }
 
 sealed interface Browse {
-    data class At(val id: String, val folders: List<PickableFolder>) : Browse
+    /** [name] is known only for a pasted link's folder. */
+    data class At(val id: String, val folders: List<PickableFolder>, val name: String? = null) : Browse {
+        val place: DrivePlace? get() = DrivePlace.of(id)
+    }
 
     data object NotFound : Browse
 
@@ -95,7 +166,10 @@ sealed interface Browse {
     data class Failed(val error: SourceError) : Browse
 }
 
-data class PickableFolder(val id: String, val name: String)
+/** [name] is empty for a [place], which the app names. */
+data class PickableFolder(val id: String, val name: String) {
+    val place: DrivePlace? get() = DrivePlace.of(id)
+}
 
 sealed interface Nesting {
     data class Inside(val root: String) : Nesting

@@ -212,12 +212,23 @@ class PigeonSources implements SourcesClient {
   };
 
   static Browse _browse(pigeon.BrowseMessage m, {required String name}) => switch (m) {
-    pigeon.BrowseAtMessage(:final id, :final folders) => BrowseAt(id, name, [
-      for (final f in folders) (id: f.id, name: f.name),
-    ]),
+    pigeon.BrowseAtMessage(:final id, :final folders, :final place, name: final linked) => BrowseAt(
+      id,
+      linked ?? name,
+      [for (final f in folders) (id: f.id, name: f.name, place: _place(f.place))],
+      place: _place(place),
+    ),
     pigeon.BrowseNotFoundMessage() => const BrowseNotFound(),
     pigeon.BrowseNoConfigMessage() => const BrowseNoConfig(),
     pigeon.BrowseFailedMessage(:final cause) => BrowseFailed(causeOf(cause)),
+  };
+
+  static DrivePlace? _place(pigeon.DrivePlaceMessage? place) => switch (place) {
+    null => null,
+    pigeon.DrivePlaceMessage.start => DrivePlace.start,
+    pigeon.DrivePlaceMessage.myDrive => DrivePlace.myDrive,
+    pigeon.DrivePlaceMessage.sharedDrives => DrivePlace.sharedDrives,
+    pigeon.DrivePlaceMessage.sharedWithMe => DrivePlace.sharedWithMe,
   };
 
   static FolderCover? _cover(pigeon.CoverMessage? c) =>

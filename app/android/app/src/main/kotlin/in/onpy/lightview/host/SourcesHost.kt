@@ -24,6 +24,7 @@ import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.source.cause
 import `in`.onpy.lightview.engine.source.crypt.CryptProblem
 import `in`.onpy.lightview.engine.source.drive.Browse
+import `in`.onpy.lightview.engine.source.drive.DrivePlace
 import `in`.onpy.lightview.engine.source.folderCause
 import `in`.onpy.lightview.engine.system.status.FolderStatus
 import `in`.onpy.lightview.engine.work.Start
@@ -44,6 +45,7 @@ import `in`.onpy.lightview.host.sources.CryptProblemMessage
 import `in`.onpy.lightview.host.sources.CryptRemoteMessage
 import `in`.onpy.lightview.host.sources.CryptReplacedMessage
 import `in`.onpy.lightview.host.sources.CryptUnusableMessage
+import `in`.onpy.lightview.host.sources.DrivePlaceMessage
 import `in`.onpy.lightview.host.sources.EncryptionMessage
 import `in`.onpy.lightview.host.sources.FolderAddedMessage
 import `in`.onpy.lightview.host.sources.FolderAlreadyAddedMessage
@@ -227,10 +229,26 @@ internal class SourcesHost(
 
     private fun Browse.toMessage(): BrowseMessage =
         when (this) {
-            is Browse.At -> BrowseAtMessage(id, folders.map { PickableFolderMessage(it.id, it.name) })
-            Browse.NotFound -> BrowseNotFoundMessage()
-            Browse.NoConfig -> BrowseNoConfigMessage()
-            is Browse.Failed -> BrowseFailedMessage(error.cause.toMessage())
+            is Browse.At -> {
+                BrowseAtMessage(
+                    id = id,
+                    place = place?.toMessage(),
+                    name = name,
+                    folders = folders.map { PickableFolderMessage(it.id, it.name, it.place?.toMessage()) },
+                )
+            }
+
+            Browse.NotFound -> {
+                BrowseNotFoundMessage()
+            }
+
+            Browse.NoConfig -> {
+                BrowseNoConfigMessage()
+            }
+
+            is Browse.Failed -> {
+                BrowseFailedMessage(error.cause.toMessage())
+            }
         }
 
     private fun FolderStatus.toMessage(account: String?, crypt: CryptRemote?) =
@@ -325,4 +343,12 @@ private fun CryptProblem.toMessage(): CryptUnusableMessage =
         CryptProblem.NoCryptRemote -> {
             CryptUnusableMessage(CryptProblemMessage.NO_CRYPT_REMOTE)
         }
+    }
+
+private fun DrivePlace.toMessage(): DrivePlaceMessage =
+    when (this) {
+        DrivePlace.Start -> DrivePlaceMessage.START
+        DrivePlace.MyDrive -> DrivePlaceMessage.MY_DRIVE
+        DrivePlace.SharedDrives -> DrivePlaceMessage.SHARED_DRIVES
+        DrivePlace.SharedWithMe -> DrivePlaceMessage.SHARED_WITH_ME
     }

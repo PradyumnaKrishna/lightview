@@ -56,6 +56,14 @@ class FolderPath extends StatelessWidget {
   );
 }
 
+String pickableName(AppLocalizations l10n, PickableFolder folder) => switch (folder.place) {
+  null => folder.name,
+  DrivePlace.start => l10n.foldersDrive,
+  DrivePlace.myDrive => l10n.foldersMyDrive,
+  DrivePlace.sharedDrives => l10n.foldersSharedDrives,
+  DrivePlace.sharedWithMe => l10n.foldersSharedWithMe,
+};
+
 class FolderList extends StatelessWidget {
   const FolderList({super.key, required this.folders, required this.plain, required this.onOpen});
 
@@ -75,8 +83,13 @@ class FolderList extends StatelessWidget {
           children: [
             for (final f in folders)
               ListRow(
-                icon: Icons.folder_outlined,
-                title: f.name,
+                icon: switch (f.place) {
+                  null => Icons.folder_outlined,
+                  DrivePlace.start || DrivePlace.myDrive => Icons.cloud_outlined,
+                  DrivePlace.sharedDrives => Icons.groups_outlined,
+                  DrivePlace.sharedWithMe => Icons.people_outline,
+                },
+                title: pickableName(context.l10n, f),
                 subtitle: plain && _encrypted.hasMatch(f.name) ? context.l10n.foldersLooksEncrypted : null,
                 onTap: () => onOpen(f),
               ),

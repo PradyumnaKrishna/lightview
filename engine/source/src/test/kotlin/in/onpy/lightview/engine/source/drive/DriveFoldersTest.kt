@@ -38,6 +38,7 @@ class DriveFoldersTest {
             override fun invalidate(token: String) = Unit
         }
     private val source = DriveSource("root", tokens, drive.api)
+    private val places = DrivePlaces(tokens, drive.api)
 
     @AfterTest
     fun stop() {
@@ -55,6 +56,7 @@ class DriveFoldersTest {
     private fun browse(config: CryptConfig) =
         DriveFolders(
             source,
+            places,
             config.wraps?.let(DriveLocation::of),
             NameCipher(CryptKeys.derive(config), config)::decryptFolder,
         )
@@ -97,9 +99,43 @@ class DriveFoldersTest {
 
     @Test
     fun `a plain Drive library is browsed from My Drive, names as they are`() {
-        val top = assertIs<Browse.At>(DriveFolders(source, DriveLocation.PLAIN).top())
+        val top = assertIs<Browse.At>(DriveFolders(source, places, DriveLocation.PLAIN).top())
 
         assertEquals(listOf("Backups", "Documents"), top.folders.map { it.name })
+    }
+
+    @Test
+    fun `what others share is browsed beside My Drive, a shared drive as a folder`() {
+        drive.sharedWithMe = listOf("Backups")
+        drive.sharedDrives = listOf("Documents")
+        val folders = DriveFolders(source, places, DriveLocation.PLAIN)
+
+        fun open(id: String) = assertIs<Browse.At>(folders.open(id)).folders
+
+        val top = assertIs<Browse.At>(folders.top())
+        assertEquals(
+            listOf(DrivePlace.MyDrive, DrivePlace.SharedDrives, DrivePlace.SharedWithMe),
+            top.folders.map { it.place },
+        )
+        assertEquals(listOf("Documents"), open(DrivePlace.SharedDrives.id).map { it.name })
+        val shared = open(DrivePlace.SharedWithMe.id).single()
+        assertEquals("Backups", shared.name)
+        assertEquals(listOf("photos"), open(shared.id).map { it.name })
+    }
+
+    @Test
+    fun `a remote of what is shared with the user starts there`() {
+        drive.sharedWithMe = listOf("Backups")
+        val shared = kept("gdrive:Backups/photos", "[gdrive]\ntype = drive\nshared_with_me = true\n")
+
+        assertEquals(browse(kept("gdrive:Backups/photos")).top(), browse(shared).top())
+    }
+
+    @Test
+    fun `a pasted link's folder comes with its own name`() {
+        val folders = DriveFolders(source, places, DriveLocation.PLAIN)
+
+        assertEquals("Backups", assertIs<Browse.At>(folders.openLinked(drive.id("Backups"))).name)
     }
 
     @Test

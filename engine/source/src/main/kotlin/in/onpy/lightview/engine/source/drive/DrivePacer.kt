@@ -56,7 +56,7 @@ class DrivePacer(private val sleep: (Duration) -> Unit = { Thread.sleep(it.toMil
         /** Drive's reasons for a 403 that passes within seconds; daily quotas do not. */
         private val BRIEF_REASONS = listOf("rateLimitExceeded", "userRateLimitExceeded")
 
-        /** One pacer for the process: Drive limits requests per user, not per folder. */
+        /** One pacer for the process: Drive limits requests per project too, and every account signs in through one. */
         val DRIVE = DrivePacer()
 
         fun refusedForNow(response: Response): Boolean =

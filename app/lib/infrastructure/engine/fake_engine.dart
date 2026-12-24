@@ -366,12 +366,25 @@ class FakeEngine
   CryptImport importGives = const CryptImported([gcrypt]);
   ReplaceCrypt replaceGives = const CryptReplaced();
 
+  /// Whether others share folders and drives with the accounts.
+  bool driveShares = false;
+
+  static PickableFolder _folder(String id, String name) => (id: id, name: name, place: null);
+
   static final Map<String, List<PickableFolder>> _drive = {
-    'root': [(id: 'lib', name: 'Library'), (id: 'backups', name: 'Backups'), (id: 'docs', name: 'Documents')],
+    'start': [
+      (id: 'root', name: '', place: DrivePlace.myDrive),
+      (id: 'drives', name: '', place: DrivePlace.sharedDrives),
+      (id: 'shared', name: '', place: DrivePlace.sharedWithMe),
+    ],
+    'drives': [_folder('team', 'Family')],
+    'team': [_folder('team/scans', 'Scans')],
+    'shared': [_folder('goa', 'Goa trip')],
+    'root': [_folder('lib', 'Library'), _folder('backups', 'Backups'), _folder('docs', 'Documents')],
     'backups': const [],
     'docs': const [],
-    'lib': [for (var y = 2026; y >= 2017; y--) (id: 'lib/$y', name: '$y')],
-    for (var y = 2026; y >= 2017; y--) 'lib/$y': [for (final m in _monthNames) (id: 'lib/$y/$m', name: m)],
+    'lib': [for (var y = 2026; y >= 2017; y--) _folder('lib/$y', '$y')],
+    for (var y = 2026; y >= 2017; y--) 'lib/$y': [for (final m in _monthNames) _folder('lib/$y/$m', m)],
   };
 
   String? googleClientId = 'fake.apps.googleusercontent.com';
@@ -441,8 +454,11 @@ class FakeEngine
   Future<ReplaceCrypt> replaceCrypt(int folderId, CryptRemote remote) async => replaceGives;
 
   @override
-  Future<Browse> browseTop(String account, CryptRemote? crypt) async =>
-      crypt == null ? _at('root') : BrowseAt('lib', crypt.name, _drive['lib']!);
+  Future<Browse> browseTop(String account, CryptRemote? crypt) async => crypt == null
+      ? _at(driveShares ? 'start' : 'root')
+      : crypt.wraps == 'gdrive:'
+      ? BrowseAt('root', crypt.name, _drive['root']!, place: DrivePlace.myDrive)
+      : BrowseAt('lib', crypt.name, _drive['lib']!);
 
   @override
   Future<Browse> browse(String account, String id, CryptRemote? crypt) async => _at(id);
@@ -453,11 +469,16 @@ class FakeEngine
     return id != null && _drive.containsKey(id) ? _at(id) : const BrowseNotFound();
   }
 
-  static Browse _at(String id) => BrowseAt(id, switch (id) {
-    'root' => '',
-    'lib' => 'Library',
-    _ => id.split('/').last,
-  }, _drive[id] ?? const []);
+  static Browse _at(String id) => BrowseAt(
+    id,
+    switch (id) {
+      'root' => '',
+      'lib' => 'Library',
+      _ => id.split('/').last,
+    },
+    _drive[id] ?? const [],
+    place: id == 'start' ? DrivePlace.start : null,
+  );
 
   @override
   Future<AddFolderResult> addFolder(String account, PickableFolder folder, CryptRemote? crypt) async {

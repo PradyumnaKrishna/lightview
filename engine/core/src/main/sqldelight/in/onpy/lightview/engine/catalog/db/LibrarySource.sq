@@ -3,7 +3,7 @@
 CREATE TABLE folder (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL,
-    root TEXT NOT NULL,          -- path, tree URI, or remote:path, depending on kind
+    root TEXT NOT NULL,          -- the Drive folder's ID; empty for the phone
     display_name TEXT NOT NULL,
     -- Reconnected: files listed there take over the old ones until the next complete walk.
     relocating INTEGER NOT NULL DEFAULT 0,

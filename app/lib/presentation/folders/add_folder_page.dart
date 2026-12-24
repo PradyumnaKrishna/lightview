@@ -153,8 +153,13 @@ class _BrowsingState extends ConsumerState<_Browsing> {
     final browsing = ref.watch(_provider);
     final (:remotes, :crypt, :path, :fromLink, :browse) = browsing;
     final listing = remotes.isNotEmpty && crypt == null;
-    // My Drive itself is not a library folder; a crypt remote's own folder is the whole remote.
-    final addable = !listing && browse.value is BrowseAt && path.isNotEmpty && (crypt != null || path.length > 1);
+    // My Drive and the other places are not library folders; a crypt remote's own folder is the whole remote.
+    final addable =
+        !listing &&
+        browse.value is BrowseAt &&
+        path.isNotEmpty &&
+        path.last.name.isNotEmpty &&
+        (path.last.place == null || (crypt != null && path.last.place == DrivePlace.myDrive));
     return PageScaffold(
       title: widget.reconnect == null ? l10n.foldersGoogleDrive : l10n.foldersReconnectTitle(widget.reconnect!.name),
       subtitle: [
@@ -216,7 +221,11 @@ class _BrowsingState extends ConsumerState<_Browsing> {
 
   List<Crumb> _crumbs(AppLocalizations l10n, DriveBrowsing at) {
     final crypt = at.crypt;
-    final start = at.fromLink ? l10n.foldersLinked : crypt?.name ?? l10n.foldersMyDrive;
+    final start = switch (at.path.firstOrNull?.place) {
+      DrivePlace.start => l10n.foldersDrive,
+      _ when at.fromLink => at.path.firstOrNull?.name ?? l10n.foldersLinked,
+      _ => crypt?.name ?? l10n.foldersMyDrive,
+    };
     return [
       if (at.remotes.isNotEmpty)
         (name: l10n.foldersConfFile, locked: true, onTap: crypt == null ? null : _browser.listRemotes),
@@ -226,7 +235,7 @@ class _BrowsingState extends ConsumerState<_Browsing> {
         else
           for (final (i, folder) in at.path.indexed)
             (
-              name: i == 0 ? start : folder.name,
+              name: i == 0 ? start : pickableName(l10n, folder),
               locked: i == 0 && crypt != null,
               onTap: i == at.path.length - 1 ? null : () => _browser.crumb(i),
             ),

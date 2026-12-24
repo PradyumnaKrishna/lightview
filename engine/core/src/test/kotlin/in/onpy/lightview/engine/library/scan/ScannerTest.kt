@@ -128,6 +128,38 @@ class ScannerTest {
         }
 
     @Test
+    fun `a folder reconnected during its first walk is walked at the new place alone`() =
+        runTest {
+            source.put("Photos/a.jpg", size = 1_000)
+            var folders = 0
+            scanner.scan(catalog.sourceId, source) { folders++ == 0 }
+
+            val moved = FakeMediaSource(ids = "new:").apply { put("Library/b.jpg", size = 2_000) }
+            catalog.db.librarySourceQueries.reconnect("drive", "new-root", catalog.sourceId)
+            catalog.db.scanRunQueries.startOver(catalog.sourceId)
+            assertTrue(scanner.needsWalk(catalog.sourceId))
+            val report = scanner.scan(catalog.sourceId, moved)
+
+            assertEquals(ScanStatus.Complete, report.status)
+            assertEquals(1, catalog.visibleAssets())
+        }
+
+    @Test
+    fun `a walk of the old place ends when the folder is reconnected under it`() =
+        runTest {
+            source.put("Photos/a.jpg")
+            var folders = 0
+            val report =
+                scanner.scan(catalog.sourceId, source) {
+                    if (folders++ == 1) catalog.db.scanRunQueries.startOver(catalog.sourceId)
+                    true
+                }
+
+            assertEquals(ScanStatus.Interrupted, report.status)
+            assertEquals(0, catalog.visibleAssets())
+        }
+
+    @Test
     fun `a reconnected folder of look-alike files keeps each at its place, and only a removed file is gone`() =
         runTest {
             // Copies in two folders: the same kind, size and modified time, so only their place tells them apart.

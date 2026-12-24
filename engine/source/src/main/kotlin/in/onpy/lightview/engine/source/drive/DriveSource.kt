@@ -167,21 +167,19 @@ class DriveSource(
 
     override fun cursor(): FeedCursor =
         try {
-            if (json("files/${root.id}?fields=driveId&supportsAllDrives=true").has("driveId")) {
-                FeedCursor.NoFeed
-            } else {
-                json("changes/startPageToken?supportsAllDrives=true")
-                    .optText("startPageToken")
-                    ?.let(FeedCursor::At)
-                    ?: FeedCursor.Failed(SourceError.Unknown)
-            }
+            val sharedDrive = json("files/${root.id}?fields=driveId&supportsAllDrives=true").optText("driveId")
+            json("changes/startPageToken?supportsAllDrives=true" + ChangeLog(sharedDrive).query)
+                .optText("startPageToken")
+                ?.let { FeedCursor.At(ChangeLog(sharedDrive).cursor(it)) }
+                ?: FeedCursor.Failed(SourceError.Unknown)
         } catch (e: SourceException) {
             FeedCursor.Failed(e.error)
         }
 
     override fun changesSince(cursor: String): Changes {
+        val log = ChangeLog.of(cursor)
         val changes = mutableListOf<Change>()
-        var page = cursor
+        var page = cursor.substringAfter('/')
         while (true) {
             val json =
                 try {
@@ -191,7 +189,8 @@ class DriveSource(
                                 "nextPageToken,newStartPageToken,changes(changeType,fileId,removed," +
                                     "file(id,name,mimeType,size,modifiedTime,parents,trashed))",
                             ) +
-                            "&pageSize=1000&includeRemoved=true&spaces=drive&supportsAllDrives=true",
+                            "&pageSize=1000&includeRemoved=true&spaces=drive&supportsAllDrives=true" +
+                            log.query,
                         cursorAnswer = true,
                     )
                 } catch (_: CursorExpired) {
@@ -205,7 +204,7 @@ class DriveSource(
             } catch (e: SourceException) {
                 return Changes.Failed(e.error)
             }
-            json.optText("newStartPageToken")?.let { return Changes.Read(changes, it) }
+            json.optText("newStartPageToken")?.let { return Changes.Read(changes, log.cursor(it)) }
             page = json.optText("nextPageToken") ?: return Changes.Failed(SourceError.Unknown)
         }
     }
@@ -238,7 +237,7 @@ class DriveSource(
             if (e.error == SourceError.NotFound) null else throw e
         }
 
-    /** Null when Drive can't say now: it only labels the account. */
+    /** Null when Drive can't say now. The account's tokens, folders and sync are kept by it. */
     fun accountEmail(): String? =
         try {
             json("about?fields=user(emailAddress)").optJSONObject("user")?.optText("emailAddress")
@@ -246,8 +245,8 @@ class DriveSource(
             null
         }
 
-    /** "root" names My Drive by alias, which no parent list shows. */
-    private val rootId by lazy {
+    /** "root" names My Drive by alias, which no parent list shows. Asks Drive, and throws [SourceException]. */
+    val rootId by lazy {
         if (root.id == "root") json("files/root?fields=id").getString("id") else root.id
     }
 
@@ -441,6 +440,20 @@ class DriveSource(
                     SourceError.Unknown
                 }
             }
+    }
+}
+
+/**
+ * Drive keeps each shared drive's changes apart from the user's own, for which [sharedDrive] is null, so
+ * a cursor says whose it is.
+ */
+private class ChangeLog(private val sharedDrive: String?) {
+    val query = if (sharedDrive == null) "" else "&driveId=$sharedDrive&includeItemsFromAllDrives=true"
+
+    fun cursor(token: String) = if (sharedDrive == null) token else "$sharedDrive/$token"
+
+    companion object {
+        fun of(cursor: String) = ChangeLog(cursor.substringBefore('/', "").ifEmpty { null })
     }
 }
 

@@ -20,8 +20,10 @@ import `in`.onpy.lightview.engine.library.scan.Sweep
 import `in`.onpy.lightview.engine.source.Encryption
 import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.SourceException
 import `in`.onpy.lightview.engine.source.check
 import `in`.onpy.lightview.engine.source.crypt.ConfigCheck
+import `in`.onpy.lightview.engine.source.drive.DrivePlace
 import `in`.onpy.lightview.engine.source.drive.Nesting
 import `in`.onpy.lightview.engine.catalog.db.Folder as FolderRow
 
@@ -58,41 +60,34 @@ class Folders internal constructor(
      * background. A folder inside another of the library's, or holding one, is refused: its files would be
      * listed twice. [cryptKey] null adds it plain.
      */
-    suspend fun addDrive(account: String, folderId: String, name: String, cryptKey: String?): AddFolderResult {
-        val kind = FolderKind.drive(if (cryptKey == null) Encryption.None else Encryption.RcloneCrypt)
-        val access = FolderAccess(account, cryptKey, cryptKey?.let { crypt.checkOf(it, folderId) })
-        driveCheck
-            .refusal(
-                kind,
-                folderId,
-                access,
-                database.librarySourceQueries.all().executeAsList(),
-            )?.let { return it }
-        return add(kind.dbValue, folderId, name, access)
-    }
+    suspend fun addDrive(account: String, folderId: String, name: String, cryptKey: String?): AddFolderResult =
+        sources.withOwnId(account, folderId) { id ->
+            val kind = FolderKind.drive(if (cryptKey == null) Encryption.None else Encryption.RcloneCrypt)
+            val access = FolderAccess(account, cryptKey, cryptKey?.let { crypt.checkOf(it, id) })
+            val others = database.librarySourceQueries.all().executeAsList()
+            driveCheck.refusal(kind, id, access, others) ?: add(kind.dbValue, id, name, access)
+        }
 
     /**
      * The next walk matches each file to the old one at the same path and size, or failing that
      * the same kind, size and modified time, so its choices and processing stay.
      */
-    suspend fun reconnect(sourceId: Long, account: String, folderId: String, cryptKey: String?): AddFolderResult {
-        val kind = FolderKind.drive(if (cryptKey == null) Encryption.None else Encryption.RcloneCrypt)
-        val row =
-            database.librarySourceQueries.byId(sourceId).executeAsOneOrNull()
-                ?: return AddFolderResult.FolderUnreadable(SourceError.NotFound)
-        val key = folderKey(row.kind, row.root)
-        val access = FolderAccess(account, cryptKey, cryptKey?.let { crypt.checkOf(it, folderId) })
-        val others =
-            database.librarySourceQueries
-                .all()
-                .executeAsList()
-                .filter { it.id != sourceId }
-        driveCheck.refusal(kind, folderId, access, others)?.let { return it }
-        choices.reconnectFolder(key, kind.dbValue, folderId, access)
-        changed()
-        askReader(kind)
-        return AddFolderResult.Added(sourceId)
-    }
+    suspend fun reconnect(sourceId: Long, account: String, folderId: String, cryptKey: String?): AddFolderResult =
+        sources.withOwnId(account, folderId) { id ->
+            val kind = FolderKind.drive(if (cryptKey == null) Encryption.None else Encryption.RcloneCrypt)
+            val rows = database.librarySourceQueries.all().executeAsList()
+            val row =
+                rows.firstOrNull { it.id == sourceId }
+                    ?: return AddFolderResult.FolderUnreadable(SourceError.NotFound)
+            val access = FolderAccess(account, cryptKey, cryptKey?.let { crypt.checkOf(it, id) })
+            driveCheck.refusal(kind, id, access, rows - row)?.let { return it }
+            choices.reconnectFolder(folderKey(row.kind, row.root), kind.dbValue, id, access)
+            // The same folder read another way moves no row.
+            database.scanRunQueries.startOver(sourceId)
+            changed()
+            askReader(kind)
+            AddFolderResult.Added(sourceId)
+        }
 
     fun rename(sourceId: Long, name: DisplayName): Boolean {
         val key = database.folderKeyOf(sourceId) ?: return false
@@ -155,6 +150,20 @@ class Folders internal constructor(
     }
 }
 
+private inline fun Sources.withOwnId(
+    account: String,
+    folderId: String,
+    then: (id: String) -> AddFolderResult,
+): AddFolderResult {
+    val id =
+        try {
+            ownId(account, folderId)
+        } catch (e: SourceException) {
+            return AddFolderResult.FolderUnreadable(e.error)
+        }
+    return then(id)
+}
+
 /** Whether a Drive folder can join the library: listed once, and apart from its other folders. */
 private class DriveCheck(
     private val choices: FolderChoices,
@@ -164,7 +173,7 @@ private class DriveCheck(
     /** Null when it can. Blocks on the network. */
     fun refusal(kind: FolderKind, folderId: String, access: FolderAccess, others: List<FolderRow>): AddFolderResult? {
         // A library folder has one key, whichever account or config reads it: a shared one shows in several.
-        others.firstOrNull { FolderKind.of(it.kind)?.signsIn == true && it.root == folderId }?.let {
+        others.firstOrNull { FolderKind.of(it.kind)?.signsIn == true && isAt(it, folderId) }?.let {
             return AddFolderResult.AlreadyAdded(it.id)
         }
         // Taken over with another account or config, it would stop on the devices that read it with theirs.
@@ -185,6 +194,16 @@ private class DriveCheck(
         return byAccount
             .filterKeys { it != access.account }
             .firstNotNullOfOrNull { (account, rows) -> overlap(folderId, account, rows) as? AddFolderResult.Overlaps }
+    }
+
+    // A folder added before 0.9.5 may be My Drive by its alias.
+    private fun isAt(row: FolderRow, folderId: String): Boolean {
+        if (row.root != DrivePlace.MyDrive.id) return row.root == folderId
+        return try {
+            sources.ownId(choices.folder(folderKey(row.kind, row.root))?.account, row.root) == folderId
+        } catch (_: SourceException) {
+            false
+        }
     }
 
     private fun overlap(folderId: String, account: String?, rows: List<FolderRow>): AddFolderResult? {
@@ -399,6 +418,7 @@ internal class LibrarySourceRows(private val catalog: CatalogDatabase) : FolderR
             if (to != null) {
                 val kind = fold.library.getValue(to).kind
                 folders.reconnect(kind, to.substringAfter(':'), row.id)
+                catalog.scanRunQueries.startOver(row.id)
                 rows.remove(key)
                 rows[to] = row.copy(kind = kind, root = to.substringAfter(':'))
             } else {

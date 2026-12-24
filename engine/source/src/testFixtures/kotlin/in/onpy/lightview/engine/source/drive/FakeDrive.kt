@@ -11,22 +11,30 @@ import java.net.InetSocketAddress
 import java.net.URLDecoder
 import java.time.Instant
 
-/** Enough of the Drive v3 REST API for [DriveSource]; the folder itself is `root`. */
+/** Enough of the Drive v3 REST API for [DriveSource]; the folder itself is My Drive, whose ID `root` stands for. */
 class FakeDrive(
     private val folder: File,
     val token: String = "token",
     private val pageSize: Int = 3,
     address: InetSocketAddress = InetSocketAddress("127.0.0.1", 0),
 ) : AutoCloseable {
-    private val ids = mutableMapOf<String, File>("root" to folder)
+    private val ids = mutableMapOf<String, File>(MY_DRIVE to folder, "root" to folder)
 
     /** Extra parents, listed first, as files from before Drive's single-parent rule may have. */
     private val extraParents = mutableMapOf<String, List<String>>()
     private val server = HttpServer.create(address, 0)
 
+    /** Folders by path that others shared with the account, and those that are shared drives' tops. */
+    var sharedWithMe = emptyList<String>()
+
+    var sharedDrives = emptyList<String>()
+
     val failures = ArrayDeque<Pair<Int, String>>()
 
     var ignoreRanges = false
+
+    /** The shared drive every file is in, whose changes are told only to who asks for it by this ID. */
+    var sharedDrive: String? = null
 
     var mediaDelayMillis = 0L
 
@@ -43,6 +51,9 @@ class FakeDrive(
             .forEachIndexed { i, file -> ids["id$i"] = file }
         server.createContext("/drive/v3/files") { exchange -> exchange.use { serve(it) } }
         server.createContext("/drive/v3/changes") { exchange -> exchange.use { serveChanges(it) } }
+        server.createContext("/drive/v3/drives") { exchange ->
+            exchange.use { reply(it, 200, page("drives", sharedDrives.map(folder::resolve), params(it))) }
+        }
         server.createContext("/drive/v3/about") { exchange ->
             exchange.use {
                 reply(
@@ -106,6 +117,7 @@ class FakeDrive(
         failures.removeFirstOrNull()?.let { (status, reason) ->
             return reply(exchange, status, """{"error":{"errors":[{"reason":"$reason"}]}}""")
         }
+        val changes = if (params(exchange)["driveId"] == sharedDrive) changes else emptyList()
         if (exchange.requestURI.path.endsWith("/startPageToken")) {
             return reply(exchange, 200, JSONObject().put("startPageToken", changes.size.toString()).toString())
         }
@@ -180,23 +192,30 @@ class FakeDrive(
             exchange,
             200,
             JSONObject()
-                .put("id", id)
+                .put("id", idOf(file))
+                .put("name", file.name)
                 .put("size", file.length().toString())
                 .put("trashed", false)
                 .put("parents", parents)
+                .putOpt("driveId", sharedDrive)
                 .toString(),
         )
     }
 
     private fun list(exchange: HttpExchange, params: Map<String, String>) {
+        if ("sharedWithMe = true" in params.getValue("q")) {
+            return reply(exchange, 200, page("files", sharedWithMe.map(folder::resolve), params))
+        }
         val parentId = Regex("'([^']*)' in parents").find(params.getValue("q"))!!.groupValues[1]
         val parent = ids[parentId] ?: return reply(exchange, 404, "{}")
-        val children = parent.listFiles()!!.sortedBy { it.name }
+        reply(exchange, 200, page("files", parent.listFiles()!!.sortedBy { it.name }, params))
+    }
+
+    private fun page(list: String, files: List<File>, params: Map<String, String>): String {
         val start = params["pageToken"]?.toInt() ?: 0
-        val page = children.drop(start).take(pageSize)
-        val json = JSONObject().put("files", JSONArray(page.map(::describe)))
-        if (start + pageSize < children.size) json.put("nextPageToken", (start + pageSize).toString())
-        reply(exchange, 200, json.toString())
+        val json = JSONObject().put(list, JSONArray(files.drop(start).take(pageSize).map(::describe)))
+        if (start + pageSize < files.size) json.put("nextPageToken", (start + pageSize).toString())
+        return json.toString()
     }
 
     private fun describe(file: File) =
@@ -235,6 +254,8 @@ class FakeDrive(
     override fun close() = server.stop(0)
 
     companion object {
+        const val MY_DRIVE = "myDrive"
+
         const val EMAIL = "user@example.com"
     }
 }

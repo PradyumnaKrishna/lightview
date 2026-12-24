@@ -151,6 +151,47 @@ void main() {
     expect(find.text('gdrive:Library'), findsOneWidget);
   });
 
+  testWidgets('a folder in a shared drive is added, and none of the places on the way can be', (tester) async {
+    await browseDrive(tester, FakeEngine(itemCount: 0)..driveShares = true);
+    final add = find.text('Add this folder');
+    expect(find.text('Shared with me'), findsOneWidget);
+    expect(add, findsNothing);
+    await tap(tester, find.text('Shared drives'));
+    expect(add, findsNothing);
+    await tap(tester, find.text('Family'));
+    await tap(tester, add);
+
+    expect((await engine.libraryFolders()).single.name, 'Family');
+  });
+
+  testWidgets('My Drive opened from the start can\'t be added, and the path goes back to the start', (tester) async {
+    await browseDrive(tester, FakeEngine(itemCount: 0)..driveShares = true);
+    await tap(tester, find.text('My Drive'));
+    expect(find.text('Add this folder'), findsNothing);
+    await tap(tester, find.text('Drive'));
+
+    expect(find.text('Shared with me'), findsOneWidget);
+  });
+
+  testWidgets('a remote of all of My Drive is added whole', (tester) async {
+    const whole = (key: 'whole', name: 'whole', wraps: 'gdrive:');
+    await browseDrive(tester, FakeEngine(itemCount: 0)..importGives = const CryptImported([whole]));
+    await tap(tester, find.text('Encryption'));
+    await tap(tester, find.text('Add this folder'));
+
+    expect((await engine.libraryFolders()).single.crypt, whole);
+  });
+
+  testWidgets('a folder opened from a pasted link is added itself', (tester) async {
+    await browseDrive(tester, FakeEngine(itemCount: 0));
+    await tap(tester, find.byTooltip('Paste a folder link'));
+    await tester.enterText(find.byType(TextField), 'https://drive.google.com/drive/folders/lib');
+    await tap(tester, find.text('Open'));
+    await tap(tester, find.text('Add this folder'));
+
+    expect((await engine.libraryFolders()).single.name, 'Library');
+  });
+
   testWidgets('a file without a crypt remote is explained, and Drive stays open', (tester) async {
     await browseDrive(tester, FakeEngine(itemCount: 0)..importGives = const CryptUnusable(CryptProblem.noCryptRemote));
     await tap(tester, find.text('Encryption'));

@@ -17,7 +17,7 @@ interface ChangeFeed {
 sealed interface FeedCursor {
     data class At(val value: String) : FeedCursor
 
-    /** A Drive shared drive, whose changes Drive keeps apart: walks only. */
+    /** A source that tells no changes: walks only. */
     data object NoFeed : FeedCursor
 
     data class Failed(val error: SourceError) : FeedCursor

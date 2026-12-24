@@ -2012,6 +2012,18 @@
   "@foldersMyDrive": {
     "description": "Where browsing Drive starts."
   },
+  "foldersDrive": "Drive",
+  "@foldersDrive": {
+    "description": "Where browsing starts when others share folders with the account: it lists My Drive, Shared drives and Shared with me."
+  },
+  "foldersSharedDrives": "Shared drives",
+  "@foldersSharedDrives": {
+    "description": "Google Drive's own name for the shared drives the account is in."
+  },
+  "foldersSharedWithMe": "Shared with me",
+  "@foldersSharedWithMe": {
+    "description": "Google Drive's own name for what others shared with the account."
+  },
   "foldersLinked": "Linked folder",
   "@foldersLinked": {
     "description": "A folder opened from a pasted link."

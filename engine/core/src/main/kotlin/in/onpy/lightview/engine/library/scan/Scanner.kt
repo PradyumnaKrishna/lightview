@@ -169,6 +169,14 @@ class Scanner internal constructor(
         while (true) {
             currentCoroutineContext().ensureActive()
             if (!keepGoing()) return report(runId, failedDirs = emptyList())
+            // Reconnected meanwhile: [source] is the old place.
+            if (db.scanRunQueries
+                    .running(sourceId)
+                    .executeAsOneOrNull()
+                    ?.id != runId
+            ) {
+                return report(runId, failedDirs = emptyList())
+            }
             val next = db.walkQueries.nextPending(runId).executeAsOneOrNull()
             if (next == null) {
                 if (db.walkQueries.retryFailed(runId).value == 0L) return null

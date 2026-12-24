@@ -71,6 +71,17 @@ class ChangeFeedTest {
         }
 
     @Test
+    fun `a file added in a shared drive shows after one feed read`() =
+        runTest {
+            drive.sharedDrive = "team"
+            walk()
+            drive.add("2024/b.jpg", ByteArray(200))
+
+            assertEquals(FeedReport.Read(added = 1, changed = 0, moved = 0), feed.follow(catalog.sourceId, source))
+            assertEquals(FeedReport.Read(added = 0, changed = 0, moved = 0), feed.follow(catalog.sourceId, source))
+        }
+
+    @Test
     fun `a renamed file keeps its row under its new name`() =
         runTest {
             walk()

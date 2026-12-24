@@ -92,6 +92,9 @@ enum CauseMessage { offline, signedOut, noPermission, noSpace, unreadable, unkno
 
 enum EncryptionMessage { plain, crypt }
 
+/// What browsing passes through that is no folder, so can't be added; the app names it.
+enum DrivePlaceMessage { start, myDrive, sharedDrives, sharedWithMe }
+
 enum CryptProblemMessage {
   fileUnreadable,
   encryptedConfig,
@@ -111,14 +114,17 @@ enum RenameFolderMessage { renamed, notFound, invalidName }
 enum ShowSubfolderMessage { done, notFound, noSuchSubfolder }
 
 class PickableFolderMessage {
-  PickableFolderMessage({required this.id, required this.name});
+  PickableFolderMessage({required this.id, required this.name, this.place});
 
   String id;
 
+  /// Empty for a [place].
   String name;
 
+  DrivePlaceMessage? place;
+
   List<Object?> _toList() {
-    return <Object?>[id, name];
+    return <Object?>[id, name, place];
   }
 
   Object encode() {
@@ -127,7 +133,11 @@ class PickableFolderMessage {
 
   static PickableFolderMessage decode(Object result) {
     result as List<Object?>;
-    return PickableFolderMessage(id: result[0]! as String, name: result[1]! as String);
+    return PickableFolderMessage(
+      id: result[0]! as String,
+      name: result[1]! as String,
+      place: result[2] as DrivePlaceMessage?,
+    );
   }
 
   @override
@@ -139,7 +149,7 @@ class PickableFolderMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(id, other.id) && _deepEquals(name, other.name);
+    return _deepEquals(id, other.id) && _deepEquals(name, other.name) && _deepEquals(place, other.place);
   }
 
   @override
@@ -148,21 +158,26 @@ class PickableFolderMessage {
 
   @override
   String toString() {
-    return 'PickableFolderMessage(id: $id, name: $name)';
+    return 'PickableFolderMessage(id: $id, name: $name, place: $place)';
   }
 }
 
 sealed class BrowseMessage {}
 
 class BrowseAtMessage extends BrowseMessage {
-  BrowseAtMessage({required this.id, required this.folders});
+  BrowseAtMessage({required this.id, this.name, this.place, required this.folders});
 
   String id;
+
+  /// Known only for a pasted link's folder.
+  String? name;
+
+  DrivePlaceMessage? place;
 
   List<PickableFolderMessage> folders;
 
   List<Object?> _toList() {
-    return <Object?>[id, folders];
+    return <Object?>[id, name, place, folders];
   }
 
   Object encode() {
@@ -173,7 +188,9 @@ class BrowseAtMessage extends BrowseMessage {
     result as List<Object?>;
     return BrowseAtMessage(
       id: result[0]! as String,
-      folders: (result[1]! as List<Object?>).cast<PickableFolderMessage>(),
+      name: result[1] as String?,
+      place: result[2] as DrivePlaceMessage?,
+      folders: (result[3]! as List<Object?>).cast<PickableFolderMessage>(),
     );
   }
 
@@ -186,7 +203,10 @@ class BrowseAtMessage extends BrowseMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(id, other.id) && _deepEquals(folders, other.folders);
+    return _deepEquals(id, other.id) &&
+        _deepEquals(name, other.name) &&
+        _deepEquals(place, other.place) &&
+        _deepEquals(folders, other.folders);
   }
 
   @override
@@ -195,7 +215,7 @@ class BrowseAtMessage extends BrowseMessage {
 
   @override
   String toString() {
-    return 'BrowseAtMessage(id: $id, folders: $folders)';
+    return 'BrowseAtMessage(id: $id, name: $name, place: $place, folders: $folders)';
   }
 }
 
@@ -1206,95 +1226,98 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is EncryptionMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
-    } else if (value is CryptProblemMessage) {
+    } else if (value is DrivePlaceMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.index);
-    } else if (value is PhoneAccessMessage) {
+    } else if (value is CryptProblemMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.index);
-    } else if (value is ShowFolderMessage) {
+    } else if (value is PhoneAccessMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.index);
-    } else if (value is RenameFolderMessage) {
+    } else if (value is ShowFolderMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.index);
-    } else if (value is ShowSubfolderMessage) {
+    } else if (value is RenameFolderMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.index);
-    } else if (value is PickableFolderMessage) {
+    } else if (value is ShowSubfolderMessage) {
       buffer.putUint8(136);
-      writeValue(buffer, value.encode());
-    } else if (value is BrowseAtMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is PickableFolderMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseNotFoundMessage) {
+    } else if (value is BrowseAtMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseNoConfigMessage) {
+    } else if (value is BrowseNotFoundMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseFailedMessage) {
+    } else if (value is BrowseNoConfigMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is CryptRemoteMessage) {
+    } else if (value is BrowseFailedMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is CryptImportedMessage) {
+    } else if (value is CryptRemoteMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is CryptUnusableMessage) {
+    } else if (value is CryptImportedMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is CryptImportCancelledMessage) {
+    } else if (value is CryptUnusableMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is CryptReplacedMessage) {
+    } else if (value is CryptImportCancelledMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is CryptDoesNotOpenMessage) {
+    } else if (value is CryptReplacedMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is CryptCantCheckMessage) {
+    } else if (value is CryptDoesNotOpenMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is FolderAddedMessage) {
+    } else if (value is CryptCantCheckMessage) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is FolderAlreadyAddedMessage) {
+    } else if (value is FolderAddedMessage) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is FolderInLibraryMessage) {
+    } else if (value is FolderAlreadyAddedMessage) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is FolderOverlapsMessage) {
+    } else if (value is FolderInLibraryMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is FolderUnreadableMessage) {
+    } else if (value is FolderOverlapsMessage) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    } else if (value is ScanListingMessage) {
+    } else if (value is FolderUnreadableMessage) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    } else if (value is ScanCompleteMessage) {
+    } else if (value is ScanListingMessage) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    } else if (value is ScanIncompleteMessage) {
+    } else if (value is ScanCompleteMessage) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    } else if (value is ScanFailedMessage) {
+    } else if (value is ScanIncompleteMessage) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is CoverMessage) {
+    } else if (value is ScanFailedMessage) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
-    } else if (value is LibraryFolderMessage) {
+    } else if (value is CoverMessage) {
       buffer.putUint8(158);
       writeValue(buffer, value.encode());
-    } else if (value is SubfolderMessage) {
+    } else if (value is LibraryFolderMessage) {
       buffer.putUint8(159);
       writeValue(buffer, value.encode());
-    } else if (value is LibraryOnlyFolderMessage) {
+    } else if (value is SubfolderMessage) {
       buffer.putUint8(160);
+      writeValue(buffer, value.encode());
+    } else if (value is LibraryOnlyFolderMessage) {
+      buffer.putUint8(161);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1312,68 +1335,71 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : EncryptionMessage.values[value];
       case 131:
         final value = readValue(buffer) as int?;
-        return value == null ? null : CryptProblemMessage.values[value];
+        return value == null ? null : DrivePlaceMessage.values[value];
       case 132:
         final value = readValue(buffer) as int?;
-        return value == null ? null : PhoneAccessMessage.values[value];
+        return value == null ? null : CryptProblemMessage.values[value];
       case 133:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ShowFolderMessage.values[value];
+        return value == null ? null : PhoneAccessMessage.values[value];
       case 134:
         final value = readValue(buffer) as int?;
-        return value == null ? null : RenameFolderMessage.values[value];
+        return value == null ? null : ShowFolderMessage.values[value];
       case 135:
         final value = readValue(buffer) as int?;
-        return value == null ? null : ShowSubfolderMessage.values[value];
+        return value == null ? null : RenameFolderMessage.values[value];
       case 136:
-        return PickableFolderMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : ShowSubfolderMessage.values[value];
       case 137:
-        return BrowseAtMessage.decode(readValue(buffer)!);
+        return PickableFolderMessage.decode(readValue(buffer)!);
       case 138:
-        return BrowseNotFoundMessage.decode(readValue(buffer)!);
+        return BrowseAtMessage.decode(readValue(buffer)!);
       case 139:
-        return BrowseNoConfigMessage.decode(readValue(buffer)!);
+        return BrowseNotFoundMessage.decode(readValue(buffer)!);
       case 140:
-        return BrowseFailedMessage.decode(readValue(buffer)!);
+        return BrowseNoConfigMessage.decode(readValue(buffer)!);
       case 141:
-        return CryptRemoteMessage.decode(readValue(buffer)!);
+        return BrowseFailedMessage.decode(readValue(buffer)!);
       case 142:
-        return CryptImportedMessage.decode(readValue(buffer)!);
+        return CryptRemoteMessage.decode(readValue(buffer)!);
       case 143:
-        return CryptUnusableMessage.decode(readValue(buffer)!);
+        return CryptImportedMessage.decode(readValue(buffer)!);
       case 144:
-        return CryptImportCancelledMessage.decode(readValue(buffer)!);
+        return CryptUnusableMessage.decode(readValue(buffer)!);
       case 145:
-        return CryptReplacedMessage.decode(readValue(buffer)!);
+        return CryptImportCancelledMessage.decode(readValue(buffer)!);
       case 146:
-        return CryptDoesNotOpenMessage.decode(readValue(buffer)!);
+        return CryptReplacedMessage.decode(readValue(buffer)!);
       case 147:
-        return CryptCantCheckMessage.decode(readValue(buffer)!);
+        return CryptDoesNotOpenMessage.decode(readValue(buffer)!);
       case 148:
-        return FolderAddedMessage.decode(readValue(buffer)!);
+        return CryptCantCheckMessage.decode(readValue(buffer)!);
       case 149:
-        return FolderAlreadyAddedMessage.decode(readValue(buffer)!);
+        return FolderAddedMessage.decode(readValue(buffer)!);
       case 150:
-        return FolderInLibraryMessage.decode(readValue(buffer)!);
+        return FolderAlreadyAddedMessage.decode(readValue(buffer)!);
       case 151:
-        return FolderOverlapsMessage.decode(readValue(buffer)!);
+        return FolderInLibraryMessage.decode(readValue(buffer)!);
       case 152:
-        return FolderUnreadableMessage.decode(readValue(buffer)!);
+        return FolderOverlapsMessage.decode(readValue(buffer)!);
       case 153:
-        return ScanListingMessage.decode(readValue(buffer)!);
+        return FolderUnreadableMessage.decode(readValue(buffer)!);
       case 154:
-        return ScanCompleteMessage.decode(readValue(buffer)!);
+        return ScanListingMessage.decode(readValue(buffer)!);
       case 155:
-        return ScanIncompleteMessage.decode(readValue(buffer)!);
+        return ScanCompleteMessage.decode(readValue(buffer)!);
       case 156:
-        return ScanFailedMessage.decode(readValue(buffer)!);
+        return ScanIncompleteMessage.decode(readValue(buffer)!);
       case 157:
-        return CoverMessage.decode(readValue(buffer)!);
+        return ScanFailedMessage.decode(readValue(buffer)!);
       case 158:
-        return LibraryFolderMessage.decode(readValue(buffer)!);
+        return CoverMessage.decode(readValue(buffer)!);
       case 159:
-        return SubfolderMessage.decode(readValue(buffer)!);
+        return LibraryFolderMessage.decode(readValue(buffer)!);
       case 160:
+        return SubfolderMessage.decode(readValue(buffer)!);
+      case 161:
         return LibraryOnlyFolderMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

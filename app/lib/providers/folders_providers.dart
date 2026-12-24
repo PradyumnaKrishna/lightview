@@ -285,7 +285,8 @@ class DriveBrowser extends Notifier<DriveBrowsing> {
         crypt: crypt,
         path: [
           ...path,
-          if (result case AsyncData(value: BrowseAt(:final id, :final name)) when starts) (id: id, name: name),
+          if (result case AsyncData(value: BrowseAt(:final id, :final name, :final place)) when starts)
+            (id: id, name: name, place: place),
         ],
         fromLink: fromLink,
         browse: result,

@@ -22,6 +22,8 @@ import `in`.onpy.lightview.engine.source.crypt.NameCipher
 import `in`.onpy.lightview.engine.source.drive.Browse
 import `in`.onpy.lightview.engine.source.drive.DriveFolders
 import `in`.onpy.lightview.engine.source.drive.DriveLocation
+import `in`.onpy.lightview.engine.source.drive.DrivePlace
+import `in`.onpy.lightview.engine.source.drive.DrivePlaces
 import `in`.onpy.lightview.engine.source.drive.DriveSource
 
 /** Builds a folder's source afresh on every call: a [PhoneSource] lists only the folders there when it was made. */
@@ -74,6 +76,10 @@ class Sources internal constructor(
     internal fun drive(root: String, account: String?): DriveSource =
         DriveSource(root, accounts.tokens(account), driveApi)
 
+    /** My Drive by its own ID, as its alias names every account's. Blocks on the network; throws [SourceException]. */
+    internal fun ownId(account: String?, folderId: String): String =
+        if (folderId == DrivePlace.MyDrive.id) drive(folderId, account).rootId else folderId
+
     /** Blocks on the network, as do the other browse calls. [crypt] null browses plain. */
     fun browseTop(account: String, crypt: String?): Browse = browser(account, crypt)?.top() ?: Browse.NoConfig
 
@@ -81,14 +87,16 @@ class Sources internal constructor(
         browser(account, crypt)?.open(id) ?: Browse.NoConfig
 
     fun browseLink(account: String, link: String, crypt: String?): Browse =
-        browser(account, crypt)?.let { folders -> DriveFolders.folderIdOf(link)?.let(folders::open) ?: Browse.NotFound }
-            ?: Browse.NoConfig
+        browser(account, crypt)?.let { folders ->
+            DriveFolders.folderIdOf(link)?.let(folders::openLinked) ?: Browse.NotFound
+        } ?: Browse.NoConfig
 
     private fun browser(account: String, key: String?): DriveFolders? {
         val drive = drive("root", account)
-        if (key == null) return DriveFolders(drive, DriveLocation.PLAIN)
+        val places = DrivePlaces(accounts.tokens(account), driveApi)
+        if (key == null) return DriveFolders(drive, places, DriveLocation.PLAIN)
         return crypt.keys(key)?.let { (config, keys) ->
-            DriveFolders(drive, config.wraps?.let(DriveLocation::of), NameCipher(keys, config)::decryptFolder)
+            DriveFolders(drive, places, config.wraps?.let(DriveLocation::of), NameCipher(keys, config)::decryptFolder)
         }
     }
 

@@ -5,6 +5,7 @@ import `in`.onpy.lightview.engine.browse.FakePhoneMedia
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
 import `in`.onpy.lightview.engine.browse.timeline.Timeline
 import `in`.onpy.lightview.engine.common.SecretStore
+import `in`.onpy.lightview.engine.data.choices.FolderAccess
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.library.connections.CryptImport
@@ -110,6 +111,28 @@ class FoldersTest {
 
                 assertEquals(AddFolderResult.AlreadyAdded(shared.sourceId), taken)
                 assertEquals(USER, folders.accountOf(shared.sourceId))
+            }
+        }
+
+    @Test
+    fun `My Drive is kept by its own ID, as its alias names every account's`(
+        @TempDir drive: File,
+    ): Unit =
+        runBlocking {
+            FakeDrive(drive).use { server ->
+                val folders =
+                    testFolders(pipeline.catalog.db, pipeline.choices.folders, FakeAuth(server.token), server.api)
+                val older = folders.add(FolderKind.Drive.dbValue, "root", "Older", FolderAccess(USER, null, null))
+                val again = folders.addDrive(USER, "root", "My Drive", cryptKey = null)
+                folders.remove((older as AddFolderResult.Added).sourceId, fromLibrary = true)
+                val added = folders.addDrive(USER, "root", "My Drive", cryptKey = null) as AddFolderResult.Added
+
+                assertEquals(AddFolderResult.AlreadyAdded(older.sourceId), again)
+                val row =
+                    pipeline.catalog.db.librarySourceQueries
+                        .byId(added.sourceId)
+                        .executeAsOne()
+                assertEquals(FakeDrive.MY_DRIVE, row.root)
             }
         }
 

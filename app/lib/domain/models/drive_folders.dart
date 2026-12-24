@@ -37,18 +37,23 @@ enum Encryption { plain, crypt }
 
 enum ClientImport { imported, notDesktop, unreadable, cancelled }
 
-typedef PickableFolder = ({String id, String name});
+/// What browsing passes through that is no folder, so can't be added.
+enum DrivePlace { start, myDrive, sharedDrives, sharedWithMe }
+
+/// [name] is empty for a [place], which has words of its own.
+typedef PickableFolder = ({String id, String name, DrivePlace? place});
 
 sealed class Browse {
   const Browse();
 }
 
-/// Where browsing starts, [name] is empty when the engine doesn't know it (My Drive, a pasted link's folder).
+/// Where browsing starts, [name] is empty when the engine doesn't know it (My Drive).
 final class BrowseAt extends Browse {
-  const BrowseAt(this.id, this.name, this.folders);
+  const BrowseAt(this.id, this.name, this.folders, {this.place});
   final String id;
   final String name;
   final List<PickableFolder> folders;
+  final DrivePlace? place;
 }
 
 final class BrowseNotFound extends Browse {

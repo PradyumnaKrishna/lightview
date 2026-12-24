@@ -114,7 +114,7 @@ data class CryptConfig(
         fun remotes(text: String): List<String> = sections(text).filterValues { it["type"] == "crypt" }.keys.toList()
 
         /** Where a wrapped remote starts, as rclone's backends name it. */
-        private val KEPT = setOf("root_folder_id", "team_drive")
+        private val KEPT = setOf("root_folder_id", "team_drive", "shared_with_me")
 
         private fun sections(text: String): Map<String, Map<String, String>> {
             val sections = mutableMapOf<String, MutableMap<String, String>>()

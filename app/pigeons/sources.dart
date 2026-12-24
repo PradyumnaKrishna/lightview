@@ -15,17 +15,27 @@ enum CauseMessage { offline, signedOut, noPermission, noSpace, unreadable, unkno
 
 enum EncryptionMessage { plain, crypt }
 
+/// What browsing passes through that is no folder, so can't be added; the app names it.
+enum DrivePlaceMessage { start, myDrive, sharedDrives, sharedWithMe }
+
 class PickableFolderMessage {
-  PickableFolderMessage({required this.id, required this.name});
+  PickableFolderMessage({required this.id, required this.name, this.place});
   String id;
+
+  /// Empty for a [place].
   String name;
+  DrivePlaceMessage? place;
 }
 
 sealed class BrowseMessage {}
 
 class BrowseAtMessage extends BrowseMessage {
-  BrowseAtMessage({required this.id, required this.folders});
+  BrowseAtMessage({required this.id, required this.folders, this.place, this.name});
   String id;
+
+  /// Known only for a pasted link's folder.
+  String? name;
+  DrivePlaceMessage? place;
   List<PickableFolderMessage> folders;
 }
 

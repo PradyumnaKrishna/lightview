@@ -226,6 +226,20 @@ enum class EncryptionMessage(val raw: Int) {
   }
 }
 
+/** What browsing passes through that is no folder, so can't be added; the app names it. */
+enum class DrivePlaceMessage(val raw: Int) {
+  START(0),
+  MY_DRIVE(1),
+  SHARED_DRIVES(2),
+  SHARED_WITH_ME(3);
+
+  companion object {
+    fun ofRaw(raw: Int): DrivePlaceMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 enum class CryptProblemMessage(val raw: Int) {
   FILE_UNREADABLE(0),
   ENCRYPTED_CONFIG(1),
@@ -295,20 +309,24 @@ enum class ShowSubfolderMessage(val raw: Int) {
 /** Generated class from Pigeon that represents data sent in messages. */
 data class PickableFolderMessage (
   val id: String,
-  val name: String
+  /** Empty for a [place]. */
+  val name: String,
+  val place: DrivePlaceMessage? = null
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): PickableFolderMessage {
       val id = pigeonVar_list[0] as String
       val name = pigeonVar_list[1] as String
-      return PickableFolderMessage(id, name)
+      val place = pigeonVar_list[2] as DrivePlaceMessage?
+      return PickableFolderMessage(id, name, place)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       id,
       name,
+      place,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -319,17 +337,18 @@ data class PickableFolderMessage (
       return true
     }
     val other = other as PickableFolderMessage
-    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.name, other.name)
+    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.place, other.place)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + SourcesPigeonUtils.deepHash(this.id)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.name)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.place)
     return result
   }
   override fun toString(): String {
-    return "PickableFolderMessage(id=$id, name=$name)"
+    return "PickableFolderMessage(id=$id, name=$name, place=$place)"
   }
 }
 
@@ -341,19 +360,26 @@ sealed class BrowseMessage
 /** Generated class from Pigeon that represents data sent in messages. */
 data class BrowseAtMessage (
   val id: String,
+  /** Known only for a pasted link's folder. */
+  val name: String? = null,
+  val place: DrivePlaceMessage? = null,
   val folders: List<PickableFolderMessage>
 ) : BrowseMessage()
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): BrowseAtMessage {
       val id = pigeonVar_list[0] as String
-      val folders = pigeonVar_list[1] as List<PickableFolderMessage>
-      return BrowseAtMessage(id, folders)
+      val name = pigeonVar_list[1] as String?
+      val place = pigeonVar_list[2] as DrivePlaceMessage?
+      val folders = pigeonVar_list[3] as List<PickableFolderMessage>
+      return BrowseAtMessage(id, name, place, folders)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       id,
+      name,
+      place,
       folders,
     )
   }
@@ -365,17 +391,19 @@ data class BrowseAtMessage (
       return true
     }
     val other = other as BrowseAtMessage
-    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.folders, other.folders)
+    return SourcesPigeonUtils.deepEquals(this.id, other.id) && SourcesPigeonUtils.deepEquals(this.name, other.name) && SourcesPigeonUtils.deepEquals(this.place, other.place) && SourcesPigeonUtils.deepEquals(this.folders, other.folders)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + SourcesPigeonUtils.deepHash(this.id)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.name)
+    result = 31 * result + SourcesPigeonUtils.deepHash(this.place)
     result = 31 * result + SourcesPigeonUtils.deepHash(this.folders)
     return result
   }
   override fun toString(): String {
-    return "BrowseAtMessage(id=$id, folders=$folders)"
+    return "BrowseAtMessage(id=$id, name=$name, place=$place, folders=$folders)"
   }
 }
 
@@ -1334,150 +1362,155 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
       }
       131.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          CryptProblemMessage.ofRaw(it.toInt())
+          DrivePlaceMessage.ofRaw(it.toInt())
         }
       }
       132.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          PhoneAccessMessage.ofRaw(it.toInt())
+          CryptProblemMessage.ofRaw(it.toInt())
         }
       }
       133.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          ShowFolderMessage.ofRaw(it.toInt())
+          PhoneAccessMessage.ofRaw(it.toInt())
         }
       }
       134.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          RenameFolderMessage.ofRaw(it.toInt())
+          ShowFolderMessage.ofRaw(it.toInt())
         }
       }
       135.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          ShowSubfolderMessage.ofRaw(it.toInt())
+          RenameFolderMessage.ofRaw(it.toInt())
         }
       }
       136.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          PickableFolderMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          ShowSubfolderMessage.ofRaw(it.toInt())
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseAtMessage.fromList(it)
+          PickableFolderMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseNotFoundMessage.fromList(it)
+          BrowseAtMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseNoConfigMessage.fromList(it)
+          BrowseNotFoundMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BrowseFailedMessage.fromList(it)
+          BrowseNoConfigMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptRemoteMessage.fromList(it)
+          BrowseFailedMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptImportedMessage.fromList(it)
+          CryptRemoteMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptUnusableMessage.fromList(it)
+          CryptImportedMessage.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptImportCancelledMessage.fromList(it)
+          CryptUnusableMessage.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptReplacedMessage.fromList(it)
+          CryptImportCancelledMessage.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptDoesNotOpenMessage.fromList(it)
+          CryptReplacedMessage.fromList(it)
         }
       }
       147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CryptCantCheckMessage.fromList(it)
+          CryptDoesNotOpenMessage.fromList(it)
         }
       }
       148.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderAddedMessage.fromList(it)
+          CryptCantCheckMessage.fromList(it)
         }
       }
       149.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderAlreadyAddedMessage.fromList(it)
+          FolderAddedMessage.fromList(it)
         }
       }
       150.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderInLibraryMessage.fromList(it)
+          FolderAlreadyAddedMessage.fromList(it)
         }
       }
       151.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderOverlapsMessage.fromList(it)
+          FolderInLibraryMessage.fromList(it)
         }
       }
       152.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderUnreadableMessage.fromList(it)
+          FolderOverlapsMessage.fromList(it)
         }
       }
       153.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanListingMessage.fromList(it)
+          FolderUnreadableMessage.fromList(it)
         }
       }
       154.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanCompleteMessage.fromList(it)
+          ScanListingMessage.fromList(it)
         }
       }
       155.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanIncompleteMessage.fromList(it)
+          ScanCompleteMessage.fromList(it)
         }
       }
       156.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ScanFailedMessage.fromList(it)
+          ScanIncompleteMessage.fromList(it)
         }
       }
       157.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CoverMessage.fromList(it)
+          ScanFailedMessage.fromList(it)
         }
       }
       158.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          LibraryFolderMessage.fromList(it)
+          CoverMessage.fromList(it)
         }
       }
       159.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SubfolderMessage.fromList(it)
+          LibraryFolderMessage.fromList(it)
         }
       }
       160.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          SubfolderMessage.fromList(it)
+        }
+      }
+      161.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           LibraryOnlyFolderMessage.fromList(it)
         }
@@ -1495,124 +1528,128 @@ private open class SourcesPigeonCodec : StandardMessageCodec() {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
-      is CryptProblemMessage -> {
+      is DrivePlaceMessage -> {
         stream.write(131)
         writeValue(stream, value.raw.toLong())
       }
-      is PhoneAccessMessage -> {
+      is CryptProblemMessage -> {
         stream.write(132)
         writeValue(stream, value.raw.toLong())
       }
-      is ShowFolderMessage -> {
+      is PhoneAccessMessage -> {
         stream.write(133)
         writeValue(stream, value.raw.toLong())
       }
-      is RenameFolderMessage -> {
+      is ShowFolderMessage -> {
         stream.write(134)
         writeValue(stream, value.raw.toLong())
       }
-      is ShowSubfolderMessage -> {
+      is RenameFolderMessage -> {
         stream.write(135)
         writeValue(stream, value.raw.toLong())
       }
-      is PickableFolderMessage -> {
+      is ShowSubfolderMessage -> {
         stream.write(136)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is BrowseAtMessage -> {
+      is PickableFolderMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is BrowseNotFoundMessage -> {
+      is BrowseAtMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is BrowseNoConfigMessage -> {
+      is BrowseNotFoundMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is BrowseFailedMessage -> {
+      is BrowseNoConfigMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is CryptRemoteMessage -> {
+      is BrowseFailedMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is CryptImportedMessage -> {
+      is CryptRemoteMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is CryptUnusableMessage -> {
+      is CryptImportedMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is CryptImportCancelledMessage -> {
+      is CryptUnusableMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is CryptReplacedMessage -> {
+      is CryptImportCancelledMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is CryptDoesNotOpenMessage -> {
+      is CryptReplacedMessage -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is CryptCantCheckMessage -> {
+      is CryptDoesNotOpenMessage -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is FolderAddedMessage -> {
+      is CryptCantCheckMessage -> {
         stream.write(148)
         writeValue(stream, value.toList())
       }
-      is FolderAlreadyAddedMessage -> {
+      is FolderAddedMessage -> {
         stream.write(149)
         writeValue(stream, value.toList())
       }
-      is FolderInLibraryMessage -> {
+      is FolderAlreadyAddedMessage -> {
         stream.write(150)
         writeValue(stream, value.toList())
       }
-      is FolderOverlapsMessage -> {
+      is FolderInLibraryMessage -> {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is FolderUnreadableMessage -> {
+      is FolderOverlapsMessage -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is ScanListingMessage -> {
+      is FolderUnreadableMessage -> {
         stream.write(153)
         writeValue(stream, value.toList())
       }
-      is ScanCompleteMessage -> {
+      is ScanListingMessage -> {
         stream.write(154)
         writeValue(stream, value.toList())
       }
-      is ScanIncompleteMessage -> {
+      is ScanCompleteMessage -> {
         stream.write(155)
         writeValue(stream, value.toList())
       }
-      is ScanFailedMessage -> {
+      is ScanIncompleteMessage -> {
         stream.write(156)
         writeValue(stream, value.toList())
       }
-      is CoverMessage -> {
+      is ScanFailedMessage -> {
         stream.write(157)
         writeValue(stream, value.toList())
       }
-      is LibraryFolderMessage -> {
+      is CoverMessage -> {
         stream.write(158)
         writeValue(stream, value.toList())
       }
-      is SubfolderMessage -> {
+      is LibraryFolderMessage -> {
         stream.write(159)
         writeValue(stream, value.toList())
       }
-      is LibraryOnlyFolderMessage -> {
+      is SubfolderMessage -> {
         stream.write(160)
+        writeValue(stream, value.toList())
+      }
+      is LibraryOnlyFolderMessage -> {
+        stream.write(161)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
