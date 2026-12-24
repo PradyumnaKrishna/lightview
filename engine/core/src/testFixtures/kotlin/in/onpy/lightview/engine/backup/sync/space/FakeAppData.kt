@@ -83,7 +83,7 @@ class FakeAppData : AppData {
         content: File,
         properties: Map<String, String>,
         sent: (bytes: Long) -> Unit,
-    ): String = create(name, content.readBytes(), properties, sent)
+    ): Uploaded = create(name, content.readBytes(), properties, sent).let { Uploaded(it, file(it)?.md5) }
 
     private fun put(name: String, bytes: ByteArray, properties: Map<String, String>): String {
         val id = "f${nextId++}"

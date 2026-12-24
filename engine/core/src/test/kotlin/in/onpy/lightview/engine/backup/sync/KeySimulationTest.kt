@@ -158,7 +158,7 @@ class KeySimulationTest {
             content: File,
             properties: Map<String, String>,
             sent: (bytes: Long) -> Unit,
-        ) = write { drive.create(name, content, properties, sent).also { world.creator[it] = device } }
+        ) = write { drive.create(name, content, properties, sent).also { world.creator[it.id] = device } }
 
         override fun update(id: String, bytes: ByteArray, properties: Map<String, String>) =
             write { drive.update(id, bytes, properties) }

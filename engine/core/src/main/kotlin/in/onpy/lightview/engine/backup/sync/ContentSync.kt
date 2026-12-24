@@ -223,7 +223,7 @@ internal class ContentSync(
                         continue
                     }
                     val name = key.nameOf(pack.name)
-                    val fileId =
+                    val uploaded =
                         budget.reserving(built.size) { reservation ->
                             data.create(
                                 name,
@@ -232,7 +232,8 @@ internal class ContentSync(
                                 reservation::transferred,
                             )
                         } ?: return Report(sent = sent, budgetSpent = true)
-                    if (data.file(fileId)?.md5 != built.md5) {
+                    val fileId = uploaded.id
+                    if (uploaded.md5 != built.md5) {
                         // Not what was sent: never listed, so never counted on.
                         data.delete(fileId)
                         return Report(sent = sent, damaged = 1)

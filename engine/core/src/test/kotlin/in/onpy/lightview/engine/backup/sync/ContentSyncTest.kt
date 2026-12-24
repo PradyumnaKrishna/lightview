@@ -10,6 +10,7 @@ import `in`.onpy.lightview.engine.backup.sync.format.ItemKind
 import `in`.onpy.lightview.engine.backup.sync.format.read
 import `in`.onpy.lightview.engine.backup.sync.space.AppData
 import `in`.onpy.lightview.engine.backup.sync.space.FakeAppData
+import `in`.onpy.lightview.engine.backup.sync.space.Uploaded
 import `in`.onpy.lightview.engine.backup.sync.state.SyncStore
 import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.source.FakeMediaSource
@@ -268,7 +269,7 @@ class ContentSyncTest {
                         content: File,
                         properties: Map<String, String>,
                         sent: (bytes: Long) -> Unit,
-                    ): String {
+                    ): Uploaded {
                         sent(1000)
                         throw SourceException(SourceError.Offline, "connection lost")
                     }
