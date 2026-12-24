@@ -12,7 +12,8 @@ import kotlin.test.assertTrue
 
 /**
  * The cloud library is only ever read. The one exception is `backup/sync/`, which creates and lists
- * files only in Drive's hidden app-data folder; the model fetcher only GETs pinned model files.
+ * files only in Drive's hidden app-data folder; the model fetcher only GETs pinned model files, and
+ * sign-in only posts to Google's token endpoint.
  */
 class ReadOnlyArchitectureTest {
     private val root = File("../..").canonicalFile
@@ -123,6 +124,20 @@ class ReadOnlyArchitectureTest {
         assertEquals(1, Regex("""put\("parents"""").findAll(sync).count())
         assertTrue("""put("parents", JSONArray().put(SPACE))""" in sync, "files are created outside app data")
         assertTrue("""const val SPACE = "appDataFolder"""" in sync)
+    }
+
+    @Test
+    fun `sign-in posts only to google's token endpoint`() {
+        val code =
+            Sources
+                .kotlin("engine/core/src/main/kotlin/in/onpy/lightview/engine/library/connections")
+                .joinToString("\n") { it.readText() }
+
+        assertEquals(1, Regex("""\.post\(|RequestBody""").findAll(code).count())
+        // The one request with a body, whatever the formatter does to its lines.
+        val tokenRequest = Regex("""Request\s*\.Builder\(\)[\s.]*url\(tokenEndpoint\)[\s.]*post\(form\)""")
+        assertEquals(1, tokenRequest.findAll(code).count(), "a post that isn't the token request")
+        assertTrue("""const val TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"""" in code)
     }
 
     @Test

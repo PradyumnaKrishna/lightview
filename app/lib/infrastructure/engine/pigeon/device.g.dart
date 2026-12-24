@@ -630,6 +630,25 @@ class DeviceApi {
     return pigeonVar_replyValue! as String;
   }
 
+  /// Opens [url] in a Custom Tab; false when no browser can.
+  Future<bool> openWebPage(String url) async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.DeviceApi.openWebPage$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[url]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
   /// None of the report names a file, folder or device. Returns once the sheet shows.
   Future<void> shareDiagnostics(String preface) async {
     final pigeonVar_channelName =

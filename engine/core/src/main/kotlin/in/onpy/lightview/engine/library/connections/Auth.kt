@@ -89,4 +89,10 @@ sealed interface SignInResult {
     data class OtherAccount(val expected: String) : SignInResult
 
     data class Failed(val error: SourceError) : SignInResult
+
+    /** No Google client is set up yet. */
+    data object NoClient : SignInResult
+
+    /** Google refused the client: deleted, disabled or mistyped in the user's project. */
+    data object ClientRefused : SignInResult
 }

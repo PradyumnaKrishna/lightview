@@ -20,12 +20,24 @@ final class SignInOtherAccount extends SignIn {
   final String expected;
 }
 
+/// No Google client is set up yet.
+final class SignInNoClient extends SignIn {
+  const SignInNoClient();
+}
+
+/// Google refused the user's client: deleted, disabled or mistyped in their project.
+final class SignInClientRefused extends SignIn {
+  const SignInClientRefused();
+}
+
 final class SignInFailed extends SignIn {
   const SignInFailed(this.cause);
   final Cause cause;
 }
 
 enum Encryption { plain, crypt }
+
+enum ClientImport { imported, notDesktop, unreadable, cancelled }
 
 typedef PickableFolder = ({String id, String name});
 

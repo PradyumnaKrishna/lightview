@@ -40,6 +40,9 @@ class PigeonDevice implements DeviceClient {
   Future<String> appVersion() => _api.appVersion();
 
   @override
+  Future<bool> openWebPage(String url) => _api.openWebPage(url);
+
+  @override
   Future<void> shareDiagnostics(String preface) => _api.shareDiagnostics(preface);
 
   @override

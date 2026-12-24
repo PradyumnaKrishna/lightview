@@ -233,6 +233,78 @@ class SignInOtherAccountMessage extends SignInMessage {
   }
 }
 
+/// No Google client is set up yet: Settings › Google client comes first.
+class SignInNoClientMessage extends SignInMessage {
+  SignInNoClientMessage();
+
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SignInNoClientMessage decode(Object result) {
+    result as List<Object?>;
+    return SignInNoClientMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SignInNoClientMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SignInNoClientMessage()';
+  }
+}
+
+/// Google refused the user's client: deleted, disabled or mistyped in their project.
+class SignInClientRefusedMessage extends SignInMessage {
+  SignInClientRefusedMessage();
+
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SignInClientRefusedMessage decode(Object result) {
+    result as List<Object?>;
+    return SignInClientRefusedMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SignInClientRefusedMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SignInClientRefusedMessage()';
+  }
+}
+
 class SignInFailedMessage extends SignInMessage {
   SignInFailedMessage({required this.cause});
 
@@ -1217,65 +1289,71 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is SignInOtherAccountMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is SignInFailedMessage) {
+    } else if (value is SignInNoClientMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is PickableFolderMessage) {
+    } else if (value is SignInClientRefusedMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseAtMessage) {
+    } else if (value is SignInFailedMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseNotFoundMessage) {
+    } else if (value is PickableFolderMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseNoConfigMessage) {
+    } else if (value is BrowseAtMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is BrowseFailedMessage) {
+    } else if (value is BrowseNotFoundMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is CryptImportedMessage) {
+    } else if (value is BrowseNoConfigMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is CryptUnusableMessage) {
+    } else if (value is BrowseFailedMessage) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is CryptImportCancelledMessage) {
+    } else if (value is CryptImportedMessage) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is FolderAddedMessage) {
+    } else if (value is CryptUnusableMessage) {
       buffer.putUint8(148);
       writeValue(buffer, value.encode());
-    } else if (value is FolderAlreadyAddedMessage) {
+    } else if (value is CryptImportCancelledMessage) {
       buffer.putUint8(149);
       writeValue(buffer, value.encode());
-    } else if (value is FolderOverlapsMessage) {
+    } else if (value is FolderAddedMessage) {
       buffer.putUint8(150);
       writeValue(buffer, value.encode());
-    } else if (value is FolderUnreadableMessage) {
+    } else if (value is FolderAlreadyAddedMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is ScanListingMessage) {
+    } else if (value is FolderOverlapsMessage) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    } else if (value is ScanCompleteMessage) {
+    } else if (value is FolderUnreadableMessage) {
       buffer.putUint8(153);
       writeValue(buffer, value.encode());
-    } else if (value is ScanIncompleteMessage) {
+    } else if (value is ScanListingMessage) {
       buffer.putUint8(154);
       writeValue(buffer, value.encode());
-    } else if (value is ScanFailedMessage) {
+    } else if (value is ScanCompleteMessage) {
       buffer.putUint8(155);
       writeValue(buffer, value.encode());
-    } else if (value is LibraryFolderMessage) {
+    } else if (value is ScanIncompleteMessage) {
       buffer.putUint8(156);
       writeValue(buffer, value.encode());
-    } else if (value is SubfolderMessage) {
+    } else if (value is ScanFailedMessage) {
       buffer.putUint8(157);
       writeValue(buffer, value.encode());
-    } else if (value is LibraryOnlyFolderMessage) {
+    } else if (value is LibraryFolderMessage) {
       buffer.putUint8(158);
+      writeValue(buffer, value.encode());
+    } else if (value is SubfolderMessage) {
+      buffer.putUint8(159);
+      writeValue(buffer, value.encode());
+    } else if (value is LibraryOnlyFolderMessage) {
+      buffer.putUint8(160);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1313,44 +1391,48 @@ class _PigeonCodec extends StandardMessageCodec {
       case 138:
         return SignInOtherAccountMessage.decode(readValue(buffer)!);
       case 139:
-        return SignInFailedMessage.decode(readValue(buffer)!);
+        return SignInNoClientMessage.decode(readValue(buffer)!);
       case 140:
-        return PickableFolderMessage.decode(readValue(buffer)!);
+        return SignInClientRefusedMessage.decode(readValue(buffer)!);
       case 141:
-        return BrowseAtMessage.decode(readValue(buffer)!);
+        return SignInFailedMessage.decode(readValue(buffer)!);
       case 142:
-        return BrowseNotFoundMessage.decode(readValue(buffer)!);
+        return PickableFolderMessage.decode(readValue(buffer)!);
       case 143:
-        return BrowseNoConfigMessage.decode(readValue(buffer)!);
+        return BrowseAtMessage.decode(readValue(buffer)!);
       case 144:
-        return BrowseFailedMessage.decode(readValue(buffer)!);
+        return BrowseNotFoundMessage.decode(readValue(buffer)!);
       case 145:
-        return CryptImportedMessage.decode(readValue(buffer)!);
+        return BrowseNoConfigMessage.decode(readValue(buffer)!);
       case 146:
-        return CryptUnusableMessage.decode(readValue(buffer)!);
+        return BrowseFailedMessage.decode(readValue(buffer)!);
       case 147:
-        return CryptImportCancelledMessage.decode(readValue(buffer)!);
+        return CryptImportedMessage.decode(readValue(buffer)!);
       case 148:
-        return FolderAddedMessage.decode(readValue(buffer)!);
+        return CryptUnusableMessage.decode(readValue(buffer)!);
       case 149:
-        return FolderAlreadyAddedMessage.decode(readValue(buffer)!);
+        return CryptImportCancelledMessage.decode(readValue(buffer)!);
       case 150:
-        return FolderOverlapsMessage.decode(readValue(buffer)!);
+        return FolderAddedMessage.decode(readValue(buffer)!);
       case 151:
-        return FolderUnreadableMessage.decode(readValue(buffer)!);
+        return FolderAlreadyAddedMessage.decode(readValue(buffer)!);
       case 152:
-        return ScanListingMessage.decode(readValue(buffer)!);
+        return FolderOverlapsMessage.decode(readValue(buffer)!);
       case 153:
-        return ScanCompleteMessage.decode(readValue(buffer)!);
+        return FolderUnreadableMessage.decode(readValue(buffer)!);
       case 154:
-        return ScanIncompleteMessage.decode(readValue(buffer)!);
+        return ScanListingMessage.decode(readValue(buffer)!);
       case 155:
-        return ScanFailedMessage.decode(readValue(buffer)!);
+        return ScanCompleteMessage.decode(readValue(buffer)!);
       case 156:
-        return LibraryFolderMessage.decode(readValue(buffer)!);
+        return ScanIncompleteMessage.decode(readValue(buffer)!);
       case 157:
-        return SubfolderMessage.decode(readValue(buffer)!);
+        return ScanFailedMessage.decode(readValue(buffer)!);
       case 158:
+        return LibraryFolderMessage.decode(readValue(buffer)!);
+      case 159:
+        return SubfolderMessage.decode(readValue(buffer)!);
+      case 160:
         return LibraryOnlyFolderMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

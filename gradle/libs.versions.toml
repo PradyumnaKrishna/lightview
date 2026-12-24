@@ -22,7 +22,6 @@ spotless = "8.10.4"
 detekt = "1.23.8"
 # Architecture tests; keep its Kotlin compiler in step with kotlin.
 konsist = "0.18.1"
-play-services-auth = "21.6.0"
 # People and Photo search's text tower: the complete Maven package, CPU only (SHA-256 pinned in engine/ml/build.gradle.kts).
 onnxruntime = "1.31.1"
 # Photo search's image tower: on the GPU where it compiles, else on the CPU.
@@ -49,7 +48,6 @@ metadata-extractor = { module = "com.drewnoakes:metadata-extractor", version.ref
 onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 litert = { module = "com.google.ai.edge.litert:litert", version.ref = "litert" }
 litert-gpu = { module = "com.google.ai.edge.litert:litert-gpu", version.ref = "litert" }
-play-services-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "play-services-auth" }
 org-json = { module = "org.json:json", version.ref = "org-json" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }

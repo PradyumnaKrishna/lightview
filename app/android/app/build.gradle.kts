@@ -99,5 +99,7 @@ dependencies {
     // Substituted with the engine project from the repository root (see settings.gradle.kts).
     implementation("in.onpy.lightview:engine-android")
     implementation("androidx.biometric:biometric:1.1.0")
+    // Google's consent screen opens in a Custom Tab, which the app closes when Google answers.
+    implementation("androidx.browser:browser:1.8.0")
     implementation("androidx.lifecycle:lifecycle-process:2.11.0")
 }

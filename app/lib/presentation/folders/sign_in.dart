@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../domain/models/drive_folders.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/folders_providers.dart';
+import '../../routing/routes.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/toast.dart';
 
@@ -17,6 +19,10 @@ Future<bool> signIn(BuildContext context, WidgetRef ref) async {
       return true;
     case SignInCancelled():
       break;
+    case SignInNoClient():
+      await context.push(Routes.settingsGoogleClient);
+    case SignInClientRefused():
+      await tell(context, title: context.l10n.foldersClientRefused, message: context.l10n.foldersClientRefusedMessage);
     case SignInOtherAccount(:final expected):
       await tell(
         context,

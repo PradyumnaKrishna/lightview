@@ -2,12 +2,18 @@
 package `in`.onpy.lightview.host
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.IntentSender
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import `in`.onpy.lightview.engine.library.connections.ConsentScreen
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -19,25 +25,19 @@ import kotlinx.coroutines.withContext
  * serialized with a mutex so a late result from an open system dialog can never resolve a newer
  * request; [close] completes any waiting request so nothing hangs when the activity finishes.
  */
-internal class ActivityRequests(activity: ComponentActivity) {
+internal class ActivityRequests(private val activity: ComponentActivity) {
     private val consentLock = Mutex()
     private val yesLock = Mutex()
     private val documentLock = Mutex()
     private val permissionLock = Mutex()
     private val permissionsLock = Mutex()
 
-    private var consentAnswer: CompletableDeferred<Intent?>? = null
+    private var consentBack: CompletableDeferred<Unit>? = null
     private var yesAnswer: CompletableDeferred<Boolean>? = null
     private var documentAnswer: CompletableDeferred<Uri?>? = null
     private var permissionAnswer: CompletableDeferred<Boolean>? = null
     private var permissionsAnswer: CompletableDeferred<Unit>? = null
 
-    private val consents =
-        activity.registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
-            // Pass the Intent through even on RESULT_CANCELED: Play Services carries error Status
-            // parcels inside it, and getAuthorizationResultFromIntent distinguishes cancel from failure.
-            consentAnswer?.complete(it.data)
-        }
     private val questions =
         activity.registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
             yesAnswer?.complete(it.resultCode == Activity.RESULT_OK)
@@ -53,17 +53,42 @@ internal class ActivityRequests(activity: ComponentActivity) {
             permissionsAnswer?.complete(Unit)
         }
 
-    /** Null when the user closed the screen. */
-    suspend fun consent(sender: IntentSender): Intent? =
-        consentLock.withLock {
-            withContext(Dispatchers.Main.immediate) {
-                val answer = CompletableDeferred<Intent?>().also { consentAnswer = it }
-                try {
-                    consents.launch(IntentSenderRequest.Builder(sender).build())
-                    answer.await()
-                } finally {
-                    if (consentAnswer === answer) consentAnswer = null
+    /**
+     * Google's consent screen in a Custom Tab, in the app's own task: the app closes it by coming
+     * back to the front, which Android allows only from the task the user is looking at.
+     */
+    val consentScreen =
+        object : ConsentScreen {
+            override suspend fun show(url: String) =
+                consentLock.withLock {
+                    withContext(Dispatchers.Main.immediate) {
+                        val back = CompletableDeferred<Unit>().also { consentBack = it }
+                        var left = false
+                        val returns =
+                            LifecycleEventObserver { _, event ->
+                                if (event == Lifecycle.Event.ON_PAUSE) left = true
+                                if (event == Lifecycle.Event.ON_RESUME && left) back.complete(Unit)
+                            }
+                        activity.lifecycle.addObserver(returns)
+                        try {
+                            CustomTabsIntent.Builder().build().launchUrl(activity, url.toUri())
+                            back.await()
+                        } catch (_: ActivityNotFoundException) {
+                            // No browser on the phone: nothing to wait for.
+                        } finally {
+                            activity.lifecycle.removeObserver(returns)
+                            if (consentBack === back) consentBack = null
+                        }
+                    }
                 }
+
+            override fun dismiss() {
+                activity.startActivity(
+                    Intent(
+                        activity,
+                        activity.javaClass,
+                    ).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
             }
         }
 
@@ -123,7 +148,7 @@ internal class ActivityRequests(activity: ComponentActivity) {
         }
 
     fun close() {
-        consentAnswer?.complete(null)
+        consentBack?.complete(Unit)
         yesAnswer?.complete(false)
         documentAnswer?.complete(null)
         permissionAnswer?.complete(false)

@@ -21,6 +21,7 @@ import `in`.onpy.lightview.host.ContactsHost
 import `in`.onpy.lightview.host.DeviceHost
 import `in`.onpy.lightview.host.EngineCalls
 import `in`.onpy.lightview.host.ExportProgressHost
+import `in`.onpy.lightview.host.GoogleClientHost
 import `in`.onpy.lightview.host.HealthHost
 import `in`.onpy.lightview.host.LibraryHost
 import `in`.onpy.lightview.host.NavigationHost
@@ -42,6 +43,7 @@ import `in`.onpy.lightview.host.choices.ChoicesApi
 import `in`.onpy.lightview.host.device.ActivityStreamHandler
 import `in`.onpy.lightview.host.device.DeviceApi
 import `in`.onpy.lightview.host.device.NavigationStreamHandler
+import `in`.onpy.lightview.host.googleclient.GoogleClientApi
 import `in`.onpy.lightview.host.health.HealthApi
 import `in`.onpy.lightview.host.library.LibraryApi
 import `in`.onpy.lightview.host.people.ContactsApi
@@ -105,6 +107,7 @@ class MainActivity : FlutterFragmentActivity() {
         ChoicesApi.setUp(messenger, ChoicesHost(engine))
         ViewerApi.setUp(messenger, ViewerHost(lifecycleScope, engine, this, ::show))
         SourcesApi.setUp(messenger, SourcesHost(this, engine, requests, contentResolver, ::showAppSettings))
+        GoogleClientApi.setUp(messenger, GoogleClientHost(engine, requests, contentResolver))
         HealthApi.setUp(messenger, HealthHost(engine, ::show, ::showAppSettings))
         DeviceApi.setUp(messenger, DeviceHost(this, engine))
         NavigationStreamHandler.register(messenger, navigation)

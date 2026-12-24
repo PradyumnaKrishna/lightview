@@ -42,6 +42,15 @@ void main() {
     expect((await engine.libraryFolders()).map((f) => f.name), ['Library']);
   });
 
+  testWidgets('with no Google client yet, signing in opens its setup first', (tester) async {
+    await start(tester, FakeEngine(itemCount: 0, signedIn: false)..googleClientId = null);
+    await tap(tester, find.text('Google Drive'));
+    await tap(tester, find.text('Import client file'));
+
+    expect(await engine.googleClient(), isNotNull);
+    expect(find.text('Your client'), findsOneWidget);
+  });
+
   testWidgets('the phone\'s photos join the library from the first question, without an account', (tester) async {
     await start(tester, FakeEngine(itemCount: 0, signedIn: false)..askGives = PhoneAccess.partial);
     await tap(tester, find.text('On this phone'));

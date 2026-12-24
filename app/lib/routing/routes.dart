@@ -52,6 +52,8 @@ abstract final class Routes {
   static const settingsDevices = '$settings/$settingsDevicesPattern';
   static const settingsStoragePattern = 'storage';
   static const settingsStorage = '$settings/$settingsStoragePattern';
+  static const settingsGoogleClientPattern = 'google-client';
+  static const settingsGoogleClient = '$settings/$settingsGoogleClientPattern';
   static const settingsAboutPattern = 'about';
   static const settingsAbout = '$settings/$settingsAboutPattern';
   static const settingsSmartFeaturesPattern = 'smart-features';

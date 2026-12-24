@@ -117,6 +117,9 @@ abstract class DeviceApi {
 
   String appVersion();
 
+  /// Opens [url] in a Custom Tab; false when no browser can.
+  bool openWebPage(String url);
+
   /// None of the report names a file, folder or device. Returns once the sheet shows.
   @async
   void shareDiagnostics(String preface);

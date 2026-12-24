@@ -822,6 +822,8 @@ interface DeviceApi {
   /** Marked sensitive, so clipboard previews hide it; cleared after a minute. */
   fun copySecret(text: String)
   fun appVersion(): String
+  /** Opens [url] in a Custom Tab; false when no browser can. */
+  fun openWebPage(url: String): Boolean
   /** None of the report names a file, folder or device. Returns once the sheet shows. */
   suspend fun shareDiagnostics(preface: String)
   suspend fun storage(): StorageMessage
@@ -900,6 +902,23 @@ interface DeviceApi {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
               listOf(api.appVersion())
+            } catch (exception: Throwable) {
+              DevicePigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.DeviceApi.openWebPage$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val urlArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              listOf(api.openWebPage(urlArg))
             } catch (exception: Throwable) {
               DevicePigeonUtils.wrapError(exception)
             }

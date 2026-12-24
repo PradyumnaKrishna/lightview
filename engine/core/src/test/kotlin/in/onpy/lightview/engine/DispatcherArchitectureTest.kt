@@ -52,7 +52,7 @@ class DispatcherArchitectureTest {
         val COMMENT = listOf("*", "/*", "//")
         val KNOWN =
             sortedMapOf(
-                "DriveAccess" to 4,
+                "DriveAccess" to 1,
                 "ModelDownloadJobService" to 1,
                 "Originals" to 3,
                 "PhoneJobService" to 1,

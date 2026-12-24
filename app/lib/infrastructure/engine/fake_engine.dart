@@ -342,6 +342,14 @@ class FakeEngine
   @override
   Future<String> appVersion() async => '1.0.0 (1)';
 
+  final List<String> openedPages = [];
+
+  @override
+  Future<bool> openWebPage(String url) async {
+    openedPages.add(url);
+    return true;
+  }
+
   final List<String> sharedDiagnostics = [];
 
   @override
@@ -362,11 +370,38 @@ class FakeEngine
     for (var y = 2026; y >= 2017; y--) 'lib/$y': [for (final m in _monthNames) (id: 'lib/$y/$m', name: m)],
   };
 
+  String? googleClientId = 'fake.apps.googleusercontent.com';
+  ClientImport clientImportGives = ClientImport.imported;
+
   @override
   Future<String?> account() async => _account;
 
   @override
+  Future<String?> googleClient() async => googleClientId;
+
+  @override
+  Future<ClientImport> importGoogleClient() async {
+    if (clientImportGives == ClientImport.imported) googleClientId = 'imported.apps.googleusercontent.com';
+    return clientImportGives;
+  }
+
+  @override
+  Future<bool> setGoogleClient(String id, String secret) async {
+    if (!id.trim().endsWith('.apps.googleusercontent.com') || secret.trim().isEmpty) return false;
+    googleClientId = id.trim();
+    _account = null;
+    return true;
+  }
+
+  @override
+  Future<void> forgetGoogleClient() async {
+    googleClientId = null;
+    _account = null;
+  }
+
+  @override
   Future<SignIn> signIn() async {
+    if (googleClientId == null) return const SignInNoClient();
     if (signInGives case SignedIn(:final email)) {
       _account = email;
       setStatus(LibraryStatus(state: SyncState.upToDate, lastCheck: _status.lastCheck));

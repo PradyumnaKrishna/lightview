@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.host
 
 import android.app.KeyguardManager
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -14,8 +15,10 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.fragment.app.FragmentActivity
 import `in`.onpy.lightview.engine.android.R
 import `in`.onpy.lightview.engine.library.previews.PreviewScope
@@ -31,6 +34,14 @@ import java.util.UUID
 import kotlin.coroutines.resume
 
 internal class DeviceHost(private val activity: FragmentActivity, private val engine: EngineCalls) : DeviceApi {
+    override fun openWebPage(url: String): Boolean =
+        try {
+            CustomTabsIntent.Builder().build().launchUrl(activity, url.toUri())
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+
     override suspend fun authenticate(reason: String): AuthMessage {
         // A phone without a screen lock has nothing to ask; any other reason the prompt can't
         // run (hardware busy) refuses rather than lets the action through.

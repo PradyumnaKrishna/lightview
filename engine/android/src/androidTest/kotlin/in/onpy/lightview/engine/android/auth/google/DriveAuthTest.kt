@@ -1,30 +1,63 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.android.auth.google
 
-import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import androidx.test.platform.app.InstrumentationRegistry
-import com.google.android.gms.auth.api.identity.AuthorizationClient
-import com.google.android.gms.auth.api.identity.AuthorizationRequest
-import com.google.android.gms.auth.api.identity.AuthorizationResult
-import com.google.android.gms.auth.api.identity.ClearTokenRequest
-import com.google.android.gms.auth.api.identity.RevokeAccessRequest
-import com.google.android.gms.common.api.ApiException
-import com.google.android.gms.common.api.CommonStatusCodes
-import com.google.android.gms.common.api.Status
-import com.google.android.gms.common.api.internal.ApiKey
-import com.google.android.gms.tasks.Task
-import com.google.android.gms.tasks.Tasks
+import `in`.onpy.lightview.engine.common.SecretStore
+import `in`.onpy.lightview.engine.library.connections.ConsentScreen
+import `in`.onpy.lightview.engine.library.connections.GoogleOAuth
 import `in`.onpy.lightview.engine.library.connections.SignInResult
-import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.source.drive.Token
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Before
 import org.junit.Test
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 class DriveAuthTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+    /** What Google's token endpoint answers next: (status, body). */
+    private var tokenAnswer = 200 to """{"access_token":"access","refresh_token":"refresh"}"""
+
+    private val google =
+        OkHttpClient
+            .Builder()
+            .addInterceptor { chain ->
+                val (status, body) = tokenAnswer
+                Response
+                    .Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(status)
+                    .message("")
+                    .body(body.toResponseBody("application/json".toMediaType()))
+                    .build()
+            }.build()
+
+    private val auth =
+        DriveAuth(
+            context,
+            DriveAuth.Secrets(
+                client = Memory("1-abc.apps.googleusercontent.com\nsecret"),
+                media = Memory(),
+                appData = Memory(),
+            ),
+            io = Dispatchers.IO,
+            oauth = { client -> GoogleOAuth(client, google) },
+            accountEmail = { "user@example.com" },
+        )
 
     @Before
     fun clearPrefs() {
@@ -36,103 +69,52 @@ class DriveAuthTest {
     }
 
     @Test
-    fun followsSecondResolutionWhenAccountPickerAndConsentAreSplit() =
+    fun aRevokedGrantSignsOut() =
         runBlocking {
-            val picker = pendingIntent(1)
-            val consent = pendingIntent(2)
-            val client =
-                FakeAuthorizationClient(
-                    authorizeResults =
-                        ArrayDeque(
-                            listOf(
-                                AuthorizationResult(null, null, null, emptyList(), null, picker),
-                            ),
-                        ),
-                    intentResults =
-                        ArrayDeque(
-                            listOf(
-                                Result.success(AuthorizationResult(null, null, null, emptyList(), null, consent)),
-                                Result.success(AuthorizationResult(null, "tok-123", null, emptyList(), null, null)),
-                            ),
-                        ),
-                )
-            val auth = DriveAuth(context, client = client, accountEmail = { "user@example.com" })
-            var prompts = 0
-            val result =
-                auth.signIn {
-                    prompts++
-                    Intent()
-                }
-            assertEquals(2, prompts)
-            assertEquals(SignInResult.SignedIn("user@example.com"), result)
+            assertEquals(SignInResult.SignedIn("user@example.com"), auth.signIn(GoogleAnswers()))
+            auth.invalidate("access")
+            tokenAnswer = 400 to """{"error":"invalid_grant"}"""
+
+            assertEquals(Token.SignInNeeded, auth.token())
+            assertNull(auth.account.value)
         }
 
     @Test
-    fun surfacesNonCancelApiExceptionFromReturnedIntent() =
+    fun aBrokenClientKeepsTheGrant() =
         runBlocking {
-            val consent = pendingIntent(3)
-            val client =
-                FakeAuthorizationClient(
-                    authorizeResults =
-                        ArrayDeque(
-                            listOf(
-                                AuthorizationResult(null, null, null, emptyList(), null, consent),
-                            ),
-                        ),
-                    intentResults =
-                        ArrayDeque(
-                            listOf(
-                                Result.failure(ApiException(Status(CommonStatusCodes.NETWORK_ERROR))),
-                            ),
-                        ),
-                )
-            val auth = DriveAuth(context, client = client, accountEmail = { "user@example.com" })
-            val result = auth.signIn { Intent() }
-            assertEquals(SignInResult.Failed(SourceError.Offline), result)
+            auth.signIn(GoogleAnswers())
+            auth.invalidate("access")
+            tokenAnswer = 401 to """{"error":"invalid_client"}"""
+
+            assertEquals(Token.SignInNeeded, auth.token())
+            assertNotNull(auth.account.value)
         }
 
-    @Test
-    fun treatsNullIntentOrCanceledStatusAsCancelled() =
-        runBlocking {
-            val consent = pendingIntent(4)
-            val client =
-                FakeAuthorizationClient(
-                    authorizeResults =
-                        ArrayDeque(
-                            listOf(
-                                AuthorizationResult(null, null, null, emptyList(), null, consent),
-                                AuthorizationResult(null, null, null, emptyList(), null, consent),
-                            ),
-                        ),
-                    intentResults =
-                        ArrayDeque(
-                            listOf(
-                                Result.failure(ApiException(Status(CommonStatusCodes.CANCELED))),
-                            ),
-                        ),
-                )
-            val auth = DriveAuth(context, client = client, accountEmail = { "user@example.com" })
-            assertEquals(SignInResult.Cancelled, auth.signIn { null })
-            assertEquals(SignInResult.Cancelled, auth.signIn { Intent() })
+    /** Plays the browser: Google sends it straight back to the app with a code. */
+    private class GoogleAnswers : ConsentScreen {
+        private val dismissed = CompletableDeferred<Unit>()
+
+        override suspend fun show(url: String) {
+            val consent = url.toHttpUrl()
+            val back = "${consent.queryParameter("redirect_uri")}/?code=c&state=${consent.queryParameter("state")}"
+            thread { OkHttpClient().newCall(Request.Builder().url(back).build()).execute().close() }
+            dismissed.await()
         }
 
-    private fun pendingIntent(code: Int): PendingIntent =
-        PendingIntent.getActivity(context, code, Intent(), PendingIntent.FLAG_IMMUTABLE)
+        override fun dismiss() {
+            dismissed.complete(Unit)
+        }
+    }
 
-    private class FakeAuthorizationClient(
-        private val authorizeResults: ArrayDeque<AuthorizationResult>,
-        private val intentResults: ArrayDeque<Result<AuthorizationResult>>,
-    ) : AuthorizationClient {
-        override fun authorize(request: AuthorizationRequest): Task<AuthorizationResult> =
-            Tasks.forResult(authorizeResults.removeFirst())
+    private class Memory(private var text: String? = null) : SecretStore {
+        override fun save(text: String) {
+            this.text = text
+        }
 
-        override fun getAuthorizationResultFromIntent(intent: Intent?): AuthorizationResult =
-            intentResults.removeFirst().getOrThrow()
+        override fun load() = text
 
-        override fun revokeAccess(request: RevokeAccessRequest): Task<Void> = Tasks.forResult(null)
-
-        override fun clearToken(request: ClearTokenRequest): Task<Void> = Tasks.forResult(null)
-
-        override fun getApiKey(): ApiKey<com.google.android.gms.auth.api.identity.zba> = error("unused")
+        override fun delete() {
+            text = null
+        }
     }
 }

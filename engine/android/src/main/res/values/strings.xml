@@ -6,6 +6,9 @@
   written by the locale's number format.
 -->
 <resources>
+    <!-- The browser page Google returns to once sign-in is done. -->
+    <string name="lv_sign_in_return">Signed in. Go back to Light View.</string>
+
     <!-- Notification channels, as Android's settings list them. -->
     <string name="lv_notification_channel_work">Library updates</string>
     <string name="lv_notification_channel_problems">Needs your attention</string>

@@ -120,6 +120,17 @@ abstract interface class SourcesClient {
 
   Future<String?> account();
 
+  /// The user's own Google client's ID; null until one is set.
+  Future<String?> googleClient();
+
+  Future<ClientImport> importGoogleClient();
+
+  /// False when [id] isn't a Google client ID.
+  Future<bool> setGoogleClient(String id, String secret);
+
+  /// Signs out too.
+  Future<void> forgetGoogleClient();
+
   Future<SignIn> signIn();
 
   Future<void> signOut();
@@ -211,6 +222,9 @@ abstract interface class DeviceClient {
   Future<int> clearOriginalCache();
 
   Future<String> appVersion();
+
+  /// False when no browser could open it.
+  Future<bool> openWebPage(String url);
 
   /// The report names no file, folder or device.
   Future<void> shareDiagnostics(String preface);

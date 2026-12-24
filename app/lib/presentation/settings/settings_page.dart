@@ -50,6 +50,11 @@ class SettingsPage extends ConsumerWidget {
             onTap: () => open(Routes.settingsStorage),
           ),
           _LinkRow(
+            icon: Icons.key_outlined,
+            title: l10n.settingsGoogleClient,
+            onTap: () => open(Routes.settingsGoogleClient),
+          ),
+          _LinkRow(
             icon: Icons.devices_outlined,
             title: l10n.settingsDevices,
             onTap: () => open(Routes.settingsDevices),

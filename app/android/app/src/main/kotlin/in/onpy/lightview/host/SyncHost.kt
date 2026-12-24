@@ -48,11 +48,22 @@ import kotlinx.coroutines.flow.combine
 
 internal class SyncHost(private val engine: EngineCalls, private val requests: ActivityRequests) : SyncApi {
     override suspend fun turnOn(passphrase: String?): TurnOnMessage {
-        when (val allowed = engine { drive.allowAppData(requests::consent) }) {
-            is SignInResult.SignedIn -> Unit
-            SignInResult.Cancelled -> return TurnOnCancelledMessage()
-            is SignInResult.Failed -> return TurnOnFailedMessage(allowed.error.toMessage())
-            is SignInResult.OtherAccount -> return TurnOnFailedMessage(SyncProblemMessage.SIGNED_OUT)
+        when (val allowed = engine { drive.allowAppData(requests.consentScreen) }) {
+            is SignInResult.SignedIn -> {
+                Unit
+            }
+
+            SignInResult.Cancelled -> {
+                return TurnOnCancelledMessage()
+            }
+
+            is SignInResult.Failed -> {
+                return TurnOnFailedMessage(allowed.error.toMessage())
+            }
+
+            is SignInResult.OtherAccount, SignInResult.NoClient, SignInResult.ClientRefused -> {
+                return TurnOnFailedMessage(SyncProblemMessage.SIGNED_OUT)
+            }
         }
         // Only the form is checked here; whether it opens the library is the engine's, later.
         val given = typed(passphrase) ?: return TurnOnWrongPassphraseMessage()
@@ -113,21 +124,38 @@ internal class SyncHost(private val engine: EngineCalls, private val requests: A
 
     override suspend fun findDriveData(): DriveDataMessage =
         // No consent screen: a consent that would be needed reads as cancelled.
-        when (engine { drive.allowAppData { null } }) {
-            is SignInResult.SignedIn -> driveData()
+        when (engine { drive.allowAppData(null) }) {
+            is SignInResult.SignedIn -> {
+                driveData()
+            }
 
             // Never given on this account: no device of it ever synced.
-            SignInResult.Cancelled -> DriveDataMessage.NONE
+            SignInResult.Cancelled -> {
+                DriveDataMessage.NONE
+            }
 
-            is SignInResult.Failed, is SignInResult.OtherAccount -> DriveDataMessage.UNKNOWN
+            is SignInResult.Failed, is SignInResult.OtherAccount, SignInResult.NoClient, SignInResult.ClientRefused -> {
+                DriveDataMessage.UNKNOWN
+            }
         }
 
     override suspend fun deleteDriveData(): DeleteDriveDataMessage {
-        when (val allowed = engine { drive.allowAppData(requests::consent) }) {
-            is SignInResult.SignedIn -> Unit
-            SignInResult.Cancelled -> return DeleteDriveDataCancelledMessage()
-            is SignInResult.Failed -> return DeleteDriveDataFailedMessage(allowed.error.toMessage())
-            is SignInResult.OtherAccount -> return DeleteDriveDataFailedMessage(SyncProblemMessage.SIGNED_OUT)
+        when (val allowed = engine { drive.allowAppData(requests.consentScreen) }) {
+            is SignInResult.SignedIn -> {
+                Unit
+            }
+
+            SignInResult.Cancelled -> {
+                return DeleteDriveDataCancelledMessage()
+            }
+
+            is SignInResult.Failed -> {
+                return DeleteDriveDataFailedMessage(allowed.error.toMessage())
+            }
+
+            is SignInResult.OtherAccount, SignInResult.NoClient, SignInResult.ClientRefused -> {
+                return DeleteDriveDataFailedMessage(SyncProblemMessage.SIGNED_OUT)
+            }
         }
         engine { sync.control.deleteDriveData() }
         return DeleteDriveDataStartedMessage()

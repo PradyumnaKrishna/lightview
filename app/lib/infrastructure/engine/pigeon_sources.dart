@@ -3,19 +3,42 @@ import '../../domain/models/drive_folders.dart';
 import '../../domain/models/outcome.dart';
 import 'cause.dart';
 import 'clients.dart';
+import 'pigeon/google_client.g.dart' as client;
 import 'pigeon/sources.g.dart' as pigeon;
 
 class PigeonSources implements SourcesClient {
-  PigeonSources([pigeon.SourcesApi? api]) : _api = api ?? pigeon.SourcesApi();
+  PigeonSources([pigeon.SourcesApi? api, client.GoogleClientApi? clientApi])
+    : _api = api ?? pigeon.SourcesApi(),
+      _client = clientApi ?? client.GoogleClientApi();
 
   final pigeon.SourcesApi _api;
+  final client.GoogleClientApi _client;
 
   @override
   Future<String?> account() => _api.account();
 
   @override
+  Future<String?> googleClient() async => (await _client.googleClient())?.id;
+
+  @override
+  Future<ClientImport> importGoogleClient() async => switch (await _client.importGoogleClient()) {
+    client.ClientImportMessage.imported => ClientImport.imported,
+    client.ClientImportMessage.notDesktop => ClientImport.notDesktop,
+    client.ClientImportMessage.unreadable => ClientImport.unreadable,
+    client.ClientImportMessage.cancelled => ClientImport.cancelled,
+  };
+
+  @override
+  Future<bool> setGoogleClient(String id, String secret) => _client.setGoogleClient(id, secret);
+
+  @override
+  Future<void> forgetGoogleClient() => _client.forgetGoogleClient();
+
+  @override
   Future<SignIn> signIn() async => switch (await _api.signIn()) {
     pigeon.SignedInMessage(:final email) => SignedIn(email),
+    pigeon.SignInNoClientMessage() => const SignInNoClient(),
+    pigeon.SignInClientRefusedMessage() => const SignInClientRefused(),
     pigeon.SignInCancelledMessage() => const SignInCancelled(),
     pigeon.SignInOtherAccountMessage(:final expected) => SignInOtherAccount(expected),
     pigeon.SignInFailedMessage(:final cause) => SignInFailed(causeOf(cause)),

@@ -28,6 +28,12 @@ class SignInOtherAccountMessage extends SignInMessage {
   String expected;
 }
 
+/// No Google client is set up yet: Settings › Google client comes first.
+class SignInNoClientMessage extends SignInMessage {}
+
+/// Google refused the user's client: deleted, disabled or mistyped in their project.
+class SignInClientRefusedMessage extends SignInMessage {}
+
 class SignInFailedMessage extends SignInMessage {
   SignInFailedMessage({required this.cause});
   CauseMessage cause;

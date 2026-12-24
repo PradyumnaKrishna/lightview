@@ -3129,5 +3129,46 @@
         "format": "decimalPattern"
       }
     }
-  }
+  },
+  "settingsGoogleClient": "Google client",
+  "googleClientTitle": "Google client",
+  "@googleClientTitle": {
+    "description": "Settings page for the user's own Google Cloud OAuth client, which Light View signs in through"
+  },
+  "googleClientIntro": "Light View signs in to Google through a client in your own Google Cloud project. It's free and takes about 5 minutes, easiest on a computer. One client serves all your accounts and your family's.",
+  "googleClientWarning": "At sign-in, Google says it hasn't verified the app. That's expected: it's your own project. Tap Advanced, then go to your app.",
+  "googleClientSteps": "Setting one up",
+  "@googleClientSteps": {
+    "description": "Heading above the setup steps, once a client is set"
+  },
+  "googleClientStepProject": "Create a project",
+  "googleClientStepProjectHint": "Any name, such as “My Light View”",
+  "googleClientStepDrive": "Turn on the Google Drive API",
+  "googleClientStepConsent": "Set up the consent screen",
+  "@googleClientStepConsent": {
+    "description": "Google Cloud's OAuth consent screen, now called Branding"
+  },
+  "googleClientStepConsentHint": "External, your email, any app name",
+  "googleClientStepClient": "Create a client of type Desktop app",
+  "googleClientStepClientHint": "Download its JSON right away: Google hides the secret afterwards",
+  "googleClientStepPublish": "Publish the app",
+  "googleClientStepPublishHint": "Under Audience. Left in Testing, access stops after 7 days.",
+  "googleClientOpenConsole": "Open in Cloud Console",
+  "googleClientImport": "Import client file",
+  "googleClientPaste": "Paste instead",
+  "googleClientPasteTitle": "Paste client",
+  "googleClientIdLabel": "Client ID",
+  "googleClientSecretLabel": "Client secret",
+  "googleClientInvalid": "That isn't a Google client ID and secret.",
+  "googleClientNotDesktop": "This client isn't a Desktop app. Create one of type Desktop app and import its file.",
+  "googleClientUnreadable": "This file isn't a Google client file.",
+  "googleClientSaved": "Client saved. Sign in to Drive again.",
+  "googleClientCurrent": "Your client",
+  "googleClientReplace": "Replace with a client file",
+  "googleClientForget": "Forget client",
+  "googleClientForgetTitle": "Forget this client?",
+  "googleClientForgetMessage": "Light View signs out of Drive. Your folders stay and wait for sign-in.",
+  "googleClientNoBrowser": "No browser could open the page.",
+  "foldersClientRefused": "Google refused your client",
+  "foldersClientRefusedMessage": "Check it in Settings › Google client: it may have been deleted or turned off in your project."
 }

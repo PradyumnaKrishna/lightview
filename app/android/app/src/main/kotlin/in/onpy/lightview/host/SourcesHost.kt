@@ -7,7 +7,6 @@ import android.content.ContentResolver
 import android.content.Context
 import android.os.Build
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
-import `in`.onpy.lightview.engine.common.readBytesUpTo
 import `in`.onpy.lightview.engine.data.db.ScanStatus
 import `in`.onpy.lightview.engine.data.identity.DisplayName
 import `in`.onpy.lightview.engine.library.connections.SignInResult
@@ -55,13 +54,14 @@ import `in`.onpy.lightview.host.sources.ScanMessage
 import `in`.onpy.lightview.host.sources.ShowFolderMessage
 import `in`.onpy.lightview.host.sources.ShowSubfolderMessage
 import `in`.onpy.lightview.host.sources.SignInCancelledMessage
+import `in`.onpy.lightview.host.sources.SignInClientRefusedMessage
 import `in`.onpy.lightview.host.sources.SignInFailedMessage
 import `in`.onpy.lightview.host.sources.SignInMessage
+import `in`.onpy.lightview.host.sources.SignInNoClientMessage
 import `in`.onpy.lightview.host.sources.SignInOtherAccountMessage
 import `in`.onpy.lightview.host.sources.SignedInMessage
 import `in`.onpy.lightview.host.sources.SourcesApi
 import `in`.onpy.lightview.host.sources.SubfolderMessage
-import java.io.IOException
 
 internal class SourcesHost(
     private val activity: Activity,
@@ -75,8 +75,10 @@ internal class SourcesHost(
     override suspend fun account(): String? = engine { drive.account.value?.let { it.email.orEmpty() } }
 
     override suspend fun signIn(): SignInMessage =
-        when (val result = engine { account.signIn { drive.signIn(requests::consent) } }) {
+        when (val result = engine { account.signIn { drive.signIn(requests.consentScreen) } }) {
             is SignInResult.SignedIn -> SignedInMessage(result.email.orEmpty())
+            SignInResult.NoClient -> SignInNoClientMessage()
+            SignInResult.ClientRefused -> SignInClientRefusedMessage()
             SignInResult.Cancelled -> SignInCancelledMessage()
             is SignInResult.OtherAccount -> SignInOtherAccountMessage(result.expected)
             is SignInResult.Failed -> SignInFailedMessage(result.error.cause.toMessage())
@@ -90,15 +92,7 @@ internal class SourcesHost(
         // rclone.conf has no MIME type of its own: pickers show it as text or as bytes.
         val uri = requests.document("text/*", "application/octet-stream") ?: return CryptImportCancelledMessage()
         val text =
-            engine {
-                try {
-                    resolver.openInputStream(uri)?.use { it.readBytesUpTo(MAX_CONFIG_BYTES) }?.decodeToString()
-                } catch (_: IOException) {
-                    null
-                } catch (_: SecurityException) {
-                    null
-                }
-            } ?: return CryptUnusableMessage(CryptProblemMessage.FILE_UNREADABLE)
+            engine { resolver.readSmall(uri) } ?: return CryptUnusableMessage(CryptProblemMessage.FILE_UNREADABLE)
         return engine {
             when (val parsed = folders.crypt.import(text)) {
                 is CryptConfig.Parsed.Valid -> CryptImportedMessage(folders.crypt.remote().orEmpty())
@@ -315,9 +309,6 @@ internal class SourcesHost(
     }
 
     private companion object {
-        /** An rclone.conf is a few KB; anything far larger is not one. */
-        const val MAX_CONFIG_BYTES = 1 shl 20
-
         const val PHOTOS_EXPLAINED = "photosExplained"
 
         val PHOTOS =

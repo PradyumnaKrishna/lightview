@@ -36,6 +36,29 @@ class Account extends AsyncNotifier<String?> {
   Future<void> signOut() => ref.command((read) => read(sourcesClientProvider).signOut(), refresh: [accountProvider]);
 }
 
+final googleClientProvider = AsyncNotifierProvider.autoDispose<GoogleClientSetting, String?>(GoogleClientSetting.new);
+
+/// The user's own Google client: changing it signs out, as its tokens are only good with it.
+class GoogleClientSetting extends AsyncNotifier<String?> {
+  @override
+  Future<String?> build() => ref.watch(sourcesClientProvider).googleClient();
+
+  Future<ClientImport> import() => ref.command(
+    (read) => read(sourcesClientProvider).importGoogleClient(),
+    refresh: [googleClientProvider, accountProvider],
+  );
+
+  Future<bool> set(String id, String secret) => ref.command(
+    (read) => read(sourcesClientProvider).setGoogleClient(id, secret),
+    refresh: [googleClientProvider, accountProvider],
+  );
+
+  Future<void> forget() => ref.command(
+    (read) => read(sourcesClientProvider).forgetGoogleClient(),
+    refresh: [googleClientProvider, accountProvider],
+  );
+}
+
 final cryptRemoteProvider = AsyncNotifierProvider.autoDispose<CryptRemote, String?>(CryptRemote.new);
 
 class CryptRemote extends AsyncNotifier<String?> {

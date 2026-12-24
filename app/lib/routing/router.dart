@@ -35,6 +35,7 @@ import '../presentation/settings/about_page.dart';
 import '../presentation/settings/backup_page.dart';
 import '../presentation/settings/data_battery_page.dart';
 import '../presentation/settings/devices_page.dart';
+import '../presentation/settings/google_client_page.dart';
 import '../presentation/settings/settings_page.dart';
 import '../presentation/settings/storage_page.dart';
 import '../presentation/shell/home_shell.dart';
@@ -140,6 +141,7 @@ GoRouter appRouter() => GoRouter(
         GoRoute(path: Routes.settingsDataPattern, builder: (_, _) => const DataBatteryPage()),
         GoRoute(path: Routes.settingsDevicesPattern, builder: (_, _) => const DevicesPage()),
         GoRoute(path: Routes.settingsStoragePattern, builder: (_, _) => const StoragePage()),
+        GoRoute(path: Routes.settingsGoogleClientPattern, builder: (_, _) => const GoogleClientPage()),
         GoRoute(path: Routes.settingsAboutPattern, builder: (_, _) => const AboutPage()),
         GoRoute(
           path: Routes.settingsSmartFeaturesPattern,
