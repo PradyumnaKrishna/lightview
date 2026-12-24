@@ -575,12 +575,18 @@ private const val CHUNK = 500
 private const val DONE = "done"
 private const val FAILED = "failed"
 
+/**
+ * Whether none of [lacking] will still get [model]'s vector. Content no file holds, as a folder removed leaves, gets
+ * none, but a catalog being rebuilt doesn't know its files yet: such content counts only once every file is known.
+ */
 internal fun finishedFor(catalog: CatalogDatabase, model: ModelKey, lacking: List<String>): Boolean {
-    val finished =
-        lacking.chunked(CHUNK).flatMapTo(HashSet()) {
-            catalog.analysisQueries.finishedWith(model.value, it).executeAsList()
-        }
-    return lacking.all(finished::contains)
+    val analysis = catalog.analysisQueries
+    val rest = lacking.chunked(CHUNK).flatMap { it - analysis.finishedWith(model.value, it).executeAsList().toSet() }
+    return rest.isEmpty() ||
+        (
+            catalog.previewQueries.everyFileKnown().executeAsOne() &&
+                rest.chunked(CHUNK).all { analysis.heldByFiles(it).executeAsList().isEmpty() }
+        )
 }
 
 /** Each old face is used once, the best overlaps first. */

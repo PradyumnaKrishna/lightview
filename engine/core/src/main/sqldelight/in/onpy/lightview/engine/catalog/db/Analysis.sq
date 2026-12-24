@@ -133,6 +133,10 @@ SELECT content_key FROM work_attempt WHERE stage = 'analysis' AND parked AND con
 UNION
 SELECT content_key FROM problem_ignored WHERE stage = 'analysis' AND content_key IN :keys
 UNION
+SELECT ps.content_key FROM processing_state ps
+JOIN user_mark um ON um.fingerprint = ps.fingerprint AND um.kind = 'archived'
+WHERE ps.content_key IN :keys
+UNION
 SELECT k.content_key FROM (
     SELECT ps.content_key FROM processing_state ps
     JOIN asset a ON a.id = ps.asset_id
@@ -147,6 +151,12 @@ WHERE k.content_key NOT IN (
     SELECT ac.content_key FROM asset_content ac
     WHERE ac.asset_id NOT IN (SELECT a.id FROM asset a JOIN skipped_object s ON s.id = a.source_object_id)
 );
+
+-- What a file of the catalog holds, present or missing.
+heldByFiles:
+SELECT content_key FROM processing_state WHERE content_key IN :keys
+UNION
+SELECT content_key FROM asset_content WHERE content_key IN :keys;
 
 forgetAnalysisPassWith:
 DELETE FROM analysis_state WHERE pass = :pass AND instr(derivation, :model) > 0;

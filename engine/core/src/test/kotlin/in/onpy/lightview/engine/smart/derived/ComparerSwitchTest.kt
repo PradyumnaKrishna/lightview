@@ -3,8 +3,11 @@ package `in`.onpy.lightview.engine.smart.derived
 
 import `in`.onpy.lightview.engine.NoFaceImages
 import `in`.onpy.lightview.engine.PipelineHarness
+import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.identity.DisplayName
+import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.library.scan.skipFolder
+import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.FakeRuntime
 import `in`.onpy.lightview.engine.models.Model
@@ -186,6 +189,57 @@ class ComparerSwitchTest {
 
             lib.compare()
 
+            assertEquals(second.key, lib.h.store.activeComparer())
+        }
+
+    @Test
+    fun `an archived photo doesn't hold back the switch`() =
+        runTest {
+            val lib = library(mapOf("a" to 4))
+            val asset = checkNotNull(lib.h.catalog.assetAt("a3.jpg")).id
+            val fingerprint =
+                checkNotNull(
+                    lib.h.catalog.db.assetMetadataQueries
+                        .fingerprintsOf(listOf(asset))
+                        .executeAsOne()
+                        .fingerprint,
+                )
+            lib.h.choices.marks
+                .mark(setOf(Fingerprint(fingerprint)), Mark.Archived, true)
+
+            lib.compare()
+
+            assertEquals(second.key, lib.h.store.activeComparer())
+        }
+
+    @Test
+    fun `a photo of a removed folder doesn't hold back the switch`() =
+        runTest {
+            val lib = library(mapOf("a" to 4))
+            with(lib.h.catalog.db) {
+                val gone = sourceObjectQueries.knownAt(lib.h.catalog.sourceId, "a3.jpg").executeAsOne().id
+                assetQueries.deleteOfObjects(listOf(gone))
+                sourceObjectQueries.deleteAll(listOf(gone))
+            }
+
+            lib.compare()
+
+            assertEquals(second.key, lib.h.store.activeComparer())
+        }
+
+    @Test
+    fun `an edited photo doesn't hold back the switch, and is grouped again`() =
+        runTest {
+            val lib = library(mapOf("a" to 4))
+            lib.h.source.put("a3.jpg", testJpeg("2025:07:20 10:00:00") + ByteArray(1))
+            lib.h.list()
+            lib.h.readDetails()
+            lib.h.fetchPreviews()
+
+            lib.compare()
+            lib.h.regrouped()
+
+            assertEquals(listOf(4), lib.h.peopleList().map { it.photos })
             assertEquals(second.key, lib.h.store.activeComparer())
         }
 
