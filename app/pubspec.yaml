@@ -1,7 +1,7 @@
 name: light_view
 description: "A private gallery for photos kept in Google Drive and on the phone"
 publish_to: 'none'
-version: 0.9.4+68
+version: 0.9.5+69
 
 environment:
   sdk: ^3.13.7
