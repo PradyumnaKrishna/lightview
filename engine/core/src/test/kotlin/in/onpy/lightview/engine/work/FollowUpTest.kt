@@ -55,10 +55,10 @@ class FollowUpTest {
     @Test
     fun `lanes asking for runs alike get one, the soonest`() {
         val now = Instant.EPOCH
-        val sync = RunOutcome.More(StageId.Choices)
+        val details = RunOutcome.More(StageId.Derive)
         val indexing = RunOutcome.WaitFor(emptyMap(), mapOf(StageId.Walk to now.plus(Duration.ofHours(6))))
 
-        val runs = assertIs<Next.FollowUps>(nextRequest(listOf(sync, indexing), rules, now)).runs
+        val runs = assertIs<Next.FollowUps>(nextRequest(listOf(details, indexing), rules, now)).runs
 
         assertEquals(listOf(Duration.ZERO), runs.map { it.delay })
     }
@@ -74,7 +74,42 @@ class FollowUpTest {
     fun `a run that may pass comes back after the backoff on any network`() {
         val next = nextRequest(listOf(RunOutcome.Retry()), rules, Instant.EPOCH)
 
-        assertEquals(listOf(FollowUp(FollowNetwork.Connected, false, RETRY_AFTER)), assertIs<Next.FollowUps>(next).runs)
+        assertEquals(
+            listOf(FollowUp(FollowNetwork.Connected, false, RETRY_AFTER, failures = 1)),
+            assertIs<Next.FollowUps>(next).runs,
+        )
+    }
+
+    @Test
+    fun `one lane failing holds back no other, and comes back ever later`() {
+        val now = Instant.EPOCH
+        val outcomes = listOf(RunOutcome.Retry(), RunOutcome.More(StageId.Previews))
+
+        val first = assertIs<Next.FollowUps>(nextRequest(outcomes, rules, now)).runs
+        val third = assertIs<Next.FollowUps>(nextRequest(outcomes, rules, now, failures = 2)).runs
+
+        assertEquals(setOf(Duration.ZERO, RETRY_AFTER), first.map { it.delay }.toSet())
+        assertEquals(setOf(Duration.ZERO, RETRY_AFTER.multipliedBy(4)), third.map { it.delay }.toSet())
+        assertEquals(setOf(3), third.map { it.failures }.toSet())
+    }
+
+    @Test
+    fun `a retry leaves its lane's other stages their own wait`() {
+        val failed = RunOutcome.Retry(waits = mapOf(StageId.Previews to Wait.Wifi))
+        val wifiOnly = rules.copy(onMobile = emptySet())
+
+        val runs = assertIs<Next.FollowUps>(nextRequest(listOf(failed), wifiOnly, Instant.EPOCH)).runs
+
+        assertEquals(setOf(FollowNetwork.Connected, FollowNetwork.Unmetered), runs.map { it.network }.toSet())
+    }
+
+    @Test
+    fun `the user's own changes get a run of their own beside the previews'`() {
+        val outcomes = listOf(RunOutcome.More(StageId.Choices), RunOutcome.More(StageId.Previews))
+
+        val runs = assertIs<Next.FollowUps>(nextRequest(outcomes, rules, Instant.EPOCH)).runs
+
+        assertEquals(listOf(true, false), runs.map { it.soon })
     }
 
     @Test

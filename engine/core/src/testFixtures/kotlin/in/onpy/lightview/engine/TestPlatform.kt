@@ -49,9 +49,7 @@ import `in`.onpy.lightview.engine.work.WorkNotices
 import `in`.onpy.lightview.engine.work.WorkPorts
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import java.io.File
 import java.time.Clock
 import java.time.Duration
@@ -119,13 +117,11 @@ fun testSmart(faceImages: FaceImages = NoFaceImages, jobs: ModelJobs = ModelJobs
 open class IdleScheduler : Scheduler {
     override fun followSettings(onMobile: Set<MobileData>) = Unit
 
-    override fun nextPeriodicRun(): Flow<Instant?> = flowOf(null)
-
     override fun runNow(delay: Duration) = Unit
 
-    override fun ownerJob(unmetered: Boolean, estimatedBytes: Long) = Unit
+    override fun ownerJob(unmetered: Boolean, estimatedBytes: Long?) = Unit
 
-    override fun after(next: Next, replaceWaiting: Boolean) = Unit
+    override fun after(next: Next.FollowUps) = Unit
 
     override fun resumeAfter(after: Duration) = Unit
 

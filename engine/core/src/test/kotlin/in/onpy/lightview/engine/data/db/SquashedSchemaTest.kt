@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.data.db
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
-import `in`.onpy.lightview.engine.data.choices.keepIgnoredProblems
+import `in`.onpy.lightview.engine.data.choices.readIgnoredProblems
 import `in`.onpy.lightview.engine.data.choices.testChoices
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import java.io.File
@@ -80,7 +80,9 @@ class SquashedSchemaTest {
         val user = openUser(jdbc("user.db"))
 
         CatalogSchema.discardIfOlder(File(folder, "catalog.db"), ::storedVersion) { old, _ ->
-            JdbcSqliteDriver("jdbc:sqlite:${old.path}").use { keepIgnoredProblems(user, it) }
+            JdbcSqliteDriver("jdbc:sqlite:${old.path}").use {
+                readIgnoredProblems(it).forEach { (stage, key) -> user.userQueries.ignoreProblem(stage, key) }
+            }
         }
         val catalog = openCatalog(jdbc("catalog.db"))
         testChoices(user, catalog).syncMirror()

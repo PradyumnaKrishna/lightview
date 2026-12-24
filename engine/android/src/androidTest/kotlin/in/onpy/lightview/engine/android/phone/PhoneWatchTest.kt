@@ -4,18 +4,15 @@ package `in`.onpy.lightview.engine.android.phone
 import android.Manifest
 import android.app.NotificationManager
 import android.os.Build
-import androidx.core.app.NotificationManagerCompat
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.work.WorkManager
-import androidx.work.testing.WorkManagerTestInitHelper
 import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.inMemoryDatabases
 import `in`.onpy.lightview.engine.android.notices.Notifications
 import `in`.onpy.lightview.engine.android.notices.PhoneAccessNotice
 import `in`.onpy.lightview.engine.android.platform.SettingsStore
-import `in`.onpy.lightview.engine.android.work.Schedule
+import `in`.onpy.lightview.engine.android.work.NoJobs
 import `in`.onpy.lightview.engine.library.folders.AddFolderResult
 import `in`.onpy.lightview.engine.source.SourceError
 import kotlinx.coroutines.CoroutineScope
@@ -45,9 +42,8 @@ class PhoneWatchTest {
                 .uiAutomation
                 .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
-        assumeTrue(NotificationManagerCompat.from(context).areNotificationsEnabled())
+        assumeTrue(context.getSystemService(NotificationManager::class.java).areNotificationsEnabled())
         notice.show(null)
-        WorkManagerTestInitHelper.initializeTestWorkManager(context)
         val settingsFile = File(context.cacheDir, "settings-${System.nanoTime()}.preferences_pb")
         engine =
             LightViewEngine(
@@ -60,7 +56,7 @@ class PhoneWatchTest {
                             produceFile = { settingsFile },
                         ),
                     ),
-                schedule = Schedule(context, WorkManager.getInstance(context), userJobs = { _, _ -> false }),
+                schedule = NoJobs,
             )
     }
 

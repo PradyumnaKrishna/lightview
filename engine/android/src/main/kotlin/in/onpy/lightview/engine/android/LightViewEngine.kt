@@ -44,6 +44,7 @@ import `in`.onpy.lightview.engine.android.platform.androidSystem
 import `in`.onpy.lightview.engine.android.platform.bundledPlaces
 import `in`.onpy.lightview.engine.android.smart.SmartOverrides
 import `in`.onpy.lightview.engine.android.smart.androidSmart
+import `in`.onpy.lightview.engine.android.work.BackgroundJobs
 import `in`.onpy.lightview.engine.android.work.ProcessPresence
 import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.android.work.WorkNotification
@@ -102,7 +103,7 @@ class LightViewEngine internal constructor(
     private val context: Context,
     databases: Databases,
     settingsStore: SettingsStore,
-    schedule: Schedule,
+    schedule: BackgroundJobs,
     val drive: DriveAccess = SignedOut,
     config: EngineConfig = EngineConfig.RELEASE,
     smart: SmartOverrides = SmartOverrides(),

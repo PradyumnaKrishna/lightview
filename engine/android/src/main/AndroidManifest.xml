@@ -10,8 +10,7 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <!--
-      WorkManager asks for these for workers that promote themselves, and LiteRT for Play's AI packs
-      (asset delivery's extraction service); the engine uses neither.
+      LiteRT asks for these for Play's AI packs, which the engine doesn't use.
     -->
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE"
@@ -19,7 +18,7 @@
     <uses-permission
         android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
         tools:node="remove" />
-    <!-- Analysis's own job is persisted, so a first pass goes on after a reboot. -->
+    <!-- The jobs are persisted, so background work goes on after a reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- The phone's own photos, read only. The location grant keeps places and fingerprints. -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
@@ -44,11 +43,6 @@
             android:name="in.onpy.lightview.engine.android.media.StopDownloadReceiver"
             android:exported="false" />
 
-        <service
-            android:name="com.google.android.play.core.assetpacks.ExtractionForegroundService"
-            tools:ignore="MissingClass"
-            tools:node="remove" />
-
         <!-- Only ever scheduled on Android 14+; declaring it earlier is harmless. -->
         <service
             android:name="in.onpy.lightview.engine.android.work.TransferJobService"
@@ -59,8 +53,21 @@
         <service
             android:name="in.onpy.lightview.engine.android.work.ModelDownloadJobService"
             android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE"
-            tools:targetApi="34" />
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name="in.onpy.lightview.engine.android.work.StopModelDownloadReceiver"
+            android:exported="false" />
+
+        <service
+            android:name="in.onpy.lightview.engine.android.work.WorkJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name="in.onpy.lightview.engine.android.work.ResumeJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <service
             android:name="in.onpy.lightview.engine.android.work.AnalysisJobService"

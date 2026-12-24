@@ -273,10 +273,10 @@ class LanesTest {
             coroutineScope {
                 val lanes = lanes(OneAtATime(StageId.Derive, 1), OneAtATime(StageId.Walk, 1), prefs = pausedPrefs)
                 val asks = LaneAsks(IdleScheduler(), { false }, this)
-                val loop = WorkLoop(lanes, asks, IdleScheduler(), {}, testBasics(Clock.systemUTC()), this)
+                val loop = WorkLoop(lanes, asks, IdleScheduler(), {}, {}, testBasics(Clock.systemUTC()), this)
 
                 withTimeout(5.seconds) {
-                    loop.runInBackground(Instant.MAX, Pipeline.Turn.Skip, false, {}, worked) { _, _ -> }
+                    loop.runInBackground(BackgroundRun(Instant.MAX, Pipeline.Turn.Skip), {}, worked) { _, _ -> }
                 }
 
                 coroutineContext.cancelChildren()

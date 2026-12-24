@@ -4,12 +4,10 @@ package `in`.onpy.lightview.engine.android
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.work.WorkManager
-import androidx.work.testing.WorkManagerTestInitHelper
 import `in`.onpy.lightview.engine.EngineConfig
 import `in`.onpy.lightview.engine.android.platform.SettingsStore
 import `in`.onpy.lightview.engine.android.platform.bundledPlaces
-import `in`.onpy.lightview.engine.android.work.Schedule
+import `in`.onpy.lightview.engine.android.work.NoJobs
 import `in`.onpy.lightview.engine.data.db.ScanStatus
 import `in`.onpy.lightview.engine.source.FakeMediaSource
 import kotlinx.coroutines.CoroutineScope
@@ -34,7 +32,6 @@ class LightViewEngineTest {
 
     @Before
     fun setUp() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(context)
         val settingsFile = File(context.cacheDir, "settings-${System.nanoTime()}.preferences_pb")
         engine =
             LightViewEngine(
@@ -47,7 +44,7 @@ class LightViewEngineTest {
                             produceFile = { settingsFile },
                         ),
                     ),
-                schedule = Schedule(context, WorkManager.getInstance(context), userJobs = { _, _ -> false }),
+                schedule = NoJobs,
                 config = EngineConfig(sources = { _, _ -> source }),
             )
         runBlocking { engine.start() }

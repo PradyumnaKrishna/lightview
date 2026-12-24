@@ -12,7 +12,6 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
-import androidx.core.app.NotificationManagerCompat
 import `in`.onpy.lightview.engine.android.R
 import `in`.onpy.lightview.engine.android.work.NotificationTap
 import java.text.NumberFormat
@@ -86,8 +85,8 @@ internal object Notifications {
     // False when not posted, so a poster that remembers what it posted doesn't remember this one.
     fun post(context: Context, id: Int, notification: Notification): Boolean {
         createChannels(context)
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         val manager = context.getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) return false
         if (manager.getNotificationChannel(notification.channelId)?.importance == NotificationManager.IMPORTANCE_NONE) {
             return false
         }

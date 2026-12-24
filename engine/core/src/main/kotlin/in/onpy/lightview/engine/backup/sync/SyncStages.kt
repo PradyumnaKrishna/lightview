@@ -89,9 +89,10 @@ internal class SyncShared(
     }
 
     fun askChoices(after: Duration) {
-        requests.update { it.copy(choicesAt = clock.instant().plus(after)) }
-        // Later, so a burst of changes goes in one batch.
-        work.askLater(StageId.Choices, after)
+        val at = clock.instant().plus(after)
+        requests.update { it.copy(choicesAt = at) }
+        // Later, so a burst of changes goes in one batch; synced since, or asked again, this one is over.
+        work.askLater(StageId.Choices, after) { requests.get().choicesAt == at }
     }
 
     suspend fun transfer(

@@ -11,21 +11,29 @@ class AccessAlertTest {
     private val now = Instant.parse("2026-11-12T06:00:00Z")
     private val fresh = now.minus(Duration.ofHours(30))
     private val old = now.minus(Duration.ofDays(4))
+    private val signedOut = AccessAlert.SignedOut(listOf("a@example.com"))
 
     @Test
     fun `a library checked recently needs nothing, one unchecked for days is told`() {
-        assertNull(AccessAlert.of(signedIn = true, listOf(FolderWalks("Photos", fresh, null)), lost = emptyList(), now))
+        assertNull(
+            AccessAlert.of(signedOut = null, listOf(FolderWalks("Photos", fresh, null)), lost = emptyList(), now),
+        )
         assertEquals(
             AccessAlert.NotChecked("Photos", old),
-            AccessAlert.of(signedIn = true, listOf(FolderWalks("Photos", old, null)), lost = emptyList(), now),
+            AccessAlert.of(signedOut = null, listOf(FolderWalks("Photos", old, null)), lost = emptyList(), now),
         )
     }
 
     @Test
     fun `signing in again comes before everything else it causes`() {
         assertEquals(
-            AccessAlert.SignedOut,
-            AccessAlert.of(signedIn = false, listOf(FolderWalks("Photos", old, null)), lost = listOf("Photos"), now),
+            signedOut,
+            AccessAlert.of(
+                signedOut = signedOut,
+                listOf(FolderWalks("Photos", old, null)),
+                lost = listOf("Photos"),
+                now,
+            ),
         )
     }
 
@@ -33,10 +41,10 @@ class AccessAlertTest {
     fun `a folder unchecked for days isn't told while paused, a sign-out still is`() {
         val walks = listOf(FolderWalks("Photos", old, null))
 
-        assertNull(AccessAlert.of(signedIn = true, walks, lost = emptyList(), now, paused = true))
+        assertNull(AccessAlert.of(signedOut = null, walks, lost = emptyList(), now, paused = true))
         assertEquals(
-            AccessAlert.SignedOut,
-            AccessAlert.of(signedIn = false, walks, lost = emptyList(), now, paused = true),
+            signedOut,
+            AccessAlert.of(signedOut = signedOut, walks, lost = emptyList(), now, paused = true),
         )
     }
 
@@ -45,6 +53,6 @@ class AccessAlertTest {
         val walking =
             FolderWalks("Photos", now.minus(Duration.ofDays(7)), walkingSince = now.minus(Duration.ofHours(1)))
 
-        assertNull(AccessAlert.of(signedIn = true, listOf(walking), lost = emptyList(), now))
+        assertNull(AccessAlert.of(signedOut = null, listOf(walking), lost = emptyList(), now))
     }
 }

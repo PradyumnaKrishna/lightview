@@ -7,15 +7,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Only the Android engine's `work/` package names WorkManager or JobScheduler, so every
+ * Only the Android engine's `work/` package names JobScheduler, so every
  * background run, job and timed resume goes through `Schedule`. Comments may name them.
  */
 class SchedulingArchitectureTest {
     private val root = File("../..").canonicalFile
 
     @Test
-    fun `only the scheduler names WorkManager or JobScheduler`() {
-        val code = Regex("""\b(WorkManager|JobScheduler)\b""")
+    fun `only the scheduler names JobScheduler`() {
+        val code = Regex("""\bJobScheduler\b""")
         val (work, others) =
             Sources
                 .kotlin("engine/android/src/main/kotlin/in/onpy/lightview/engine/android")

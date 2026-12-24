@@ -449,6 +449,7 @@ class MetadataProcessorTest {
                     }
                 }
             val budget = budgetOn("2025-08-01")
+            val room = budget.roomToday()
 
             val pass = launch(Dispatchers.Default) { pipeline.readDetails(stalling, budget) }
             withContext(Dispatchers.IO) { reading.await(5, TimeUnit.SECONDS) }
@@ -456,7 +457,7 @@ class MetadataProcessorTest {
             proceed.countDown()
             pass.join()
 
-            assertEquals(0, budget.reservedToday())
+            assertEquals(room, budget.roomToday() + budget.usedToday())
         }
 
     @Test

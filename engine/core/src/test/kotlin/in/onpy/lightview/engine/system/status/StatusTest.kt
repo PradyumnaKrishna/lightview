@@ -93,7 +93,6 @@ class StatusTest {
                     database = catalog,
                     kept = kept,
                     settings = flowOf(EngineSettings()),
-                    nextPeriodicRun = flowOf(null),
                     pipeline = MutableStateFlow(PipelineStatus(running = null, stages = emptyList())),
                     phoneIndexing = MutableStateFlow(false),
                     storagePaused = flowOf(false),

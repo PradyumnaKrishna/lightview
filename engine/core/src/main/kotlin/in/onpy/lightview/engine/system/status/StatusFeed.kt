@@ -9,6 +9,7 @@ import `in`.onpy.lightview.engine.common.Today
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
+import `in`.onpy.lightview.engine.work.PERIODIC_EVERY
 import `in`.onpy.lightview.engine.work.PipelineStatus
 import `in`.onpy.lightview.engine.work.StageId
 import kotlinx.coroutines.flow.Flow
@@ -26,7 +27,6 @@ internal class StatusFeed(
     private val database: CatalogDatabase,
     private val kept: KeptStore,
     private val settings: Flow<EngineSettings>,
-    private val nextPeriodicRun: Flow<Instant?>,
     private val pipeline: StateFlow<PipelineStatus>,
     private val phoneIndexing: StateFlow<Boolean>,
     private val storagePaused: Flow<Boolean>,
@@ -36,7 +36,6 @@ internal class StatusFeed(
 
     internal data class Inputs(
         val settings: EngineSettings,
-        val nextRun: Instant?,
         val storagePaused: Boolean,
         val pipeline: PipelineStatus,
         val phoneIndexing: Boolean,
@@ -48,7 +47,7 @@ internal class StatusFeed(
      */
     fun changes(): Flow<Inputs> =
         combine(
-            combine(settings, nextPeriodicRun, storagePaused, pipeline, phoneIndexing, ::Inputs),
+            combine(settings, storagePaused, pipeline, phoneIndexing, ::Inputs),
             dbChanges(),
         ) { inputs, _ -> inputs }.conflate()
 
@@ -69,7 +68,7 @@ internal class StatusFeed(
                 }
             EngineStatus(
                 folders = folders,
-                nextDailyRunAt = inputs.nextRun,
+                nextDailyRunAt = nextRun(),
                 settings = inputs.settings,
                 downloadedTodayBytes = usage.firstOrNull { it.day == todayDate }?.bytes ?: 0,
                 keptMasterBytes = masterBytes,
@@ -82,6 +81,15 @@ internal class StatusFeed(
                 phoneIndexing = inputs.phoneIndexing,
             )
         }
+
+    // Android tells no job's next start, so it is counted from the last; none before the first.
+    private fun nextRun(): Instant? =
+        database.runLogQueries
+            .lastPeriodicRun()
+            .executeAsOne()
+            .at
+            ?.let { Instant.ofEpochMilli(it).plus(PERIODIC_EVERY) }
+            ?.takeIf { it.isAfter(basics.clock.instant()) }
 
     // Read directly, so current right after a change, unlike flow's once a second.
     suspend fun folders(): List<FolderStatus> = folders(settings.first().previewScope.since(today))

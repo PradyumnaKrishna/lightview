@@ -21,9 +21,17 @@ internal class AccessAlerts(private val context: Context, private val clock: Clo
     private fun notification(alert: AccessAlert): Notification {
         val (title, text) =
             when (alert) {
-                AccessAlert.SignedOut -> {
+                is AccessAlert.SignedOut -> {
+                    val accounts = alert.accounts.takeIf { it.isNotEmpty() }
                     context.getString(R.string.lv_access_signed_out_title) to
-                        context.getString(R.string.lv_access_signed_out_text)
+                        (
+                            accounts?.let {
+                                context.getString(
+                                    R.string.lv_access_signed_out_accounts,
+                                    ListFormatter.getInstance().format(it),
+                                )
+                            } ?: context.getString(R.string.lv_access_signed_out_text)
+                        )
                 }
 
                 is AccessAlert.AccessLost -> {
@@ -51,7 +59,7 @@ internal class AccessAlerts(private val context: Context, private val clock: Clo
             .apply {
                 val action =
                     when (alert) {
-                        AccessAlert.SignedOut -> context.getString(R.string.lv_access_sign_in)
+                        is AccessAlert.SignedOut -> context.getString(R.string.lv_access_sign_in)
                         is AccessAlert.AccessLost -> context.getString(R.string.lv_access_reconnect)
                         is AccessAlert.NotChecked -> null
                     }

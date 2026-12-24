@@ -28,8 +28,6 @@ dependencies {
     implementation(project(":engine:ml"))
     implementation(libs.coroutines.core)
     implementation(libs.sqldelight.android.driver)
-    implementation(libs.sqldelight.coroutines)
-    api(libs.work.runtime)
     implementation(libs.datastore.preferences)
     implementation(libs.lifecycle.process)
     implementation(libs.media3.exoplayer)
@@ -40,5 +38,4 @@ dependencies {
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(kotlin("test"))
     androidTestImplementation(libs.coroutines.test)
-    androidTestImplementation(libs.work.testing)
 }

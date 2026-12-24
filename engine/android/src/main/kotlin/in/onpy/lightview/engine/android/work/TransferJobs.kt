@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.android.work
 
 import android.app.job.JobInfo
+import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
@@ -9,63 +10,72 @@ import android.content.Context
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
-import androidx.annotation.RequiresApi
 import `in`.onpy.lightview.engine.android.diagnostics.RunTrigger
 import `in`.onpy.lightview.engine.work.Pipeline
+import java.time.Duration
 
 /**
- * User-initiated data transfer jobs (Android 14+) are not held to standby-bucket quotas or the
- * ten-minute limit. WorkManager cannot schedule them, so this is JobScheduler directly. The job must
- * be scheduled while the app is visible.
+ * Transfers the user started, scheduled while the app is visible. On Android 14 and later they are
+ * user-initiated jobs, held to no standby-bucket quota and no ten-minute limit; before it, or when the
+ * system refuses one, expedited jobs.
  */
-object TransferJobs {
-    // Well clear of WorkManager's job IDs, which count from 0 upwards.
-    private const val JOB_ID_BASE = 0x4c560000
+internal object TransferJobs {
+    /** The user's own run of every lane is under way in this process. */
+    @Volatile var running = false
 
-    internal const val JOB_ID = JOB_ID_BASE
-
-    private const val MODELS_JOB_ID = JOB_ID + 4
-
-    // False below Android 14 or when the system refuses; the caller falls back.
-    fun schedule(context: Context, unmetered: Boolean, estimatedBytes: Long): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-            schedule(context, JOB_ID, TransferJobService::class.java, unmetered, estimatedBytes)
-
-    fun scheduleModels(context: Context): Boolean =
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-            schedule(context, MODELS_JOB_ID, ModelDownloadJobService::class.java, unmetered = false, null)
-
-    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-    private fun schedule(
+    /** [estimatedBytes] is what is left to download, null when not known. */
+    fun schedule(
         context: Context,
         id: Int,
         service: Class<out JobService>,
         unmetered: Boolean,
         estimatedBytes: Long?,
     ): Boolean {
-        val network =
-            NetworkRequest
-                .Builder()
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                // The builder refuses a VPN by default: behind one, such as Tailscale, the job would never start.
-                .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                .apply { if (unmetered) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
-                .build()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
         val info =
-            JobInfo
-                .Builder(id, ComponentName(context, service))
+            builder(context, id, service, unmetered)
                 .setUserInitiated(true)
-                .setRequiredNetwork(network)
                 .apply { estimatedBytes?.let { setEstimatedNetworkBytes(it.coerceAtLeast(1), 0) } }
                 .build()
         return context.getSystemService(JobScheduler::class.java).schedule(info) == JobScheduler.RESULT_SUCCESS
     }
+
+    /** A regular job when Android refuses an expedited one, as it does once their quota is used up. */
+    fun scheduleExpedited(context: Context, id: Int, service: Class<out JobService>) {
+        val scheduler = context.getSystemService(JobScheduler::class.java)
+        val expedited = builder(context, id, service, unmetered = false).setExpedited(true).build()
+        if (scheduler.schedule(expedited) == JobScheduler.RESULT_SUCCESS) return
+        scheduler.queue(builder(context, id, service, unmetered = false).heldLittle(charging = false).build())
+    }
+
+    private fun builder(context: Context, id: Int, service: Class<out JobService>, unmetered: Boolean) =
+        JobInfo
+            .Builder(id, ComponentName(context, service))
+            .setRequiredNetwork(
+                NetworkRequest
+                    .Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    // The builder refuses a VPN by default: behind one, such as Tailscale, the job would never start.
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .apply { if (unmetered) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
+                    .build(),
+            )
 }
 
-fun interface UserJobs {
-    fun schedule(unmetered: Boolean, estimatedBytes: Long): Boolean
+class TransferJobService : PipelineJobService() {
+    override fun runOf(params: JobParameters) =
+        JobRun(RunTrigger.Job, TRANSFER_JOB_PASS, Pipeline.Turn.Take, userStarted = true)
+
+    override fun starting(params: JobParameters) {
+        TransferJobs.running = true
+        super.starting(params)
+    }
+
+    override fun ending(params: JobParameters) {
+        TransferJobs.running = false
+        super.ending(params)
+    }
 }
 
-@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-class TransferJobService :
-    PipelineJobService(RunTrigger.Job, foreground = true, TRANSFER_JOB_PASS, Pipeline.Turn.Take, systemJob = false)
+// Android lets a user-initiated job run at least six hours.
+private val TRANSFER_JOB_PASS: Duration = Duration.ofHours(5)

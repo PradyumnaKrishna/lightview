@@ -36,7 +36,7 @@ The Tidy stage does it, on the charger, and leaves a database as it is when the 
 
 `SquashedSchema` numbers each schema's versions from a squash point plus SQLDelight's own version, so a file from before the squash point is never mistaken for a later one. Such a file is never migrated:
 
-- `catalog.db`, `user.db` and `derived.db` replace an older file: `discardIfOlder` deletes it before opening, and the engine starts that database afresh. Before an older catalog is deleted, the problems the user ignored in it are copied into `user.db` (`keepIgnoredProblems`), since older builds kept them only in the catalog.
+- `catalog.db`, `user.db` and `derived.db` replace an older file: `discardIfOlder` deletes it before opening, and the engine starts that database afresh. Before an older catalog is deleted, the problems the user ignored in it are copied into `user.db` (`readIgnoredProblems`), since older builds kept them only in the catalog.
 - `kept.db` is never replaced. It migrates from its squash point, and refuses an older file.
 
 A `user.db` lost this way takes the user's choices with it, unless a backup or sync has them.

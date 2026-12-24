@@ -4,7 +4,6 @@ package `in`.onpy.lightview.engine.android.notices
 import android.Manifest
 import android.app.NotificationManager
 import android.os.Build
-import androidx.core.app.NotificationManagerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.onpy.lightview.engine.source.SourceError
@@ -29,7 +28,7 @@ class PhoneAccessNoticeTest {
                 .uiAutomation
                 .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
-        assumeTrue(NotificationManagerCompat.from(context).areNotificationsEnabled())
+        assumeTrue(context.getSystemService(NotificationManager::class.java).areNotificationsEnabled())
         notice.show(null)
     }
 

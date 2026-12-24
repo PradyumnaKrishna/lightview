@@ -7,7 +7,6 @@ import `in`.onpy.lightview.engine.android.phone.AndroidPhoneLoad
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
 import `in`.onpy.lightview.engine.android.phone.Upright
 import `in`.onpy.lightview.engine.android.phone.capable
-import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.data.db.LocalFiles
 import `in`.onpy.lightview.engine.ml.litert.LiteRtRuntime
 import `in`.onpy.lightview.engine.ml.onnx.OnnxRuntime
@@ -28,7 +27,7 @@ internal fun androidSmart(
     context: Context,
     phoneMedia: PhoneMediaStore,
     files: LocalFiles,
-    schedule: Schedule,
+    modelJobs: ModelJobs,
     overrides: SmartOverrides,
 ): SmartPorts {
     val enough = lazy { capable(context) }
@@ -51,6 +50,6 @@ internal fun androidSmart(
                 (phoneMedia.upright(id, side) as? Upright.Decoded)?.bitmap
             },
         capable = { enough.value },
-        jobs = overrides.jobs ?: ModelJobs(schedule::modelDownloads),
+        jobs = overrides.jobs ?: modelJobs,
     )
 }

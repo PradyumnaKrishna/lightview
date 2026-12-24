@@ -2,133 +2,180 @@
 package `in`.onpy.lightview.engine.android.work
 
 import android.app.job.JobParameters
-import android.app.job.JobService
 import android.os.Build
+import `in`.onpy.lightview.engine.android.LightViewEngine
 import `in`.onpy.lightview.engine.android.appScope
 import `in`.onpy.lightview.engine.android.diagnostics.Reliability
 import `in`.onpy.lightview.engine.android.diagnostics.RunTrigger
 import `in`.onpy.lightview.engine.android.platform.EngineLog
 import `in`.onpy.lightview.engine.android.startedEngine
+import `in`.onpy.lightview.engine.data.db.LocalStorage
+import `in`.onpy.lightview.engine.work.BackgroundRun
+import `in`.onpy.lightview.engine.work.Lane
 import `in`.onpy.lightview.engine.work.LaneOutcomes
 import `in`.onpy.lightview.engine.work.Pipeline
 import `in`.onpy.lightview.engine.work.RunOutcome
+import `in`.onpy.lightview.engine.work.WorkLoop
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Android keeps one service instance for every start of the job, and scheduling the job again
- * while it runs stops the old start. Each start keeps its own [Execution], so the old one ending
- * never touches the new one's.
+ * How one start runs the lanes.
+ *
+ * @property userStarted the user asked for it, so it shows a notification, and what its pass leaves is
+ *   the same job's to go on with.
+ * @property failures see [in.onpy.lightview.engine.work.FollowUp.failures].
  */
-abstract class PipelineJobService(
-    private val trigger: RunTrigger,
-    private val foreground: Boolean,
-    private val pass: Duration,
-    private val turn: Pipeline.Turn,
-    private val systemJob: Boolean,
-) : JobService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+class JobRun internal constructor(
+    val trigger: RunTrigger,
+    val pass: Duration,
+    val turn: Pipeline.Turn,
+    val userStarted: Boolean = false,
+    val systemJob: Boolean = false,
+    val only: Set<Lane> = Lane.entries.toSet(),
+    val failures: Int = 0,
+)
 
-    // Only starts the system has not stopped call jobFinished. After a process death, two IDs'
-    // starts (one rescheduled, one pending) may both run.
-    private val current = ConcurrentHashMap<Int, Execution>()
+/** Runs the lanes, shown in a notification and logged. */
+abstract class PipelineJobService : EngineJobService() {
+    private class Execution(val run: JobRun, val notification: WorkNotification) {
+        val log = AtomicReference<Reliability.Run?>()
 
-    private class Execution(val id: Int, val notification: WorkNotification) {
-        lateinit var job: Job
-        val run = AtomicReference<Reliability.Run?>()
+        val worked = AtomicBoolean()
     }
 
-    protected open fun executing(job: Int, running: Boolean) {}
+    private val executions = ConcurrentHashMap<Int, Execution>()
+
+    protected abstract fun runOf(params: JobParameters): JobRun
 
     // The system still holds the start here, and the service may be unbound right after.
-    protected open suspend fun ranTo(outcomes: LaneOutcomes, job: Int) {}
+    protected open suspend fun ranTo(outcomes: LaneOutcomes, job: Int) = Unit
 
-    override fun onStartJob(params: JobParameters): Boolean {
-        val execution = Execution(params.jobId, WorkNotification(this))
+    override fun starting(params: JobParameters) {
+        val execution = Execution(runOf(params), WorkNotification(this))
         val shown = execution.notification
-        if (foreground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (execution.run.userStarted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             shown.required = true
             setNotification(params, shown.id, shown.build(), JOB_END_NOTIFICATION_POLICY_DETACH)
         }
-        // Started once recorded, so its own finally always finds itself in [current].
-        execution.job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                // Every exit the system did not stop calls jobFinished: a job left unfinished
-                // holds its notification and blocks the next request until the system times it out.
-                var outcomes: LaneOutcomes? = null
-                var reschedule = false
-                try {
-                    val engine = applicationContext.startedEngine()
-                    val log = engine.reliability.begin(trigger, foreground)
-                    execution.run.set(log)
-                    outcomes = engine.work.runLogged(Instant.now().plus(pass), log, shown, turn, systemJob)
-                    execution.run.set(null)
-                    // A system job's next start follows its own stage (jobDelay): another stage's
-                    // retry, a walk while offline, would otherwise back it off for hours.
-                    reschedule = !systemJob && outcomes.values.any { it is RunOutcome.Retry }
-                } catch (e: CancellationException) {
-                    // A stop while the run was being begun found none to finish; the system reschedules.
-                    val unfinished = execution.run.getAndSet(null)
-                    unfinished?.finish(Reliability.Outcome.Stopped, Reliability.stopReason(params.stopReason))
-                    throw e
-                } catch (e: Exception) {
-                    failed(execution.run.getAndSet(null), e)
-                    reschedule = true
-                } finally {
-                    shown.dismiss()
-                    execution.run.set(null)
-                    if (current.remove(execution.id, execution)) {
-                        executing(execution.id, running = false)
-                        if (!reschedule && outcomes != null) {
-                            withContext(NonCancellable) {
-                                // Nothing may escape this scope: it has no handler, and the process would end.
-                                try {
-                                    ranTo(outcomes, execution.id)
-                                } catch (e: Exception) {
-                                    EngineLog.error("job's next start not queued", e)
-                                }
-                            }
-                        }
-                        jobFinished(params, reschedule)
-                    }
-                }
-            }
-        current[execution.id] = execution
-        executing(execution.id, running = true)
-        execution.job.start()
-        return true
+        executions[params.jobId] = execution
+        JobIds.slotsOf(params.jobId)?.running?.add(params.jobId)
     }
 
-    // The run log is written off the main thread, where a catalog transaction holding the database
-    // could otherwise stall it.
-    override fun onStopJob(params: JobParameters): Boolean {
-        // A stop of a start that already finished finds none: it leaves the other ID's start be.
-        val execution = current.remove(params.jobId) ?: return true
-        executing(execution.id, running = false)
-        execution.job.cancel()
-        execution.notification.dismiss()
-        execution.run.getAndSet(null)?.let { log ->
-            val reason = Reliability.stopReason(params.stopReason)
-            // Not in [scope]: onDestroy may cancel it before the write runs.
-            applicationContext.appScope.launch { log.finish(Reliability.Outcome.Stopped, reason) }
+    override fun ending(params: JobParameters) {
+        executions.remove(params.jobId)?.notification?.dismiss()
+    }
+
+    // Until then the system still names the start among the waiting jobs.
+    override fun released(params: JobParameters, stopped: Boolean) {
+        JobIds.slotsOf(params.jobId)?.running?.remove(params.jobId)
+    }
+
+    override suspend fun run(params: JobParameters): Boolean {
+        val execution = executions[params.jobId] ?: return false
+        val run = execution.run
+        try {
+            val engine = applicationContext.startedEngine()
+            execution.log.set(engine.reliability.begin(run.trigger, foreground = run.userStarted))
+            if (run.joins(engine)) {
+                execution.log.getAndSet(null)?.finish(Reliability.Outcome.Done, "joined the run under way")
+                return false
+            }
+            val outcomes =
+                execution.log.get()!!.let {
+                    engine.work.runLogged(run, it, execution.notification, execution.worked)
+                }
+            execution.log.set(null)
+            withContext(NonCancellable) {
+                try {
+                    ranTo(outcomes, params.jobId)
+                } catch (e: Exception) {
+                    EngineLog.error("job's next start not queued", e)
+                }
+            }
+            return run.userStarted && outcomes.values.any { it is RunOutcome.Retry || it is RunOutcome.More }
+        } catch (e: CancellationException) {
+            // A stop while the run was being begun found none to finish.
+            execution.log.getAndSet(null)?.finish(Reliability.Outcome.Stopped)
+            throw e
+        } catch (e: Exception) {
+            failed(execution.log.getAndSet(null), e)
+            return true
+        }
+    }
+
+    // The open app's loops and the user's own job do the same work with no quota: waiting for a lane they
+    // hold would only spend it. Sync's own run is short, and its lane is mostly free.
+    private fun JobRun.joins(engine: LightViewEngine) =
+        !userStarted && !systemJob && only.size > 1 && engine.lanes.busy &&
+            (engine.work.inFront || TransferJobs.running)
+
+    // Logged off the main thread, where a catalog transaction holding the database could stall it, and in
+    // the app's scope, as onDestroy may cancel the job's before the write runs.
+    override fun stopped(params: JobParameters): Boolean {
+        val execution = executions[params.jobId] ?: return true
+        val log = execution.log.getAndSet(null) ?: return true
+        val worked = execution.worked.get()
+        // Only the parameters of the stop hold its reason.
+        val reason = Reliability.stopReason(params.stopReason)
+        applicationContext.appScope.launch {
+            val paused =
+                runCatching {
+                    applicationContext
+                        .startedEngine()
+                        .settings.value.work.downloadsPaused
+                }.getOrDefault(false)
+            // A run that did work let through the pause was stopped, not held by it.
+            log.finish(if (paused && !worked) Reliability.Outcome.Paused else Reliability.Outcome.Stopped, reason)
         }
         return true
     }
+}
 
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
+/** A background run of the lanes, shown in [notification] and logged in [log]. */
+internal suspend fun WorkLoop.runLogged(
+    run: JobRun,
+    log: Reliability.Run,
+    notification: WorkNotification,
+    worked: AtomicBoolean = AtomicBoolean(),
+): LaneOutcomes =
+    runInBackground(
+        BackgroundRun(Instant.now().plus(run.pass), run.turn, run.systemJob, run.only, run.failures, run.userStarted),
+        notification::show,
+        worked,
+    ) { outcomes, notes ->
+        val all = outcomes.values
+        // A run that did work let through the pause is told by what it did.
+        log.finish(
+            when {
+                !worked.get() && all.any { it is RunOutcome.Paused } -> Reliability.Outcome.Paused
+                all.any { it is RunOutcome.More } -> Reliability.Outcome.More
+                all.any { it is RunOutcome.Retry } -> Reliability.Outcome.Waiting
+                else -> Reliability.Outcome.Done
+            },
+            notes,
+        )
+    }
+
+private fun failed(run: Reliability.Run?, e: Exception) {
+    val full = LocalStorage.fullIn(e)
+    if (full == null) EngineLog.error("pipeline run failed", e)
+    runCatching {
+        run?.finish(
+            if (full != null) Reliability.Outcome.Waiting else Reliability.Outcome.Failed,
+            // The class only: a message may quote a name, and this reaches the log file.
+            full?.let { "Storage full: ${it.detail}" } ?: e.javaClass.name,
+        )
     }
 }
+
+// Under JobScheduler's ten-minute limit, which applies in the foreground too. Each timeout counts
+// against the app (Android 16+), and past a few a day it stops honouring the battery exemption.
+internal val JOB_PASS: Duration = Duration.ofMinutes(8)

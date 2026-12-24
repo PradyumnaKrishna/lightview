@@ -398,7 +398,7 @@ class EngineTest {
             var ownerJobs = 0
             val scheduler =
                 object : IdleScheduler() {
-                    override fun ownerJob(unmetered: Boolean, estimatedBytes: Long) {
+                    override fun ownerJob(unmetered: Boolean, estimatedBytes: Long?) {
                         ownerJobs++
                     }
                 }
@@ -416,6 +416,25 @@ class EngineTest {
                 withTimeout(RUN_WAIT) { engine.work.phoneAsked.first() }
                 assertEquals(0, ownerJobs)
             }
+        }
+
+    @Test
+    fun `a folder added from the visible app is indexed by a job the user started`() =
+        runBlocking {
+            val asked = mutableListOf<Long?>()
+            val scheduler =
+                object : IdleScheduler() {
+                    override fun ownerJob(unmetered: Boolean, estimatedBytes: Long?) {
+                        asked += estimatedBytes
+                    }
+                }
+            val work = testWork(scheduler = scheduler)
+            val inFront = WorkPorts(work.phone, { true }, scheduler, work.notices)
+            withDriveEngine(mapOf("a.jpg" to jpeg()), work = inFront) { engine, photosId ->
+                engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
+            }
+
+            assertEquals(listOf<Long?>(null), asked)
         }
 
     @Test

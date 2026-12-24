@@ -65,10 +65,10 @@ internal class ModelWants(private val file: File) {
 /** Starts a platform job that calls [ModelDownloads.run] and outlives the app's screens. */
 fun interface ModelJobs {
     /**
-     * May replace a job already started, even one about to run: that costs only a restart from the
+     * [bytes] is the wanted downloads' size, for the platform's planning. May replace a job already started, even one about to run: that costs only a restart from the
      * kept bytes. Never called while a run is under way.
      */
-    fun start()
+    fun start(bytes: Long)
 }
 
 /**
@@ -124,8 +124,16 @@ class ModelDownloads internal constructor(
     /** Call from the visible app, which may start a job; idempotent. */
     internal fun resume() {
         val idle = synchronized(guard) { runners == 0 }
-        if (idle && wants.all().isNotEmpty()) jobs.start()
+        if (idle && wants.all().isNotEmpty()) jobs.start(wantedBytes)
     }
+
+    private val wantedBytes: Long
+        get() {
+            val wanted = wants.all()
+            return features.features.value
+                .filter { it.component in wanted }
+                .sumOf { it.downloadBytes }
+        }
 
     /** Call from the job [jobs] started: runs every wanted download, and returns once none is left. */
     suspend fun run() {
@@ -153,7 +161,7 @@ class ModelDownloads internal constructor(
                 runners > 0
             }
         val waiting = checkNotNull(end)
-        if (!pickedUp) jobs.start()
+        if (!pickedUp) jobs.start(wantedBytes)
         return waiting.await()
     }
 

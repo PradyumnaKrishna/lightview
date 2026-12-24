@@ -19,6 +19,22 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
+/**
+ * How a background job runs the lanes.
+ *
+ * @property only the lanes it runs.
+ * @property failures runs in a row before this one that met a failure that passes ([FollowUp.failures]).
+ * @property goesOn its job comes back by itself for what it left or failed at, so only waits get follow-ups.
+ */
+data class BackgroundRun(
+    val deadline: Instant,
+    val turn: Pipeline.Turn,
+    val systemJob: Boolean = false,
+    val only: Set<Lane> = Lane.entries.toSet(),
+    val failures: Int = 0,
+    val goesOn: Boolean = false,
+)
+
 /** Runs the [lanes]: in the open app one loop each, in a background job all at once until its deadline. */
 class WorkLoop internal constructor(
     private val lanes: Lanes,
@@ -26,6 +42,8 @@ class WorkLoop internal constructor(
     private val runs: LaneRuns,
     // What may have changed while the app was away is looked at again.
     private val opened: () -> Unit,
+    // What was to wait for the user to finish has nothing more to wait for.
+    private val leaving: () -> Unit,
     private val basics: Basics,
     private val scope: CoroutineScope,
 ) {
@@ -47,15 +65,13 @@ class WorkLoop internal constructor(
     }
 
     /**
-     * Runs every lane until [deadline]. [show] gets the lanes' status while they run. [worked] turns true
+     * Runs [run]'s lanes until its deadline. [show] gets the lanes' status while they run. [worked] turns true
      * once a slice ends done or with more left, as one let through a pause does. [finished] gets the
      * outcomes and what the slices noted, before the follow-ups are queued; each slice is also logged as
      * it ends, as a frozen process never reaches the end.
      */
     suspend fun runInBackground(
-        deadline: Instant,
-        turn: Pipeline.Turn,
-        systemJob: Boolean,
+        run: BackgroundRun,
         show: (PipelineStatus) -> Unit,
         worked: AtomicBoolean = AtomicBoolean(),
         finished: (LaneOutcomes, notes: String?) -> Unit,
@@ -67,7 +83,7 @@ class WorkLoop internal constructor(
             try {
                 outcomes =
                     withContext(basics.io) {
-                        lanes.run(deadline, turn, systemJob) { stage, slice ->
+                        lanes.run(run.deadline, run.turn, run.systemJob, only = run.only) { stage, slice ->
                             if (slice == Pipeline.Slice.Done || slice == Pipeline.Slice.More) worked.set(true)
                             val note = note(stage, slice)
                             synchronized(slices) { slices += note }
@@ -83,7 +99,13 @@ class WorkLoop internal constructor(
                 (slices.distinct() + outcomes.values.mapNotNull(::waits)).joinToString(" · ").ifEmpty { null },
             )
             withContext(basics.io) {
-                queueFollowUps(outcomes, queueAnalysis = !systemJob)
+                val left =
+                    if (run.goesOn) {
+                        outcomes.filterValues { it !is RunOutcome.Retry && it !is RunOutcome.More }
+                    } else {
+                        outcomes
+                    }
+                queueFollowUps(left, queueAnalysis = !run.systemJob, run.failures)
             }
             outcomes
         }
@@ -94,22 +116,22 @@ class WorkLoop internal constructor(
      * The queued job unfreezes the process, so the file ends.
      */
     fun appLeft() {
-        scope.launch { queueFollowUps(lanes.left()) }
+        scope.launch {
+            leaving()
+            queueFollowUps(lanes.left())
+        }
     }
 
-    // None while the app is in front, so a worker's run neither chains another nor comes back while
+    // None while the app is in front, so a job's run neither chains another nor comes back while
     // the app is open; the app's loops queue the follow-ups as it leaves.
-    private fun queueFollowUps(outcomes: LaneOutcomes, queueAnalysis: Boolean = true) {
+    private fun queueFollowUps(outcomes: LaneOutcomes, queueAnalysis: Boolean = true, failures: Int = 0) {
         val rules = lanes.rules()
         // Analysis's own job even with the app in front, as only that job runs it.
         outcomes[StageId.Analysis.lane]?.takeIf { queueAnalysis }?.let {
             runs.analysisAfter(it, rules.power(StageId.Analysis) == Power.Charging, clock.instant())
         }
         if (inFront) return
-        // A retry comes back through the worker's own backoff.
-        val next = outcomes.values.filter { it !is RunOutcome.Retry }
-        if (next.isEmpty()) return
-        runs.after(nextRequest(next, rules, clock.instant()), replaceWaiting = next.any { it != RunOutcome.Busy })
+        (nextRequest(outcomes.values, rules, clock.instant(), failures) as? Next.FollowUps)?.let(runs::after)
     }
 
     suspend fun queueAnalysisAfter(outcome: RunOutcome, finishing: Int? = null) =

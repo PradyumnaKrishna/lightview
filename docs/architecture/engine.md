@@ -90,7 +90,7 @@ The background work, in lanes ([overview](README.md#background-work)). `Lanes` r
 - `WorkRequests` is how the rest of the engine asks for work. Only `work` and the root take the lanes' machinery (`Lanes`, `WorkLoop`, `NowActions`, the scheduler's roles) and only `WorkPorts` takes the whole `Scheduler` (`LayerArchitectureTest`).
 - `StageRunner` owns what every downloading stage must get right. `WorkAttempts` counts an attempt before any read, so content that kills the process still uses up its attempts. `Derivations` records which version made each derived row.
 - **`work.budget`** holds `DownloadBudget`, the daily data limit for background work. Each background read reserves its expected bytes first and settles for what it received; only `work.budget` and `StageRunner` reserve (`SyncArchitectureTest`). The user's own reads go through `MeteredMediaSource`: counted, never limited.
-- `WorkLoop` runs the lanes while the app is open, one loop each and no job quota, and all at once for workers in the background. `NowActions` handles "index now" and the like: it asks for mobile-data consent where needed and starts a user-initiated job whose stages run through the pause once (`PauseGrant`), which Android allows only from the visible app. `OwnerReadGate` makes background work yield to the user's reads before each next file.
+- `WorkLoop` runs the lanes while the app is open, one loop each and no job quota, and all at once for jobs in the background. `NowActions` handles "index now" and the like: it asks for mobile-data consent where needed and starts a user-initiated job whose stages run through the pause once (`PauseGrant`), which Android allows only from the visible app. `OwnerReadGate` makes background work yield to the user's reads before each next file.
 
 ### `library`
 
@@ -156,7 +156,7 @@ Each limit below lists what already breaks it, and those lists only shrink:
 - playback, and backups written to and restored from the files the user picks (`Backups`);
 - the run log, the reliability record and the diagnostics file.
 
-**`work/`** owns WorkManager and JobScheduler. `PipelineWorker` runs the lanes under WorkManager; `PipelineJobService`, `TransferJobs` and `AnalysisJobs` run them as scheduler jobs, and `PhoneJobService` indexes the phone's photos when its media store changes. `ModelDownloadJobService` and `ModelDownloadWorker` run model downloads. The engine starts no foreground service.
+**`work/`** owns JobScheduler. `EngineJobService` turns a job's start and stop into a coroutine and its cancellation; `JobIds` names every job. `WorkJobService`, `TransferJobService` and `AnalysisJobService` run the lanes (`PipelineJobService`), `PhoneJobService` indexes the phone's photos when its media store changes, `ModelDownloadJobService` downloads models and `ResumeJobService` ends a timed pause. The engine starts no foreground service.
 
 | Port (core) | Android implementation |
 |---|---|
@@ -165,7 +165,7 @@ Each limit below lists what already breaks it, and those lists only shrink:
 | `AppData` | `DriveAppData` (core), with the app-data token |
 | `PreviewCodec`, `PlaceSource` | `AndroidPreviewCodec`, the bundled place table |
 | `SecretStore`, `UnlockedSecretStore` | `KeystoreSecretStore`, `KeystoreUnlockedSecretStore` |
-| `Scheduler`, `ModelJobs` | `Schedule`, `Schedule.modelDownloads` |
+| `Scheduler`, `ModelJobs` | `Schedule` |
 | `ModelRuntimes`, `PixelDecoder` | `OnnxRuntime` + `LiteRtRuntime` (`engine/ml`), `AndroidPixels` |
 | `PhoneLoad`, `FaceImages` | `AndroidPhoneLoad`, `FaceCrops` |
 | `OriginalFiles`, `DownloadNotices` | `Originals`, `OwnerDownloads` |

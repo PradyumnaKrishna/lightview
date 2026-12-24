@@ -105,9 +105,6 @@ SELECT count(*) > 0 FROM analysis WHERE content_key = ? AND pass = ? AND outcome
 analysedAmong:
 SELECT content_key, pass FROM analysis WHERE content_key IN ?;
 
-dropAnalysis:
-DELETE FROM analysis WHERE content_key = ? AND pass = ?;
-
 dropFace:
 DELETE FROM face WHERE id = ?;
 

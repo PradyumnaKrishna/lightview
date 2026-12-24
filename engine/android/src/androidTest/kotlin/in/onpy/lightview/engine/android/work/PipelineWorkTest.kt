@@ -4,21 +4,17 @@ package `in`.onpy.lightview.engine.android.work
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.work.ListenableWorker
-import androidx.work.WorkManager
-import androidx.work.testing.TestListenableWorkerBuilder
-import androidx.work.testing.WorkManagerTestInitHelper
 import `in`.onpy.lightview.engine.EngineConfig
-import `in`.onpy.lightview.engine.android.EngineWorkerFactory
 import `in`.onpy.lightview.engine.android.LightViewEngine
+import `in`.onpy.lightview.engine.android.diagnostics.RunTrigger
 import `in`.onpy.lightview.engine.android.inMemoryDatabases
 import `in`.onpy.lightview.engine.android.platform.SettingsStore
-import `in`.onpy.lightview.engine.android.work.PipelineWorker
-import `in`.onpy.lightview.engine.android.work.Schedule
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
 import `in`.onpy.lightview.engine.library.folders.AddFolderResult
 import `in`.onpy.lightview.engine.source.FakeMediaSource
 import `in`.onpy.lightview.engine.source.SourceError
+import `in`.onpy.lightview.engine.work.Pipeline
+import `in`.onpy.lightview.engine.work.RunOutcome
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,7 +34,6 @@ class PipelineWorkTest {
 
     @Before
     fun setUp() {
-        WorkManagerTestInitHelper.initializeTestWorkManager(context)
         val dir = File(context.cacheDir, "index-${System.nanoTime()}")
         engine =
             LightViewEngine(
@@ -51,7 +46,7 @@ class PipelineWorkTest {
                             produceFile = { File(dir, "settings.preferences_pb") },
                         ),
                     ),
-                schedule = Schedule(context, WorkManager.getInstance(context), userJobs = { _, _ -> false }),
+                schedule = NoJobs,
                 config = EngineConfig(sources = { _, _ -> source }),
             )
         runBlocking { engine.start() }
@@ -68,8 +63,8 @@ class PipelineWorkTest {
             source.down = null
             val online = runPass()
 
-            assertEquals(ListenableWorker.Result.retry(), offline)
-            assertEquals(ListenableWorker.Result.success(), online)
+            assertTrue(offline.any { it is RunOutcome.Retry }, "$offline")
+            assertTrue(online.none { it is RunOutcome.Retry }, "$online")
         }
 
     @Test
@@ -102,9 +97,14 @@ class PipelineWorkTest {
             assertTrue(source.opens > 0)
         }
 
-    private suspend fun runPass(): ListenableWorker.Result =
-        TestListenableWorkerBuilder<PipelineWorker>(context)
-            .setWorkerFactory(EngineWorkerFactory { engine })
-            .build()
-            .doWork()
+    private suspend fun runPass(): Collection<RunOutcome> {
+        val run = JobRun(RunTrigger.Asked, JOB_PASS, Pipeline.Turn.Await)
+        val notification = WorkNotification(context)
+        try {
+            val log = engine.reliability.begin(run.trigger, foreground = false)
+            return engine.work.runLogged(run, log, notification).values
+        } finally {
+            notification.dismiss()
+        }
+    }
 }

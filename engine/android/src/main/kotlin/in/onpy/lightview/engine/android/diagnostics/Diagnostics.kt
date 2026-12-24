@@ -4,6 +4,7 @@ package `in`.onpy.lightview.engine.android.diagnostics
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import `in`.onpy.lightview.engine.android.work.waitingJobs
 import `in`.onpy.lightview.engine.system.diagnostics.Diagnostics
 import `in`.onpy.lightview.engine.system.diagnostics.DiagnosticsReport
 import `in`.onpy.lightview.engine.system.diagnostics.DiagnosticsReport.Companion.time
@@ -36,7 +37,8 @@ internal suspend fun diagnosticsReport(
             .section(
                 "Analysis",
                 listOf("Last run: ${endedByMemory?.let { "ended by $it" } ?: "not ended by memory"}"),
-            ).section(
+            ).section("Jobs waiting", waitingJobs(context))
+            .section(
                 "Background runs, newest first (last $RUNS)",
                 runs.map { run ->
                     if (run.work == "exit") {

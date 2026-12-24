@@ -107,7 +107,6 @@ class Reliability internal constructor(
                 ?.takeIf { ExitReason.of(it)?.memory == true }
         }
 
-        // WorkManager's STOP_REASON_* values are JobScheduler's.
         fun stopReason(reason: Int): String =
             when (reason) {
                 1 -> "cancelled by the app"
@@ -126,7 +125,6 @@ class Reliability internal constructor(
                 14 -> "system processing"
                 15 -> "launch time estimate changed"
                 16 -> "timeout abandoned"
-                -128 -> "foreground service time limit"
                 else -> "reason $reason"
             }
     }
@@ -139,6 +137,6 @@ enum class RunTrigger(val dbValue: String) {
     Asked("asked"),
     FollowUp("continue"),
     Job("job"),
+    Soon("soon"),
     Analysis("analysis"),
-    Other("other"),
 }

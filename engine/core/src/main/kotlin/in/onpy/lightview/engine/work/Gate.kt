@@ -12,8 +12,8 @@ import java.time.Instant
  *   analysis wait for a battery that isn't low; listing and deriving don't.
  * @property dailyLimited counts against the daily data limit and waits once it is spent.
  * @property systemJob runs only in a scheduler job, whether the app is open or not, so it keeps one
- *   pace: Samsung's process freezer stops long work in an in-process WorkManager worker but leaves
- *   scheduler jobs alone.
+ *   pace: Samsung's process freezer stops long work the app started itself but leaves scheduler jobs
+ *   alone.
  * @property alternates after another stage of its lane ends a slice with more left, it takes the
  *   next slice, so its work follows theirs item by item rather than after all of it.
  */

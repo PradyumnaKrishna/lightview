@@ -34,6 +34,8 @@ class NowActions internal constructor(
 
     private val clock = basics.clock
 
+    private val rules: Rules get() = Rules.of(prefs.value, requests.get(), clock.instant())
+
     /**
      * Call from the visible app: Android schedules a user-initiated job only then. The phone's photos are
      * looked at too, first, so a signed-out Drive doesn't hold them. With no cloud folders, only the phone's
@@ -73,8 +75,7 @@ class NowActions internal constructor(
         withContext(basics.io) {
             if (action != NowAction.Sync && !remote.present()) return@withContext emptySet()
             val phone = phone.value
-            val onMobile = Rules.of(prefs.value, requests.get(), clock.instant()).onMobile
-            action.consentNeeded(phone.online && phone.metered, onMobile) { id ->
+            action.consentNeeded(phone.online && phone.metered, rules.onMobile) { id ->
                 stages.any { it.id == id && hasWork(it) }
             }
         }
@@ -113,6 +114,14 @@ class NowActions internal constructor(
             requests.update { it.copy(walkSince = now).lettingThrough(NowAction.Check.unpaused, now) }
         }
         work.ask(StageId.Walk)
+        // A folder added or an account signed in from the visible app: its first index may take hours, and
+        // only a job the user started goes on so long with the app closed. How much is there isn't known yet.
+        if (work.inFront && remote.present() && !remote.signedOut()) {
+            withContext(basics.io) {
+                // It replaces a job under way, whose own mobile data still counts.
+                runs.ownerJob(unmetered = rules.onMobile.isEmpty(), estimatedBytes = null)
+            }
+        }
     }
 
     private suspend fun startOwnerJob(action: NowAction, onMobileData: Boolean, asks: (Asks) -> Asks): Start {
@@ -124,10 +133,9 @@ class NowActions internal constructor(
             action.stages.forEach(work::record)
             requests.update { allowing(asks(it)).lettingThrough(action.unpaused, clock.instant()) }
             work.wakeUp()
-            val onMobile = Rules.of(prefs.value, requests.get(), clock.instant()).onMobile
             // While paused, only what the action lets through the pause runs.
             val running = if (prefs.value.downloadsPaused) action.unpaused else StageId.entries.toSet()
-            runs.ownerJob(action.kinds.none { it in onMobile }, minOf(remote.estimate(running), budget.roomToday()))
+            runs.ownerJob(action.needsUnmetered(rules), minOf(remote.estimate(running), budget.roomToday()))
         }
         return Start.Started
     }
@@ -152,6 +160,8 @@ enum class NowAction(val always: Set<MobileData>, val stages: Set<StageId>, vara
     val unpaused: Set<StageId> = stages + alsoUnpaused
 
     val kinds: Set<MobileData> get() = always + stages.mapNotNull { it.mobile }
+
+    fun needsUnmetered(rules: Rules): Boolean = kinds.none { it in rules.onMobile }
 
     /** None unless [metered]: on Wi-Fi no yes is needed, and offline the work just waits. */
     suspend fun consentNeeded(

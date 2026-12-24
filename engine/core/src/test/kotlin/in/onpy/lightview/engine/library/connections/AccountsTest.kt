@@ -53,7 +53,7 @@ class AccountsTest {
             folders.addFolder("drive", "two", "Two", FolderAccess("b@example.com", null, null))
 
             auth.signOut("b@example.com")
-            assertTrue(accounts.someSignedOut())
+            assertEquals(AccessAlert.SignedOut(listOf("b@example.com")), accounts.signedOut())
             assertFalse(accounts.allSignedOut())
 
             auth.signOut("a@example.com")

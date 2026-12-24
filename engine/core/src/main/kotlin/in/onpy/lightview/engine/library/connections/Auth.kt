@@ -69,13 +69,16 @@ class Accounts internal constructor(
     private fun reader(account: String?): String? = account ?: auth.formerAccount ?: auth.accounts.value.firstOrNull()
 
     /** Some shown Drive folder's account is signed out: the user is told, while the other folders go on. */
-    fun someSignedOut(): Boolean = shownBySignIn().any { !it }
+    internal fun signedOut(): AccessAlert.SignedOut? =
+        shownReaders()
+            .filter { it !in auth.accounts.value }
+            .takeIf { it.isNotEmpty() }
+            ?.let { AccessAlert.SignedOut(it.filterNotNull().distinct()) }
 
     /** No shown Drive folder can be read, so nothing that needs the network runs. */
-    fun allSignedOut(): Boolean = shownBySignIn().let { it.isNotEmpty() && it.none { signedIn -> signedIn } }
+    fun allSignedOut(): Boolean = shownReaders().let { it.isNotEmpty() && it.none(auth.accounts.value::contains) }
 
-    private fun shownBySignIn(): List<Boolean> =
-        drive.filter { it.shown }.map { reader(it.account) in auth.accounts.value }
+    private fun shownReaders(): List<String?> = drive.filter { it.shown }.map { reader(it.account) }
 
     /** The accounts signed in, then those only the library's folders name. */
     fun known(): List<String> = (auth.accounts.value + drive.mapNotNull { it.account }).distinct()
@@ -84,7 +87,7 @@ class Accounts internal constructor(
     fun checkAccess() {
         notices.show(
             AccessAlert.of(
-                signedIn = !someSignedOut(),
+                signedOut = signedOut(),
                 walks = database.runLogQueries.folderWalks(),
                 lost = database.scanRunQueries.accessLost().executeAsList(),
                 now = clock.instant(),

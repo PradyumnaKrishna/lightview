@@ -28,16 +28,16 @@ class AnalysisJobsTest {
     @Before
     fun quiet() {
         shell("dumpsys battery unplug")
-        AnalysisJobs.JOB_IDS.forEach(scheduler::cancel)
+        JobIds.ANALYSIS.ids.forEach(scheduler::cancel)
         val until = System.nanoTime() + Duration.ofSeconds(30).toNanos()
-        while (AnalysisJobs.running.isNotEmpty() && System.nanoTime() < until) Thread.sleep(50)
-        check(AnalysisJobs.running.isEmpty()) { "An analysis job kept running" }
+        while (JobIds.ANALYSIS.running.isNotEmpty() && System.nanoTime() < until) Thread.sleep(50)
+        check(JobIds.ANALYSIS.running.isEmpty()) { "An analysis job kept running" }
     }
 
     @After
     fun cancel() {
-        AnalysisJobs.JOB_IDS.forEach(scheduler::cancel)
-        AnalysisJobs.running.clear()
+        JobIds.ANALYSIS.ids.forEach(scheduler::cancel)
+        JobIds.ANALYSIS.running.clear()
         shell("dumpsys battery reset")
     }
 
@@ -52,7 +52,7 @@ class AnalysisJobsTest {
     fun analysisLeftQueuesAPersistedJobOnTheCharger() {
         AnalysisJobs.after(context, RunOutcome.More(StageId.Analysis), charging = true, Instant.now())
 
-        val job = assertNotNull(scheduler.getPendingJob(AnalysisJobs.JOB_IDS.first()))
+        val job = assertNotNull(scheduler.getPendingJob(JobIds.ANALYSIS.ids.first()))
         assertTrue(job.isPersisted)
         assertTrue(job.isRequireCharging)
         assertEquals(0L, job.minLatencyMillis)
@@ -61,9 +61,9 @@ class AnalysisJobsTest {
     @Test
     fun aStartUnderWayIsNeverReplaced() {
         val now = Instant.now()
-        val (first, second) = AnalysisJobs.JOB_IDS
+        val (first, second) = JobIds.ANALYSIS.ids
         AnalysisJobs.after(context, heldBack(now.plus(Duration.ofMinutes(10))), charging = true, now)
-        AnalysisJobs.running.add(first)
+        JobIds.ANALYSIS.running.add(first)
 
         AnalysisJobs.after(context, RunOutcome.More(StageId.Analysis), charging = true, now)
         assertNull(scheduler.getPendingJob(second))
@@ -76,11 +76,11 @@ class AnalysisJobsTest {
     @Test
     fun aStartEndingNeverReplacesTheOtherIDsStart() {
         val now = Instant.now()
-        val (first, second) = AnalysisJobs.JOB_IDS
-        AnalysisJobs.running.add(first)
+        val (first, second) = JobIds.ANALYSIS.ids
+        JobIds.ANALYSIS.running.add(first)
         AnalysisJobs.after(context, heldBack(now.plus(Duration.ofMinutes(10))), charging = true, now, finishing = first)
-        AnalysisJobs.running.clear()
-        AnalysisJobs.running.add(second)
+        JobIds.ANALYSIS.running.clear()
+        JobIds.ANALYSIS.running.add(second)
 
         AnalysisJobs.after(context, RunOutcome.More(StageId.Analysis), charging = true, now, finishing = first)
 
@@ -96,7 +96,7 @@ class AnalysisJobsTest {
 
         AnalysisJobs.after(context, heldBack(due.plus(Duration.ofMinutes(5))), charging = true, now)
 
-        assertEquals(Duration.ofMinutes(30).toMillis(), pendingLatency(AnalysisJobs.JOB_IDS.first()))
+        assertEquals(Duration.ofMinutes(30).toMillis(), pendingLatency(JobIds.ANALYSIS.ids.first()))
     }
 
     private fun heldBack(until: Instant) = RunOutcome.WaitFor(emptyMap(), mapOf(StageId.Analysis to until))

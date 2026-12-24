@@ -43,6 +43,9 @@ SELECT * FROM run_log ORDER BY started_at DESC LIMIT :limit;
 lastFinishedRun:
 SELECT max(finished_at) AS at FROM run_log WHERE work IN ('pipeline', 'index', 'previews') AND outcome IN ('done', 'more', 'paused');
 
+lastPeriodicRun:
+SELECT max(started_at) AS at FROM run_log WHERE trigger IN ('periodic', 'charger');
+
 -- The phone is listed as it changes, so only cloud folders can fall behind. walking_since: when the latest walk,
 -- still running, started.
 lastCompleteWalks:

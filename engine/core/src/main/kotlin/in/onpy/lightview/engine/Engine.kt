@@ -572,6 +572,7 @@ class Engine(
                 sync.opened()
                 smartFeatures.downloads.resume()
             },
+            sync::leaving,
             platform.basics,
             onDemand,
         )
@@ -582,7 +583,6 @@ class Engine(
                 database,
                 kept,
                 settings.flow,
-                platform.work.scheduler.nextPeriodicRun(),
                 laneAsks.status,
                 phoneIndex.indexing,
                 storagePause.map { it != null },

@@ -9,8 +9,9 @@ import java.time.Instant
 sealed interface AccessAlert {
     val key: String
 
-    data object SignedOut : AccessAlert {
-        override val key = "signed-out"
+    /** [accounts] is empty when no account was ever signed in here for the folders. */
+    data class SignedOut(val accounts: List<String>) : AccessAlert {
+        override val key = "signed-out:${accounts.joinToString("|")}"
     }
 
     data class AccessLost(val folders: List<String>) : AccessAlert {
@@ -25,14 +26,14 @@ sealed interface AccessAlert {
     companion object {
         /** While [paused] no folder is told as unchecked: resuming lists them. A sign-out or lost access still is. */
         fun of(
-            signedIn: Boolean,
+            signedOut: SignedOut?,
             walks: List<FolderWalks>,
             lost: List<String>,
             now: Instant,
             paused: Boolean = false,
         ): AccessAlert? {
             if (walks.isEmpty()) return null
-            if (!signedIn) return SignedOut
+            if (signedOut != null) return signedOut
             if (lost.isNotEmpty()) return AccessLost(lost)
             if (paused) return null
             return walks

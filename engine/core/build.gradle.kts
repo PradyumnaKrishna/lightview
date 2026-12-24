@@ -2,7 +2,7 @@
 
 // Platform-independent engine: source contract, catalog, scanner, download budget.
 // Plain JVM so it is tested on the development machine; Android-specific pieces
-// (WorkManager, decoders, the Keystore) live in a separate module that depends on it.
+// (JobScheduler, decoders, the Keystore) live in a separate module that depends on it.
 // The root build adds what every JVM module shares: test fixtures, detekt with types, JUnit.
 plugins {
     alias(libs.plugins.kotlin.jvm)

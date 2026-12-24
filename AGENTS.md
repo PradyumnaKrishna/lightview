@@ -22,7 +22,7 @@ Only **bug fixes** and **performance improvements** are accepted for now. Don't 
 ## Code design
 
 - **Contracts first.** Define each component's inputs, outputs, failure cases and side effects before implementing it.
-- **Validate at boundaries, trust inside.** The boundaries are cloud listing and reads (`MediaSource`), media bytes (`TagReader`), Android APIs (picker, grants, WorkManager) and the Pigeon bridge. Classify failures there once, into typed results; inner code works on known-valid values, without scattered `runCatching` or defensive checks.
+- **Validate at boundaries, trust inside.** The boundaries are cloud listing and reads (`MediaSource`), media bytes (`TagReader`), Android APIs (picker, grants, JobScheduler) and the Pigeon bridge. Classify failures there once, into typed results; inner code works on known-valid values, without scattered `runCatching` or defensive checks.
 - **Outcomes, not exceptions, for expected cases:** a cancelled picker, an offline source, an unreadable file. Exceptions are for bugs.
 - **Put behaviour with the owner of the invariant.** No service layers or `.call()` objects without a clear responsibility.
 - **Comments say why.** Only for a cause, a workaround, a non-obvious invariant or genuinely complex logic. KDoc or dartdoc only where a public contract isn't clear from the signature. Never restate a name or narrate what the code does.
@@ -41,7 +41,7 @@ Only **bug fixes** and **performance improvements** are accepted for now. Don't 
 | `engine/models` | The model packs, their pinned downloads (`ModelFetcher`) and the ports the inference runtimes implement | `engine/common` |
 | `engine/core` | The databases (SQLDelight) and kept stores, the scanner, the pipeline and its download budget, smart features, browsing, folders, sync and backups, settings and status, and `Engine`, which builds them from the ports of a `Platform`; Android sits behind those ports | the four modules above; nothing Android |
 | `engine/ml` | Inference behind the models' ports, format-driven between ONNX Runtime (`.onnx`) and LiteRT (`.tflite`); the only native code in the engine | `engine/models` |
-| `engine/android` | `LightViewEngine` (the Android platform and the app's lifecycle), Android databases, the media store, the Keystore, background work (`work/` owns WorkManager and JobScheduler), notifications, settings storage | `engine/core`, `engine/ml` |
+| `engine/android` | `LightViewEngine` (the Android platform and the app's lifecycle), Android databases, the media store, the Keystore, background work (`work/` owns JobScheduler), notifications, settings storage | `engine/core`, `engine/ml` |
 | `app/android` | Hosts Flutter and the Pigeon hosts (`host/`); the application owns the engine for background work | `engine/android` |
 | `app/lib` | The Flutter UI: `domain`, `infrastructure` (the Pigeon engine client, and a fake engine for tests and `--dart-define=ENGINE=fake`), `providers` (per-area notifiers that own state and commands), `presentation`, `ui` (design system), `routing` | the engine client |
 | `tools/` | `check.sh`, fixtures with ExifTool ground truth, rclone crypt fixtures, a fake Drive server, the GeoNames place table | — |

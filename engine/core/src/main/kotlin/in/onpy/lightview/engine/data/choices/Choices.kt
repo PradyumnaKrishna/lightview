@@ -122,10 +122,3 @@ fun readIgnoredProblems(oldCatalog: SqlDriver): List<Pair<String, String>> {
     }, 0)
     return rows
 }
-
-/** Copies the problems ignored in [oldCatalog] into [user]. */
-fun keepIgnoredProblems(user: UserDatabase, oldCatalog: SqlDriver) {
-    val rows = readIgnoredProblems(oldCatalog)
-    if (rows.isEmpty()) return
-    user.transaction { rows.forEach { (stage, key) -> user.userQueries.ignoreProblem(stage, key) } }
-}

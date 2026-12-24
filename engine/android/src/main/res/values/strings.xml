@@ -39,6 +39,8 @@
 
     <string name="lv_access_signed_out_title">Sign in to Google Drive</string>
     <string name="lv_access_signed_out_text">New photos and backups wait until you do.</string>
+    <!-- %1$s: the signed-out Google accounts' emails, joined as a list. -->
+    <string name="lv_access_signed_out_accounts">New photos from %1$s wait until you do.</string>
     <string name="lv_access_sign_in">Sign in</string>
     <!-- %1$s: the names of the Drive folders, each as lv_access_lost_folder, joined as a list. -->
     <string name="lv_access_lost_title">Can\'t open %1$s in Drive</string>
@@ -105,6 +107,8 @@
     <string name="lv_models_downloading">Downloading</string>
     <!-- %1$s: a smart feature, or the People mode, being downloaded. -->
     <string name="lv_models_downloading_title">Downloading %1$s</string>
+    <!-- An action: cancels the download. -->
+    <string name="lv_models_stop">Stop</string>
     <!-- As smartFeaturesName and smartFeaturesModeName in the arb. -->
     <string name="lv_models_people">People</string>
     <string name="lv_models_photo_search">Photo search</string>

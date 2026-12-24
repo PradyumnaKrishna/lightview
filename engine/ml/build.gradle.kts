@@ -29,12 +29,17 @@ kotlin {
     jvmToolchain(17)
 }
 
+// Only LiteRT's AI packs, which the engine doesn't use, need Play's delivery. It brings a WorkManager
+// that starts with the app, and crashes it once R8 has shrunk its database.
+val withoutPlayDelivery =
+    Action<ExternalModuleDependency> { exclude(group = "com.google.android.play") }
+
 dependencies {
     api(project(":engine:models"))
     implementation(libs.onnxruntime.android)
     // litert-api's manifest declares the vendor OpenCL libraries the GPU needs as optional.
-    implementation(libs.litert)
-    implementation(libs.litert.gpu)
+    implementation(libs.litert, withoutPlayDelivery)
+    implementation(libs.litert.gpu, withoutPlayDelivery)
 
     testImplementation(kotlin("test-junit5"))
     testImplementation(platform(libs.junit.bom))

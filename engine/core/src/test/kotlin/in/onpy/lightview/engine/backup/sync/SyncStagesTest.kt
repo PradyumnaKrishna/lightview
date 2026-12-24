@@ -89,6 +89,8 @@ class SyncStagesTest {
         val copy = sync.stages.first { it.id == StageId.Copy }
         val others = sync.others
 
+        fun leaving() = sync.leaving()
+
         suspend fun turnOn(): Pipeline.Slice {
             control.turnOn(null)
             return keys.slice { true }
@@ -212,6 +214,20 @@ class SyncStagesTest {
 
             assertNull(phone.upload.pending())
             assertNull(phone.copy.pending())
+        }
+
+    @Test
+    fun `a change waiting for more is due once the user leaves the app`() =
+        runTest {
+            val phone = Phone("phone")
+            phone.turnOn()
+            phone.choices.slice { true }
+            phone.requests.update { it.copy(choicesAt = clock.instant().plusSeconds(30)) }
+            assertNull(phone.choices.pending())
+
+            phone.leaving()
+
+            assertNotNull(phone.choices.pending())
         }
 
     @Test

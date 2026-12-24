@@ -35,9 +35,9 @@ interface WorkRequests {
 
     /**
      * [ask] after [after], for a lane's stage; at once for zero. With the app away, a background run is queued for
-     * then at once, in case the process is frozen.
+     * then at once, in case the process is frozen. Nothing is asked once [wanted] is false by then.
      */
-    fun askLater(stage: StageId, after: Duration)
+    fun askLater(stage: StageId, after: Duration, wanted: () -> Boolean = { true })
 
     /** Whether the open app's own run holds [stage]'s lane now. */
     fun appRun(stage: StageId): Boolean
@@ -105,13 +105,13 @@ internal class LaneAsks(
         if (!inFront) scope.launch { runs.runNow() }
     }
 
-    override fun askLater(stage: StageId, after: Duration) {
+    override fun askLater(stage: StageId, after: Duration, wanted: () -> Boolean) {
         require(!after.isNegative) { "asked $after from now" }
         if (after.isZero) return ask(stage)
         scope.launch {
             if (!inFront) runs.runNow(delay = after)
             delay(after.toMillis())
-            ask(stage)
+            if (wanted()) ask(stage)
         }
     }
 

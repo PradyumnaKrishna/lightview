@@ -60,7 +60,7 @@ class ModelFetcher(
 
         sealed interface Failure : Outcome
 
-        data class NoSpace(val neededBytes: Long) : Failure
+        data object NoSpace : Failure
 
         data object HashMismatch : Failure
 
@@ -100,7 +100,7 @@ class ModelFetcher(
     ): Outcome {
         val staged = models.staging(pack)
         val needed = pack.downloadBytes - staged.walk().filter { it.isFile }.sumOf { it.length() }
-        if (freeBytes() - needed < floorBytes) return Outcome.NoSpace(needed)
+        if (freeBytes() - needed < floorBytes) return Outcome.NoSpace
         try {
             var done = 0L
             for (download in pack.downloads) {
@@ -135,7 +135,7 @@ class ModelFetcher(
         } catch (e: IOException) {
             // A call cancelled with the caller is the caller's cancellation, not the host's failure.
             currentCoroutineContext().ensureActive()
-            diskFullIn(e)?.let { return Outcome.NoSpace(needed) }
+            diskFullIn(e)?.let { return Outcome.NoSpace }
             return Outcome.Unreachable(e.javaClass.simpleName, resumable = true)
         }
     }

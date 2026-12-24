@@ -110,6 +110,21 @@ class Sync internal constructor(
         return shared.state.status.value
     }
 
+    /** Changes wait [SOON] for more of them; once the user leaves the app, none come. */
+    internal fun leaving() {
+        if (shared.joined.membership() == null) return
+        val now = shared.clock.instant()
+        if (shared.requests
+                .get()
+                .choicesAt
+                ?.isAfter(now) != true
+        ) {
+            return
+        }
+        shared.requests.update { it.copy(choicesAt = now) }
+        shared.work.askWhileOpen(StageId.Choices)
+    }
+
     internal fun requestSoon() {
         if (shared.joined.membership() != null) shared.askChoices(SOON)
     }

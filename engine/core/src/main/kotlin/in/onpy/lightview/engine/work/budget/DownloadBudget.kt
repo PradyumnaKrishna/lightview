@@ -56,9 +56,6 @@ class DownloadBudget internal constructor(
     fun usedToday(): Long = usedOn(dayKey())
 
     @Synchronized
-    fun reservedToday(): Long = reserved[dayKey()] ?: 0
-
-    @Synchronized
     fun roomToday(): Long = roomOn(dayKey())
 
     /** @return null when [bytes] do not fit today; otherwise the caller must [settle][Reservation.settle] it. */

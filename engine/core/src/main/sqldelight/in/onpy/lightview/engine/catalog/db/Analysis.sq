@@ -97,9 +97,6 @@ SELECT count(*) FROM analysis_state;
 clearAnalysisState:
 DELETE FROM analysis_state;
 
-dropAnalysisState:
-DELETE FROM analysis_state WHERE content_key = ? AND pass = ?;
-
 forgetAnalysisPasses:
 DELETE FROM analysis_state WHERE pass IN ?;
 

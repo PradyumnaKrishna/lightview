@@ -53,11 +53,8 @@ class DispatcherArchitectureTest {
         val KNOWN =
             sortedMapOf(
                 "DriveAccess" to 1,
-                "ModelDownloadJobService" to 1,
+                "EngineJobService" to 1,
                 "Originals" to 3,
-                "PhoneJobService" to 1,
-                "PipelineJobService" to 1,
-                "PipelineWorker" to 2,
             )
     }
 }

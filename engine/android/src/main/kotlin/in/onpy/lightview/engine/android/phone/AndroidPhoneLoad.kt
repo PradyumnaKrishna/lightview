@@ -22,8 +22,8 @@ internal class AndroidPhoneLoad(private val context: Context) : PhoneLoad {
         return Memory(info.lowMemory, info.availMem - info.threshold)
     }
 
-    // Rests before the phone throttles. Asked at most once a second, as Android answers NaN to
-    // faster calls; a phone without a forecast (NaN) falls back to the thermal status.
+    // Rests before the phone throttles. Asked no more than every ten seconds, as Android answers NaN to
+    // faster calls, each time for the ten seconds until the next; a phone without a forecast (NaN) falls back to the thermal status.
     override fun hot(): Boolean {
         val now = SystemClock.elapsedRealtime()
         if (now - headroomAt >= HEADROOM_EVERY_MS) {
@@ -41,7 +41,7 @@ internal class AndroidPhoneLoad(private val context: Context) : PhoneLoad {
     private companion object {
         const val HOT_HEADROOM = 0.85f
         const val HEADROOM_FORECAST_S = 10
-        const val HEADROOM_EVERY_MS = 1_000L
+        const val HEADROOM_EVERY_MS = 10_000L
     }
 }
 

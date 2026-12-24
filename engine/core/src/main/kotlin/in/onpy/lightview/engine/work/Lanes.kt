@@ -70,7 +70,7 @@ class Lanes internal constructor(
     }
 
     /**
-     * Runs every lane at once until each is done, waits, or [deadline] passes. A lane that ended idle, waiting or
+     * Runs [only] those lanes, at once, until each is done, waits, or [deadline] passes. A lane that ended idle, waiting or
      * paused looks again when another does work, waiting for the turn if it must: one lane's work gives another its
      * own (a file read, then its preview), and a job, unlike the open app, gets no later look. A stage set aside after
      * a Done slice comes back when its count rises, and once per run when its lane is woken.
@@ -80,9 +80,11 @@ class Lanes internal constructor(
         turn: Pipeline.Turn = Pipeline.Turn.Skip,
         systemJob: Boolean = false,
         appRun: Boolean = false,
+        only: Set<Lane> = Lane.entries.toSet(),
         onSlice: (StageId, Pipeline.Slice) -> Unit = { _, _ -> },
     ): LaneOutcomes =
         coroutineScope {
+            val pipelines = pipelines.filterKeys { it in only }
             val progress = MutableStateFlow(Progress(running = pipelines.keys))
             // A lane run again, with more left or woken, waits for its turn rather than end Busy and lose its work:
             // up to AWAIT_LIMIT when the open app holds its lane.

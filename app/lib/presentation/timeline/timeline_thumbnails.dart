@@ -9,13 +9,13 @@ import '../../domain/models/media_item.dart';
 import '../../ui/image_cache.dart';
 import 'phone_thumbnail.dart';
 
-/// Hands out decode turns, [parallel] at a time, in the order the eye meets tiles: on screen
+/// Hands out decode turns, a few at a time, in the order the eye meets tiles: on screen
 /// from the leading edge, then ahead, then behind. Otherwise every built tile (two screens
 /// either side) decodes at once and those in view wait.
 class ThumbnailQueue {
-  ThumbnailQueue({this.parallel = 4, this.onScreenReady});
+  ThumbnailQueue({this.onScreenReady});
 
-  final int parallel;
+  static const _parallel = 4;
 
   final VoidCallback? onScreenReady;
 
@@ -73,7 +73,7 @@ class ThumbnailQueue {
   void _next() {
     _choosing = false;
     // Twice as many until the first screen is ready: the app's start waits for them.
-    final limit = onScreenReady != null && _shown != null ? 2 * parallel : parallel;
+    final limit = onScreenReady != null && _shown != null ? 2 * _parallel : _parallel;
     while (_running < limit && _waiting.isNotEmpty) {
       final turn = _waiting.reduce((a, b) => _rank(a.order) <= _rank(b.order) ? a : b);
       _waiting.remove(turn);

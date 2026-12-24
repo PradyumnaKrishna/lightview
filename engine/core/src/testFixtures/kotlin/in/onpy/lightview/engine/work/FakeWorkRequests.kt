@@ -19,7 +19,7 @@ class FakeWorkRequests(override val inFront: Boolean = false) : WorkRequests {
         asked += stage
     }
 
-    override fun askLater(stage: StageId, after: Duration) = ask(stage)
+    override fun askLater(stage: StageId, after: Duration, wanted: () -> Boolean) = ask(stage)
 
     override fun appRun(stage: StageId) = false
 

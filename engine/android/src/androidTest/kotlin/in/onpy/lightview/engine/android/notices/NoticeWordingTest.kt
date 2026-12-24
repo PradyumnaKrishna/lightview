@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import androidx.core.app.NotificationManagerCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import `in`.onpy.lightview.engine.android.media.OwnerDownloads
@@ -63,7 +62,7 @@ class NoticeWordingTest {
                 .uiAutomation
                 .grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
         }
-        assumeTrue(NotificationManagerCompat.from(context).areNotificationsEnabled())
+        assumeTrue(context.getSystemService(NotificationManager::class.java).areNotificationsEnabled())
         clear()
     }
 
@@ -100,7 +99,15 @@ class NoticeWordingTest {
 
         assertEquals(
             Words("Sign in to Google Drive", "New photos and backups wait until you do.", listOf("Sign in")),
-            shown(AccessAlert.SignedOut),
+            shown(AccessAlert.SignedOut(emptyList())),
+        )
+        assertEquals(
+            Words(
+                "Sign in to Google Drive",
+                "New photos from a@example.com and b@example.com wait until you do.",
+                listOf("Sign in"),
+            ),
+            shown(AccessAlert.SignedOut(listOf("a@example.com", "b@example.com"))),
         )
         assertEquals(
             Words("Can't open “Trips” in Drive", "Reconnect it to keep it up to date.", listOf("Reconnect")),
@@ -306,8 +313,8 @@ class NoticeWordingTest {
     fun workNotification() {
         val notice = WorkNotification(context)
 
-        fun shown(running: StageId?, deleting: IntentState? = null): Words {
-            val stages = listOfNotNull(running?.let { StageState(it, left = 1234, waiting = null) })
+        fun shown(running: StageId?, deleting: IntentState? = null, left: Int? = 1234): Words {
+            val stages = listOfNotNull(running?.let { StageState(it, left, waiting = null) })
             return words(notice.notification(PipelineStatus(running, stages), deleting))
         }
         val pause = listOf("Pause")
@@ -333,7 +340,11 @@ class NoticeWordingTest {
             assertEquals(Words("Updating your library", null, pause), shown(null))
             assertEquals(
                 Words("Deleting Light View data in Drive", "3 left", pause),
-                shown(StageId.Keys, IntentState(1, IntentKind.DeleteAll, null, null, failed = false, left = 3)),
+                shown(
+                    StageId.Keys,
+                    IntentState(1, IntentKind.DeleteAll, null, null, failed = false, left = 3),
+                    left = null,
+                ),
             )
             assertEquals(
                 Words("Making thumbnails", null, pause),
@@ -374,13 +385,14 @@ class NoticeWordingTest {
 
     @Test
     fun modelDownloads() {
-        val notice = ModelNotice(context, ongoing = false)
+        val notice = ModelNotice(context)
 
         fun shown(want: Component?) = words(notice.build(notice.title(want), percent = 42))
 
-        assertEquals(Words("Downloading People", "42%"), shown(Component.People))
-        assertEquals(Words("Downloading Photo search", "42%"), shown(Component.PhotoSearch))
-        assertEquals(Words("Downloading"), words(notice.build(notice.title(null))))
+        val stop = listOf("Stop")
+        assertEquals(Words("Downloading People", "42%", stop), shown(Component.People))
+        assertEquals(Words("Downloading Photo search", "42%", stop), shown(Component.PhotoSearch))
+        assertEquals(Words("Downloading", null, stop), words(notice.build(notice.title(null))))
     }
 
     @Test
