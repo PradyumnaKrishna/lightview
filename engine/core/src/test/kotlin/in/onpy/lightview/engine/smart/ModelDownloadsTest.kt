@@ -11,6 +11,7 @@ import `in`.onpy.lightview.engine.smart.analysis.fakePlans
 import `in`.onpy.lightview.engine.work.FakeWorkRequests
 import `in`.onpy.lightview.engine.work.StageId
 import `in`.onpy.lightview.engine.work.WorkRequests
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -20,7 +21,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -47,6 +48,9 @@ class ModelDownloadsTest {
     @Volatile private var down = false
 
     private val online = MutableStateFlow(true)
+
+    /** Once a download has read that the phone is offline. */
+    private val sawOffline = CompletableDeferred<Unit>()
 
     @Volatile private var changed: () -> Unit = {}
 
@@ -122,7 +126,10 @@ class ModelDownloadsTest {
                 wants,
             )
         lateinit var downloads: ModelDownloads
-        downloads = ModelDownloads(features, wants, { jobs += scope.launch { downloads.run() } }, { online })
+        downloads =
+            ModelDownloads(features, wants, { jobs += scope.launch { downloads.run() } }, {
+                online.onEach { if (!it) sawOffline.complete(Unit) }
+            })
         return features to downloads
     }
 
@@ -168,8 +175,8 @@ class ModelDownloadsTest {
             down = true
             online.value = false
             val job = async { downloads().second.download(Component.People) }
-            // Subscribed once the download has broken off and looks at the network.
-            withTimeout(WAIT) { online.subscriptionCount.first { it > 0 } }
+            // The download broke off and looked at the network: from here on it waits for it.
+            withTimeout(WAIT) { sawOffline.await() }
 
             down = false
             ranges.clear()

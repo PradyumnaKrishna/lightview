@@ -39,6 +39,7 @@ import `in`.onpy.lightview.engine.work.WorkPorts
 import `in`.onpy.lightview.engine.work.WorkPreferences
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -373,10 +374,15 @@ class EngineTest {
                 withTimeout(LIMIT_WAIT) { checks.first { it > 1 } }
                 failing = false
 
-                engine.settings.resume()
-                engine.settings.pause()
-
-                withTimeout(LIMIT_WAIT) { checks.first { it > 2 } }
+                // Again until seen: a resume is missed when the pause after it comes before the engine looks.
+                withTimeout(LIMIT_WAIT) {
+                    while (checks.value <= 2) {
+                        engine.settings.resume()
+                        delay(10)
+                        engine.settings.pause()
+                        delay(10)
+                    }
+                }
             }
         }
 
