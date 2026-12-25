@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -102,6 +104,72 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// The tabs' pages. The one opened appears over the one left, coming from its side of the pill, so there is always a
+/// page to see.
+class TabPages extends StatefulWidget {
+  const TabPages({super.key, required this.index, required this.children});
+
+  final int index;
+  final List<Widget> children;
+
+  @override
+  State<TabPages> createState() => _TabPagesState();
+}
+
+class _TabPagesState extends State<TabPages> with SingleTickerProviderStateMixin {
+  late final _opening = AnimationController(vsync: this, duration: Motion.normal, value: 1)
+    ..addStatusListener((status) {
+      if (status == AnimationStatus.completed) setState(() => _left = widget.index);
+    });
+  late final _shown = CurvedAnimation(parent: _opening, curve: Motion.enter);
+  late int _left = widget.index;
+
+  @override
+  void didUpdateWidget(TabPages old) {
+    super.didUpdateWidget(old);
+    if (widget.index == old.index) return;
+    _left = old.index;
+    unawaited(_opening.forward(from: 0));
+  }
+
+  @override
+  void dispose() {
+    _shown.dispose();
+    _opening.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final from = Tween(begin: Offset(0.08 * (widget.index - _left).sign, 0), end: Offset.zero).animate(_shown);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // The opened one last, so on top; keyed, so moving in the stack keeps its state.
+        for (final i in [
+          for (var i = 0; i < widget.children.length; i++)
+            if (i != widget.index) i,
+          widget.index,
+        ])
+          Offstage(
+            key: ValueKey(i),
+            offstage: i != widget.index && i != _left,
+            child: TickerMode(
+              enabled: i == widget.index,
+              child: FadeTransition(
+                opacity: i == widget.index ? _shown : kAlwaysCompleteAnimation,
+                child: SlideTransition(
+                  position: i == widget.index ? from : const AlwaysStoppedAnimation(Offset.zero),
+                  child: widget.children[i],
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }

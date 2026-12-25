@@ -16,6 +16,7 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
+import '../../ui/page_motion.dart';
 import 'crypt_import.dart';
 import 'folder_browser.dart';
 import 'folders_text.dart';
@@ -200,19 +201,22 @@ class _BrowsingState extends ConsumerState<_Browsing> {
         children: [
           Align(alignment: Alignment.centerLeft, child: FolderPath(_crumbs(l10n, browsing))),
           Expanded(
-            child: listing
-                ? ListView(
-                    children: [
-                      for (final remote in remotes)
-                        ListRow(
-                          icon: Icons.lock_outline,
-                          title: remote.name,
-                          subtitle: remote.wraps.isEmpty ? null : remote.wraps,
-                          onTap: () => _browser.openRemote(remote),
-                        ),
-                    ],
-                  )
-                : _folders(l10n, browse, plain: crypt == null),
+            child: PageContent(
+              key: ValueKey((crypt?.key, path.map((f) => f.id).join('/'), listing, browse.isLoading)),
+              child: listing
+                  ? ListView(
+                      children: [
+                        for (final remote in remotes)
+                          ListRow(
+                            icon: Icons.lock_outline,
+                            title: remote.name,
+                            subtitle: remote.wraps.isEmpty ? null : remote.wraps,
+                            onTap: () => _browser.openRemote(remote),
+                          ),
+                      ],
+                    )
+                  : _folders(l10n, browse, plain: crypt == null),
+            ),
           ),
         ],
       ),

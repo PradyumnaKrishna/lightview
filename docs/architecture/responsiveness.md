@@ -31,10 +31,10 @@ Every screen and user action in Light View must feel immediate on a large librar
 - **Reserve steady geometry while loading.** Loading states match the final component's height and shape (`FaceStripPlaceholder`, `FaceAvatar`'s `frameBuilder` grey circle) so content below never jumps and images never flash transparent while decoding.
 - **Avoid redundant invalidations.** Do not call manual `ref.invalidate(...)` on top of `Ref.command(..., refresh: [...])`, and prefer stream-driven updates over invalidating broad provider families.
 
-### 4. Transition and motion choreography *(implemented in the UI restyle)*
+### 4. Motion that never holds a page back
 
-Animations and route transitions are intentionally deferred to the design-system restyle pass, but new screens should preserve the seams for them:
-- Start fetching or pre-warming on tap / route push so the ~200–250 ms page transition absorbs remaining read/decode work.
+A page is there on its first frame and only its content comes in (`PageMotion`, `PageContent`), so no transition hides a slow read:
+- Start fetching or pre-warming on tap / route push, so the content is ready while it fades in (`Motion.normal`).
 - Use smooth cross-fades only when a tile or face actually waited for I/O; cached items paint synchronously on frame 0 without fading.
 - Preload one step ahead in linear flows (`ViewerItemOpener` ±1 page and face warm-up; `ReviewPage` next question's faces).
 

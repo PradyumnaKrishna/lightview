@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
+import '../page_motion.dart';
 import '../palette.dart';
 import '../tokens.dart';
 
@@ -68,7 +69,10 @@ class PageScaffold extends StatelessWidget {
           : null,
       bottomNavigationBar: bottomBar,
       floatingActionButton: floating,
-      body: SafeArea(top: !bar, child: body),
+      body: SafeArea(
+        top: !bar,
+        child: PageContent(child: body),
+      ),
     );
   }
 }

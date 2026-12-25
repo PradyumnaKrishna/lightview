@@ -32,9 +32,15 @@ class TimelineSelectionBars extends StatelessWidget {
         top: 0,
         left: 0,
         right: 0,
-        child: _SlideIn(
-          from: const Offset(0, -1),
-          child: selecting ? _SelectionCount(scope: scope) : null,
+        child: Consumer(
+          builder: (context, ref, _) {
+            final count = ref.watch(selectionProvider(scope)).length;
+            // In place, as the date and the menu beside it do.
+            return AnimatedSwitcher(
+              duration: Motion.normal,
+              child: selecting ? _SelectionCount(scope: scope, count: count) : const SizedBox.shrink(),
+            );
+          },
         ),
       ),
       Positioned(
@@ -43,8 +49,7 @@ class TimelineSelectionBars extends StatelessWidget {
         bottom: 0,
         // It waits for the first summary, which decides its actions, so it rises with all of them in place.
         child: Consumer(
-          builder: (context, ref, _) => _SlideIn(
-            from: const Offset(0, 1),
+          builder: (context, ref, _) => _Rising(
             child: selecting && ref.watch(selectionSummaryProvider(scope)).hasValue
                 ? _SelectionSheet(scope: scope)
                 : null,
@@ -56,13 +61,15 @@ class TimelineSelectionBars extends StatelessWidget {
 }
 
 class _SelectionCount extends ConsumerWidget {
-  const _SelectionCount({required this.scope});
+  const _SelectionCount({required this.scope, required this.count});
 
   final Scope scope;
 
+  /// Given rather than watched, so it keeps its number while it fades out.
+  final int count;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final count = ref.watch(selectionProvider(scope)).length;
     return Align(
       alignment: Alignment.topLeft,
       child: Padding(
@@ -178,10 +185,9 @@ Future<bool> _done(Future<void> work) async {
   return true;
 }
 
-class _SlideIn extends StatelessWidget {
-  const _SlideIn({required this.from, required this.child});
+class _Rising extends StatelessWidget {
+  const _Rising({required this.child});
 
-  final Offset from;
   final Widget? child;
 
   @override
@@ -190,7 +196,7 @@ class _SlideIn extends StatelessWidget {
     switchInCurve: Motion.enter,
     switchOutCurve: Motion.exit,
     transitionBuilder: (child, animation) => SlideTransition(
-      position: Tween(begin: from, end: Offset.zero).animate(animation),
+      position: Tween(begin: const Offset(0, 1), end: Offset.zero).animate(animation),
       child: child,
     ),
     child: child ?? const SizedBox.shrink(),

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
+import 'page_motion.dart';
 import 'palette.dart';
 import 'tokens.dart';
 
@@ -33,6 +34,7 @@ ThemeData appTheme(Brightness brightness) {
       ),
     ),
     menuButtonTheme: MenuButtonThemeData(style: ButtonStyle(iconColor: WidgetStatePropertyAll(palette.text))),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {TargetPlatform.android: PageMotion()}),
     splashFactory: InkSparkle.splashFactory,
     extensions: [palette],
   );

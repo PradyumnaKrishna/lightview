@@ -42,13 +42,19 @@ import '../presentation/shell/home_shell.dart';
 import '../presentation/smart_features/smart_feature_page.dart';
 import '../presentation/smart_features/smart_features_page.dart';
 import '../presentation/viewer/viewer_page.dart';
+import '../ui/page_motion.dart';
 import 'routes.dart';
+
+/// For the pages with a close button.
+GoRouterPageBuilder _rising(GoRouterWidgetBuilder page) =>
+    (context, state) => RisePage(key: state.pageKey, child: page(context, state));
 
 GoRouter appRouter() => GoRouter(
   initialLocation: Routes.photos,
   routes: [
-    StatefulShellRoute.indexedStack(
+    StatefulShellRoute(
       builder: (context, state, shell) => HomeShell(shell: shell),
+      navigatorContainerBuilder: (_, shell, children) => TabPages(index: shell.currentIndex, children: children),
       branches: [
         StatefulShellBranch(
           routes: [GoRoute(path: Routes.photos, builder: (_, _) => const PhotosPage())],
@@ -91,7 +97,7 @@ GoRouter appRouter() => GoRouter(
       routes: [
         GoRoute(
           path: Routes.addFolderPattern,
-          builder: (_, state) => AddFolderPage(account: state.uri.queryParameters['account']),
+          pageBuilder: _rising((_, state) => AddFolderPage(account: state.uri.queryParameters['account'])),
         ),
         GoRoute(
           path: Routes.cloudFolderPattern,
@@ -109,10 +115,12 @@ GoRouter appRouter() => GoRouter(
         GoRoute(
           path: Routes.reconnectFolderPattern,
           // A link naming no folder shows the folders, rather than reconnecting none.
-          builder: (_, state) => switch (int.tryParse(state.pathParameters['id']!)) {
-            final id? => AddFolderPage(reconnect: id),
-            null => const CloudFoldersPage(),
-          },
+          pageBuilder: _rising(
+            (_, state) => switch (int.tryParse(state.pathParameters['id']!)) {
+              final id? => AddFolderPage(reconnect: id),
+              null => const CloudFoldersPage(),
+            },
+          ),
         ),
       ],
     ),
@@ -170,10 +178,10 @@ GoRouter appRouter() => GoRouter(
       path: Routes.people,
       builder: (_, _) => const PeoplePage(),
       routes: [
-        GoRoute(path: Routes.hidePeoplePattern, builder: (_, _) => const HidePeoplePage()),
+        GoRoute(path: Routes.hidePeoplePattern, pageBuilder: _rising((_, _) => const HidePeoplePage())),
         GoRoute(path: Routes.allPeoplePattern, builder: (_, _) => const PeoplePage(all: true)),
-        GoRoute(path: Routes.mergePattern, builder: (_, _) => const MergePage()),
-        GoRoute(path: Routes.reviewPattern, builder: (_, _) => const ReviewPage()),
+        GoRoute(path: Routes.mergePattern, pageBuilder: _rising((_, _) => const MergePage())),
+        GoRoute(path: Routes.reviewPattern, pageBuilder: _rising((_, _) => const ReviewPage())),
       ],
     ),
     // Not under People: a person opens from Library, Search and the viewer too, and back
@@ -185,15 +193,15 @@ GoRouter appRouter() => GoRouter(
       routes: [
         GoRoute(
           path: Routes.mergePattern,
-          builder: (_, state) => MergePage(into: state.pathParameters['id']),
+          pageBuilder: _rising((_, state) => MergePage(into: state.pathParameters['id'])),
         ),
         GoRoute(
           path: Routes.reviewPattern,
-          builder: (_, state) => ReviewPage(id: state.pathParameters['id']!),
+          pageBuilder: _rising((_, state) => ReviewPage(id: state.pathParameters['id']!)),
         ),
         GoRoute(
           path: Routes.personCoverPattern,
-          builder: (_, state) => CoverPage(id: state.pathParameters['id']!),
+          pageBuilder: _rising((_, state) => CoverPage(id: state.pathParameters['id']!)),
         ),
       ],
     ),

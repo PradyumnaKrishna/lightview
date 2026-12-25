@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/drive_folders.dart';
 import 'package:light_view/domain/models/library_day.dart';
@@ -9,6 +10,7 @@ import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/presentation/pages/kit/kit_page.dart';
 import 'package:light_view/presentation/pages/library_page.dart';
 import 'package:light_view/presentation/pages/photos_page.dart';
+import 'package:light_view/presentation/settings/settings_page.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 import 'pump_app.dart';
@@ -37,6 +39,26 @@ void main() {
     await tapTab(tester, 'Photos');
     expect(find.byType(PhotosPage), findsOneWidget);
     expect(find.byType(LibraryPage, skipOffstage: false), findsOneWidget, reason: 'the Library tab keeps its state');
+  });
+
+  testWidgets('a page opens at once, and its content comes in', (tester) async {
+    await pumpApp(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pump();
+    await tester.pump();
+    double shown(Finder of) => tester
+        .widgetList<Opacity>(find.ancestor(of: of, matching: find.byType(Opacity)))
+        .fold(1, (all, o) => all * o.opacity);
+    final row = find.text('Data and battery');
+    expect(tester.getTopLeft(find.byType(SettingsPage)), Offset.zero);
+    expect(shown(find.byType(BackButton)), 1);
+    expect(shown(row), lessThan(1));
+
+    await tester.pumpAndSettle();
+    expect(shown(row), 1);
   });
 
   testWidgets('the timeline shows from the catalog without waiting for the library folders', (tester) async {

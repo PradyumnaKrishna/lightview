@@ -523,6 +523,40 @@ void main() {
     expect(find.text('2026'), findsWidgets);
   });
 
+  testWidgets('the back gesture shows the folder a folder was opened from, and goes back to it', (tester) async {
+    Future<void> gesture(String method, [double? progress]) =>
+        tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+          'flutter/backgesture',
+          const StandardMethodCodec().encodeMethodCall(
+            MethodCall(
+              method,
+              progress == null
+                  ? null
+                  : {
+                      'touchOffset': [5.0, 300.0],
+                      'progress': progress,
+                      'swipeEdge': 0,
+                    },
+            ),
+          ),
+          (_) {},
+        );
+    await openCloudFolders(tester, FakeEngine(itemCount: 2000));
+    await tap(tester, find.text('Library').last);
+    final card = find.byType(FolderTile).first;
+    final name = tester.widget<FolderTile>(card).folder.name;
+    await tap(tester, card);
+    expect(find.descendant(of: find.byType(AppBar), matching: find.text(name)), findsOneWidget);
+
+    await gesture('startBackGesture', 0);
+    await gesture('updateBackGestureProgress', 0.5);
+    await tester.pump();
+    expect(find.byType(FolderTile), findsWidgets, reason: 'the folder it came from shows behind it');
+    await gesture('commitBackGesture');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(AppBar), matching: find.text(name)), findsNothing);
+  });
+
   testWidgets('a signed-out account keeps its folders, and signs in from one of them', (tester) async {
     await openCloudFolders(tester, FakeEngine(itemCount: 2000));
     await tap(tester, find.byTooltip('More'));

@@ -26,12 +26,33 @@ class NavPill extends StatelessWidget {
         padding: const EdgeInsets.all(Space.xs),
         // Every tab as wide as the widest, so the pill keeps its size whichever is selected.
         child: IntrinsicWidth(
-          child: Row(
+          child: Stack(
             children: [
-              for (final (i, d) in destinations.indexed)
-                Expanded(
-                  child: _Item(destination: d, selected: i == selected, onTap: () => onSelected(i)),
+              Positioned.fill(
+                child: AnimatedAlign(
+                  alignment: AlignmentDirectional(2 * selected / (destinations.length - 1) - 1, 0),
+                  duration: Motion.normal,
+                  curve: Motion.enter,
+                  child: FractionallySizedBox(
+                    widthFactor: 1 / destinations.length,
+                    heightFactor: 1,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        color: Theme.of(context).colorScheme.secondaryContainer,
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
+                  ),
                 ),
+              ),
+              Row(
+                children: [
+                  for (final (i, d) in destinations.indexed)
+                    Expanded(
+                      child: _Item(destination: d, selected: i == selected, onTap: () => onSelected(i)),
+                    ),
+                ],
+              ),
             ],
           ),
         ),
@@ -57,8 +78,7 @@ class _Item extends StatelessWidget {
       button: true,
       label: destination.label,
       child: Material(
-        color: selected ? colors.secondaryContainer : Colors.transparent,
-        shape: const StadiumBorder(),
+        type: MaterialType.transparency,
         child: InkWell(
           onTap: onTap,
           customBorder: const StadiumBorder(),
