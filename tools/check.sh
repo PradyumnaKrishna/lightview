@@ -38,7 +38,8 @@ step() { printf '\n== %s\n' "$*"; }
 module_checks=(:engine:core:check :engine:common:check :engine:source:check :engine:media:check :engine:models:check)
 
 # A second Gradle build (app/android, for the APK and the host) must not sit beside the engine's.
-# They can't share a daemon: Flutter runs Gradle on Android Studio's JDK, not the one on the PATH.
+# They can't share a daemon: Flutter runs Gradle on Android Studio's JDK, not the one on the PATH, and
+# two builds' plugins fill one daemon's code cache within a few commits, which turns its JIT off.
 stop_daemons() { ./gradlew -q --stop >/dev/null 2>&1 || true; }
 
 if [[ $mode != changed ]]; then
@@ -89,7 +90,7 @@ core=engine/core/src
 pkg_root=kotlin/in/onpy/lightview/engine
 tasks=()
 packages=()
-kotlin=false core_main=false all_core_tests=false architecture=false host=false device_tests=false
+kotlin=false core_main=false all_core_tests=false architecture=false host=false device_tests=false pigeons=false
 dart=()
 dart_tests=()
 shells=()
@@ -145,7 +146,7 @@ for file in "${changed[@]}"; do
     engine/ml/*) tasks+=(:engine:ml:testDebugUnitTest); architecture=true device_tests=true ;;
     engine/android/*) tasks+=(:engine:android:compileDebugKotlin); architecture=true device_tests=true ;;
     config/detekt/*) tasks+=(detekt) ;;
-    app/pigeons/*) host=true ;;
+    app/pigeons/*) host=true pigeons=true ;;
     app/android/*) host=true; architecture=true ;;
     app/lib/*.dart | app/test/*.dart) dart+=("${file#app/}") ;;
     app/lib/l10n/*.arb | app/pubspec.*) dart+=(lib/main.dart) ;;
@@ -184,7 +185,15 @@ fi
 if $host; then
   step "Android host: compile (no APK)"
   stop_daemons
-  (cd app/android && nice -n 10 ./gradlew -q :app:compileDebugKotlin)
+  (
+    cd app
+    # What Flutter's Gradle plugin reads, which a new clone or worktree doesn't have yet.
+    flutter pub get >/dev/null
+    [[ -e android/local.properties ]] || flutter build apk --debug --config-only >/dev/null
+  )
+  # The root's wrapper, as Flutter makes the host's own. The Dart app isn't compiled with the Kotlin: the
+  # Flutter step checks what changed there.
+  nice -n 10 ./gradlew -q -p app/android :app:compileDebugKotlin -x :app:compileFlutterBuildDebug
   stop_daemons
 fi
 
@@ -193,7 +202,8 @@ if ((${#shells[@]})); then
   shellcheck -x "${shells[@]}"
 fi
 
-if ((${#dart[@]})) || $host; then
+# Kotlin alone can't break Dart: the two meet in Pigeon's contracts and the files made from them.
+if ((${#dart[@]})) || $pigeons; then
   step "Flutter: format, analysis, the tests of what changed"
   (
     cd app

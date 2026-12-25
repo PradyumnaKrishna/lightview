@@ -86,9 +86,16 @@ tasks.test {
     // The architecture tests read every module's sources, the host's and the build files by path.
     val scanned =
         rootProject.fileTree(".") {
-            include("settings.gradle.kts", "engine/*/build.gradle.kts", "engine/*/src/**/*.kt")
+            include("*.gradle.kts", "engine/*/build.gradle.kts", "engine/*/src/**/*.kt")
             include("app/android/**/*.kt", "app/android/**/*.kts")
+            // The migration tests open the committed snapshots.
+            include("engine/core/src/main/sqldelight*/databases/*.db")
             exclude("**/build/**", "**/.*/**")
         }
-    inputs.files(scanned).withPathSensitivity(PathSensitivity.RELATIVE).withPropertyName("scannedSources")
+    inputs
+        .files(scanned)
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+        // Flutter generates folders with none of these files, so checkouts of the same code differ in them.
+        .ignoreEmptyDirectories()
+        .withPropertyName("scannedSources")
 }

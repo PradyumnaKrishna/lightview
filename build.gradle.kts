@@ -26,6 +26,52 @@ detekt {
     )
 }
 
+/**
+ * The files tests find through system properties. What they hold decides whether a result can be reused, not
+ * where they are, so the build cache serves every checkout.
+ */
+abstract class TestFiles : CommandLineArgumentProvider {
+    /** Fixture-based tests skip themselves without it (tools/fixtures/build.sh). */
+    @get:Internal
+    abstract val fixtures: DirectoryProperty
+
+    /** What stands for [fixtures] as a whole: ExifTool's reading of every file, and the tokenizer. */
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val listed: ConfigurableFileCollection
+
+    /** rclone crypt's cases, kept as files rather than resources. */
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val crypt: DirectoryProperty
+
+    /** The bundled place table, so fixture dates get time zones from their positions. */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val places: RegularFileProperty
+
+    override fun asArguments() =
+        listOf(
+            "-Dlightview.fixtures=${fixtures.get().asFile}",
+            "-Dlightview.crypt=${crypt.get().asFile}",
+            "-Dlightview.places=${places.get().asFile}",
+        )
+}
+
+/** This checkout's fixtures, else those of the checkout a worktree belongs to: a build of them serves both. */
+val fixturesFolder: File by lazy {
+    val own = file(".cache/fixtures")
+    // In a worktree .git is a file: "gitdir: <main checkout>/.git/worktrees/<name>".
+    val main =
+        file(".git")
+            .takeIf { it.isFile }
+            ?.readText()
+            ?.substringAfter("gitdir:")
+            ?.trim()
+            ?.let { file(it).resolve("../../../.cache/fixtures").normalize() }
+    if (own.isDirectory || main?.isDirectory != true) own else main
+}
+
 // The engine's plain JVM modules share one setup; each module's own script adds its libraries.
 subprojects {
     pluginManager.withPlugin("org.jetbrains.kotlin.jvm") {
@@ -74,28 +120,41 @@ subprojects {
 
         tasks.named<Test>("test") {
             useJUnitPlatform()
+            // A test JVM ends before C2's optimised code pays back the CPU spent compiling it, unless the
+            // simulations are asked for more seeds.
+            if (!providers.gradleProperty("seeds").isPresent) jvmArgs("-XX:TieredStopAtLevel=1")
             // A test JUnit can't run (one returning a value, say) fails the build instead of being dropped.
             systemProperty("junit.platform.discovery.issue.severity.critical", "WARNING")
-            // Fixture-based tests read .cache/fixtures and skip themselves when it is absent.
-            systemProperty("lightview.fixtures", rootProject.file(".cache/fixtures").absolutePath)
-            val groundTruth = rootProject.file(".cache/fixtures/ground-truth.json")
-            inputs.file(groundTruth).optional().withPropertyName("groundTruth")
-            // rclone crypt's cases, kept as files rather than resources.
-            systemProperty("lightview.crypt", rootProject.file("engine/source/src/test/crypt").absolutePath)
-            inputs.dir(rootProject.file("engine/source/src/test/crypt")).withPropertyName("cryptCases")
-            // The bundled place table, so fixture dates get time zones from their positions.
-            systemProperty(
-                "lightview.places",
-                rootProject.file("engine/android/src/main/assets/places.tsv.gzip").absolutePath,
+            jvmArgumentProviders.add(
+                objects.newInstance<TestFiles>().apply {
+                    fixtures.set(fixturesFolder)
+                    listed.from(
+                        fixturesFolder.resolve("ground-truth.json"),
+                        fixturesFolder.resolve("models/siglip2-tokenizer.model"),
+                    )
+                    crypt.set(rootProject.file("engine/source/src/test/crypt"))
+                    places.set(rootProject.file("engine/android/src/main/assets/places.tsv.gzip"))
+                },
             )
         }
     }
 }
 
+// Each module is analysed once: a run that lists every finding is compared with the baseline, and detekt
+// itself runs after it only to say where a finding the baseline doesn't list is, then fails.
+//
 // detekt skips baseline entries that no longer match, so a fixed finding could come back unseen
 // and the baseline could only grow. Each baseline must still match every entry, and stay within
 // its count here, which only goes down. A module with no baseline file is held at no findings.
 val detektBaselineLimits = mapOf(":engine:source" to 1, ":engine:core" to 19)
+
+/** The findings a baseline lists; none without a file, which detekt doesn't write when it finds nothing. */
+fun findingsIn(baseline: File): Set<String> =
+    if (baseline.isFile) {
+        Regex("<ID>(.*?)</ID>").findAll(baseline.readText()).map { it.groupValues[1] }.toSet()
+    } else {
+        emptySet()
+    }
 
 allprojects {
     pluginManager.withPlugin("io.gitlab.arturbosch.detekt") {
@@ -121,14 +180,11 @@ allprojects {
                 dependsOn(findings)
                 inputs.files(committed, fresh)
                 doLast {
-                    fun ids(file: File) =
-                        Regex("<ID>(.*?)</ID>").findAll(file.readText()).map { it.groupValues[1] }.toSet()
-                    // detekt writes no file when nothing is found.
-                    val found = fresh.get().asFile
+                    val found = findingsIn(fresh.get().asFile)
                     // A module with no file has no entries: detekt itself fails on any finding.
                     for (baseline in committed.get()) {
-                        val kept = ids(baseline)
-                        val stale = kept - if (found.isFile) ids(found) else emptySet()
+                        val kept = findingsIn(baseline)
+                        val stale = kept - found
                         if (stale.isNotEmpty()) {
                             throw GradleException(
                                 "${baseline.name} has entries that no longer match a finding, so run " +
@@ -143,7 +199,14 @@ allprojects {
                     }
                 }
             }
-        tasks.named("detekt") { finalizedBy(guard) }
+        tasks.named("detekt") {
+            dependsOn(findings)
+            onlyIf("a finding isn't in the baseline") {
+                val kept = committed.get().flatMapTo(mutableSetOf(), ::findingsIn)
+                (findingsIn(fresh.get().asFile) - kept).isNotEmpty()
+            }
+            finalizedBy(guard)
+        }
     }
 }
 

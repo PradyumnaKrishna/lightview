@@ -20,7 +20,9 @@ class CallbackArchitectureTest {
                         cls.primaryConstructor
                             ?.parameters
                             .orEmpty()
-                            .count { it.type.isFunctionType }
+                            // Konsist looks for a type's declaration through the whole project, so only a
+                            // type written as a function's is asked about.
+                            .count { "->" in it.type.text && it.type.isFunctionType }
                 }.filterValues { it > LIMIT }
                 .toSortedMap()
 

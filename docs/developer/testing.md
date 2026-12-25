@@ -31,7 +31,7 @@ The sync simulation tests run 20 seeds each; `./gradlew :engine:core:test -Pseed
 - **rclone crypt fixtures.** `tools/fixtures/crypt.sh` encrypts known files with real rclone in each filename mode into `engine/source/src/test/crypt`, which the tests read through `lightview.crypt`. Its output is committed; rerun it only to change the cases.
 - **Photo search.** `tools/fixtures/build.sh` also fetches SigLIP 2's pinned `tokenizer.model` into `.cache/fixtures/models/`. `SentencePieceTest` checks the engine's tokenizer against the IDs Hugging Face's tokenizer gives, kept in `engine/core/src/test/resources/siglip2-tokens.json` (`tools/fixtures/siglip2_tokens.py` writes them), and is skipped without the file.
 
-Every JVM module's tests find the fixtures through system properties the root build sets: `lightview.fixtures`, `lightview.crypt` and `lightview.places` (the bundled place table).
+Every JVM module's tests find the fixtures through system properties the root build sets: `lightview.fixtures`, `lightview.crypt` and `lightview.places` (the bundled place table). A git worktree without fixtures of its own uses those of the checkout it belongs to. Test results are cached by what these files hold, not where they are, so a worktree or a second clone runs only the tests its changes reach.
 
 To reproduce a bug a particular file triggers, add a generated case to these scripts. Never add personal files.
 
