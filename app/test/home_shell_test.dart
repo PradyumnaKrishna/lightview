@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/drive_folders.dart';
 import 'package:light_view/domain/models/library_day.dart';
+import 'package:light_view/domain/models/mark.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/presentation/pages/kit/kit_page.dart';
 import 'package:light_view/presentation/pages/library_page.dart';
 import 'package:light_view/presentation/pages/photos_page.dart';
 import 'package:light_view/presentation/settings/settings_page.dart';
+import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 import 'pump_app.dart';
@@ -72,6 +74,39 @@ void main() {
     expect(find.byType(MediaTile), findsWidgets);
   });
 
+  testWidgets('a change among the newest photos shows before every day has been read again', (tester) async {
+    final engine = _AllDaysAnswerOnce();
+    await pumpApp(tester, engine);
+    await tester.pumpAndSettle();
+    final day = (await engine.newestDays(1)).first.day;
+    final newest = (await engine.itemsBetween(timelineScope, day, day.add(const Duration(days: 1)))).first;
+    Finder tile() => find.byWidgetPredicate((w) => w is MediaTile && w.heroTag == ViewerPage.heroTag(newest.id));
+    expect(tile(), findsOneWidget);
+
+    await engine.setMark({newest.id}, Mark.archived, on: true);
+    await tester.pumpAndSettle();
+
+    expect(tile(), findsNothing);
+    expect(find.byType(MediaTile), findsWidgets);
+  });
+
+  testWidgets('a change made between the first screen and every day shows', (tester) async {
+    final engine = _AllDaysHeld();
+    await pumpApp(tester, engine);
+    await tester.pumpAndSettle();
+    final day = (await engine.newestDays(1)).first.day;
+    final newest = (await engine.itemsBetween(timelineScope, day, day.add(const Duration(days: 1)))).first;
+    Finder tile() => find.byWidgetPredicate((w) => w is MediaTile && w.heroTag == ViewerPage.heroTag(newest.id));
+    expect(tile(), findsOneWidget);
+
+    await engine.setMark({newest.id}, Mark.archived, on: true);
+    engine.hold.complete();
+    await tester.pumpAndSettle();
+
+    expect(tile(), findsNothing);
+    expect(find.byType(MediaTile), findsWidgets);
+  });
+
   testWidgets('signed out of Drive, a library of only the phone\'s photos asks for no sign-in', (tester) async {
     await pumpApp(tester, _PhoneOnly());
     await tester.pumpAndSettle();
@@ -84,6 +119,28 @@ class _AllDaysNeverAnswer extends FakeEngine {
   @override
   Future<List<LibraryDay>> days(LibraryScope scope) =>
       scope == timelineScope ? Completer<List<LibraryDay>>().future : super.days(scope);
+}
+
+class _AllDaysAnswerOnce extends FakeEngine {
+  bool _answered = false;
+
+  @override
+  Future<List<LibraryDay>> days(LibraryScope scope) {
+    if (scope != timelineScope) return super.days(scope);
+    if (_answered) return Completer<List<LibraryDay>>().future;
+    _answered = true;
+    return super.days(scope);
+  }
+}
+
+class _AllDaysHeld extends FakeEngine {
+  final hold = Completer<void>();
+
+  @override
+  Future<List<LibraryDay>> days(LibraryScope scope) async {
+    if (scope == timelineScope) await hold.future;
+    return super.days(scope);
+  }
 }
 
 class _FoldersNeverAnswer extends FakeEngine {

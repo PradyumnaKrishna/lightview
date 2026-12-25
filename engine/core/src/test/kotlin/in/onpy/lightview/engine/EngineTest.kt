@@ -43,6 +43,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -450,6 +451,26 @@ class EngineTest {
                 engine.folders.addPhone()
 
                 withTimeout(RUN_WAIT) { engine.work.phoneAsked.first() }
+            }
+        }
+
+    @Test
+    fun `a photo taken while the app was away moves the library's generation on return, and only it`() =
+        runBlocking {
+            val phone = FakePhoneMedia()
+            withEngine(phone = phone) { engine ->
+                engine.start()
+                engine.folders.addPhone()
+                while (engine.phoneIndex.update { true } != null) Unit
+                val library = engine.status.library().map { it.libraryGeneration }
+                val left = library.first()
+                val back = library.first()
+
+                phone.add("DCIM/Camera", "a.jpg", jpeg())
+                engine.phoneIndex.update { true }
+
+                assertEquals(left, back)
+                assertNotEquals(back, library.first())
             }
         }
 

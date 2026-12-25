@@ -232,32 +232,54 @@ Future<Map<DateTime, List<MediaItem>>> _rankedChunk(Ref ref, RankedScope scope, 
   };
 }
 
-final daysProvider = FutureProvider.autoDispose.family<List<LibraryDay>, Scope>((ref, scope) async {
-  ref.cacheFor(scope);
-  switch (scope) {
-    case RankedScope():
-      return _rankedDays(rankedSnapshot(ref, scope));
-    case SearchScope():
-      final chosen = _searched(ref, scope);
-      if (chosen == null) return const [];
-      ref.watch(libraryGenerationProvider);
-      return ref.watch(searchClientProvider).days(chosen);
-    case LibraryScope():
-      ref.watch(libraryGenerationProvider);
-      // A person's photos change with their count, or with a change the owner made; not with each
-      // face analysis stores.
-      if (scope is PersonScope) {
-        ref
-          ..watch(personProvider(scope.id).select((p) => (p?.id, p?.photos)))
-          ..watch(peopleProvider.select((p) => p.value?.changes));
-      }
-      final library = ref.watch(libraryClientProvider);
-      // The first screen is drawn from the newest days ([libraryIndexProvider]); asked beside it,
-      // all of them slowed its first months several times over.
-      if (scope == timelineScope) await firstFrameShown;
-      return library.days(scope);
+final daysProvider = AsyncNotifierProvider.autoDispose.family<Days, List<LibraryDay>, Scope>(Days.new);
+
+class Days extends AsyncNotifier<List<LibraryDay>> {
+  Days(this.scope);
+
+  final Scope scope;
+
+  @override
+  Future<List<LibraryDay>> build() async {
+    final scope = this.scope;
+    ref.cacheFor(scope);
+    switch (scope) {
+      case RankedScope():
+        return _rankedDays(rankedSnapshot(ref, scope));
+      case SearchScope():
+        final chosen = _searched(ref, scope);
+        if (chosen == null) return const [];
+        ref.watch(libraryGenerationProvider);
+        return ref.watch(searchClientProvider).days(chosen);
+      case LibraryScope():
+        ref.watch(libraryGenerationProvider);
+        // A person's photos change with their count, or with a change the owner made; not with each
+        // face analysis stores.
+        if (scope is PersonScope) {
+          ref
+            ..watch(personProvider(scope.id).select((p) => (p?.id, p?.photos)))
+            ..watch(peopleProvider.select((p) => p.value?.changes));
+        }
+        final library = ref.watch(libraryClientProvider);
+        if (scope == timelineScope) {
+          // The first screen is drawn from the newest days ([libraryIndexProvider]); asked beside it,
+          // all of them slowed its first months several times over.
+          await firstFrameShown;
+          await _showNewest(library);
+        }
+        return library.days(scope);
+    }
   }
-});
+
+  /// A new photo is nearly always among the newest, which take a fraction of the time of every day.
+  Future<void> _showNewest(LibraryClient library) async {
+    if (!ref.mounted) return;
+    final shown = state.value;
+    if (shown == null) return;
+    final newest = await library.newestDays(newestItems);
+    if (ref.mounted) state = AsyncData(withNewestDays(shown, newest, asked: newestItems));
+  }
+}
 
 final newestDaysProvider = FutureProvider.autoDispose<List<LibraryDay>>(
   (ref) => ref.watch(libraryClientProvider).newestDays(newestItems),
@@ -296,22 +318,22 @@ final chunkProvider = FutureProvider.autoDispose.family<Map<DateTime, List<Media
   if (scope is RankedScope) return _rankedChunk(ref, scope, chunk);
   final chosen = scope is SearchScope ? _searched(ref, scope) : const <Clause>[];
   if (chosen == null) return const {};
-  // Loaded again only when a day of this month changed: its signatures moved. Not when the
-  // days first arrive, after the timeline's first screen came from its newest days alone.
-  ref.listen(
-    daysProvider(scope).select(
-      (days) => switch (days.value) {
-        null => null,
-        final days => Object.hashAll([
-          for (final d in days)
-            if (!d.day.isBefore(chunk.from) && d.day.isBefore(chunk.until)) d.signature,
-        ]),
-      },
-    ),
-    (before, now) {
-      if (before != null && now != null && before != now) ref.invalidateSelf();
-    },
-  );
+  int signature(List<LibraryDay> days, {DateTime? since}) => Object.hashAll([
+    for (final d in days)
+      if (!d.day.isBefore(chunk.from) && d.day.isBefore(chunk.until) && !(since != null && d.day.isBefore(since)))
+        d.signature,
+  ]);
+  // Loaded again only when a day of this month changed: its signatures moved. When the days first
+  // arrive, after the timeline's first screen came from its newest days alone, those are compared.
+  final opening = scope == timelineScope && !ref.read(daysProvider(scope)).hasValue
+      ? ref.read(newestDaysProvider).value
+      : null;
+  ref.listen(daysProvider(scope).select((days) => days.value), (before, now) {
+    if (now == null || identical(before, now)) return;
+    final since = before == null ? opening?.lastOrNull?.day : null;
+    final loaded = before ?? opening;
+    if (loaded != null && signature(loaded, since: since) != signature(now, since: since)) ref.invalidateSelf();
+  });
   final library = ref.watch(libraryClientProvider);
   final items = scope is LibraryScope
       ? await library.itemsBetween(scope, chunk.from, chunk.until)

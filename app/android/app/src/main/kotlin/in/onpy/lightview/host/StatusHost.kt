@@ -17,13 +17,21 @@ import `in`.onpy.lightview.host.status.SyncStateMessage
 import `in`.onpy.lightview.host.status.WaitMessage
 import `in`.onpy.lightview.host.status.WaitReasonMessage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 internal class StatusHost(scope: CoroutineScope, private val engine: EngineCalls) : StatusStreamHandler() {
     private val streaming = Streaming(scope)
 
-    override fun onListen(p0: Any?, sink: PigeonEventSink<StatusMessage>) =
-        streaming.start({ engine { status.library().map { it.toMessage() } } }, sink::success, sink::error)
+    override fun onListen(p0: Any?, sink: PigeonEventSink<StatusMessage>) {
+        // The same one each time the app is back in sight, so its generation tells what changed meanwhile.
+        var library: Flow<LibraryStatus>? = null
+        streaming.start(
+            { (library ?: engine { status.library() }.also { library = it }).map { it.toMessage() } },
+            sink::success,
+            sink::error,
+        )
+    }
 
     override fun onCancel(p0: Any?) = streaming.stop()
 }

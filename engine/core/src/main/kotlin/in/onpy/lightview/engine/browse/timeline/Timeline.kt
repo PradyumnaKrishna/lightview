@@ -11,6 +11,7 @@ import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.db.DAY_MILLIS
 import `in`.onpy.lightview.engine.data.db.IN_CHUNK
 import `in`.onpy.lightview.engine.data.db.SHOWN_MARK
+import `in`.onpy.lightview.engine.data.db.TableChanges
 import `in`.onpy.lightview.engine.data.db.startMillis
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
 import `in`.onpy.lightview.engine.smart.people.PersonMoves
@@ -18,10 +19,14 @@ import `in`.onpy.lightview.engine.source.MediaKind
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -40,6 +45,14 @@ class Timeline internal constructor(
     private val searchIndex: SearchIndex = SearchIndex(db, moves),
     private val io: CoroutineContext = Dispatchers.IO,
 ) {
+    private val written =
+        TableChanges(db.browseQueries.days(SHOWN_MARK, null, null, null, null), db.peopleQueries.persons())
+
+    private val hurried = MutableStateFlow(0L)
+
+    /** Moves when what the grids show may have changed, whether or not anyone collects [changes]. */
+    internal val generation: Long get() = written.count
+
     suspend fun days(query: ItemQuery = ItemQuery.Timeline): List<DayBucket> =
         withContext(io) {
             when (query) {
@@ -81,18 +94,41 @@ class Timeline internal constructor(
                 .map(Days::toBucket)
         }
 
-    /** Fetch on each emission: no change can fall between the fetch and the subscription. */
-    fun changes(every: Duration = Duration.ofSeconds(1)): Flow<Unit> =
+    /** What was just written shows without waiting out the pace of [changes]: the user is looking for it. */
+    internal fun showNow() = hurried.update { it + 1 }
+
+    /**
+     * [generation], the current one first, then as it moves. After a quiet time a change is told at once; the
+     * next waits for [every], so that a stage at work doesn't have the grids read without end. [showNow] cuts
+     * that wait short, but not twice in a row, as a copy of many files asks for each.
+     *
+     * Fetch on each emission: no change can fall between the fetch and the subscription.
+     */
+    fun changes(every: Duration = Duration.ofSeconds(1)): Flow<Long> =
         flow {
-            // Each query's first emission is the current state, not a change, so a page loads once.
+            var told: Long? = null
+            var cutShort = false
             combine(
                 db.browseQueries.days(SHOWN_MARK, null, null, null, null).asFlow(),
                 db.peopleQueries.persons().asFlow(),
             ) { _, _ -> }
                 .conflate()
                 .collect {
-                    emit(Unit)
-                    delay(every.toMillis())
+                    val opening = told == null
+                    if (!opening) delay(SETTLE.toMillis())
+                    val hurriedBefore = hurried.value
+                    val now = generation
+                    if (now == told) return@collect
+                    told = now
+                    emit(now)
+                    // What the grids open with is no change, so it holds back none.
+                    if (opening) return@collect
+                    if (cutShort) {
+                        delay(every.toMillis())
+                        cutShort = false
+                    } else {
+                        cutShort = withTimeoutOrNull(every.toMillis()) { hurried.first { it != hurriedBefore } } != null
+                    }
                 }
         }
 
@@ -170,6 +206,11 @@ class Timeline internal constructor(
 
     /** In [ids]' order, leaving out items hidden, archived or gone since. */
     suspend fun itemsOf(ids: List<String>): List<TimelineItem> = withContext(io) { shownItems(db, files, ids) }
+
+    private companion object {
+        /** A new photo is several writes, its row and then its details, which the grids read once. */
+        val SETTLE: Duration = Duration.ofMillis(100)
+    }
 }
 
 private data class ScopeArgs(

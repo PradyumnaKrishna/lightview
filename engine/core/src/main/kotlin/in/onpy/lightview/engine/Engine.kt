@@ -537,6 +537,7 @@ class Engine(
         object : PhoneIndex.Effects {
             // Places and search words in the open app's run; analysis in its own job, app open or not.
             override fun changed(firstRead: Boolean) {
+                timeline.showNow()
                 derive.catalogChanged()
                 onDemand.launch {
                     // The phone's places and search words, local work, run through a pause once it is added.

@@ -4,16 +4,19 @@ import `in`.onpy.lightview.engine.PipelineHarness
 import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.identity.Fingerprint
 import `in`.onpy.lightview.engine.media.tags.testJpeg
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
 import java.time.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 
 class TimelineTest {
     private val pipeline = PipelineHarness()
@@ -50,6 +53,46 @@ class TimelineTest {
             assertEquals(thumbed[july15], marked[july15])
 
             withTimeout(5_000) { changes.receive() }
+            changes.cancel()
+        }
+
+    private suspend fun add(name: String) {
+        pipeline.source.put(name, testJpeg("2025:07:15 10:00:00"))
+        pipeline.list()
+    }
+
+    /** [changes] with a pace no test waits out. */
+    private fun CoroutineScope.slowChanges() =
+        timeline.changes(Duration.ofHours(1)).flowOn(Dispatchers.Default).produceIn(this)
+
+    @Test
+    fun `a photo added just after the grids opened shows without waiting`() =
+        runBlocking {
+            val changes = slowChanges()
+            val opened = withTimeout(5_000) { changes.receive() }
+
+            add("a.jpg")
+
+            assertNotEquals(opened, withTimeout(5_000) { changes.receive() })
+            changes.cancel()
+        }
+
+    @Test
+    fun `what the user looks for cuts the wait short, but not twice in a row`() =
+        runBlocking {
+            val changes = slowChanges()
+            withTimeout(5_000) { changes.receive() }
+            add("a.jpg")
+            withTimeout(5_000) { changes.receive() }
+
+            add("b.jpg")
+            assertNull(withTimeoutOrNull(500) { changes.receive() })
+            timeline.showNow()
+            withTimeout(5_000) { changes.receive() }
+
+            add("c.jpg")
+            timeline.showNow()
+            assertNull(withTimeoutOrNull(500) { changes.receive() })
             changes.cancel()
         }
 

@@ -4,6 +4,14 @@ import 'models/library_day.dart';
 /// [from] included, [until] excluded. One calendar month, so a new item never moves another month's chunk.
 typedef DayChunk = ({DateTime from, DateTime until});
 
+/// [days] as [newest] tells them now: whole days, newest first, holding at least [asked] items unless
+/// the library has fewer.
+List<LibraryDay> withNewestDays(List<LibraryDay> days, List<LibraryDay> newest, {required int asked}) {
+  if (newest.fold(0, (items, d) => items + d.count) < asked) return newest;
+  final oldest = newest.last.day;
+  return [...newest, ...days.where((d) => d.day.isBefore(oldest))];
+}
+
 /// Numbered newest first, from the days' counts alone.
 class LibraryIndex {
   LibraryIndex(this.days) : _starts = _startsOf(days) {

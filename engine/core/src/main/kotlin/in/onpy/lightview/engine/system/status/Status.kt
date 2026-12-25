@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.withContext
 import java.time.Duration
@@ -36,9 +37,12 @@ class Status internal constructor(
         pace(feed.changes(), feed::read)
             .shareIn(scope, SharingStarted.WhileSubscribed(5_000), replay = 1)
 
-    /** Each call is its own stream: it counts the library's changes for its collector. */
+    /**
+     * Each call is its own stream, whose generation counts the library's changes since the call, collected or
+     * not: whoever collects it again after a pause learns that something changed meanwhile.
+     */
     fun library(): Flow<LibraryStatus> {
-        var changes = 0L
+        val opened = timeline.generation
         var failingChecks = 0
         var checkedAt = Instant.MIN
         // The checks are read, not watched: a tick reads them again even when nothing else changes.
@@ -51,8 +55,7 @@ class Status internal constructor(
             }
         return combine(
             flow,
-            // The first emission is generation 0, not a change, so a page opening loads once.
-            timeline.changes(LIBRARY_EVERY).map { changes++ },
+            timeline.changes(LIBRARY_EVERY).map { it - opened },
             accounts.signedIn,
             network,
             ticks,
@@ -85,7 +88,8 @@ class Status internal constructor(
                     phoneDetailsLeft = phone.sumOf { it.pendingMetadata },
                 ),
             )
-        }
+            // Read at once by whoever comes back, maybe from settling one.
+        }.onStart { checkedAt = Instant.MIN }
     }
 
     /** Read directly, so current right after a change, unlike [flow]. */

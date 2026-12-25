@@ -57,8 +57,8 @@ internal class PhoneWatch(
         for (uri in PhoneJobService.WATCHED) context.contentResolver.registerContentObserver(uri, true, observer)
         scope.launch {
             for (ignored in wake) {
-                // A copy of many files notifies for each.
-                delay(SETTLE)
+                // At once, as most often it is one photo; a copy of many files, which notifies for each, settles
+                // between the updates.
                 updateNow()
                 // What arrived during it was read by its own loop; one after its last look is kept.
                 wake.tryReceive()
