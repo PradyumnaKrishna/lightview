@@ -12,6 +12,7 @@ import 'package:light_view/domain/models/smart_features.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
 import 'package:light_view/l10n/l10n.dart';
+import 'package:light_view/presentation/people/people_page.dart';
 import 'package:light_view/presentation/people/person_page.dart';
 import 'package:light_view/presentation/timeline/item_tile.dart';
 import 'package:light_view/presentation/viewer/details/details_people.dart';
@@ -459,7 +460,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('+N counts everyone in the photo the row leaves out but the faces at the back', (tester) async {
+    testWidgets('More tells how many the row leaves out but the faces at the back', (tester) async {
       await openDetails(tester);
       // Narrow, so the row can't hold every named person.
       tester.view.physicalSize = const Size(400, 2000);
@@ -470,8 +471,8 @@ void main() {
       final counted = faces.where((f) => !f.atBack).length;
 
       expect(row.evaluate().length, lessThan(named));
-      expect(counted, lessThan(faces.length), reason: 'the photo has faces at the back, which +N leaves out');
-      expect(find.text('+${counted - row.evaluate().length}'), findsOneWidget);
+      expect(counted, lessThan(faces.length), reason: 'the photo has faces at the back, which it leaves out');
+      expect(find.bySemanticsLabel('${counted - row.evaluate().length} more faces'), findsOneWidget);
     });
 
     testWidgets('a person in the row, or a face on the photo, is selected with the actions for who it is', (
@@ -502,7 +503,7 @@ void main() {
 
     testWidgets('Remove says a face nobody named is not a face, and Undo brings it back', (tester) async {
       await openDetails(tester);
-      await tap(tester, find.textContaining(RegExp(r'^\+\d+$')));
+      await tap(tester, find.byType(MoreFaces));
       await tap(tester, find.textContaining('small faces at the back'));
       final before = unnamed.evaluate().length;
 
@@ -600,7 +601,7 @@ void main() {
       final other = engine.people.now.firstWhere((p) => p.name != null && faces.every((f) => f.personId != p.id));
       await tester.drag(find.byType(PageView), const Offset(0, -300));
       await tester.pumpAndSettle();
-      await tap(tester, find.textContaining(RegExp(r'^\+\d+$')));
+      await tap(tester, find.byType(MoreFaces));
       await tap(
         tester,
         find.descendant(
@@ -641,6 +642,56 @@ void main() {
     expect(container.read(smartFeaturesProvider).hasValue, isTrue);
     expect(container.read(libraryFoldersProvider).hasValue, isTrue);
     expect(container.read(peopleProvider).value?.people, isNotEmpty);
+  });
+
+  group('the People row in Library', () {
+    Future<void> openLibrary(WidgetTester tester, List<Person> people, {int questions = 0}) async {
+      final features = FakeSmartFeatures(stepTime: Duration.zero);
+      await tester.runAsync(() => features.download(Feature.people));
+      engine = FakeEngine(itemCount: 400, smartFeatures: features);
+      final shown = (people: people, moves: const <String, String>{}, changes: 0, questionCount: questions);
+      await pumpApp(
+        tester,
+        engine,
+        overrides: [peopleProvider.overrideWith(() => _ControlledPeople(Stream.value(shown)))],
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, find.bySemanticsLabel('Library'));
+    }
+
+    List<Person> some(int count) {
+      final one = FakeEngine(itemCount: 400).people.now.first;
+      return [
+        for (var i = 0; i < count; i++)
+          (id: 'p$i', name: 'P$i', shortName: null, hidden: false, cover: one.cover, photos: 9),
+      ];
+    }
+
+    testWidgets('ends after seven people with More, which opens everyone', (tester) async {
+      await openLibrary(tester, some(30));
+      expect(find.text('View all'), findsOneWidget);
+
+      final row = find.descendant(of: find.byType(FaceStrip<Person>), matching: find.byType(Scrollable));
+      await tester.scrollUntilVisible(find.byType(MoreFaces), 300, scrollable: row);
+      await tester.pumpAndSettle();
+      expect(find.text('P6'), findsOneWidget);
+      expect(find.text('P7'), findsNothing);
+
+      await tap(tester, find.byType(MoreFaces));
+      expect(find.byType(PeoplePage), findsOneWidget);
+    });
+
+    testWidgets('shows neither way to everyone when all are on screen, unless the People page has something to do', (
+      tester,
+    ) async {
+      await openLibrary(tester, some(3));
+      expect(find.text('View all'), findsNothing);
+      expect(find.byType(MoreFaces), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await openLibrary(tester, some(3), questions: 2);
+      expect(find.text('View all'), findsOneWidget);
+    });
   });
 
   testWidgets('Library reserves the People strip height while people are loading', (tester) async {

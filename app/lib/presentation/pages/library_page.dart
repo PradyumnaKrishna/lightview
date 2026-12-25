@@ -152,53 +152,82 @@ class _Card extends ConsumerWidget {
   }
 }
 
+/// The first people, named ones ahead: a look at who is there, not everyone.
 class _People extends ConsumerWidget {
   const _People();
 
+  static const _most = 7;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
     final people = ref.watch(visiblePeopleProvider);
     final finding = ref.watch(peopleFeatureProvider)?.firstPassFraction;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Space.l),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: Space.m,
-        children: [
-          SectionHeader(
-            context.l10n.peopleTitle,
-            padding: const EdgeInsets.fromLTRB(Space.l, Space.l, Space.l, 0),
-            action: (label: context.l10n.libraryPeopleViewAll, onPressed: () => context.push(Routes.people)),
-          ),
-          if (people == null)
-            const FaceStripPlaceholder(
-              size: FaceSizes.strip,
-              captioned: true,
-              padding: EdgeInsets.symmetric(horizontal: Space.l),
-            )
-          else if (people.isNotEmpty)
-            FaceStrip(
-              items: [...people.where((p) => p.name != null), ...people.where((p) => p.name == null)],
-              face: (p) => p.cover,
-              size: FaceSizes.strip,
-              caption: (p) => p.name,
-              padding: const EdgeInsets.symmetric(horizontal: Space.l),
-              onTap: (p) => context.push(Routes.person(p.id)),
-            ),
-          if (finding != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: Space.l),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: Space.s,
-                children: [
-                  Text(context.l10n.libraryFindingFaces, style: context.textStyles.muted),
-                  ProgressLine(thin: true, value: finding),
-                ],
-              ),
-            ),
-        ],
+    // Only the People page brings someone hidden back and asks who is who.
+    final waiting = ref.watch(
+      peopleProvider.select(
+        (v) => (v.value?.questionCount ?? 0) > 0 || (v.value?.people.any((p) => p.hidden) ?? false),
       ),
+    );
+    if (people != null && people.isEmpty && finding == null && !waiting) return const SizedBox.shrink();
+    final ordered = [...?people?.where((p) => p.name != null), ...?people?.where((p) => p.name == null)];
+    void openAll() => context.push(Routes.people);
+    return LayoutBuilder(
+      builder: (context, space) {
+        final fits = FaceStrip.widthOf(ordered.length, FaceSizes.strip) <= space.maxWidth - 2 * Space.l;
+        return Padding(
+          padding: const EdgeInsets.only(bottom: Space.l),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: Space.m,
+            children: [
+              // As tall without the button, so nothing below moves once it is known whether to show it.
+              Container(
+                constraints: const BoxConstraints(minHeight: Space.l + minTouchTarget),
+                padding: const EdgeInsets.only(top: Space.l),
+                alignment: Alignment.centerLeft,
+                child: SectionHeader(
+                  l10n.peopleTitle,
+                  padding: const EdgeInsets.symmetric(horizontal: Space.l),
+                  action: people != null && (!fits || waiting)
+                      ? (label: l10n.libraryPeopleViewAll, onPressed: openAll)
+                      : null,
+                ),
+              ),
+              if (people == null)
+                const FaceStripPlaceholder(
+                  size: FaceSizes.strip,
+                  captioned: true,
+                  padding: EdgeInsets.symmetric(horizontal: Space.l),
+                )
+              else if (people.isNotEmpty)
+                FaceStrip(
+                  items: fits ? ordered : ordered.take(_most).toList(),
+                  face: (p) => p.cover,
+                  size: FaceSizes.strip,
+                  caption: (p) => p.name,
+                  padding: const EdgeInsets.symmetric(horizontal: Space.l),
+                  onTap: (p) => context.push(Routes.person(p.id)),
+                  more: ordered.length > _most && !fits
+                      ? MoreFaces(size: FaceSizes.strip, label: l10n.libraryPeopleViewAll, onTap: openAll)
+                      : null,
+                ),
+              if (finding != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: Space.l),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: Space.s,
+                    children: [
+                      Text(l10n.libraryFindingFaces, style: context.textStyles.muted),
+                      ProgressLine(thin: true, value: finding),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

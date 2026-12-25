@@ -695,15 +695,6 @@
     }
   },
   "viewerPeople": "People",
-  "peopleMoreBadge": "+{count}",
-  "@peopleMoreBadge": {
-    "description": "Inside the cell after a row of faces: how many more people the row leaves out.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "viewerMoreFaces": "{count, plural, =1{1 more face} other{{count} more faces}}",
   "@viewerMoreFaces": {
     "placeholders": {
@@ -802,6 +793,7 @@
     }
   },
   "commonOpen": "Open",
+  "commonNoBrowser": "No browser could open the page.",
   "viewerAssign": "Assign",
   "viewerSomeoneElse": "Someone else",
   "commonRemove": "Remove",
@@ -2391,10 +2383,6 @@
   "@searchPeopleHeader": {
     "description": "Heading above the people row, in capitals."
   },
-  "searchPeopleAll": "All",
-  "@searchPeopleAll": {
-    "description": "Caption of the last cell of Search's faces, opening everyone."
-  },
   "searchPeopleAllMore": "{count, plural, =1{All people, 1 more} other{All people, {count} more}}",
   "@searchPeopleAllMore": {
     "description": "For screen readers: the last cell of Search's faces, opening everyone.",
@@ -3112,13 +3100,14 @@
   "googleClientNotDesktop": "This client isn't a Desktop app. Create one of type Desktop app and import its file.",
   "googleClientUnreadable": "This file isn't a Google client file.",
   "googleClientSaved": "Client saved",
-  "googleClientReplace": "Replace",
-  "googleClientReplaceTitle": "Replace this client?",
-  "googleClientForget": "Forget",
-  "googleClientForgetTitle": "Forget this client?",
-  "googleClientForgetMessage": "Light View signs out of Drive. Your folders stay and wait for sign-in.",
-  "googleClientNoBrowser": "No browser could open the page.",
-  "googleClientSet": "Your client is set up",
+  "googleClientCopyId": "Copy client ID",
+  "googleClientAccounts": "Accounts",
+  "googleClientChange": "Change Google client",
+  "googleClientPasteBoth": "Paste ID and secret",
+  "googleClientSignsOut": "Every account signs out. Your folders stay and wait for sign-in.",
+  "googleClientOpenCloud": "Open in Google Cloud",
+  "googleClientRemove": "Remove Google client",
+  "googleClientRemoveTitle": "Remove Google client?",
   "googleClientStepSignIn": "Sign in",
   "foldersClientRefused": "Google refused your client",
   "foldersClientRefusedMessage": "Check it in Settings › Google client: it may have been deleted or turned off in your project."

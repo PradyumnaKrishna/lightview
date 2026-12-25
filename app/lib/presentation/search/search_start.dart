@@ -128,8 +128,6 @@ class _PeopleRows extends ConsumerWidget {
             ),
             more: (more) => MoreFaces(
               size: FaceSizes.tile,
-              more: more,
-              caption: l10n.searchPeopleAll,
               label: l10n.searchPeopleAllMore(more),
               onTap: () => unawaited(openFilter(context, ref, SearchKind.person)),
             ),

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:light_view/domain/models/backup.dart';
 import 'package:light_view/domain/models/library_status.dart';
 import 'package:light_view/domain/models/outcome.dart';
@@ -12,6 +13,8 @@ import 'package:light_view/infrastructure/engine/clients.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/l10n/l10n.dart';
 import 'package:light_view/presentation/settings/backup_page.dart';
+import 'package:light_view/presentation/settings/settings_page.dart';
+import 'package:light_view/routing/routes.dart';
 import 'package:light_view/ui/components/state_view.dart';
 import 'package:light_view/ui/format.dart';
 
@@ -43,6 +46,12 @@ void main() {
     for (final page in pages) {
       await open(tester, page);
     }
+  }
+
+  /// Settings doesn't list it while sync is in beta.
+  Future<void> openDevices(WidgetTester tester) async {
+    unawaited(GoRouter.of(tester.element(find.byType(SettingsPage))).push(Routes.settingsDevices));
+    await tester.pumpAndSettle();
   }
 
   const backupPages = ['Backup and sync'];
@@ -419,7 +428,8 @@ void main() {
   });
 
   testWidgets('Devices asks for the recovery key while sync is off here, and leads to Backup', (tester) async {
-    await openSettings(tester, ['Devices']);
+    await openSettings(tester, []);
+    await openDevices(tester);
     expect(find.byType(StateView), findsOneWidget);
     await tap(tester, find.text('Open Backup and sync'));
     expect(find.byType(BackupPage), findsOneWidget);
@@ -428,7 +438,8 @@ void main() {
   testWidgets('removing a device asks for the credential, then shows the new recovery key this phone keeps', (
     tester,
   ) async {
-    await openSettings(tester, ['Devices'], sync: const SyncStatus(on: true));
+    await openSettings(tester, [], sync: const SyncStatus(on: true));
+    await openDevices(tester);
     engine.auth = AuthOutcome.failed;
     await tap(tester, find.text('Remove'));
     await tap(tester, find.descendant(of: find.byType(AlertDialog), matching: find.text('Remove')));

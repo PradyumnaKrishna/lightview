@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/models/drive_folders.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
 import '../../providers/folders_providers.dart';
-import '../../ui/components/action_pill.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/bottom_actions.dart';
@@ -15,9 +14,12 @@ import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/page_note.dart';
 import '../../ui/components/page_scaffold.dart';
+import '../../ui/components/section_header.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
+import '../folders/account_avatar.dart';
+import '../folders/folders_text.dart';
+import 'open_page.dart';
 
 /// The user's own Google Cloud client, which every account signs in through. While [signingIn], setting one up is a
 /// step on the way: the page closes with true once it is done.
@@ -61,64 +63,76 @@ class GoogleClientPage extends ConsumerWidget {
         values: [client],
         onRetry: () => ref.invalidate(googleClientProvider),
         builder: (context) {
-          final set = client.requireValue != null;
-          return Stack(
-            children: [
-              ListView(
-                padding: Insets.list,
-                children: [
-                  if (set)
-                    ListRow(
-                      icon: Icons.check_circle_outline,
-                      iconColor: context.palette.success,
-                      title: l10n.googleClientSet,
-                      subtitle: l10n.googleClientWarning,
-                    )
-                  else ...[
-                    PageNote(l10n.googleClientIntro),
-                    for (final (i, (title, hint)) in _texts(l10n).indexed)
-                      ListRow(
-                        leading: CircleAvatar(radius: 13, child: Text('${i + 1}')),
-                        title: title,
-                        subtitle: hint,
-                        trailing: switch (_steps[i]) {
-                          null => null,
-                          final page => IconButton(
-                            icon: const Icon(Icons.open_in_new),
-                            tooltip: l10n.googleClientOpenConsole,
-                            onPressed: () => _open(context, ref, page),
-                          ),
-                        },
-                      ),
-                  ],
-                ],
-              ),
-              if (set)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: ActionPill(
-                    actions: [
-                      (
-                        icon: Icons.upload_file,
-                        label: l10n.googleClientReplace,
-                        onPressed: () => _import(context, ref),
-                      ),
-                      (icon: Icons.content_paste, label: l10n.googleClientPaste, onPressed: () => _paste(context, ref)),
-                      (
-                        icon: Icons.delete_outline,
-                        label: l10n.googleClientForget,
-                        onPressed: () => _forget(context, ref),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
+          final id = client.requireValue;
+          return AnimatedSwitcher(
+            duration: Motion.normal,
+            child: ListView(
+              key: ValueKey(id != null),
+              padding: Insets.list,
+              children: id == null ? _setUp(context, ref) : _inUse(context, ref, id),
+            ),
           );
         },
       ),
     );
+  }
+
+  List<Widget> _setUp(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    return [
+      PageNote(l10n.googleClientIntro),
+      for (final (i, (title, hint)) in _texts(l10n).indexed)
+        ListRow(
+          leading: CircleAvatar(radius: 13, child: Text('${i + 1}')),
+          title: title,
+          subtitle: hint,
+          trailing: switch (_steps[i]) {
+            null => null,
+            final page => IconButton(
+              icon: const Icon(Icons.open_in_new),
+              tooltip: l10n.googleClientOpenConsole,
+              onPressed: () => openPage(context, ref, page),
+            ),
+          },
+        ),
+    ];
+  }
+
+  List<Widget> _inUse(BuildContext context, WidgetRef ref, String id) {
+    final l10n = context.l10n;
+    final accounts = [...?ref.watch(accountsProvider).value?.where((a) => a.signedIn)];
+    return [
+      ListRow(
+        icon: Icons.key_outlined,
+        title: l10n.googleClientIdLabel,
+        subtitle: id,
+        trailing: IconButton(
+          icon: const Icon(Icons.copy_outlined, size: IconSizes.compact),
+          tooltip: l10n.googleClientCopyId,
+          onPressed: () => Clipboard.setData(ClipboardData(text: id)),
+        ),
+      ),
+      if (accounts.isNotEmpty) SectionHeader(l10n.googleClientAccounts),
+      for (final account in accounts)
+        ListRow(
+          leading: AccountAvatar(account),
+          title: accountName(account),
+          subtitle: account.label == null ? null : account.email,
+        ),
+      const Divider(height: Space.xxl, indent: Space.l, endIndent: Space.l),
+      ListRow(icon: Icons.swap_horiz, title: l10n.googleClientChange, onTap: () => _change(context, ref)),
+      ListRow(
+        icon: Icons.open_in_new,
+        title: l10n.googleClientOpenCloud,
+        onTap: () => openPage(context, ref, '$_console/auth/clients'),
+      ),
+      ListRow(
+        icon: Icons.delete_outline,
+        title: l10n.googleClientRemove,
+        destructive: true,
+        onTap: () => _remove(context, ref),
+      ),
+    ];
   }
 
   static List<(String, String?)> _texts(AppLocalizations l10n) => [
@@ -130,13 +144,22 @@ class GoogleClientPage extends ConsumerWidget {
     (l10n.googleClientStepSignIn, l10n.googleClientWarning),
   ];
 
-  Future<void> _open(BuildContext context, WidgetRef ref, String url) async {
-    final opened = await ref.read(deviceClientProvider).openWebPage(url);
-    if (!opened && context.mounted) showToast(context, context.l10n.googleClientNoBrowser, kind: ToastKind.error);
+  Future<void> _change(BuildContext context, WidgetRef ref) async {
+    final l10n = context.l10n;
+    final file = await chooseOne(
+      context,
+      title: l10n.googleClientChange,
+      message: l10n.googleClientSignsOut,
+      options: const [true, false],
+      plain: true,
+      icon: (file) => file ? Icons.upload_file : Icons.content_paste,
+      label: (file) => file ? l10n.googleClientImport : l10n.googleClientPasteBoth,
+    );
+    if (file == null || !context.mounted) return;
+    await (file ? _import(context, ref) : _paste(context, ref));
   }
 
   Future<void> _import(BuildContext context, WidgetRef ref) async {
-    if (!await _mayReplace(context, ref)) return;
     final result = await ref.read(googleClientProvider.notifier).import();
     if (!context.mounted) return;
     final l10n = context.l10n;
@@ -152,7 +175,6 @@ class GoogleClientPage extends ConsumerWidget {
   }
 
   Future<void> _paste(BuildContext context, WidgetRef ref) async {
-    if (!await _mayReplace(context, ref) || !context.mounted) return;
     final pasted = await showDialog<(String, String)>(context: context, builder: (_) => const _PasteDialog());
     if (pasted == null || !context.mounted) return;
     final saved = await ref.read(googleClientProvider.notifier).set(pasted.$1, pasted.$2);
@@ -160,28 +182,16 @@ class GoogleClientPage extends ConsumerWidget {
     saved ? _saved(context) : showToast(context, context.l10n.googleClientInvalid, kind: ToastKind.error);
   }
 
-  /// Another client signs every account out.
-  Future<bool> _mayReplace(BuildContext context, WidgetRef ref) async {
-    if (ref.read(googleClientProvider).value == null) return true;
-    final l10n = context.l10n;
-    return confirmRemoval(
-      context,
-      title: l10n.googleClientReplaceTitle,
-      action: l10n.googleClientReplace,
-      detail: l10n.googleClientForgetMessage,
-    );
-  }
-
   void _saved(BuildContext context) =>
       signingIn ? context.pop(true) : showToast(context, context.l10n.googleClientSaved);
 
-  Future<void> _forget(BuildContext context, WidgetRef ref) async {
+  Future<void> _remove(BuildContext context, WidgetRef ref) async {
     final l10n = context.l10n;
     final sure = await confirmRemoval(
       context,
-      title: l10n.googleClientForgetTitle,
-      action: l10n.googleClientForget,
-      detail: l10n.googleClientForgetMessage,
+      title: l10n.googleClientRemoveTitle,
+      action: l10n.commonRemove,
+      detail: l10n.googleClientSignsOut,
     );
     if (sure) await ref.read(googleClientProvider.notifier).forget();
   }

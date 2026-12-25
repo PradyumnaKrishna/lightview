@@ -40,7 +40,11 @@ class SectionHeader extends StatelessWidget {
       child: Row(
         children: [
           Expanded(child: label),
-          TextButton(onPressed: action.onPressed, child: Text(action.label)),
+          TextButton(
+            onPressed: action.onPressed,
+            style: TextButton.styleFrom(textStyle: Theme.of(context).textTheme.labelMedium),
+            child: Text(action.label),
+          ),
         ],
       ),
     );

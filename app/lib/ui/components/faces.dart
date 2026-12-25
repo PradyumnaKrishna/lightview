@@ -156,21 +156,11 @@ class FaceTile extends StatelessWidget {
   }
 }
 
-/// The cell after a row of faces that opens the ones left out: "+[more]" in a ring, with [caption]
-/// under it as a [FaceTile] has.
+/// The cell after a row of faces that opens the rest: an arrow, with "More" under it as a [FaceTile] has its caption.
 class MoreFaces extends StatelessWidget {
-  const MoreFaces({
-    super.key,
-    required this.more,
-    required this.size,
-    required this.caption,
-    required this.label,
-    required this.onTap,
-  });
+  const MoreFaces({super.key, required this.size, required this.label, required this.onTap});
 
-  final int more;
   final double size;
-  final String caption;
   final String label;
   final VoidCallback onTap;
 
@@ -191,22 +181,22 @@ class MoreFaces extends StatelessWidget {
           spacing: Space.xs,
           children: [
             Material(
-              color: context.palette.background,
-              shape: CircleBorder(side: BorderSide(color: context.palette.muted)),
+              color: context.palette.raised,
+              shape: const CircleBorder(),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
                 onTap: onTap,
                 customBorder: const CircleBorder(),
                 child: SizedBox.square(
                   dimension: size,
-                  child: Center(child: Text(context.l10n.peopleMoreBadge(more), style: text.labelLarge)),
+                  child: Icon(Icons.arrow_forward, color: context.palette.text),
                 ),
               ),
             ),
             SizedBox(
               width: size,
               child: Text(
-                caption,
+                context.l10n.commonMore,
                 textAlign: TextAlign.center,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -331,6 +321,7 @@ class FaceStrip<T> extends StatelessWidget {
     required this.size,
     this.caption,
     this.onTap,
+    this.more,
     this.padding = EdgeInsets.zero,
   });
 
@@ -339,7 +330,13 @@ class FaceStrip<T> extends StatelessWidget {
   final double size;
   final String? Function(T item)? caption;
   final ValueChanged<T>? onTap;
+
+  /// After the last of [items].
+  final Widget? more;
   final EdgeInsets padding;
+
+  /// How wide a captioned strip of [count] faces is.
+  static double widthOf(int count, double size) => count * (size + Space.l) - Space.l;
 
   @override
   Widget build(BuildContext context) {
@@ -350,9 +347,10 @@ class FaceStrip<T> extends StatelessWidget {
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: padding,
-        itemCount: items.length,
+        itemCount: items.length + (more == null ? 0 : 1),
         separatorBuilder: (_, _) => SizedBox(width: captioned ? Space.l : Space.s),
         itemBuilder: (context, i) {
+          if (i == items.length) return Align(alignment: Alignment.topCenter, child: more);
           final item = items[i];
           return Align(
             alignment: Alignment.topCenter,

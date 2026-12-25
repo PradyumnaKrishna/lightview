@@ -37,13 +37,8 @@ class DetailsPeople extends ConsumerWidget {
             hidden: found.length - named.length,
             size: FaceSizes.detail,
             tile: (f) => FaceTile(face: f.face, size: FaceSizes.detail, caption: f.name, onTap: () => onOpen(f)),
-            more: (more) => MoreFaces(
-              more: more,
-              size: FaceSizes.detail,
-              caption: context.l10n.commonMore,
-              label: context.l10n.viewerMoreFaces(more),
-              onTap: () => onOpen(null),
-            ),
+            more: (more) =>
+                MoreFaces(size: FaceSizes.detail, label: context.l10n.viewerMoreFaces(more), onTap: () => onOpen(null)),
           ),
         ],
       ),

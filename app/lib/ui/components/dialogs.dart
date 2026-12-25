@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 
 import '../palette.dart';
 import '../tokens.dart';
+import '../typography.dart';
 import 'list_row.dart';
 
 /// [content] stands in for [message] where the dialog shows more than text. A [destructive] action
@@ -89,9 +90,11 @@ Future<void> tell(
 
 /// Tapping the [current] option closes and gives it back; with [plain], [current] is ignored. [leading]
 /// stands in for [icon] where an option shows more than an icon, such as a face. A [destructive] option is red.
+/// [message] says what choosing any of them does.
 Future<T?> chooseOne<T>(
   BuildContext context, {
   required String title,
+  String? message,
   required List<T> options,
   T? current,
   bool plain = false,
@@ -103,13 +106,22 @@ Future<T?> chooseOne<T>(
 }) => showDialog<T>(
   context: context,
   builder: (context) {
+    final note = message == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.s),
+            child: Text(message, style: context.textStyles.muted),
+          );
     return AlertDialog(
       title: Text(title),
+      scrollable: true,
       contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
       content: plain
           ? Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                ?note,
                 for (final option in options)
                   ListRow(
                     padding: const EdgeInsets.symmetric(horizontal: Space.xl),
@@ -124,7 +136,9 @@ Future<T?> chooseOne<T>(
             )
           : Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                ?note,
                 for (final option in options)
                   ListRow.radio(
                     padding: const EdgeInsets.symmetric(horizontal: Space.xl),

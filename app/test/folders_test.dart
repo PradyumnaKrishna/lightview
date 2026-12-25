@@ -12,10 +12,10 @@ import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/sync.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/presentation/folders/account_avatar.dart';
+import 'package:light_view/presentation/folders/action_pill.dart';
 import 'package:light_view/presentation/folders/add_folder_page.dart';
 import 'package:light_view/presentation/folders/folder_tile.dart';
 import 'package:light_view/routing/routes.dart';
-import 'package:light_view/ui/components/action_pill.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 import 'pump_app.dart';
@@ -57,14 +57,14 @@ void main() {
     expect((await engine.libraryFolders()).map((f) => f.account), [FakeEngine.userEmail]);
   });
 
-  testWidgets('replacing the Google client asks first, as it signs every account out', (tester) async {
+  testWidgets('changing the Google client signs every account out, but only once a way is chosen', (tester) async {
     await start(tester, FakeEngine(itemCount: 30));
     unawaited(GoRouter.of(tester.element(find.byType(Scaffold).first)).push(Routes.settingsGoogleClient));
     await tester.pumpAndSettle();
-    await tap(tester, find.byTooltip('Replace'));
+    await tap(tester, find.text('Change Google client'));
     expect((await engine.accounts()).any((a) => a.signedIn), isTrue);
 
-    await tap(tester, find.text('Replace'));
+    await tap(tester, find.text('Import file'));
     expect((await engine.accounts()).any((a) => a.signedIn), isFalse);
   });
 
@@ -487,8 +487,12 @@ void main() {
     );
   });
 
-  testWidgets('removing an account removes its folders, once agreed', (tester) async {
+  testWidgets('a signed-out account can be removed with its folders, once agreed', (tester) async {
     await openCloudFolders(tester, FakeEngine(itemCount: 2000));
+    await tap(tester, find.byTooltip('More'));
+    expect(find.text('Remove account'), findsNothing, reason: 'signed in, it only signs out');
+    await tap(tester, find.text('Sign out'));
+
     await tap(tester, find.byTooltip('More'));
     await tap(tester, find.text('Remove account'));
     expect(await engine.libraryFolders(), isNotEmpty);

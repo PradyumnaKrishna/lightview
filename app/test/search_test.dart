@@ -597,7 +597,7 @@ void main() {
           smartFeatures: FakeSmartFeatures()..set(Feature.people, const FeatureOn()),
         ),
       );
-      await openPicker(tester, find.text('All'));
+      await openPicker(tester, find.text('More'));
       expect(find.text('Choose people'), findsOneWidget);
     });
 

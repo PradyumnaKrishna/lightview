@@ -64,7 +64,8 @@ class AccountSection extends ConsumerWidget {
                       onTap: () => ref.read(accountsProvider.notifier).signOut(account.email),
                     ),
                 ],
-                removal: account == null
+                // Signed out first: one way out at a time, and the lighter one before the one that takes folders.
+                removal: account == null || account.signedIn
                     ? null
                     : (
                         icon: Icons.person_remove_outlined,

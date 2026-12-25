@@ -8,9 +8,7 @@ import '../../l10n/l10n.dart';
 import '../../providers/folders_providers.dart';
 import '../../routing/routes.dart';
 import '../../ui/components/dialogs.dart';
-import '../../ui/components/list_row.dart';
 import '../../ui/components/toast.dart';
-import '../../ui/tokens.dart';
 import 'account_avatar.dart';
 import 'folders_text.dart';
 
@@ -40,7 +38,7 @@ Future<void> addDriveFolder(BuildContext context, WidgetRef ref) async {
   if (!context.mounted) return;
   final chosen = accounts.isEmpty
       ? await signIn(context, ref)
-      : switch (await showDialog<_Choice>(context: context, builder: (_) => _ChooseAccount(accounts))) {
+      : switch (await _chooseAccount(context, accounts)) {
           null => null,
           (account: null) => context.mounted ? await signIn(context, ref) : null,
           (:final account?) => account.email,
@@ -51,48 +49,21 @@ Future<void> addDriveFolder(BuildContext context, WidgetRef ref) async {
 /// A null account adds one.
 typedef _Choice = ({DriveAccount? account});
 
-class _ChooseAccount extends StatelessWidget {
-  const _ChooseAccount(this.accounts);
-
-  final List<DriveAccount> accounts;
-
-  @override
-  Widget build(BuildContext context) {
-    const padding = EdgeInsets.symmetric(horizontal: Space.xl);
-    final accent = Theme.of(context).colorScheme.primary;
-    return AlertDialog(
-      title: Text(context.l10n.accountsChoose),
-      contentPadding: const EdgeInsets.symmetric(vertical: Space.l),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final account in accounts)
-              ListRow(
-                padding: padding,
-                leading: AccountAvatar(account),
-                title: accountName(account),
-                subtitle: account.label == null ? null : account.email,
-                onTap: () => Navigator.pop<_Choice>(context, (account: account)),
-              ),
-            ListRow(
-              padding: padding,
-              leading: Container(
-                width: 32,
-                height: 32,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: accent),
-                ),
-                child: Icon(Icons.add, size: IconSizes.compact, color: accent),
-              ),
-              title: context.l10n.accountsAdd,
-              accent: true,
-              onTap: () => Navigator.pop<_Choice>(context, (account: null)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+Future<_Choice?> _chooseAccount(BuildContext context, List<DriveAccount> accounts) {
+  final l10n = context.l10n;
+  return chooseOne<_Choice>(
+    context,
+    title: l10n.accountsChoose,
+    options: [for (final account in accounts) (account: account), (account: null)],
+    plain: true,
+    leading: (choice) => switch (choice.account) {
+      final account? => AccountAvatar(account),
+      null => const SizedBox.square(dimension: 32, child: Icon(Icons.add)),
+    },
+    label: (choice) => switch (choice.account) {
+      final account? => accountName(account),
+      null => l10n.accountsAdd,
+    },
+    detail: (choice) => choice.account?.label == null ? null : choice.account!.email,
+  );
 }

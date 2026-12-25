@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
-import '../palette.dart';
-import '../tokens.dart';
-import 'toast.dart';
+import '../../ui/components/toast.dart';
+import '../../ui/palette.dart';
+import '../../ui/tokens.dart';
 
 typedef PillAction = ({IconData icon, String label, VoidCallback onPressed});
 
