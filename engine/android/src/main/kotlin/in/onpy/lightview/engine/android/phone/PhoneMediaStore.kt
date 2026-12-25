@@ -8,6 +8,7 @@ import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.graphics.Bitmap
+import android.graphics.Matrix
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -39,7 +40,6 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.time.Instant
-import kotlin.math.roundToInt
 
 /**
  * Android's media store, read-only but for [trashRequest]: only queries and files opened in mode `"r"`, and
@@ -184,30 +184,36 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
     fun uri(id: Long): Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL, id)
 
     /**
-     * The tile of a phone item as JPEG with [side] as its short side: for a photo stored mirrored ([orientation]
-     * 2, 4, 5 or 7) or taken with the [frontCamera], one decoded from its file, otherwise Android's own thumbnail
-     * from its cache. Null when there is
-     * none to give. Android shrinks only by whole steps, so what it gives can be twice the size asked for.
+     * The tile of a phone item as JPEG with [side] as its short side, and only its middle when it is very long:
+     * Android's own thumbnail from its cache, or one decoded from the file for a photo stored mirrored
+     * ([orientation] 2, 4, 5 or 7), taken with the [frontCamera], or too long for Android's to be sharp. Null when
+     * there is none to give.
      */
     fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray? {
-        // Pixel Camera, saving selfies as previewed, mirrors the photo but not the thumbnail it embeds.
-        if (orientation in MIRRORED || frontCamera) {
-            // Not found among present files when in Android's trash; its thumbnail is better than no tile.
+        // Not found among present files when in Android's trash; its thumbnail is better than no tile.
+        fun fromFile(): ByteArray? {
             val shown =
                 try {
                     shown(id)
                 } catch (_: SourceException) {
                     null
                 }
-            shown?.let { uprightTile(File(it.path), it.width, it.height, side) }?.let { return it }
+            return shown?.takeIf { !it.video }?.let { uprightTile(File(it.path), it.width, it.height, side) }
         }
-        return try {
-            tile(resolver.loadThumbnail(uri(id), Size(side, side), null), side)
-        } catch (_: IOException) {
-            null
-        } catch (_: SecurityException) {
-            null
-        }
+        // Pixel Camera, saving selfies as previewed, mirrors the photo but not the thumbnail it embeds.
+        if (orientation in MIRRORED || frontCamera) fromFile()?.let { return it }
+        val given =
+            try {
+                // Twice the side, as Android shrinks by whole steps until the long side fits what is asked for.
+                resolver.loadThumbnail(uri(id), Size(side * 2, side * 2), null)
+            } catch (_: IOException) {
+                return null
+            } catch (_: SecurityException) {
+                return null
+            }
+        // Its cache fits the long side too, which leaves a page-long screenshot a few dozen pixels wide.
+        if (minOf(given.width, given.height) < side * SHARP) fromFile()?.let { return it.also { given.recycle() } }
+        return tile(given, side)
     }
 
     fun shown(id: Long): PhoneShown? =
@@ -324,6 +330,9 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
         // Android's thumbnail turns the photo's embedded thumbnail for 3, 6 and 8 only, leaving these mirrored.
         val MIRRORED = setOf(2, 4, 5, 7)
 
+        /** The least of a tile's short side that looks sharp; an ordinary screenshot's thumbnail has more. */
+        const val SHARP = 2f / 3
+
         val ALL: Uri = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
 
         val MEDIA =
@@ -344,7 +353,7 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
 
 /**
  * The photo in [file], whose upright size is [width] by [height], decoded upright with every EXIF orientation
- * applied, as a JPEG tile with [side] as its short side; null when undecodable.
+ * applied, as a JPEG [tile]; null when undecodable.
  */
 internal fun uprightTile(file: File, width: Int, height: Int, side: Int): ByteArray? {
     val short = minOf(width, height)
@@ -352,21 +361,27 @@ internal fun uprightTile(file: File, width: Int, height: Int, side: Int): ByteAr
     return decodeUpright(file, longSide)?.let { tile(it, side) }
 }
 
-// Recycles [given].
+/**
+ * With [side] as its short side, never enlarged. Of a picture longer than [TILE_MOST_LONG] short sides only the
+ * middle, which is all a grid shows: whole, one page-long screenshot takes as much memory as ten tiles.
+ * Recycles [given].
+ */
 private fun tile(given: Bitmap, side: Int): ByteArray {
-    val scale = side.toFloat() / minOf(given.width, given.height)
+    val short = minOf(given.width, given.height)
+    val scale = minOf(1f, side.toFloat() / short)
+    val width = minOf(given.width, short * TILE_MOST_LONG)
+    val height = minOf(given.height, short * TILE_MOST_LONG)
     val bitmap =
-        if (scale >= 1) {
-            given
-        } else {
-            Bitmap
-                .createScaledBitmap(
-                    given,
-                    (given.width * scale).roundToInt(),
-                    (given.height * scale).roundToInt(),
-                    true,
-                ).also { given.recycle() }
-        }
+        Bitmap.createBitmap(
+            given,
+            (given.width - width) / 2,
+            (given.height - height) / 2,
+            width,
+            height,
+            Matrix().apply { setScale(scale, scale) },
+            true,
+        )
+    if (bitmap !== given) given.recycle()
     return ByteArrayOutputStream().use { out ->
         bitmap.compress(Bitmap.CompressFormat.JPEG, THUMBNAIL_QUALITY, out)
         bitmap.recycle()
@@ -375,6 +390,7 @@ private fun tile(given: Bitmap, side: Int): ByteArray {
 }
 
 private const val THUMBNAIL_QUALITY = 85
+private const val TILE_MOST_LONG = 3
 
 internal sealed interface Upright {
     class Decoded(val bitmap: Bitmap) : Upright

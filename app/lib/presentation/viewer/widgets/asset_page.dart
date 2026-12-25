@@ -307,7 +307,12 @@ class _AssetPageState extends ConsumerState<AssetPage> {
           child: Hero(
             tag: ViewerPage.heroTag(item.id),
             flightShuttleBuilder: (_, _, _, _, _) => switch (thumbnail) {
-              final image? => Image(image: image, fit: BoxFit.cover, gaplessPlayback: true),
+              // By the short side, which fills a tile as cover does: a very long photo's thumbnail is only its middle.
+              final image? => Image(
+                image: image,
+                fit: height > width ? BoxFit.fitWidth : BoxFit.fitHeight,
+                gaplessPlayback: true,
+              ),
               null => ColoredBox(color: palette.placeholder),
             },
             child: Stack(

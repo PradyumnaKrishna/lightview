@@ -11,7 +11,10 @@ class BrowsePorts(
 
 /** What Android shows of the phone's own items: their tiles, in its trash too, their files and their links. */
 interface PhoneDisplay {
-    /** A file's tile as JPEG, with [side] as its short side, in Android's trash too; null when there is none. */
+    /**
+     * A file's tile as JPEG, with [side] as its short side, in Android's trash too; of a very long picture only the
+     * middle. Null when there is none.
+     */
     fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray?
 
     /** Its file and its size upright; null when the store no longer has it. @throws SourceException when refused. */
