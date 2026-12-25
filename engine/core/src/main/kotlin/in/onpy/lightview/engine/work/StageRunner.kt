@@ -19,6 +19,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
 
 interface FileStage<I, R> {
@@ -168,9 +169,9 @@ class StageRunner(
                     }
                 }
 
-                // The reads in flight say nothing about their files.
+                // The reads in flight say nothing about their files, but one that crashed.
                 fun refundInFlight() =
-                    inFlight.filter { it.read != null }.forEach {
+                    inFlight.filter { it.read != null && !it.crashed }.forEach {
                         this@StageRunner.attempts.refund(stage.id, stage.about(it.item).contentKey)
                         it.work?.finish(Activity.Outcome.Stopped)
                     }
@@ -216,8 +217,8 @@ class StageRunner(
                     }
                     while (inFlight.isNotEmpty()) settleOldest()
                 } catch (e: CancellationException) {
-                    // Stopped part-way. Any other exception is a crash, and stays counted
-                    // against the file in flight.
+                    // Stopped part-way, or a read crashed and cancelled the rest. A crash, here or as any
+                    // other exception, stays counted against its file.
                     refundInFlight()
                     throw e
                 } catch (e: Exception) {
@@ -272,13 +273,21 @@ class StageRunner(
         }
         val work = activity.start(stage.id, about.assetId, about.name)
         val source = sourceOf(item)
+        val crash = AtomicBoolean()
         return Flight(
             item,
             work = work,
             reservation = reservation,
+            crash = crash,
             read =
                 async(readDispatcher) {
-                    read(read, source, work, reservation)
+                    try {
+                        read(read, source, work, reservation)
+                    } catch (e: Throwable) {
+                        // Noted before it cancels the run, which may see the cancellation first.
+                        if (e !is CancellationException) crash.set(true)
+                        throw e
+                    }
                 },
         )
     }
@@ -322,7 +331,11 @@ class StageRunner(
         val reservation: Reservation? = null,
         val read: Deferred<Fetched<R>>? = null,
         val gone: Boolean = false,
+        private val crash: AtomicBoolean = AtomicBoolean(),
     ) {
+        /** Its read threw what no source does: an [OutOfMemoryError], say. */
+        val crashed: Boolean get() = crash.get()
+
         private var released = false
 
         /** Once only: a second call could give back another run's claim. */

@@ -379,6 +379,45 @@ class MetadataProcessorTest {
         }
 
     @Test
+    fun `a crash counts against its file alone while another read is waited for`() =
+        runTest {
+            source.put("slow.jpg", testJpeg("2025:07:15 10:00:00"), modifiedAt = Instant.parse("2025-07-15T10:00:00Z"))
+            source.put("crash.jpg", testJpeg("2025:07:14 10:00:00"), modifiedAt = Instant.parse("2025-07-14T10:00:00Z"))
+            source.crashingReads += "crash.jpg"
+            pipeline.list()
+            val keys =
+                catalog.db.assetMetadataQueries
+                    .pending(catalog.sourceId, pipeline.clock.millis(), 10)
+                    .executeAsList()
+                    .associate { it.name to it.content_key }
+            val crashing = CountDownLatch(1)
+            val waitedFor =
+                object : MediaSource by source {
+                    override fun open(locator: String, pattern: ReadPattern): SourceFile {
+                        if (locator.endsWith("crash.jpg")) {
+                            crashing.countDown()
+                        } else {
+                            crashing.await(10, TimeUnit.SECONDS)
+                            // Long enough for the crash to cancel the run while it waits for this read.
+                            Thread.sleep(200)
+                        }
+                        return source.open(locator, pattern)
+                    }
+                }
+
+            assertFailsWith<FakeMediaSource.SimulatedCrash> {
+                pipeline.readDetails(waitedFor, tuning = Tuning(parallel = 2))
+            }
+
+            fun attempts(name: String) =
+                catalog.db.workQueries
+                    .attemptOf("metadata", keys.getValue(name))
+                    .executeAsOneOrNull()
+            assertEquals(1, attempts("crash.jpg"))
+            assertEquals(null, attempts("slow.jpg"))
+        }
+
+    @Test
     fun `a file failing while the source is down costs the file nothing`() =
         runTest {
             source.put("a.jpg", testJpeg("2025:07:14 18:32:10"))
