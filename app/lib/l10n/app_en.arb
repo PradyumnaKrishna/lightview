@@ -863,6 +863,19 @@
   "settingsDevices": "Devices",
   "smartFeaturesTitle": "Smart features",
   "settingsAbout": "About",
+  "settingsAboutTagline": "A gallery built on your phone to keep your memories alive.",
+  "settingsAboutVersion": "Version {version}",
+  "@settingsAboutVersion": {
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsAboutSource": "Source code",
+  "settingsAboutPrivacy": "Privacy",
+  "settingsAboutLicences": "Licences",
+  "settingsAboutDeveloperTitle": "Developer",
   "settingsOff": "Off",
   "@settingsOff": {
     "description": "A setting turned off: no pause, no original cache."
@@ -876,14 +889,10 @@
       }
     }
   },
-  "settingsAboutTagline": "A gallery built on your phone, for memories kept in the cloud.",
-  "settingsAboutVersion": "Version",
-  "settingsAboutDevelopedBy": "Developed by",
   "settingsAboutDeveloper": "Pradyumna Krishna",
   "@settingsAboutDeveloper": {
     "description": "The developer's name; not translated."
   },
-  "settingsAboutLicence": "Licence",
   "settingsAboutLicenceName": "GNU GPL v3.0 or later",
   "@settingsAboutLicenceName": {
     "description": "The app's licence's name; not translated."

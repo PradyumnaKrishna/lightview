@@ -1,7 +1,79 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-<!-- Android draws a still splash icon into a 108 dp bitmap and scales that up, which blurs it;
-     an animated one it draws at full size. So the flower is a one-frame animation. -->
-<animation-list xmlns:android="http://schemas.android.com/apk/res/android" android:oneshot="true">
-    <item android:drawable="@drawable/ic_launcher_foreground" android:duration="1" />
-</animation-list>
+<!-- The flower opens petal by petal while the app starts, in about the time a phone
+     takes to; the app never waits for it. Each petal's interpolator holds it
+     closed until its turn, the first until the window has faded in: a drawing never animated is the whole flower. -->
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android" xmlns:aapt="http://schemas.android.com/aapt" android:drawable="@drawable/ic_launcher_foreground">
+    <target android:name="petal0">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_0" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_0" />
+                <objectAnimator android:propertyName="rotation" android:valueFrom="-50" android:valueTo="0" android:duration="685" android:interpolator="@interpolator/petal_0" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="petal0shadow">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_0" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_0" />
+                <objectAnimator android:propertyName="rotation" android:valueFrom="-50" android:valueTo="0" android:duration="685" android:interpolator="@interpolator/petal_0" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="petal0top">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_0" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_0" />
+                <objectAnimator android:propertyName="rotation" android:valueFrom="-50" android:valueTo="0" android:duration="685" android:interpolator="@interpolator/petal_0" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="petal1">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_1" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_1" />
+                <objectAnimator android:propertyName="rotation" android:valueFrom="-50" android:valueTo="0" android:duration="685" android:interpolator="@interpolator/petal_1" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="petal2">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_2" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_2" />
+                <objectAnimator android:propertyName="rotation" android:valueFrom="-50" android:valueTo="0" android:duration="685" android:interpolator="@interpolator/petal_2" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="petal3">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_3" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_3" />
+                <objectAnimator android:propertyName="rotation" android:valueFrom="-50" android:valueTo="0" android:duration="685" android:interpolator="@interpolator/petal_3" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="petal4">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_4" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_4" />
+                <objectAnimator android:propertyName="rotation" android:valueFrom="-50" android:valueTo="0" android:duration="685" android:interpolator="@interpolator/petal_4" />
+            </set>
+        </aapt:attr>
+    </target>
+    <target android:name="petal5">
+        <aapt:attr name="android:animation">
+            <set>
+                <objectAnimator android:propertyName="scaleX" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_5" />
+                <objectAnimator android:propertyName="scaleY" android:valueFrom="0" android:valueTo="1" android:duration="685" android:interpolator="@interpolator/petal_5" />
+                <objectAnimator android:propertyName="rotation" android:valueFrom="-50" android:valueTo="0" android:duration="685" android:interpolator="@interpolator/petal_5" />
+            </set>
+        </aapt:attr>
+    </target>
+</animated-vector>

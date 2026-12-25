@@ -1,6 +1,6 @@
 # Light View
 
-A gallery built on your phone, for memories kept in the cloud.
+A gallery built on your phone to keep your memories alive.
 
 Light View indexes the photos and videos you keep in cloud storage and builds everything it shows on the phone: previews, the timeline, places, faces and search. Once indexed, your library works without a connection, and nothing about your photos goes to a server.
 
