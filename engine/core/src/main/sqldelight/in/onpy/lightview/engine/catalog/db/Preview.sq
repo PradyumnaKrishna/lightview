@@ -34,6 +34,10 @@ WHERE source_id = :sourceId
 ORDER BY local_date_time DESC
 LIMIT :limit;
 
+-- By key, where pendingThumbnails reads every file.
+thumbnailsDueAmong:
+SELECT asset_id FROM thumbnail_due WHERE asset_id IN ?;
+
 pendingMasters:
 SELECT d.asset_id, d.kind, d.source_id, d.locator, so.name, d.content_key, d.orientation, so.size
 FROM master_due d

@@ -9,6 +9,9 @@ class FakeCodec : PreviewCodec {
     val embeddedInputs = mutableListOf<ByteArray>()
     val previewInputs = mutableListOf<MasterInput.Preview>()
 
+    /** Run as each thumbnail is made, before it is recorded. */
+    var onThumbnail: () -> Unit = {}
+
     override fun master(input: MasterInput): MasterResult {
         if (input is MasterInput.Preview) {
             previewInputs += input
@@ -26,6 +29,7 @@ class FakeCodec : PreviewCodec {
     }
 
     override fun thumbnail(input: ThumbnailInput): ThumbnailResult {
+        onThumbnail()
         if (input is ThumbnailInput.Embedded) embeddedInputs += input.bytes
         return ThumbnailResult.Encoded(EncodedImage(ByteArray(10), 320, 240))
     }

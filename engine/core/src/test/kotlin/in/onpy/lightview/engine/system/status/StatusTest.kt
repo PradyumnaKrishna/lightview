@@ -1,19 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.system.status
 
+import app.cash.sqldelight.db.QueryResult
+import app.cash.sqldelight.db.SqlCursor
+import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.db.SqlPreparedStatement
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import `in`.onpy.lightview.engine.catalog.db.Processing_state
 import `in`.onpy.lightview.engine.data.db.KeptSchema
 import `in`.onpy.lightview.engine.data.db.openCatalog
+import `in`.onpy.lightview.engine.data.db.openKept
 import `in`.onpy.lightview.engine.data.kept.KeptStore
+import `in`.onpy.lightview.engine.kept.db.Master
 import `in`.onpy.lightview.engine.source.MediaKind
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
 import `in`.onpy.lightview.engine.testBasics
 import `in`.onpy.lightview.engine.work.PipelineStatus
+import `in`.onpy.lightview.engine.work.StageId
+import `in`.onpy.lightview.engine.work.StageState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -129,6 +138,93 @@ class StatusTest {
 
             assertEquals(1, seen.size)
             assertTrue(reads <= 4, "expected at most 4 status reads during 30 rapid writes, got $reads")
+        }
+
+    /** Counts the reads that go through every file. */
+    private class LibraryReads(private val driver: SqlDriver) : SqlDriver by driver {
+        var count = 0
+
+        override fun <R> executeQuery(
+            identifier: Int?,
+            sql: String,
+            mapper: (SqlCursor) -> QueryResult<R>,
+            parameters: Int,
+            binders: (SqlPreparedStatement.() -> Unit)?,
+        ): QueryResult<R> {
+            if (Regex("FROM (source_object|problem|master)\\b").containsMatchIn(sql)) count++
+            return driver.executeQuery(identifier, sql, mapper, parameters, binders)
+        }
+    }
+
+    private class Library {
+        val reads = LibraryReads(JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY))
+        private val keptReads = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        val catalog = openCatalog(reads)
+        val kept = openKept(keptReads)
+        private val folder: Long
+        val pipeline = MutableStateFlow(PipelineStatus(running = null, stages = emptyList()))
+        private val feed =
+            StatusFeed(
+                database = catalog,
+                kept = kept,
+                settings = flowOf(EngineSettings()),
+                pipeline = pipeline,
+                phoneIndexing = MutableStateFlow(false),
+                storagePaused = flowOf(false),
+                basics = testBasics(Clock.systemUTC()),
+            )
+
+        init {
+            catalog.librarySourceQueries.insert("drive-plain", "root", "Photos", 0)
+            folder = catalog.librarySourceQueries.byRoot("drive-plain", "root").executeAsOne()
+        }
+
+        fun add(name: String) {
+            catalog.sourceObjectQueries.insert(folder, name, "$name.jpg", "", MediaKind.Image, 100L, 1L, 1L)
+            val file = catalog.librarySourceQueries.lastInsertedId().executeAsOne()
+            catalog.assetQueries.insert(name, file, MediaKind.Image, 1L)
+        }
+
+        fun failed(name: String) {
+            catalog.workQueries.beginAttempt("master", "$name|100|1", name, 1, 0, 0)
+            catalog.workQueries.failAttempt("ReadFailed", null, 0, "master", "$name|100|1")
+        }
+
+        suspend fun read(): EngineStatus = feed.read(feed.changes().first())
+    }
+
+    @Test
+    fun `a stage's progress reads no file again`() =
+        runBlocking {
+            val library = Library().apply { add("a") }
+            library.read()
+            val before = library.reads.count
+            val progress = PipelineStatus(StageId.Analysis, listOf(StageState(StageId.Analysis, 5, null)))
+            library.pipeline.value = progress
+
+            val status = library.read()
+
+            assertEquals(progress, status.pipeline)
+            assertEquals(before, library.reads.count)
+        }
+
+    @Test
+    fun `each count follows what it counts`() =
+        runBlocking {
+            val library = Library().apply { add("a") }
+            val before = library.read()
+
+            library.add("b")
+            val added = library.read()
+            library.failed("a")
+            val failed = library.read()
+            library.kept.putMaster(Master("a|100|1", 1, 1440, 1080, 700, 900, 1, null, 1))
+            val kept = library.read()
+
+            assertEquals(listOf(1L, 2L), listOf(before, added).map { it.folders.single().presentFiles })
+            assertEquals(listOf(1L, 2L), listOf(before, added).map { it.folders.single().pendingMetadata })
+            assertEquals(listOf(0L, 1L), listOf(added, failed).map { it.problemFiles })
+            assertEquals(listOf(0L, 700L), listOf(failed, kept).map { it.keptMasterBytes })
         }
 
     @Test

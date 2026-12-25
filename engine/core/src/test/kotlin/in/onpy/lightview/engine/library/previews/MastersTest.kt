@@ -335,6 +335,34 @@ class MastersTest {
         }
 
     @Test
+    fun `a tile archiving cleans up while others are made stays as it is`() =
+        runTest {
+            // More than one batch, all found due by one look; the oldest is made last.
+            val names = (0..60).map { "p$it.jpg" }
+            for ((i, name) in names.withIndex()) {
+                val taken = "2025:07:14 18:%02d:%02d".format(i / 60, i % 60)
+                source.put(name, testJpeg(taken, padding = 0, thumbnail = ByteArray(3_000) { 7 }))
+            }
+            listAndReadDetails()
+            val oldest = pipeline.contentKey(names.first())
+            codec.onThumbnail = {
+                catalog.db.previewQueries.setThumbnail(oldest, Previews.THUMB_VERSION, "master")
+                catalog.db.previewQueries.cleanArchived(listOf(oldest))
+            }
+
+            val report = pipeline.deriveThumbnails()
+
+            assertEquals(names.size - 1, report.fromEmbedded)
+            assertEquals(
+                "master",
+                catalog.db.previewQueries
+                    .stateOf(oldest)
+                    .executeAsOne()
+                    .thumb_tier,
+            )
+        }
+
+    @Test
     fun `opening an item reads it despite a spent budget and keeps its master`() =
         runTest {
             source.put("p.jpg", size = 2_000)

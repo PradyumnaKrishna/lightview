@@ -109,6 +109,45 @@ class AnalysisTest {
         }
 
     @Test
+    fun `results kept from before are put back, and only the photos without any are analysed`() =
+        runTest {
+            val h = searching()
+            var asked = 0
+            h.analysis().slice { asked++ < 1 }
+            h.catalog.db.analysisQueries
+                .clearAnalysisState()
+            val runtime = FakeRuntime()
+
+            h.analysis(runtime, batch = 1).slice { true }
+
+            assertEquals(photos.size - 1, runtime.encoded)
+            assertNull(h.analysis().pending())
+        }
+
+    @Test
+    fun `a photo that leaves the library during a slice isn't analysed`() =
+        runTest {
+            val h = searching()
+            val runtime = FakeRuntime()
+            var asked = 0
+
+            // The oldest goes once the first photo is done, after what is due was read.
+            h.analysis(runtime, batch = 1).slice {
+                if (asked++ == 1) {
+                    val oldest =
+                        h.catalog.db.sourceObjectQueries
+                            .knownAt(h.catalog.sourceId, "a.jpg")
+                            .executeAsOne()
+                    h.catalog.db.assetQueries
+                        .deleteOfObjects(listOf(oldest.id))
+                }
+                true
+            }
+
+            assertEquals(photos.size - 1, runtime.encoded)
+        }
+
+    @Test
     fun `a new image set is read only once every photo has it`() =
         runTest {
             val h = searching()

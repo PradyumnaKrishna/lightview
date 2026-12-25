@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.system.status
 
+import app.cash.sqldelight.Query
 import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.FolderProgress
 import `in`.onpy.lightview.engine.common.Basics
 import `in`.onpy.lightview.engine.common.Today
+import `in`.onpy.lightview.engine.data.db.Memo
+import `in`.onpy.lightview.engine.data.db.TableChanges
 import `in`.onpy.lightview.engine.data.kept.KeptStore
 import `in`.onpy.lightview.engine.source.SourceError
 import `in`.onpy.lightview.engine.system.settings.EngineSettings
@@ -34,6 +37,24 @@ internal class StatusFeed(
 ) {
     private val today = Today(basics.clock, basics.zone)
 
+    // Each reads every file, and most changes (a stage's progress, an attempt) alter none or one of them.
+    private val folderRows =
+        untilChanged(database.librarySourceQueries.folderStatus()) { _: Unit ->
+            database.librarySourceQueries.folderStatus().executeAsList()
+        }
+    private val folderProgress =
+        untilChanged(database.workQueries.folderProgress(0L)) { since: Long ->
+            database.workQueries
+                .folderProgress(since)
+                .executeAsList()
+                .associateBy { it.source_id }
+        }
+    private val masterBytes = untilChanged(kept.masterBytes()) { _: Unit -> kept.masterBytes().executeAsOne() }
+    private val problemCount =
+        untilChanged(database.workQueries.problemCount()) { _: Unit ->
+            database.workQueries.problemCount().executeAsOne()
+        }
+
     internal data class Inputs(
         val settings: EngineSettings,
         val storagePaused: Boolean,
@@ -56,8 +77,6 @@ internal class StatusFeed(
             val todayDate = today.date().toString()
             val folders = folders(inputs.settings.previewScope.since(today))
             val usage = database.downloadUsageQueries.recent().executeAsList()
-            val masterBytes = kept.masterBytes().executeAsOne()
-            val problems = database.workQueries.problemCount().executeAsOne()
             val unlisted = database.walkQueries.unlistedCount().executeAsOne()
             val pipeline = inputs.pipeline
             // A walk slice with no folder to walk only reads change feeds.
@@ -71,11 +90,11 @@ internal class StatusFeed(
                 nextDailyRunAt = nextRun(),
                 settings = inputs.settings,
                 downloadedTodayBytes = usage.firstOrNull { it.day == todayDate }?.bytes ?: 0,
-                keptMasterBytes = masterBytes,
+                keptMasterBytes = masterBytes(Unit),
                 indexing = pipelineIndexing || inputs.phoneIndexing,
                 downloadingPreviews = LibraryStatus.downloading(pipeline),
                 pipeline = pipeline,
-                problemFiles = problems,
+                problemFiles = problemCount(Unit),
                 unlistedFolders = unlisted,
                 storagePaused = inputs.storagePaused,
                 phoneIndexing = inputs.phoneIndexing,
@@ -95,14 +114,8 @@ internal class StatusFeed(
     suspend fun folders(): List<FolderStatus> = folders(settings.first().previewScope.since(today))
 
     private fun folders(since: Long): List<FolderStatus> {
-        val progress =
-            database.workQueries
-                .folderProgress(since)
-                .executeAsList()
-                .associateBy { it.source_id }
-        return database.librarySourceQueries.folderStatus().executeAsList().map {
-            it.toFolderStatus(progress[it.id])
-        }
+        val progress = folderProgress(since)
+        return folderRows(Unit).map { it.toFolderStatus(progress[it.id]) }
     }
 
     private fun dbChanges(): Flow<Unit> =
@@ -152,4 +165,11 @@ internal class StatusFeed(
             error = error,
         )
     }
+}
+
+/** What [read] gave for the same argument, until a table [query] reads changes. */
+private fun <K, V> untilChanged(query: Query<*>, read: (K) -> V): (K) -> V {
+    val changes = TableChanges(query)
+    val memo = Memo<Pair<Long, K>, V> { (_, key) -> read(key) }
+    return { key -> memo[changes.count to key] }
 }

@@ -72,10 +72,10 @@ object FaceGroups {
         // 1–2. Strict links, strongest first; each join also needs average likeness, so one face can't
         // tie two people.
         val tight = Sets(sorted, vectors, vec)
-        val nearSets = arrayOfNulls<HashSet<Long>>(n)
+        val nearIds = arrayOfNulls<LongArray>(n)
 
-        fun nearSet(i: Int): HashSet<Long> =
-            nearSets[i] ?: (lists[sorted[i].id]?.ids?.toHashSet() ?: HashSet()).also { nearSets[i] = it }
+        fun nearIds(i: Int): LongArray =
+            nearIds[i] ?: (lists[sorted[i].id]?.ids?.sortedArray() ?: LongArray(0)).also { nearIds[i] = it }
         val links = mutableListOf<Link>()
         for (i in 0 until n) {
             if (!good[i]) continue
@@ -84,8 +84,8 @@ object FaceGroups {
                 if (near.scores[e] < rules.link) break
                 val j = at[near.ids[e]] ?: continue
                 if (j <= i || !good[j] || sorted[i].photo == sorted[j].photo) continue
-                if (sorted[i].id !in nearSet(j)) continue
-                if (shared(nearSet(i), lists[sorted[j].id]) < rules.shared) continue
+                if (nearIds(j).binarySearch(sorted[i].id) < 0) continue
+                if (shared(nearIds(i), nearIds(j)) < rules.shared) continue
                 links += Link(i, j, near.scores[e])
             }
         }
@@ -178,7 +178,30 @@ object FaceGroups {
         return Grouping(placed, next)
     }
 
-    private fun shared(a: Set<Long>, b: FaceGraph.Near?): Int = b?.ids?.count { it in a } ?: 0
+    /** How many IDs two ascending lists have in common. */
+    private fun shared(a: LongArray, b: LongArray): Int {
+        var i = 0
+        var j = 0
+        var count = 0
+        while (i < a.size && j < b.size) {
+            when {
+                a[i] < b[j] -> {
+                    i++
+                }
+
+                a[i] > b[j] -> {
+                    j++
+                }
+
+                else -> {
+                    count++
+                    i++
+                    j++
+                }
+            }
+        }
+        return count
+    }
 
     private class Link(val a: Int, val b: Int, val score: Float)
 

@@ -79,6 +79,10 @@ FROM analysis_target t;
 analysisLeft:
 SELECT count(*) FROM analysis_open WHERE pass = ?;
 
+-- By its key alone, where the next two read every photo.
+anyAnalysisWaiting:
+SELECT EXISTS (SELECT 1 FROM work_attempt WHERE stage = 'analysis' AND next_attempt_at > :now);
+
 analysisNextAttempt:
 SELECT min(w.next_attempt_at) AS next_at FROM work_attempt w JOIN analysis_open a ON a.content_key = w.content_key
 WHERE w.stage = 'analysis' AND w.next_attempt_at > :now

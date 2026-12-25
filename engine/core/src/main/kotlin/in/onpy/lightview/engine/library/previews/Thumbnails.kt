@@ -2,6 +2,7 @@
 package `in`.onpy.lightview.engine.library.previews
 
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
+import `in`.onpy.lightview.engine.catalog.db.PendingThumbnails
 import `in`.onpy.lightview.engine.data.db.LocalStorage
 import `in`.onpy.lightview.engine.data.db.StorageFull
 import `in`.onpy.lightview.engine.data.db.writing
@@ -31,12 +32,12 @@ internal class Thumbnails(
     ): ThumbnailReport {
         derivations.record(catalog)
         var report = ThumbnailReport()
+        // Finding what is due reads every file, however few are asked for, so many batches come of one look.
+        val page = ArrayDeque<PendingThumbnails>()
         while (true) {
-            val batch =
-                catalog.previewQueries
-                    .pendingThumbnails(sourceId, BATCH)
-                    .executeAsList()
-            if (batch.isEmpty()) return report
+            if (page.isEmpty()) page += catalog.previewQueries.pendingThumbnails(sourceId, PAGE).executeAsList()
+            if (page.isEmpty()) return report
+            val batch = stillDue(List(minOf(BATCH, page.size)) { page.removeFirst() })
             // Decode outside any transaction, then record the batch in one short one, so
             // status queries re-run once per batch and other writers never wait on a decode.
             val plans = mutableListOf<ThumbnailPlan>()
@@ -54,6 +55,16 @@ internal class Thumbnails(
             plans.forEach { report = report.counting(it.from) }
             if (plans.size < batch.size) return report.copy(finished = false)
         }
+    }
+
+    /** Another stage may have made one, or archiving cleaned it up, since the page was read. */
+    private fun stillDue(items: List<PendingThumbnails>): List<PendingThumbnails> {
+        val due =
+            catalog.previewQueries
+                .thumbnailsDueAmong(items.map { it.asset_id })
+                .executeAsList()
+                .toSet()
+        return items.filter { it.asset_id in due }
     }
 
     fun deriveThumbnail(contentKey: String, orientation: Long?, masterWebp: ByteArray? = null) {
@@ -169,7 +180,9 @@ internal class Thumbnails(
         const val TIER_MASTER = "master"
         const val TIER_EMBEDDED = "embedded"
 
-        const val BATCH = 50L
+        const val BATCH = 50
+
+        const val PAGE = 1_000L
     }
 }
 

@@ -59,7 +59,7 @@ class SizeArchitectureTest {
                 "engine.models.Models" to 14,
                 "engine.smart.ModelDownloads" to 14,
                 "engine.smart.SmartFeatures" to 11,
-                "engine.smart.analysis.Analysis" to 21,
+                "engine.smart.analysis.Analysis" to 20,
                 "engine.smart.analysis.Device" to 14,
                 "engine.smart.derived.DerivedStore" to 20,
                 "engine.smart.people.FaceGroups.Sets" to 11,

@@ -82,6 +82,8 @@ class Analysis internal constructor(
 
     internal val counts = AnalysisCounts(catalog) { pixels.phoneReadable }
 
+    private val duePhotos = DuePhotos(catalog, clock) { pixels.phoneReadable }
+
     private class Target(val pass: Pass, val files: Map<Model, File>, val installs: List<Long>)
 
     /** With the installs that failed: retried by the next process, or after any of them is downloaded again. */
@@ -117,7 +119,7 @@ class Analysis internal constructor(
      */
     override suspend fun pending(): Pipeline.Pending? {
         if (recordTargets().isEmpty()) return null
-        if (!catalog.analysisQueries.anyDueForAnalysis(clock.millis()).executeAsOne()) {
+        if (duePhotos.allWaiting()) {
             switchSets()
             return null
         }
@@ -129,12 +131,7 @@ class Analysis internal constructor(
     }
 
     override suspend fun later(): Instant? {
-        val backoff =
-            catalog.analysisQueries
-                .analysisNextAttempt(clock.millis(), pixels.phoneReadable)
-                .executeAsOneOrNull()
-                ?.next_at
-                ?.let(Instant::ofEpochMilli)
+        val backoff = duePhotos.nextAttempt()
         val until = restNow()?.until ?: return backoff
         return if (backoff == null || backoff.isBefore(until)) until else backoff
     }
@@ -154,7 +151,7 @@ class Analysis internal constructor(
         var stopped = false
         try {
             while (true) {
-                val pass = lowestDue() ?: return settled()
+                val pass = duePhotos.lowestPass() ?: return settled()
                 val target = targets[pass] ?: return settled()
                 val reused = kept?.takeIf { it.fits(target) }
                 val open =
@@ -163,15 +160,26 @@ class Analysis internal constructor(
                         kept = it
                     }
                 val report = PassReport(target.pass, reused = reused != null)
+                // Kept for this slice at most. A photo gone or replaced since is caught as its attempt begins or
+                // its result is recorded.
+                val page = ArrayDeque<DueForPass>()
                 try {
                     var again = true
                     while (again) {
-                        val due =
-                            catalog.analysisQueries
-                                .dueForPass(pass.value, clock.millis(), pixels.phoneReadable, batch.toLong())
-                                .executeAsList()
+                        if (page.isEmpty()) {
+                            page += duePhotos.page(pass, atLeast = batch)
+                            // Any analysed before a catalog rebuild are put back, and so are due no more.
+                            val keys = page.map { it.content_key }
+                            if (store.state.recall(target.pass.id, target.pass.derivation, keys) > 0) {
+                                page.clear()
+                                rest = null
+                                again = duePhotos.lowestPass() == pass
+                                continue
+                            }
+                        }
+                        val next = List(minOf(batch, page.size)) { page.removeFirst() }
                         again =
-                            when (batch(target, open.ports, due, keepGoing, report)) {
+                            when (batch(target, open.ports, next, keepGoing, report)) {
                                 Batch.Stopped -> {
                                     stopped = true
                                     return Pipeline.Slice.More
@@ -193,7 +201,7 @@ class Analysis internal constructor(
 
                                 Batch.Kept -> {
                                     rest = null
-                                    lowestDue() == pass
+                                    page.isNotEmpty() || duePhotos.lowestPass() == pass
                                 }
                             }
                     }
@@ -257,12 +265,6 @@ class Analysis internal constructor(
         comparersDropped = true
     }
 
-    private fun lowestDue(): PassId? =
-        catalog.analysisQueries
-            .lowestDuePass(clock.millis(), pixels.phoneReadable)
-            .executeAsOneOrNull()
-            ?.let(::passOf)
-
     private fun batch(
         target: Target,
         ports: PassPorts,
@@ -271,8 +273,6 @@ class Analysis internal constructor(
         report: PassReport,
     ): Batch {
         if (due.isEmpty()) return Batch.Empty
-        val recalled = store.state.recall(target.pass.id, target.pass.derivation, due.map { it.content_key })
-        if (recalled > 0) return Batch.Kept
         val records = mutableListOf<DerivedStore.Record>()
         var kept = 0
         var gone = 0
@@ -484,6 +484,47 @@ class Analysis internal constructor(
         const val BATCH = 32
 
         private const val UNDECODABLE = "the preview couldn't be decoded"
+    }
+}
+
+/** The photos due now. Finding them reads every photo, however few are asked for. */
+private class DuePhotos(
+    private val catalog: CatalogDatabase,
+    private val clock: Clock,
+    private val phoneReadable: () -> Boolean,
+) {
+    fun lowestPass(): PassId? =
+        catalog.analysisQueries
+            .lowestDuePass(clock.millis(), phoneReadable())
+            .executeAsOneOrNull()
+            ?.let(::passOf)
+
+    /** Newest first, as many as a slice gets through, so that many batches come of one look. */
+    fun page(pass: PassId, atLeast: Int): List<DueForPass> =
+        catalog.analysisQueries
+            .dueForPass(pass.value, clock.millis(), phoneReadable(), maxOf(atLeast, PAGE).toLong())
+            .executeAsList()
+
+    /** Whether photos wait out a failed attempt and none is due beside them. */
+    fun allWaiting(): Boolean =
+        anyWaiting() && !catalog.analysisQueries.anyDueForAnalysis(clock.millis()).executeAsOne()
+
+    fun nextAttempt(): Instant? =
+        if (!anyWaiting()) {
+            null
+        } else {
+            catalog.analysisQueries
+                .analysisNextAttempt(clock.millis(), phoneReadable())
+                .executeAsOneOrNull()
+                ?.next_at
+                ?.let(Instant::ofEpochMilli)
+        }
+
+    /** Usually none, which spares a look at every photo. */
+    private fun anyWaiting(): Boolean = catalog.analysisQueries.anyAnalysisWaiting(clock.millis()).executeAsOne()
+
+    private companion object {
+        const val PAGE = 512
     }
 }
 
