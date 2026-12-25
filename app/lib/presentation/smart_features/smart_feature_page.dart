@@ -14,6 +14,7 @@ import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_note.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/toast.dart';
@@ -42,8 +43,7 @@ class SmartFeaturePage extends ConsumerWidget {
           final f = features.requireValue.firstWhere((f) => f.feature == feature);
           // Nothing of it is on the phone yet: no analysis to show, nothing to remove.
           final off = f.state is FeatureOff || f.state is FeatureDownloading && f.missingBytes == 0;
-          return ListView(
-            padding: Insets.list,
+          return PageList(
             children: [
               PageNote(
                 l10n.smartFeaturesAbout(

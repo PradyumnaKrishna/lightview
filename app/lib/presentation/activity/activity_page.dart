@@ -15,6 +15,7 @@ import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/panel.dart';
 import '../../ui/components/progress_line.dart';
@@ -71,8 +72,7 @@ class _Body extends ConsumerWidget {
     final running = status.running;
     final now = activity?.now ?? const [];
     final recent = activity?.recent ?? const [];
-    return ListView(
-      padding: Insets.list,
+    return PageList(
       children: [
         Panel(
           child: Column(

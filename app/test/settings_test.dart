@@ -452,6 +452,22 @@ void main() {
     expect(await engine.passphraseKnown(), isTrue);
   });
 
+  testWidgets('a wide window keeps the list and opens the picked page beside it', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1000, 600);
+    addTearDown(tester.view.reset);
+    await openSettings(tester, ['Data and battery']);
+    expect(find.text('Data limit'), findsOneWidget);
+    expect(find.text('Smart features'), findsOneWidget);
+    expect(find.byType(BackButton), findsOneWidget);
+
+    await tap(tester, find.text('Storage'));
+    expect(find.text('Data limit'), findsNothing);
+    await tap(tester, find.byType(BackButton));
+    expect(find.text('Smart features'), findsNothing);
+  });
+
   testWidgets('a second notification tap to the same page opens it again', (tester) async {
     await openSettings(tester, []);
     engine.tapNotification(Destination.backup);

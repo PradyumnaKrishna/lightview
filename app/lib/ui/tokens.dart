@@ -12,9 +12,18 @@ abstract final class Space {
   static const double xxl = 32;
 }
 
-abstract final class Insets {
-  /// Around a page's list of rows, so every list page starts and ends alike.
-  static const list = EdgeInsets.only(top: Space.s, bottom: Space.xl);
+/// Android's window size classes, by width. A phone upright is below [medium], a tablet upright below [expanded].
+abstract final class Breakpoints {
+  static const double medium = 600;
+  static const double expanded = 840;
+}
+
+/// How wide a page's content grows, on a window with room for more.
+abstract final class Columns {
+  /// Rows, so what is at a row's end sits near its title.
+  static const double rows = 528;
+
+  static const double library = 840;
 }
 
 abstract final class Radii {

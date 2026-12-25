@@ -72,12 +72,7 @@ class DetailsPanel extends StatelessWidget {
               ListView(
                 controller: scroll,
                 padding: EdgeInsets.only(top: minTouchTarget, bottom: MediaQuery.paddingOf(context).bottom),
-                children: [
-                  if (faces)
-                    FacesSheet(itemId: id, onFace: onFace, onDone: onDone)
-                  else
-                    _DetailsBody(id: id, onFace: onFace),
-                ],
+                children: [_Content(id: id, faces: faces, onFace: onFace, onDone: onDone)],
               ),
               Positioned(
                 top: 0,
@@ -109,6 +104,71 @@ class DetailsPanel extends StatelessWidget {
 
   /// In sheet heights a second.
   static const _fling = 0.5;
+}
+
+/// The details beside the photo, where the window is wide enough for both.
+class DetailsSide extends StatelessWidget {
+  const DetailsSide({
+    super.key,
+    required this.id,
+    required this.faces,
+    required this.onFace,
+    required this.onDone,
+    required this.onClose,
+  });
+
+  /// Null while the item paged to is read.
+  final String? id;
+  final bool faces;
+  final ValueChanged<FaceInItem?> onFace;
+  final VoidCallback onDone;
+  final VoidCallback onClose;
+
+  static const double width = 360;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    child: Material(
+      color: context.palette.surface,
+      child: SafeArea(
+        left: false,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: Space.l, right: Space.xs, top: Space.xs),
+              child: Row(
+                children: [
+                  Expanded(child: Text(context.l10n.viewerInfo, style: Theme.of(context).textTheme.titleLarge)),
+                  CloseButton(onPressed: onClose),
+                ],
+              ),
+            ),
+            if (id case final id?)
+              Expanded(
+                child: ListView(
+                  key: ValueKey((id, faces)),
+                  children: [_Content(id: id, faces: faces, onFace: onFace, onDone: onDone)],
+                ),
+              ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _Content extends StatelessWidget {
+  const _Content({required this.id, required this.faces, required this.onFace, required this.onDone});
+
+  final String id;
+  final bool faces;
+  final ValueChanged<FaceInItem?> onFace;
+  final VoidCallback onDone;
+
+  @override
+  Widget build(BuildContext context) =>
+      faces ? FacesSheet(itemId: id, onFace: onFace, onDone: onDone) : _DetailsBody(id: id, onFace: onFace);
 }
 
 class _DetailsBody extends ConsumerWidget {

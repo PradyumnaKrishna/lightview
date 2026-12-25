@@ -13,6 +13,7 @@ import '../../ui/components/async_body.dart';
 import '../../ui/components/bottom_actions.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
@@ -199,12 +200,21 @@ class _BrowsingState extends ConsumerState<_Browsing> {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(alignment: Alignment.centerLeft, child: FolderPath(_crumbs(l10n, browsing))),
+          LayoutBuilder(
+            builder: (context, space) => Padding(
+              padding: columnInsets(space.maxWidth),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                heightFactor: 1,
+                child: FolderPath(_crumbs(l10n, browsing)),
+              ),
+            ),
+          ),
           Expanded(
             child: PageContent(
               key: ValueKey((crypt?.key, path.map((f) => f.id).join('/'), listing, browse.isLoading)),
               child: listing
-                  ? ListView(
+                  ? PageList(
                       children: [
                         for (final remote in remotes)
                           ListRow(

@@ -17,6 +17,7 @@ import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/faces.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/components/section_header.dart';
@@ -97,12 +98,12 @@ class LibraryPage extends ConsumerWidget {
       ),
     ];
     return PageScaffold(
-      body: ListView(
-        padding: Insets.list,
+      body: PageList(
+        width: Columns.library,
         children: [
           const _Card(),
           if (ref.watch(peopleOnProvider) == true) const _People(),
-          TileGrid(items: tiles),
+          TileGrid(items: tiles, columns: MediaQuery.sizeOf(context).width < Breakpoints.expanded ? 2 : 3),
           if (kDebugMode)
             ListRow(title: 'Components', icon: Icons.widgets_outlined, onTap: () => context.push(Routes.kit)),
         ],

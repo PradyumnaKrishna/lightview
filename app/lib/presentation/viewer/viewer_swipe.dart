@@ -23,6 +23,7 @@ class ViewerSwipe extends StatefulWidget {
     required this.onDetailsDrag,
     required this.onDetailsDragEnd,
     required this.onPinch,
+    this.beside = 0,
     required this.pages,
     required this.overlay,
   });
@@ -49,6 +50,9 @@ class ViewerSwipe extends StatefulWidget {
   /// A second finger landed: the pages may have taken the first as a swipe sideways, and
   /// go back to the photo being zoomed.
   final VoidCallback onPinch;
+
+  /// How much of the right of the window something beside the photo takes.
+  final double beside;
   final Widget Function(BuildContext context, SwipeState state) pages;
   final Widget Function(BuildContext context, SwipeState state) overlay;
 
@@ -158,6 +162,12 @@ class _ViewerSwipeState extends State<ViewerSwipe> {
     final shrink = (down / MediaQuery.sizeOf(context).height * 2).clamp(0.0, ViewerSwipe._maxShrink);
     // Released short, the page and the black behind it spring back; following the finger, they don't lag.
     final settle = _swipe == _Swipe.undecided ? Motion.normal : Duration.zero;
+    Widget room(Widget child) => AnimatedPadding(
+      duration: Motion.normal,
+      curve: Motion.enter,
+      padding: EdgeInsets.only(right: widget.beside),
+      child: child,
+    );
     return Stack(
       children: [
         Positioned.fill(
@@ -167,23 +177,25 @@ class _ViewerSwipeState extends State<ViewerSwipe> {
             color: context.palette.mediaBackground.withValues(alpha: 1 - shrink / ViewerSwipe._maxShrink),
           ),
         ),
-        Listener(
-          onPointerDown: _onPointerDown,
-          onPointerMove: _onPointerMove,
-          onPointerUp: _onPointerUp,
-          onPointerCancel: _onPointerUp,
-          child: GestureDetector(
-            onTap: widget.onTap,
-            child: AnimatedContainer(
-              duration: settle,
-              curve: Motion.standard,
-              transformAlignment: Alignment.center,
-              transform: Matrix4.translationValues(0, down, 0)..scaleByDouble(1 - shrink, 1 - shrink, 1, 1),
-              child: widget.pages(context, state),
+        room(
+          Listener(
+            onPointerDown: _onPointerDown,
+            onPointerMove: _onPointerMove,
+            onPointerUp: _onPointerUp,
+            onPointerCancel: _onPointerUp,
+            child: GestureDetector(
+              onTap: widget.onTap,
+              child: AnimatedContainer(
+                duration: settle,
+                curve: Motion.standard,
+                transformAlignment: Alignment.center,
+                transform: Matrix4.translationValues(0, down, 0)..scaleByDouble(1 - shrink, 1 - shrink, 1, 1),
+                child: widget.pages(context, state),
+              ),
             ),
           ),
         ),
-        Positioned.fill(child: widget.overlay(context, state)),
+        Positioned.fill(child: room(widget.overlay(context, state))),
       ],
     );
   }

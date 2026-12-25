@@ -10,12 +10,12 @@ import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_note.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
-import '../../ui/tokens.dart';
 
 /// Hidden files are counted, never named.
 class GonePage extends ConsumerStatefulWidget {
@@ -86,8 +86,7 @@ class _GonePageState extends ConsumerState<GonePage> {
             if (files.isEmpty && hidden == 0) {
               return StateView.empty(icon: Icons.check_circle_outline, title: l10n.healthNothingGone);
             }
-            return ListView(
-              padding: Insets.list,
+            return PageList(
               children: [
                 PageNote(l10n.healthGoneExplanation),
                 if (folder != null) GroupTitle(folder.name, divider: false),

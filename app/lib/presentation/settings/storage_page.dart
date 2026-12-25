@@ -15,6 +15,7 @@ import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
@@ -48,8 +49,7 @@ class StoragePage extends ConsumerWidget {
           final s = settings.requireValue;
           final cacheBytes = s.originalCacheBytes;
           final pending = estimates.requireValue.where((e) => e.scope == s.previewScope).firstOrNull;
-          return ListView(
-            padding: Insets.list,
+          return PageList(
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.m),

@@ -13,8 +13,6 @@ class BottomActions extends StatelessWidget {
   final Widget? leading;
   final List<Widget> children;
 
-  static const _maxWidth = 600.0;
-
   @override
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
@@ -31,7 +29,7 @@ class BottomActions extends StatelessWidget {
           child: Center(
             heightFactor: 1,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: _maxWidth),
+              constraints: const BoxConstraints(maxWidth: Columns.rows),
               child: Row(
                 spacing: Space.s,
                 children: [

@@ -10,6 +10,7 @@ import '../../routing/routes.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/sheet.dart';
 import '../../ui/components/state_view.dart';
@@ -56,8 +57,7 @@ class ProblemGroupPage extends ConsumerWidget {
           if (list.isEmpty && hidden == 0) {
             return StateView.empty(icon: Icons.check_circle_outline, title: l10n.healthNothingHere);
           }
-          return ListView(
-            padding: Insets.list,
+          return PageList(
             children: [
               for (final f in list)
                 ListRow(

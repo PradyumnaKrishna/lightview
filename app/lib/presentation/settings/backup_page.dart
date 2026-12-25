@@ -14,6 +14,7 @@ import '../../providers/sync_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/progress_line.dart';
 import '../../ui/components/switch_row.dart';
@@ -65,8 +66,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     final l10n = context.l10n;
     return PageScaffold(
       title: l10n.settingsBackupAndSync,
-      body: ListView(
-        padding: Insets.list,
+      body: PageList(
         children: [
           SwitchRow(
             value: on,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../domain/models/drive_folders.dart';
 import '../../l10n/l10n.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
@@ -79,7 +80,7 @@ class FolderList extends StatelessWidget {
   @override
   Widget build(BuildContext context) => folders.isEmpty
       ? StateView.empty(icon: Icons.folder_outlined, title: context.l10n.foldersNoneInside)
-      : ListView(
+      : PageList(
           children: [
             for (final f in folders)
               ListRow(

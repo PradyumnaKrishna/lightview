@@ -47,6 +47,7 @@ class PageScaffold extends StatelessWidget {
       appBar: bar
           ? AppBar(
               leading: close ? CloseButton(onPressed: onClose) : null,
+              automaticallyImplyLeading: !BesideList.of(context),
               title:
                   titleWidget ??
                   switch ((title, subtitle)) {
@@ -75,4 +76,14 @@ class PageScaffold extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Around a page shown beside the list that opened it: back belongs to the list.
+class BesideList extends InheritedWidget {
+  const BesideList({super.key, required super.child});
+
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<BesideList>() != null;
+
+  @override
+  bool updateShouldNotify(BesideList old) => false;
 }

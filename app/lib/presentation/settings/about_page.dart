@@ -6,6 +6,7 @@ import 'package:vector_graphics/vector_graphics.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
@@ -21,8 +22,7 @@ class AboutPage extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     return PageScaffold(
       title: context.l10n.settingsAbout,
-      body: ListView(
-        padding: Insets.list,
+      body: PageList(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.l),

@@ -12,6 +12,7 @@ import '../../ui/components/async_body.dart';
 import '../../ui/components/bottom_actions.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_note.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/section_header.dart';
@@ -66,9 +67,8 @@ class GoogleClientPage extends ConsumerWidget {
           final id = client.requireValue;
           return AnimatedSwitcher(
             duration: Motion.normal,
-            child: ListView(
+            child: PageList(
               key: ValueKey(id != null),
-              padding: Insets.list,
               children: id == null ? _setUp(context, ref) : _inUse(context, ref, id),
             ),
           );

@@ -8,8 +8,8 @@ import '../../providers/health_providers.dart';
 import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
-import '../../ui/tokens.dart';
 import 'health_text.dart';
 
 class ChecksPage extends ConsumerWidget {
@@ -24,8 +24,7 @@ class ChecksPage extends ConsumerWidget {
       body: AsyncBody(
         values: [health],
         onRetry: () => ref.invalidate(healthProvider),
-        builder: (context) => ListView(
-          padding: Insets.list,
+        builder: (context) => PageList(
           children: [
             for (final c in health.requireValue.checks)
               ListRow(

@@ -12,6 +12,7 @@ import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/spinner.dart';
 import '../../ui/components/state_view.dart';
@@ -53,9 +54,9 @@ class CloudFoldersPage extends ConsumerWidget {
           if (phone == null && sections.isEmpty && notShown.isEmpty) {
             return StateView.empty(icon: Icons.folder_outlined, title: l10n.foldersEmpty);
           }
-          return ListView(
+          return PageList(
             // The + never covers the last row.
-            padding: Insets.list + const EdgeInsets.only(bottom: 56 + Space.l),
+            below: 56 + Space.l,
             children: [
               if (phone != null) FolderEntry(folder: phone, onLongPress: () => _removePhone(context, ref, phone)),
               for (final (i, section) in sections.indexed)

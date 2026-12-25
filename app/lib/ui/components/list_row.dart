@@ -35,6 +35,7 @@ class ListRow extends StatelessWidget {
     this.failed = false,
     this.busy = false,
     this.selectable = false,
+    this.selected = false,
     this.padding = const EdgeInsets.symmetric(horizontal: Space.l),
   }) : assert(!selectable || onTap == null),
        _control = _Control.none,
@@ -62,7 +63,8 @@ class ListRow extends StatelessWidget {
        accent = false,
        failed = false,
        busy = false,
-       selectable = false;
+       selectable = false,
+       selected = false;
 
   /// One of a group where one is [checked]; [onTap] picks this one.
   const ListRow.radio({
@@ -86,7 +88,8 @@ class ListRow extends StatelessWidget {
        destructive = false,
        accent = false,
        busy = false,
-       selectable = false;
+       selectable = false,
+       selected = false;
 
   final String title;
   final String? subtitle;
@@ -112,6 +115,9 @@ class ListRow extends StatelessWidget {
 
   /// Lets the [subtitle] be selected and copied, on a row that opens nothing.
   final bool selectable;
+
+  /// The row whose page is open beside the list.
+  final bool selected;
   final bool checked;
   final EdgeInsetsGeometry padding;
   final _Control _control;
@@ -136,6 +142,9 @@ class ListRow extends StatelessWidget {
     final value = this.value;
     final row = ListTile(
       contentPadding: padding,
+      selected: selected,
+      selectedTileColor: palette.raised,
+      shape: selected ? const StadiumBorder() : null,
       leading:
           leading ??
           (icon == null

@@ -136,14 +136,24 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     unawaited(SystemChrome.setEnabledSystemUIMode(_bars ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky));
   }
 
+  /// The window has room for the details beside the photo; otherwise they come up over it.
+  bool get _wide => MediaQuery.sizeOf(context).width >= Breakpoints.expanded;
+
   void _showDetails() {
     if (_details || _shownItem() == null) return;
     setState(() => _details = true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_panel.isAttached) {
-        unawaited(_panel.animateTo(DetailsPanel.rest, duration: Motion.normal, curve: Motion.enter));
-      }
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _toRest());
+  }
+
+  void _toRest() {
+    if (!mounted) return;
+    if (_wide) {
+      // As if up, for a window turned upright with the details open.
+      _panelUp = true;
+      _panelExtent.value = _rest;
+    } else if (_panel.isAttached) {
+      unawaited(_panel.animateTo(_rest, duration: Motion.normal, curve: Motion.enter));
+    }
   }
 
   void _closeDetails() {
@@ -190,17 +200,13 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     face == null ? select.clear() : select.select(face.face);
     _photoStop = DetailsPanel.facesRest;
     setState(() => _faces = true);
-    if (_panel.isAttached) {
-      unawaited(_panel.animateTo(DetailsPanel.facesRest, duration: Motion.normal, curve: Motion.enter));
-    }
+    _toRest();
   }
 
   void _closeFaces() {
     ref.read(selectedFaceProvider.notifier).clear();
     setState(() => _faces = false);
-    if (_panel.isAttached) {
-      unawaited(_panel.animateTo(DetailsPanel.rest, duration: Motion.normal, curve: Motion.standard));
-    }
+    _toRest();
   }
 
   void _onFace(FaceInItem? face) {
@@ -280,8 +286,10 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
     if (item != null) {
       ref.watch(viewerItemProvider(item.id).select((i) => (i.value?.details?.isHidden, i.value?.details?.isArchived)));
     }
+    final wide = _wide;
     final swipe = ViewerSwipe(
       zoomed: _zoomed,
+      beside: wide && _details ? DetailsSide.width : 0,
       details: _details,
       onTap: _onPhotoTap,
       onClose: () => Navigator.of(context).pop(),
@@ -295,13 +303,15 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
         builder: (context, space) => ValueListenableBuilder(
           valueListenable: _panelExtent,
           builder: (context, extent, child) => Padding(
-            padding: EdgeInsets.only(
-              top: _bars
-                  ? (extent / DetailsPanel.rest).clamp(0.0, 1.0) *
-                        (MediaQuery.paddingOf(context).top + ViewerTopBar.height)
-                  : 0,
-              bottom: extent * space.maxHeight,
-            ),
+            padding: wide
+                ? EdgeInsets.zero
+                : EdgeInsets.only(
+                    top: _bars
+                        ? (extent / DetailsPanel.rest).clamp(0.0, 1.0) *
+                              (MediaQuery.paddingOf(context).top + ViewerTopBar.height)
+                        : 0,
+                    bottom: extent * space.maxHeight,
+                  ),
             child: child,
           ),
           child: NotificationListener<ScrollEndNotification>(
@@ -365,8 +375,13 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
             right: 0,
             bottom: 0,
             child: _Fade(
-              visible: _bars && !swipe.dragging && !_details,
-              child: ViewerBottomBar(item: item, marked: marked, onMark: _mark, onInfo: _showDetails),
+              visible: _bars && !swipe.dragging && (wide || !_details),
+              child: ViewerBottomBar(
+                item: item,
+                marked: marked,
+                onMark: _mark,
+                onInfo: _details ? _closeDetails : _showDetails,
+              ),
             ),
           ),
         ],
@@ -387,7 +402,31 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
               // Keyed: the background put in before it as the sheet opens would otherwise rebuild
               // the pages, which start again at the page the viewer opened on.
               Positioned.fill(key: const ValueKey('pages'), child: swipe),
-              if (_details && item != null)
+              if (wide)
+                Positioned(
+                  top: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: AnimatedSwitcher(
+                    duration: Motion.normal,
+                    switchInCurve: Motion.enter,
+                    switchOutCurve: Motion.exit,
+                    transitionBuilder: (panel, animation) => SlideTransition(
+                      position: Tween(begin: const Offset(1, 0), end: Offset.zero).animate(animation),
+                      child: panel,
+                    ),
+                    child: _details
+                        ? DetailsSide(
+                            id: item?.id,
+                            faces: _faces,
+                            onFace: _onFace,
+                            onDone: _closeFaces,
+                            onClose: _onPanelClosed,
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                )
+              else if (_details && item != null)
                 Positioned.fill(
                   child: DetailsPanel(
                     id: item.id,

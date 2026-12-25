@@ -12,11 +12,11 @@ import '../../ui/components/app_button.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/format.dart';
-import '../../ui/tokens.dart';
 import 'backup_text.dart';
 import 'passphrase_flow.dart';
 
@@ -38,8 +38,7 @@ class DevicesPage extends ConsumerWidget {
         values: [devices],
         onRetry: () => ref.invalidate(syncDevicesProvider),
         builder: (context) => switch (devices.requireValue) {
-          DevicesListed(:final devices) => ListView(
-            padding: Insets.list,
+          DevicesListed(:final devices) => PageList(
             children: [
               for (final d in devices)
                 ListRow(

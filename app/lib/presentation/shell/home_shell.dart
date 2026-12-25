@@ -81,7 +81,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               curve: Motion.enter,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
-                spacing: Space.xxl,
+                // By the shortest side, so a phone on its side stays a phone.
+                spacing: media.size.shortestSide < Breakpoints.medium ? Space.xl : Space.xxl,
                 children: [
                   Flexible(
                     child: NavPill(

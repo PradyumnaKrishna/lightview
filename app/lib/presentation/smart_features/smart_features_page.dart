@@ -14,6 +14,7 @@ import '../../routing/routes.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_note.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/switch_row.dart';
@@ -52,8 +53,7 @@ class SmartFeaturesPage extends ConsumerWidget {
         onRetry: () => ref
           ..invalidate(smartFeaturesProvider)
           ..invalidate(settingsProvider),
-        builder: (context) => ListView(
-          padding: Insets.list,
+        builder: (context) => PageList(
           children: [
             for (final f in features.requireValue)
               ListRow(

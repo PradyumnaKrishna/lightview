@@ -9,10 +9,10 @@ import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/switch_row.dart';
 import '../../ui/format.dart';
-import '../../ui/tokens.dart';
 import 'settings_text.dart';
 
 /// Syncing collections has no switch: it is a few KB and runs on any network.
@@ -35,8 +35,7 @@ class DataBatteryPage extends ConsumerWidget {
             value: s.onMobile.contains(kind),
             onChanged: (on) => ref.read(settingsProvider.notifier).change(SetOnMobile(kind, on: on)),
           );
-          return ListView(
-            padding: Insets.list,
+          return PageList(
             children: [
               ListRow(
                 title: l10n.settingsDataLimit,

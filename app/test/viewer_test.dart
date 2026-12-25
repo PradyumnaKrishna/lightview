@@ -141,6 +141,38 @@ void main() {
     expect(inBar('Download'), findsNothing, reason: 'Download waits under More');
   });
 
+  testWidgets('a wide window shows the details beside the photo, and turned upright, over it', (tester) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(1000, 600);
+    addTearDown(tester.view.reset);
+    final info = find.descendant(of: find.byType(ViewerBottomBar), matching: find.text('Info'));
+    await pumpApp(tester, FakeEngine(itemCount: 2000));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
+    await tester.tap(info);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.byType(PageView)).right, tester.getRect(find.byType(DetailsSide)).left);
+
+    tester.view.physicalSize = const Size(600, 1000);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byType(PageView)).width, 600);
+    expect(find.byType(DetailsPanel), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(DetailsPanel), findsNothing);
+
+    tester.view.physicalSize = const Size(1000, 600);
+    await tester.pumpAndSettle();
+    await tester.tap(info);
+    await tester.pumpAndSettle();
+    await tester.tap(info);
+    await tester.pumpAndSettle();
+    expect(find.byType(DetailsSide), findsNothing);
+    expect(tester.getSize(find.byType(PageView)).width, 1000);
+  });
+
   testWidgets('a favorite set in the viewer is kept when it closes, unless Undo took it back', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
     await pumpApp(tester, engine);

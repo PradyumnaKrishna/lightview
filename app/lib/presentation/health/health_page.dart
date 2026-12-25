@@ -17,6 +17,7 @@ import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/group_title.dart';
 import '../../ui/components/list_row.dart';
+import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/toast.dart';
 import '../../ui/palette.dart';
@@ -57,8 +58,7 @@ class HealthPage extends ConsumerWidget {
           final gone = report.gone.files + report.gone.hidden;
           final needsYou =
               syncProblem != null || failing.isNotEmpty || report.heldSweeps.isNotEmpty || report.unlisted.isNotEmpty;
-          return ListView(
-            padding: Insets.list,
+          return PageList(
             children: [
               Padding(
                 padding: const EdgeInsets.all(Space.l),
