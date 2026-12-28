@@ -538,8 +538,15 @@ internal class AnalysisCounts(private val catalog: CatalogDatabase, private val 
             .executeAsOne()
             .toInt()
 
-    /** Paced: the query reads every photo's due passes and attempts, so run on every change it kept a core busy. */
-    fun changes(every: Duration = COUNTS_EVERY): Flow<Map<PassId, PassCount>> =
+    /** Its models load, and every photo the app can see was tried. */
+    fun triedAll(pass: PassId): Boolean =
+        catalog.analysisQueries.analysisTriedAll(pass.value, phoneReadable()).executeAsOne()
+
+    /**
+     * What [read] makes of the counts, at each change. Paced: the query reads every photo's due passes and attempts,
+     * so run on every change it kept a core busy.
+     */
+    fun <T> changes(read: (Map<PassId, PassCount>) -> T): Flow<T> =
         catalog.analysisQueries
             .analysisCountsByPass(true)
             .asFlow()
@@ -547,10 +554,10 @@ internal class AnalysisCounts(private val catalog: CatalogDatabase, private val 
             .conflate()
             .transform {
                 emit(it)
-                delay(every.toMillis())
+                delay(COUNTS_EVERY.toMillis())
             }
             // Run afresh each time, as photo access may have changed since the flow began.
-            .map { withContext(Dispatchers.IO) { now() } }
+            .map { withContext(Dispatchers.IO) { read(now()) } }
             .distinctUntilChanged()
 
     private fun byPass(rows: List<AnalysisCountsByPass>): Map<PassId, PassCount> =

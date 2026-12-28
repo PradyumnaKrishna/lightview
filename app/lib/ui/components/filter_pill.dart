@@ -11,11 +11,15 @@ class FilterPill extends StatelessWidget {
   final ValueChanged<bool> onSelected;
   final IconData? icon;
 
+  /// A little tighter than Material's, so Search's row fits a phone.
+  static const labelPadding = EdgeInsets.symmetric(horizontal: 6);
+
   @override
   Widget build(BuildContext context) => FilterChip(
     label: Text(label),
     avatar: icon == null ? null : Icon(icon, size: IconSizes.small),
     selected: selected,
+    labelPadding: labelPadding,
     showCheckmark: false,
     shape: const StadiumBorder(),
     onSelected: onSelected,

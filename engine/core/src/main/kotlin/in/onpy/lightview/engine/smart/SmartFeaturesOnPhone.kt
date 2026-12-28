@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.smart
 
+import `in`.onpy.lightview.engine.models.AnalysisKind
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.Models
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
-import `in`.onpy.lightview.engine.smart.analysis.AnalysisCounts
-import `in`.onpy.lightview.engine.smart.analysis.PassCount
-import `in`.onpy.lightview.engine.smart.analysis.PassId
+import `in`.onpy.lightview.engine.smart.analysis.Progress
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.people.People
 import kotlinx.coroutines.CoroutineScope
@@ -14,18 +13,19 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** The smart features as the app reaches them: their states and downloads, People, and analysis's counts. */
+/**
+ * The smart features as the app reaches them: their states and downloads, People, and how far analysis has come.
+ */
 class SmartFeaturesOnPhone internal constructor(
     val features: SmartFeatures,
     val downloads: ModelDownloads,
     val people: People,
-    analysisCounts: AnalysisCounts,
+    val progress: Flow<Map<AnalysisKind, Progress>>,
     private val store: DerivedStore,
     private val models: Models,
     private val removed: () -> Unit,
 ) {
     private val modelsRecovered = AtomicBoolean()
-    val counts: Flow<Map<PassId, PassCount>> = analysisCounts.changes()
 
     // A download asked for but not yet running would otherwise bring the component back.
     suspend fun remove(component: Component): Boolean =

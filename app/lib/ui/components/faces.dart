@@ -331,9 +331,11 @@ class FaceStrip<T> extends StatelessWidget {
   final String? Function(T item)? caption;
   final ValueChanged<T>? onTap;
 
-  /// After the last of [items].
+  /// After the first [most], when not all fit.
   final Widget? more;
   final EdgeInsets padding;
+
+  static const most = 7;
 
   /// How wide a captioned strip of [count] faces is.
   static double widthOf(int count, double size) => count * (size + Space.l) - Space.l;
@@ -344,23 +346,30 @@ class FaceStrip<T> extends StatelessWidget {
     final captioned = caption != null;
     return SizedBox(
       height: size + (captioned ? _captionHeight(context) : 0),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: padding,
-        itemCount: items.length + (more == null ? 0 : 1),
-        separatorBuilder: (_, _) => SizedBox(width: captioned ? Space.l : Space.s),
-        itemBuilder: (context, i) {
-          if (i == items.length) return Align(alignment: Alignment.topCenter, child: more);
-          final item = items[i];
-          return Align(
-            alignment: Alignment.topCenter,
-            child: FaceTile(
-              face: face(item),
-              size: size,
-              caption: caption?.call(item),
-              label: captioned ? context.l10n.peopleNotNamedYet : context.l10n.peopleFace,
-              onTap: onTap == null ? null : () => onTap(item),
-            ),
+      child: LayoutBuilder(
+        builder: (context, space) {
+          final cut =
+              more != null && items.length > most && widthOf(items.length, size) > space.maxWidth - padding.horizontal;
+          final shown = cut ? most : items.length;
+          return ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: padding,
+            itemCount: shown + (cut ? 1 : 0),
+            separatorBuilder: (_, _) => SizedBox(width: captioned ? Space.l : Space.s),
+            itemBuilder: (context, i) {
+              if (i == shown) return Align(alignment: Alignment.topCenter, child: more);
+              final item = items[i];
+              return Align(
+                alignment: Alignment.topCenter,
+                child: FaceTile(
+                  face: face(item),
+                  size: size,
+                  caption: caption?.call(item),
+                  label: captioned ? context.l10n.peopleNotNamedYet : context.l10n.peopleFace,
+                  onTap: onTap == null ? null : () => onTap(item),
+                ),
+              );
+            },
           );
         },
       ),
@@ -402,7 +411,7 @@ class FaceStripPlaceholder extends StatelessWidget {
   );
 }
 
-/// As many of [items] as fit in [maxRows] rows of [size] faces; when some are left out, the last cell
+/// As many of [items] as fit in one row of [size] faces; when some are left out, the last cell
 /// is [more] with how many. [hidden] counts others that only that cell stands for.
 class FaceRow<T> extends StatelessWidget {
   const FaceRow({
@@ -412,7 +421,6 @@ class FaceRow<T> extends StatelessWidget {
     required this.tile,
     required this.more,
     this.hidden = 0,
-    this.maxRows = 1,
   });
 
   final List<T> items;
@@ -420,12 +428,11 @@ class FaceRow<T> extends StatelessWidget {
   final Widget Function(T item) tile;
   final Widget Function(int more) more;
   final int hidden;
-  final int maxRows;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, space) {
-      final fit = maxRows * max<int>(1, ((space.maxWidth + Space.m) / (size + Space.m)).floor());
+      final fit = max<int>(1, ((space.maxWidth + Space.m) / (size + Space.m)).floor());
       final shown = items.length + (hidden > 0 ? 1 : 0) <= fit ? items.length : fit - 1;
       final left = items.length + hidden - shown;
       return Wrap(

@@ -173,7 +173,7 @@ class Search internal constructor(
      * of a person's, place's or camera's name, or of a word for a type. Reads no model, so it can run
      * at every key.
      */
-    suspend fun suggest(text: String, limit: Int = 8): List<Suggestion> =
+    suspend fun suggest(text: String, limit: Int = 4): List<Suggestion> =
         withContext(io) {
             val tokens = tokens(text)
             if (tokens.isEmpty() || text.last().isWhitespace()) return@withContext emptyList()

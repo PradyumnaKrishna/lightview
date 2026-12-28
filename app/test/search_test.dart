@@ -68,7 +68,6 @@ void main() {
     await tester.enterText(find.byType(TextField), 'dog');
     await tester.pump();
     expect(shownExamples(), findsNothing);
-    expect(find.text('Recently taken'), findsOneWidget, reason: 'the quick links stay until a search');
 
     await tester.enterText(find.byType(TextField), '');
     await tester.pump();
@@ -153,7 +152,7 @@ void main() {
     expect(find.byType(MediaTile), findsWidgets);
   });
 
-  testWidgets('while Photo search isn\'t ready, its row shows before a search, never over results', (tester) async {
+  testWidgets('while Photo search isn\'t ready, its card shows before a search, never over results', (tester) async {
     final features = FakeSmartFeatures();
     await openSearch(tester, FakeEngine(itemCount: 2000, smartFeatures: features));
     expect(find.text('Search by what\'s in a photo'), findsOneWidget);
@@ -182,24 +181,55 @@ void main() {
     expect(find.textContaining('Turn on'), findsNothing);
   });
 
-  testWidgets('the quick links show only while no examples to try take their place', (tester) async {
-    final features = FakeSmartFeatures();
+  testWidgets('until every photo was looked at once, words match names alone and the card says how far it is', (
+    tester,
+  ) async {
+    final features = FakeSmartFeatures()..set(Feature.photoSearch, const FeatureOn(), indexed: 62);
     await openSearch(tester, FakeEngine(itemCount: 2000, smartFeatures: features));
-    expect(find.text('Recently taken'), findsOneWidget);
+    expect(find.text('Getting photos ready · 62%'), findsOneWidget);
+    expect(find.text('Places, cameras, file names'), findsOneWidget);
+    expect(shownExamples(), findsNothing);
 
     features.set(Feature.photoSearch, const FeatureOn());
     await tester.pumpAndSettle();
+    expect(find.text('Search by what\'s in a photo'), findsNothing);
     expect(shownExamples(), findsNWidgets(3));
-    expect(find.text('Recently taken'), findsNothing);
   });
 
-  testWidgets('with Photo search ready but nothing to try, the quick links stay', (tester) async {
-    await pumpApp(tester, ready(), overrides: [searchProvider.overrideWith(_NoExamples.new)]);
+  testWidgets('+ Filter holds the kinds that have no button, and types take the button of a library with no places', (
+    tester,
+  ) async {
+    Future<List<String>> buttons() async => [
+      for (final chip in tester.widgetList<FilterChip>(find.byType(FilterChip))) (chip.label as Text).data!,
+    ];
+    Future<List<String>> others() async {
+      await tester.ensureVisible(find.text('Filter'));
+      await tester.tap(find.text('Filter'));
+      await tester.pumpAndSettle();
+      final texts = find.descendant(of: find.byType(Dialog), matching: find.byType(Text));
+      return [for (final text in tester.widgetList<Text>(texts).skip(1)) text.data!];
+    }
+
+    tester.view.physicalSize = const Size(412, 915) * tester.view.devicePixelRatio;
+    addTearDown(tester.view.reset);
+    await openSearch(tester);
+    expect(await buttons(), ['Date', 'Place', 'Favorites']);
+    expect(await others(), ['Camera', 'Type']);
+
+    await pumpApp(
+      tester,
+      FakeEngine(itemCount: 2000),
+      key: UniqueKey(),
+      overrides: [
+        placesProvider.overrideWith((ref) async => const []),
+        camerasProvider.overrideWith((ref) async => const []),
+      ],
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Search'));
     await tester.pumpAndSettle();
-
-    expect(find.text('Recently taken'), findsOneWidget);
+    expect(await buttons(), ['Date', 'Favorites', 'Type']);
+    expect(find.text('Filter'), findsNothing, reason: 'nothing is left to add');
   });
 
   testWidgets('the viewer opened from ranked results swipes through them in their order', (tester) async {
@@ -280,7 +310,7 @@ void main() {
     expect(find.byType(StateView), findsOneWidget);
   });
 
-  testWidgets('a filter narrows the search, and its sheet\'s Clear goes back to the quick links', (tester) async {
+  testWidgets('a filter narrows the search, and its sheet\'s Clear goes back to the start', (tester) async {
     await openSearch(tester);
     await tester.tap(find.text('Place'));
     await tester.pumpAndSettle();
@@ -493,10 +523,18 @@ void main() {
     expect(chip('Videos'), findsNothing);
   });
 
-  testWidgets('once searched, + Filter offers the kinds, each opening its picker', (tester) async {
+  testWidgets('the labelled filters stay after a search until a chip is in force', (tester) async {
     await openSearch(tester);
     await submit(tester, 'dog');
-    expect(find.text('Place'), findsNothing, reason: 'only what is in force shows');
+    expect(find.widgetWithText(FilterChip, 'Date'), findsOneWidget);
+    await submit(tester, 'panaji');
+    expect(chip('Panaji'), findsOneWidget);
+    expect(find.widgetWithText(FilterChip, 'Date'), findsNothing);
+  });
+
+  testWidgets('beside chips, + Filter offers every kind, each opening its picker', (tester) async {
+    await openSearch(tester);
+    await submit(tester, 'panaji');
 
     await tester.tap(find.text('Filter'));
     await tester.pumpAndSettle();
@@ -560,7 +598,8 @@ void main() {
 
     testWidgets('people chosen in the picker share one chip; its footer says how they hold together', (tester) async {
       await openSearch(tester, withPeople());
-      await openPicker(tester, find.widgetWithText(FilterChip, 'People'));
+      await openPicker(tester, find.text('Filter'));
+      await openPicker(tester, find.descendant(of: find.byType(Dialog), matching: find.text('People')));
       SegmentedButton<SearchMode> footer() => tester.widget(find.byType(SegmentedButton<SearchMode>));
       await tapRow(tester, 'Asha');
       expect(footer().onSelectionChanged, isNull, reason: 'it matters from two people on');
@@ -577,7 +616,8 @@ void main() {
 
     testWidgets('the picker lists only who its search names, and everyone once cleared', (tester) async {
       await openSearch(tester, withPeople());
-      await openPicker(tester, find.widgetWithText(FilterChip, 'People'));
+      await openPicker(tester, find.text('Filter'));
+      await openPicker(tester, find.descendant(of: find.byType(Dialog), matching: find.text('People')));
       await tester.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)), 'ash');
       await tester.pumpAndSettle();
       expect(find.widgetWithText(ListTile, 'Asha'), findsOneWidget);
@@ -588,7 +628,7 @@ void main() {
       expect(find.widgetWithText(ListTile, 'Ravi'), findsOneWidget);
     });
 
-    testWidgets('the last face opens everyone when the two rows can\'t hold them', (tester) async {
+    testWidgets('the last face opens everyone when the row can\'t hold them', (tester) async {
       await openSearch(
         tester,
         FakeEngine(
@@ -597,6 +637,7 @@ void main() {
           smartFeatures: FakeSmartFeatures()..set(Feature.people, const FeatureOn()),
         ),
       );
+      await tester.scrollUntilVisible(find.text('More'), 200, scrollable: find.byType(Scrollable).last);
       await openPicker(tester, find.text('More'));
       expect(find.text('Choose people'), findsOneWidget);
     });
@@ -658,11 +699,3 @@ int shown(WidgetTester tester) =>
         .length;
 
 String _idAt(WidgetTester tester, int index) => tester.widget<ItemTile>(find.byType(ItemTile).at(index)).item.id;
-
-class _NoExamples extends SearchController {
-  @override
-  SearchState build() {
-    super.build();
-    return SearchState(examples: const []);
-  }
-}

@@ -23,6 +23,7 @@ import `in`.onpy.lightview.engine.models.PhoneOriginals
 import `in`.onpy.lightview.engine.models.PhoneOriginals.Original
 import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.noZones
+import `in`.onpy.lightview.engine.smart.photosearch.FirstIndexing
 import `in`.onpy.lightview.engine.source.PhoneAccess
 import `in`.onpy.lightview.engine.source.PhoneSource
 import `in`.onpy.lightview.engine.work.Activity
@@ -32,8 +33,10 @@ import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PhoneAnalysisTest {
     private val derived = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
@@ -188,6 +191,35 @@ class PhoneAnalysisTest {
             analysis.slice { true }
 
             assertEquals(1, runtime.encoded)
+        }
+
+    @Test
+    fun `Photo search's first indexing ends without the photos Android won't give`() =
+        runTest {
+            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
+            h.indexed("a.jpg")
+            onPhone(testJpeg("2025:07:11 10:00:00"))
+            val analysis = analysis { _, _ -> Original.Unavailable }
+            val indexing = FirstIndexing(h.store.images, analysis.counts) { 0 }
+            assertFalse(indexing.over())
+
+            analysis.slice { true }
+
+            assertTrue(indexing.over())
+        }
+
+    @Test
+    fun `Photo search's first indexing ends without the phone's photos while the app can't see them`() =
+        runTest {
+            h.models.installFake(fakePlans().packFor(Component.PhotoSearch))
+            h.indexed("a.jpg")
+            onPhone(testJpeg("2025:07:11 10:00:00"))
+            media.access = PhoneAccess.None
+            val analysis = analysis()
+
+            analysis.slice { true }
+
+            assertTrue(FirstIndexing(h.store.images, analysis.counts) { 0 }.over())
         }
 
     @Test

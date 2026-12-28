@@ -8,28 +8,37 @@ import '../domain/models/scope.dart';
 import '../domain/models/search_query.dart';
 import '../domain/models/smart_features.dart';
 import 'engine_providers.dart';
+import 'people_providers.dart';
 import 'smart_features_providers.dart';
-
-/// Whether words also match what is in a photo; [unknown] until the features are known.
-enum PhotoSearchReadiness { unknown, ready, notReady }
-
-final photoSearchReadyProvider = Provider.autoDispose<PhotoSearchReadiness>(
-  (ref) => ref.watch(
-    smartFeaturesProvider.select(
-      (features) => switch (features.value?.where((f) => f.feature == Feature.photoSearch).firstOrNull) {
-        null => PhotoSearchReadiness.unknown,
-        final f when f.state is FeatureOn && f.missingBytes == 0 => PhotoSearchReadiness.ready,
-        _ => PhotoSearchReadiness.notReady,
-      },
-    ),
-  ),
-);
 
 final photoSearchFeatureProvider = Provider.autoDispose<SmartFeature?>(
   (ref) => ref.watch(
     smartFeaturesProvider.select((all) => all.value?.where((f) => f.feature == Feature.photoSearch).firstOrNull),
   ),
 );
+
+/// Whether words also match what is in a photo.
+final photoSearchReadyProvider = Provider.autoDispose<bool>(
+  (ref) => switch (ref.watch(photoSearchFeatureProvider)) {
+    final f? => f.state is FeatureOn && f.missingBytes == 0 && f.firstPassDone,
+    null => false,
+  },
+);
+
+/// The kinds the library has something of: people, places and cameras come and go, and a kind still being read counts
+/// as there, as it mostly is.
+final searchKindsProvider = Provider.autoDispose<List<SearchKind>>((ref) {
+  bool any(FutureProvider<List<PickCount>> facets) => ref.watch(facets.select((f) => f.value?.isNotEmpty ?? true));
+  final has = {
+    SearchKind.person: ref.watch(peopleOnProvider) == true && ref.watch(visiblePeopleProvider)?.isNotEmpty == true,
+    SearchKind.place: any(placesProvider),
+    SearchKind.camera: any(camerasProvider),
+  };
+  return [
+    for (final kind in SearchKind.values)
+      if (has[kind] ?? true) kind,
+  ];
+});
 
 /// What the owner is asking: the words as typed, the clauses set by hand, named as the picker that
 /// set them named them, the readings taken back and what was picked among the things some words
@@ -59,7 +68,7 @@ sealed class SearchView {
   const SearchView();
 }
 
-/// Nothing searched: examples and quick links.
+/// Nothing searched: who and what there is to search for.
 final class SearchStart extends SearchView {
   const SearchStart();
 }
@@ -198,7 +207,7 @@ class SearchController extends Notifier<SearchState> {
     final search = ref.read(searchClientProvider)..prepareSearch();
     ref.onDispose(search.cancelSearch);
     ref.listen(photoSearchReadyProvider, (before, now) {
-      if (now == PhotoSearchReadiness.ready && before != PhotoSearchReadiness.ready) search.prepareSearch();
+      if (now) search.prepareSearch();
     });
     return SearchState(examples: (List.of(SearchExample.values)..shuffle(Random())).take(3).toList());
   }
@@ -211,9 +220,6 @@ class SearchController extends Notifier<SearchState> {
   }
 
   Future<void> submit() => _run();
-
-  /// Every item, by date.
-  Future<void> browseAll() => _run(all: true);
 
   /// Sets [kind]'s clause by hand to [values] held in [mode] (the kind's own by default), or clears
   /// it for none; a clause leaving values of [kind] out stays. Words read as what is set leave the
@@ -355,15 +361,14 @@ class SearchController extends Notifier<SearchState> {
     state = state.copyWith(suggestions: (forText: text, names: names));
   }
 
-  /// Runs the draft: no words and no clauses goes back to the start, unless [all] asks for every
-  /// item; clauses alone show by date, but for a city's photos with those near it after them; words
-  /// go to the engine's search, which reads clauses from them.
-  Future<void> _run({bool all = false}) async {
+  /// Runs the draft: no words and no clauses goes back to the start; clauses alone show by date, but for a city's
+  /// photos with those near it after them; words go to the engine's search, which reads clauses from them.
+  Future<void> _run() async {
     final id = ++_requests;
     final draft = state.draft;
     final words = draft.text.trim().isNotEmpty;
     void byDate() => state = state.copyWith(
-      view: draft.chosen.isEmpty && !all
+      view: draft.chosen.isEmpty
           ? const SearchStart()
           : SearchByDate(
               ref.read(searchedClausesProvider.notifier).keep(ref, [for (final c in draft.chosen) c.clause]),

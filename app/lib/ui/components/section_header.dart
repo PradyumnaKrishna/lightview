@@ -16,6 +16,11 @@ class SectionHeader extends StatelessWidget {
     this.padding = const EdgeInsets.fromLTRB(Space.l, Space.xl, Space.l, Space.s),
   });
 
+  /// Nearer what is above it.
+  const SectionHeader.close(this.text, {super.key})
+    : action = null,
+      padding = const EdgeInsets.fromLTRB(Space.l, Space.m, Space.l, Space.s);
+
   final String text;
   final SectionAction? action;
   final EdgeInsets padding;

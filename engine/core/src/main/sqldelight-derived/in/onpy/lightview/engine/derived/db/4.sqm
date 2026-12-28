@@ -1,0 +1,5 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Search compares pictures once every photo was looked at. Where it already does, an update doesn't take it away.
+ALTER TABLE image_state ADD COLUMN covered INTEGER NOT NULL DEFAULT 0;
+
+UPDATE image_state SET covered = 1;

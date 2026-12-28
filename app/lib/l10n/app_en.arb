@@ -2377,8 +2377,6 @@
   "searchCamera": "Camera",
   "searchDate": "Date",
   "searchType": "Type",
-  "searchRecentlyTaken": "Recently taken",
-  "searchVideos": "Videos",
   "searchFavorites": "Favorites",
   "searchFilter": "Filter",
   "@searchFilter": {
@@ -2420,7 +2418,7 @@
   },
   "searchPhotoSearchTitle": "Search by what's in a photo",
   "@searchPhotoSearchTitle": {
-    "description": "A row under the Search screen's chips while Photo search is off or getting ready; it opens Photo search's page."
+    "description": "A card on the Search screen while Photo search is off or getting ready; it opens Photo search's page."
   },
   "searchPhotoSearchOff": "Turn on · {size} download",
   "@searchPhotoSearchOff": {
@@ -2462,6 +2460,14 @@
     }
   },
   "searchPhotoSearchCantLoad": "Photo search can't load",
+  "searchPhotoSearchAgain": "Tap to download it again",
+  "@searchPhotoSearchAgain": {
+    "description": "Under searchPhotoSearchCantLoad, on a card that opens Photo search's page."
+  },
+  "searchSearching": "Searching",
+  "@searchSearching": {
+    "description": "For screen readers: a search is taking a while."
+  },
   "searchOpenPhotoSearch": "Open Photo search",
   "searchNothingMatches": "Nothing matches",
   "searchNothingMatchesMessage": "Words match file names, folders, cameras and places.",

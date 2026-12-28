@@ -11,6 +11,7 @@ import `in`.onpy.lightview.engine.browse.search.SearchRequest
 import `in`.onpy.lightview.engine.library.details.PlaceProcessor
 import `in`.onpy.lightview.engine.media.places.placeLine
 import `in`.onpy.lightview.engine.media.places.placesTable
+import `in`.onpy.lightview.engine.models.AnalysisKind
 import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.FakeRuntime
 import `in`.onpy.lightview.engine.models.ModelFetcher
@@ -20,6 +21,7 @@ import `in`.onpy.lightview.engine.smart.ModelWants
 import `in`.onpy.lightview.engine.smart.SmartFeatures
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.Pass
+import `in`.onpy.lightview.engine.smart.analysis.Progress
 import `in`.onpy.lightview.engine.smart.analysis.Towers
 import `in`.onpy.lightview.engine.smart.analysis.fakePlans
 import `in`.onpy.lightview.engine.smart.analysis.textPack
@@ -32,6 +34,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -44,6 +47,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
+import kotlin.test.assertTrue
 
 class PhotoSearchTest {
     private val plans = fakePlans()
@@ -83,6 +87,7 @@ class PhotoSearchTest {
                 )
             },
         )
+        store.images.cover()
     }
 
     private fun PipelineHarness.search(
@@ -101,7 +106,7 @@ class PhotoSearchTest {
             ModelWants(File(Files.createTempDirectory("wants").toFile(), "model-downloads")),
         ),
         store.images,
-        { 0 },
+        FirstIndexing(store.images, analysis.counts) { 0 },
         towers,
         analysis::release,
         scope,
@@ -126,6 +131,42 @@ class PhotoSearchTest {
         }
 
     @Test
+    fun `pictures are compared once every photo was looked at, and still are as photos come later`() =
+        runTest {
+            val h = searchable()
+            val analysis = h.analysis(runtime)
+            var photosLeft = 1
+            analysis.slice { photosLeft-- > 0 }
+            val search = h.search(analysis = analysis)
+
+            assertEquals(PhotoSearch.Scores.NotAvailable(PhotoSearch.Why.Indexing), search.scores("dog"))
+
+            analysis.slice { true }
+            assertIs<PhotoSearch.Scores.Ready>(search.scores("dog"))
+
+            h.indexed("later.jpg")
+            assertIs<PhotoSearch.Scores.Ready>(search.scores("dog"))
+        }
+
+    @Test
+    fun `the first indexing isn't over while photos are still to come, and counts them`() =
+        runTest {
+            val h = searchable()
+            val analysis = h.analysis(runtime)
+            analysis.slice { true }
+            var coming = 4
+            val indexing = FirstIndexing(h.store.images, analysis.counts) { coming }
+
+            assertEquals(
+                Progress(left = 4, total = 8, firstPassDone = false),
+                indexing.progress().first().getValue(AnalysisKind.Image),
+            )
+
+            coming = 0
+            assertTrue(indexing.over())
+        }
+
+    @Test
     fun `a text tower that won't open isn't tried again until downloaded again`() =
         runTest {
             val h = searchable().apply { encoded() }
@@ -146,6 +187,8 @@ class PhotoSearchTest {
             val analysis = h.analysis(runtime, towers = towers)
             var photosLeft = 1
             analysis.slice { photosLeft-- > 0 }
+            // The photos left came after the first indexing.
+            h.store.images.cover()
             val search = h.search(analysis = analysis, towers = towers)
 
             search.scores("dog")

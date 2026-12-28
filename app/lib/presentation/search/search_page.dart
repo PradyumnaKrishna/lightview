@@ -132,9 +132,7 @@ class SearchField extends ConsumerWidget {
       autofocus: true,
       textInputAction: TextInputAction.search,
       decoration: InputDecoration(
-        hintText: ref.watch(photoSearchReadyProvider) == PhotoSearchReadiness.ready
-            ? context.l10n.searchHintDescribe
-            : context.l10n.searchHint,
+        hintText: ref.watch(photoSearchReadyProvider) ? context.l10n.searchHintDescribe : context.l10n.searchHint,
         border: InputBorder.none,
       ),
       onChanged: search.type,
@@ -210,7 +208,13 @@ class SearchProgress extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ref.watch(searchProvider.select((s) => s.searching))
-      ? const Late(child: ProgressLine(thin: true))
+      ? Late(
+          child: Semantics(
+            liveRegion: true,
+            label: context.l10n.searchSearching,
+            child: const ProgressLine(thin: true),
+          ),
+        )
       : const SizedBox.shrink();
 }
 

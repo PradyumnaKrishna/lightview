@@ -28,11 +28,23 @@ class FakeSmartFeatures implements SmartFeaturesClient {
 
   bool get peopleOn => _states[Feature.people] is FeatureOn;
 
-  bool get photoSearchReady => _states[Feature.photoSearch] is FeatureOn && !_lacking.contains(Feature.photoSearch);
+  bool get photoSearchReady =>
+      _states[Feature.photoSearch] is FeatureOn &&
+      !_lacking.contains(Feature.photoSearch) &&
+      !_indexed.containsKey(Feature.photoSearch);
 
-  /// Puts [feature] straight into [state], [lacking] its add-on (Photo search's text pack).
-  void set(Feature feature, FeatureState state, {bool lacking = false}) {
+  /// The percent of photos a feature's first pass has looked at, while it isn't over.
+  final _indexed = <Feature, int>{};
+
+  /// Puts [feature] straight into [state], [lacking] its add-on (Photo search's text pack), its first pass at
+  /// [indexed] percent or over.
+  void set(Feature feature, FeatureState state, {bool lacking = false, int? indexed}) {
     _states[feature] = state;
+    if (indexed == null) {
+      _indexed.remove(feature);
+    } else {
+      _indexed[feature] = indexed;
+    }
     if (lacking) {
       _lacking.add(feature);
     } else {
@@ -110,9 +122,9 @@ class FakeSmartFeatures implements SmartFeaturesClient {
     installedBytes: _installed(f),
     missingBytes: _lacking.contains(f) ? _addOnBytes[f]! : 0,
     missingFiles: _lacking.contains(f) ? 1 : 0,
-    left: 0,
-    total: 0,
-    firstPassDone: true,
+    left: 100 - (_indexed[f] ?? 100),
+    total: _indexed.containsKey(f) ? 100 : 0,
+    firstPassDone: !_indexed.containsKey(f),
     licences: _licences[f]!,
     lastFailure: _failures[f],
   );

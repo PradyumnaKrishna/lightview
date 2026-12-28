@@ -5,9 +5,7 @@ import `in`.onpy.lightview.engine.models.Component
 import `in`.onpy.lightview.engine.models.ModelFetcher
 import `in`.onpy.lightview.engine.smart.ModelDownloads
 import `in`.onpy.lightview.engine.smart.SmartFeatures
-import `in`.onpy.lightview.engine.smart.analysis.Analysis
-import `in`.onpy.lightview.engine.smart.analysis.PassCount
-import `in`.onpy.lightview.engine.smart.analysis.PassId
+import `in`.onpy.lightview.engine.smart.analysis.Progress
 import `in`.onpy.lightview.host.analysis.AnalysisApi
 import `in`.onpy.lightview.host.analysis.ComponentMessage
 import `in`.onpy.lightview.host.analysis.DownloadFailureMessage
@@ -30,8 +28,8 @@ internal class AnalysisHost(private val scope: CoroutineScope, private val engin
     override fun onListen(p0: Any?, sink: PigeonEventSink<FeaturesMessage>) =
         streaming.start({
             engine {
-                combine(smartFeatures.features.features, smartFeatures.counts) { features, counts ->
-                    FeaturesMessage(features.map { it.toMessage(counts) })
+                combine(smartFeatures.features.features, smartFeatures.progress) { features, progress ->
+                    FeaturesMessage(features.map { it.toMessage(progress.getValue(it.kind)) })
                 }
             }
         }, sink::success, sink::error)
@@ -66,8 +64,7 @@ private fun Component.toMessage() =
         Component.PhotoSearch -> ComponentMessage.PHOTO_SEARCH
     }
 
-private fun SmartFeatures.Feature.toMessage(counts: Map<PassId, PassCount>): FeatureMessage {
-    val progress = Analysis.progress(counts, kind)
+private fun SmartFeatures.Feature.toMessage(progress: Progress): FeatureMessage {
     val (shown, done) =
         when (val s = state) {
             SmartFeatures.State.Off -> FeatureStateMessage.OFF to 0L

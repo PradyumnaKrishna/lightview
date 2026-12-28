@@ -95,6 +95,16 @@ internal class ImageVectorStore(
     fun activeSet(): ImageSet? =
         q.activeImageSet().executeAsOneOrNull()?.let { ImageSet(ModelKey(it.encoder), it.version) }
 
+    /** Whether every photo was looked at once; a set that replaces another starts complete, so it stays so. */
+    val covered: Boolean get() = q.imageCovered().executeAsOne()
+
+    /** @return false while no photo was encoded yet. */
+    fun cover(): Boolean =
+        synchronized(lock) {
+            q.coverImages()
+            covered
+        }
+
     /**
      * Makes [pass]'s set active once it is complete, as [DerivedStore.switchComparer] does for faces, and
      * drops sets neither active nor [pass]'s. Complete: [pass] is the image target, no photo is open for

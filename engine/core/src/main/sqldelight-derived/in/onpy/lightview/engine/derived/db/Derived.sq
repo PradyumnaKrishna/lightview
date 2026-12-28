@@ -84,7 +84,8 @@ CREATE INDEX image_embedding_set ON image_embedding(encoder, version);
 CREATE TABLE image_state (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
     encoder TEXT NOT NULL,
-    version INTEGER NOT NULL
+    version INTEGER NOT NULL,
+    covered INTEGER NOT NULL DEFAULT 0  -- 1 once every photo was looked at, for good: search compares pictures from then on
 );
 
 putAnalysis:
@@ -222,6 +223,12 @@ SELECT encoder, version FROM image_state WHERE id = 1;
 
 switchImageSet:
 UPDATE image_state SET encoder = ?, version = ? WHERE id = 1;
+
+imageCovered:
+SELECT EXISTS (SELECT 1 FROM image_state WHERE covered = 1);
+
+coverImages:
+UPDATE image_state SET covered = 1 WHERE id = 1;
 
 imageSets:
 SELECT DISTINCT encoder, version FROM image_embedding;

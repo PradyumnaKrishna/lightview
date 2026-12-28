@@ -157,8 +157,6 @@ class _Card extends ConsumerWidget {
 class _People extends ConsumerWidget {
   const _People();
 
-  static const _most = 7;
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n;
@@ -203,15 +201,13 @@ class _People extends ConsumerWidget {
                 )
               else if (people.isNotEmpty)
                 FaceStrip(
-                  items: fits ? ordered : ordered.take(_most).toList(),
+                  items: ordered,
                   face: (p) => p.cover,
                   size: FaceSizes.strip,
                   caption: (p) => p.name,
                   padding: const EdgeInsets.symmetric(horizontal: Space.l),
                   onTap: (p) => context.push(Routes.person(p.id)),
-                  more: ordered.length > _most && !fits
-                      ? MoreFaces(size: FaceSizes.strip, label: l10n.libraryPeopleViewAll, onTap: openAll)
-                      : null,
+                  more: MoreFaces(size: FaceSizes.strip, label: l10n.libraryPeopleViewAll, onTap: openAll),
                 ),
               if (finding != null)
                 Padding(

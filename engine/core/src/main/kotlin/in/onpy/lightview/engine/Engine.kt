@@ -70,12 +70,12 @@ import `in`.onpy.lightview.engine.smart.SmartFeatures
 import `in`.onpy.lightview.engine.smart.SmartFeaturesOnPhone
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.Device
-import `in`.onpy.lightview.engine.smart.analysis.PassId
 import `in`.onpy.lightview.engine.smart.analysis.PhotoPixels
 import `in`.onpy.lightview.engine.smart.analysis.Towers
 import `in`.onpy.lightview.engine.smart.analysis.backgroundThread
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.smart.people.People
+import `in`.onpy.lightview.engine.smart.photosearch.FirstIndexing
 import `in`.onpy.lightview.engine.smart.photosearch.PhotoSearch
 import `in`.onpy.lightview.engine.source.FolderKind
 import `in`.onpy.lightview.engine.system.diagnostics.Diagnostics
@@ -323,6 +323,13 @@ class Engine(
             towers = towers,
         )
 
+    private val firstIndexing =
+        FirstIndexing(derivedStore.images, analysis.counts) {
+            val counts = libraryWork.counts()
+            val unlisted = if (database.scanRunQueries.listedOnce().executeAsOne()) 0 else 1
+            (counts.details + counts.masters).toInt() + unlisted
+        }
+
     private val photoSearch =
         PhotoSearch(
             config.models.plans,
@@ -330,7 +337,7 @@ class Engine(
             runtime,
             features,
             derivedStore.images,
-            left = { analysis.counts.left(PassId.Image) },
+            firstIndexing,
             towers = towers,
             releaseImage = analysis::release,
             scope = onDemand,
@@ -350,7 +357,7 @@ class Engine(
                 changed = sync::requestSoon,
                 log = log,
             ),
-            analysis.counts,
+            firstIndexing.progress(),
             derivedStore,
             models,
             removed = {

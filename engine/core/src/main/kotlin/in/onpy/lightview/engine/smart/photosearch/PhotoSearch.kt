@@ -47,7 +47,7 @@ interface PhotoScores {
  * one, or at once on [release]. On a phone without memory for both towers it opens only once the
  * image encoder is closed, and the image pass waits until it closes ([Towers]).
  *
- * @param left photos the image pass has still to encode
+ * @param indexing until it is over, no picture is compared
  * @param releaseImage asks the Analysis stage to close an image encoder it keeps idle
  * @param scope where the idle close waits
  */
@@ -57,7 +57,7 @@ class PhotoSearch internal constructor(
     private val runtime: ModelRuntime,
     private val features: SmartFeatures,
     private val images: ImageVectorStore,
-    private val left: () -> Int,
+    private val indexing: FirstIndexing,
     private val towers: Towers,
     private val releaseImage: () -> Unit,
     private val scope: CoroutineScope,
@@ -81,8 +81,11 @@ class PhotoSearch internal constructor(
             )
     }
 
-    /** [NeedsDownload]: on, with its image pack, but its text pack not on this phone. */
-    enum class Why { Off, NeedsDownload, Downloading, CantLoad }
+    /**
+     * [NeedsDownload]: on, with its image pack, but its text pack not on this phone. [Indexing]: its first look at
+     * the library isn't over.
+     */
+    enum class Why { Off, NeedsDownload, Downloading, CantLoad, Indexing }
 
     private class Open(
         val query: Query,
@@ -134,7 +137,7 @@ class PhotoSearch internal constructor(
             Scores.Ready(scores, Cost(encoded - started, read - encoded, System.nanoTime() - read))
         }
 
-    override fun indexingLeft(): Int = left()
+    override fun indexingLeft(): Int = indexing.left()
 
     /** Reads the vectors and opens the text tower ahead of a search, when Photo search is ready; nothing otherwise. */
     override suspend fun prepare() {
@@ -163,7 +166,7 @@ class PhotoSearch internal constructor(
             SmartFeatures.State.Off -> Why.Off
             is SmartFeatures.State.Downloading -> Why.Downloading
             is SmartFeatures.State.Broken -> Why.CantLoad
-            SmartFeatures.State.On -> textUnavailable()
+            SmartFeatures.State.On -> textUnavailable() ?: Why.Indexing.takeUnless { indexing.over() }
         }
     }
 

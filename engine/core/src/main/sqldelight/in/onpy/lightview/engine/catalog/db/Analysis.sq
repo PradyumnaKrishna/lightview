@@ -79,6 +79,16 @@ FROM analysis_target t;
 analysisLeft:
 SELECT count(*) FROM analysis_open WHERE pass = ?;
 
+-- Whether the pass's models load and every photo it can read had an attempt. One put off may never come: Android goes
+-- on refusing some.
+analysisTriedAll:
+SELECT EXISTS (SELECT 1 FROM analysis_target WHERE pass = :pass) AND NOT EXISTS (
+  SELECT 1 FROM analysis_open a
+  WHERE a.pass = :pass
+    AND (:phoneReadable OR a.content_key IN (SELECT content_key FROM preview_state WHERE master = 'kept'))
+    AND NOT EXISTS (SELECT 1 FROM work_attempt w WHERE w.stage = 'analysis' AND w.content_key = a.content_key
+                        AND w.attempts > 0 AND w.running = 0));
+
 -- By its key alone, where the next two read every photo.
 anyAnalysisWaiting:
 SELECT EXISTS (SELECT 1 FROM work_attempt WHERE stage = 'analysis' AND next_attempt_at > :now);

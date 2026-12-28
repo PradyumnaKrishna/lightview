@@ -119,6 +119,13 @@ SELECT EXISTS (SELECT 1 FROM folder)
    AND NOT EXISTS (SELECT 1 FROM folder s
                    WHERE NOT EXISTS (SELECT 1 FROM scan_run r WHERE r.source_id = s.id AND r.status = 'complete'));
 
+-- A folder that keeps failing in part was still listed as far as it can be.
+listedOnce:
+SELECT EXISTS (SELECT 1 FROM folder)
+   AND NOT EXISTS (SELECT 1 FROM folder s
+                   WHERE NOT EXISTS (SELECT 1 FROM scan_run r
+                                     WHERE r.source_id = s.id AND r.status IN ('complete', 'incomplete')));
+
 -- A walk that got no cursor still answers an expired one.
 feedFromWalk {
     UPDATE folder SET feed_checked_at = NULL WHERE id = :sourceId AND feed_cursor IS NULL;
