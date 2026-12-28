@@ -9,9 +9,9 @@ import 'progress_line.dart';
 enum _Control { none, checkbox, radio }
 
 /// One line of a list. [value] is the row's current setting or count, in the one style for it, before any
-/// [trailing] widget; [chevron] marks a row that opens a page, after both; [accent] marks a row
-/// that adds something, such as the Add row at the end of a section. The [ListRow.checkbox] and
-/// [ListRow.radio] forms put their mark at the end, and a tap anywhere on the row toggles or picks it.
+/// [trailing] widget; [accent] marks a row that adds something, such as the Add row at the end of a section. The
+/// [ListRow.checkbox] and [ListRow.radio] forms put their mark at the end, and a tap anywhere on the row toggles or
+/// picks it.
 ///
 /// Under a [subtitle], [progress] draws a line at that fraction; [busy] draws a moving one while there
 /// is no fraction yet.
@@ -26,7 +26,6 @@ class ListRow extends StatelessWidget {
     this.leading,
     this.value,
     this.trailing,
-    this.chevron = false,
     this.onTap,
     this.onLongPress,
     this.enabled = true,
@@ -57,7 +56,6 @@ class ListRow extends StatelessWidget {
        iconColor = null,
        value = null,
        trailing = null,
-       chevron = false,
        onLongPress = null,
        destructive = false,
        accent = false,
@@ -83,7 +81,6 @@ class ListRow extends StatelessWidget {
   }) : _control = _Control.radio,
        enabled = true,
        iconColor = null,
-       chevron = false,
        onLongPress = null,
        destructive = false,
        accent = false,
@@ -102,7 +99,6 @@ class ListRow extends StatelessWidget {
   final Widget? leading;
   final String? value;
   final Widget? trailing;
-  final bool chevron;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -130,7 +126,7 @@ class ListRow extends StatelessWidget {
     final onTap = this.onTap;
     final tone = accent ? palette.accent : null;
     final mark = switch (_control) {
-      _Control.none => chevron ? Icon(Icons.chevron_right, color: palette.muted) : null,
+      _Control.none => null,
       _Control.checkbox => ExcludeSemantics(
         child: Checkbox(value: checked, onChanged: onTap == null ? null : (_) => onTap()),
       ),

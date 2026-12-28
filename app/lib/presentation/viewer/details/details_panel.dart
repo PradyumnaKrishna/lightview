@@ -222,14 +222,8 @@ class _DetailsBody extends ConsumerWidget {
     final folderName = folder.isNotEmpty
         ? folder.substring(folder.lastIndexOf('/') + 1)
         : (source == null || source.onPhone ? null : source.name);
-    Widget row({required IconData icon, required String title, String? value, VoidCallback? onTap}) => ListRow(
-      icon: icon,
-      title: title,
-      subtitle: value,
-      selectable: onTap == null,
-      chevron: onTap != null,
-      onTap: onTap,
-    );
+    Widget row({required IconData icon, required String title, String? value, VoidCallback? onTap}) =>
+        ListRow(icon: icon, title: title, subtitle: value, selectable: onTap == null, onTap: onTap);
     return [
       row(
         icon: Icons.schedule,

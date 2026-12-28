@@ -84,7 +84,6 @@ class HealthPage extends ConsumerWidget {
                 if (syncProblem != null)
                   ListRow(
                     title: syncProblemText(l10n, syncProblem.problem, syncProblem.device),
-                    chevron: true,
                     onTap: () => context.push(Routes.settingsBackup),
                   ),
                 for (final c in failing)
@@ -146,7 +145,6 @@ class HealthPage extends ConsumerWidget {
                     icon: _icon(e.key),
                     title: l10n.healthProblemGroup(e.key.name),
                     value: '${e.value.files + e.value.hidden}',
-                    chevron: true,
                     onTap: () => context.push(Routes.healthGroup(e.key)),
                   ),
                 if (gone > 0)
@@ -154,7 +152,6 @@ class HealthPage extends ConsumerWidget {
                     icon: Icons.cloud_off_outlined,
                     title: l10n.healthGoneTitle,
                     value: '$gone',
-                    chevron: true,
                     onTap: () => context.push(Routes.gone()),
                   ),
               ],
@@ -165,7 +162,6 @@ class HealthPage extends ConsumerWidget {
                   report.checks.where((c) => c.severity == Severity.fine).length,
                   report.checks.length,
                 ),
-                chevron: true,
                 onTap: () => context.push(Routes.healthChecks),
               ),
             ],

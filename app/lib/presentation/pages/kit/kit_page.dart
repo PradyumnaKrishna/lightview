@@ -65,7 +65,7 @@ class _KitPageState extends State<KitPage> {
         ),
         const SectionHeader('Rows'),
         const ListRow(title: 'Daily data limit', subtitle: '10 GB'),
-        ListRow(title: 'Library health', icon: Icons.report_outlined, chevron: true, onTap: () {}),
+        ListRow(title: 'Library health', icon: Icons.report_outlined, onTap: () {}),
         const ListRow(title: 'Remove folder', icon: Icons.delete_outline, destructive: true),
         const SectionHeader('Buttons'),
         Wrap(

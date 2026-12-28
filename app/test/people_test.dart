@@ -740,6 +740,63 @@ void main() {
     });
   });
 
+  testWidgets('Library asks the next question under People, and what was answered in Review is not asked again', (
+    tester,
+  ) async {
+    await openPeople(tester);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final [first, second, ...] = await engine.people.questions();
+    final photos = {for (final f in first.suggestion.faces) f.itemId}.length;
+    expect(find.text('$photos photos to check'), findsOneWidget);
+
+    await tap(tester, find.text('$photos photos to check'));
+    await tap(tester, find.text('Yes'));
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(tester.element(find.byType(TileGrid)));
+    final asked = container.read(questionsProvider).requireValue;
+    expect(asked.map(Answered.keyOf), isNot(contains(Answered.keyOf(first))));
+    expect(asked.first.suggestion.group, second.suggestion.group);
+  });
+
+  testWidgets('a group that gains photos is asked about again as it is now, even once answered', (tester) async {
+    await openPeople(tester);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final (personId: _, suggestion: (:group, :faces, person: _)) = (await engine.people.questions()).first;
+    final items = await engine.itemsBetween(timelineScope, DateTime.utc(2000), DateTime.utc(2100));
+    final others = items.map((i) => i.id).where((id) => !faces.any((f) => f.itemId == id)).toList();
+    engine.people.found(group, others[0]);
+    await tester.pumpAndSettle();
+    expect(find.text('${faces.length + 1} photos to check'), findsOneWidget);
+
+    await tap(tester, find.textContaining('to check'));
+    await tap(tester, find.text('No'));
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+    engine.people.found(group, others[1]);
+    await tester.pumpAndSettle();
+    final asked = ProviderScope.containerOf(tester.element(find.byType(TileGrid))).read(questionsProvider).requireValue;
+    expect(asked.map((q) => q.suggestion.group), contains(group));
+  });
+
+  testWidgets('an answer undone in Review brings its question back to Library', (tester) async {
+    await openPeople(tester);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    final first = (await engine.people.questions()).first;
+    await tap(tester, find.textContaining('to check'));
+    await tap(tester, find.text('Yes'));
+    await tap(tester, find.text('Undo'));
+    await tester.tap(find.byType(CloseButton));
+    await tester.pumpAndSettle();
+
+    final asked = ProviderScope.containerOf(tester.element(find.byType(TileGrid))).read(questionsProvider).requireValue;
+    expect(Answered.keyOf(asked.first), Answered.keyOf(first));
+  });
+
   testWidgets('Library reserves the People strip height while people are loading', (tester) async {
     final features = FakeSmartFeatures(stepTime: Duration.zero);
     await tester.runAsync(() => features.download(Feature.people));
@@ -753,7 +810,8 @@ void main() {
     expect(find.byType(FaceStripPlaceholder), findsOneWidget);
     final tilesBefore = tester.getTopLeft(find.byType(TileGrid)).dy;
 
-    controller.add(await engine.people.people().first);
+    final (:people, :moves, :changes, questionCount: _) = await engine.people.people().first;
+    controller.add((people: people, moves: moves, changes: changes, questionCount: 0));
     await tester.pumpAndSettle();
 
     expect(find.byType(FaceStripPlaceholder), findsNothing);

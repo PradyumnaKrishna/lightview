@@ -96,7 +96,6 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
   }
 
   Widget _group(BuildContext context, Person person, Suggestion group) {
-    final name = person.name;
     final photos = {for (final f in group.faces) f.itemId}.length;
     final other = group.person ? ref.watch(personProvider(group.group)) : null;
     final l10n = context.l10n;
@@ -105,12 +104,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         PersonFace(face: person.cover, size: FaceSizes.tile),
         if (other case final other?) PersonFace(face: other.cover, size: FaceSizes.tile),
       ],
-      question: switch ((group.person, name, other?.name)) {
-        (true, _, final other?) => l10n.peopleSamePersonAs(other),
-        (true, _, null) => l10n.peopleSamePerson,
-        (false, final name?, _) => l10n.peopleAreThese(name),
-        (false, null, _) => l10n.peopleAreTheseSamePerson,
-      },
+      question: questionText(l10n, group, person, other),
       caption: group.person ? l10n.peopleAnotherPerson(other?.photos ?? photos) : l10n.peoplePhotos(photos),
       hint: switch ((group.person, _marked.length)) {
         (true, _) => null,
@@ -183,6 +177,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
     final asked = _at;
     final before = _queue!;
     final people = ref.read(peopleProvider.notifier);
+    final answered = ref.read(answeredProvider.notifier);
     final outcome = await changePerson(
       context,
       people,
@@ -192,6 +187,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       undo: (outcome) => switch (outcome.undo) {
         final handle? => () async {
           await people.undo(handle);
+          answered.takeBack(before[asked], merged: merged);
           if (mounted) {
             setState(() {
               _queue = before;
@@ -202,6 +198,7 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
         null => null,
       },
     );
+    if (outcome is PersonDone) answered.add(before[asked], merged: merged);
     if (!mounted) return;
     setState(() {
       _answering = false;

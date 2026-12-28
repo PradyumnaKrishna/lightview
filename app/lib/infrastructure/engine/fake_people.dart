@@ -393,6 +393,12 @@ class FakePeople implements PeopleClient {
   /// Analysis stored faces: the engine's stream sends People again, though no one changed.
   void analysed() => _changes.add(_shown);
 
+  /// Analysis found the group or person [id] in another photo.
+  void found(String id, String itemId) {
+    _people[id]!.items.add(itemId);
+    analysed();
+  }
+
   /// Every change is a choice, which moves the library generation as the engine's do.
   void _changed() {
     _version++;

@@ -17,14 +17,7 @@ class StatusCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Panel(
       padding: EdgeInsets.zero,
-      child: ListRow(
-        icon: icon,
-        iconColor: context.palette.accent,
-        title: text,
-        trailing: action,
-        chevron: onTap != null && action == null,
-        onTap: onTap,
-      ),
+      child: ListRow(icon: icon, iconColor: context.palette.accent, title: text, trailing: action, onTap: onTap),
     );
   }
 }

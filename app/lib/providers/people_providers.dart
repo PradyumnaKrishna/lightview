@@ -136,10 +136,36 @@ final suggestionsProvider = FutureProvider.autoDispose.family<List<Suggestion>, 
   (ref, id) => ref.watch(peopleClientProvider).suggestions(id),
 );
 
-/// Read once per visit: Review keeps its own queue.
-final questionsProvider = FutureProvider.autoDispose<List<Question>>(
-  (ref) => ref.watch(peopleClientProvider).questions(),
-);
+/// What Review answered since the app started, as the engine goes on asking it until it has regrouped: a question, or
+/// the ID of a person merged away.
+final answeredProvider = NotifierProvider<Answered, Set<String>>(Answered.new);
+
+class Answered extends Notifier<Set<String>> {
+  @override
+  Set<String> build() => const {};
+
+  /// A group that gained faces since is another question.
+  static String keyOf(Question q) => '${q.personId}|${q.suggestion.group}|${q.suggestion.faces.length}';
+
+  void add(Question q, {String? merged}) => state = {...state, keyOf(q), ?merged};
+
+  void takeBack(Question q, {String? merged}) => state = {...state}
+    ..remove(keyOf(q))
+    ..remove(merged);
+}
+
+/// The one that would place most faces first. Read again as people change: Review keeps its own queue.
+final questionsProvider = FutureProvider.autoDispose<List<Question>>((ref) async {
+  ref.watch(peopleProvider.select((p) => p.value));
+  final answered = ref.watch(answeredProvider);
+  return [
+    for (final q in await ref.watch(peopleClientProvider).questions())
+      if (!answered.contains(Answered.keyOf(q)) &&
+          !answered.contains(q.personId) &&
+          !answered.contains(q.suggestion.group))
+        q,
+  ];
+});
 
 /// Carried on [peopleProvider], so People shows Review without a second round-trip.
 final questionCountProvider = Provider.autoDispose<int>(

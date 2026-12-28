@@ -111,7 +111,6 @@ class _AtTheBack extends StatelessWidget {
           edge: context.palette.surface,
         ),
         title: context.l10n.viewerFacesAtBack(n),
-        chevron: true,
         onTap: onTap,
       ),
     );

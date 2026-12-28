@@ -69,7 +69,6 @@ class SmartFeaturesPage extends ConsumerWidget {
                   _ => null,
                 },
                 trailing: f.state is FeatureOff ? Icon(Icons.download_outlined, color: context.palette.muted) : null,
-                chevron: f.state is FeatureOn || f.state is FeatureCantLoad,
                 onTap: () => switch (f.state) {
                   FeatureOff() || FeatureDownloading() => unawaited(turnOn(context, f.feature)),
                   FeatureOn() || FeatureCantLoad() => context.push(Routes.smartFeature(f.feature)),

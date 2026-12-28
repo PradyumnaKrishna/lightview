@@ -20,13 +20,16 @@ import '../../ui/components/list_row.dart';
 import '../../ui/components/page_list.dart';
 import '../../ui/components/page_scaffold.dart';
 import '../../ui/components/progress_line.dart';
+import '../../ui/components/prompt_card.dart';
 import '../../ui/components/section_header.dart';
 import '../../ui/components/state_view.dart';
 import '../../ui/components/status_card.dart';
 import '../../ui/components/tile_grid.dart';
 import '../../ui/format.dart';
+import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
+import '../people/people_text.dart';
 import '../settings/backup_text.dart';
 import '../settings/settings_text.dart';
 
@@ -102,7 +105,7 @@ class LibraryPage extends ConsumerWidget {
         width: Columns.library,
         children: [
           const _Card(),
-          if (ref.watch(peopleOnProvider) == true) const _People(),
+          if (ref.watch(peopleOnProvider) == true) ...[const _People(), const _Review()],
           TileGrid(items: tiles, columns: MediaQuery.sizeOf(context).width < Breakpoints.expanded ? 2 : 3),
           if (kDebugMode)
             ListRow(title: 'Components', icon: Icons.widgets_outlined, onTap: () => context.push(Routes.kit)),
@@ -225,6 +228,49 @@ class _People extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// The next question Review has, while it has any. Answered there, not here, where only some of its faces show.
+class _Review extends ConsumerWidget {
+  const _Review();
+
+  // Grown in, not all at once: a question may come while a finger is on its way to a tile below.
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => AnimatedSize(
+    duration: Motion.normal,
+    curve: Motion.standard,
+    alignment: Alignment.topCenter,
+    child: _card(context, ref),
+  );
+
+  static Widget _card(BuildContext context, WidgetRef ref) {
+    if (ref.watch(questionCountProvider) == 0) return const SizedBox.shrink();
+    final next = ref.watch(questionsProvider.select((q) => q.value?.firstOrNull));
+    final person = next == null ? null : ref.watch(personProvider(next.personId));
+    if (next == null || person == null) return const SizedBox.shrink();
+    final group = next.suggestion;
+    final other = group.person ? ref.watch(personProvider(group.group)) : null;
+    final l10n = context.l10n;
+    return PromptCard(
+      margin: const EdgeInsets.fromLTRB(Space.l, 0, Space.l, Space.l),
+      leading: ExcludeSemantics(
+        child: Row(
+          spacing: Space.s,
+          children: [
+            PersonFace(face: person.cover, size: FaceSizes.tile),
+            FaceStack(
+              faces: other == null ? group.faces : [other.cover],
+              size: FaceSizes.row,
+              edge: context.palette.surface,
+            ),
+          ],
+        ),
+      ),
+      title: questionText(l10n, group, person, other),
+      subtitle: l10n.libraryReviewPhotos(other?.photos ?? {for (final f in group.faces) f.itemId}.length),
+      onTap: () => context.push(Routes.reviewAll),
     );
   }
 }

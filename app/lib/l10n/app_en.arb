@@ -2319,6 +2319,15 @@
   "libraryCloudFolders": "Folders",
   "libraryStorageLow": "Background data waits: the phone has under 500 MB free",
   "libraryFindingFaces": "Finding faces",
+  "libraryReviewPhotos": "{count, plural, =1{1 photo to check} other{{count} photos to check}}",
+  "@libraryReviewPhotos": {
+    "description": "On the Library page, under a question such as \"Are these Asha?\", on a card that opens Review.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "libraryPeopleViewAll": "View all",
   "@libraryPeopleViewAll": {
     "description": "Beside the People heading in Library: opens People."

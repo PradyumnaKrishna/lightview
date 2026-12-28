@@ -45,7 +45,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         ..listen(smartFeaturesProvider, (_, _) {})
         ..listen(libraryFoldersProvider, (_, _) {});
       if (ref.watch(peopleOnProvider) == true) {
-        ref.listen(peopleProvider, (_, _) {});
+        ref
+          ..listen(peopleProvider, (_, _) {})
+          ..listen(questionsProvider, (_, _) {});
       }
     }
     final media = MediaQuery.of(context);
