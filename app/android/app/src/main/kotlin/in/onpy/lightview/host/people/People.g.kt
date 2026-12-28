@@ -785,7 +785,7 @@ interface PeopleApi {
   suspend fun answer(id: String, yes: List<String>, no: List<String>): PersonOutcomeMessage
   /** Most alike first, at most 5. */
   suspend fun candidates(faceKey: String): List<String>
-  /** Clear faces first, one per shot, spread over days; then the others, best first; then repeats of a shot. */
+  /** To suggest as the cover, at most 12, best first: one a shot, spread over the years. */
   suspend fun personFaces(personId: String): List<FaceMessage>
   /** Left to right; none for a hidden item. */
   suspend fun facesIn(itemId: String): List<FaceInItemMessage>

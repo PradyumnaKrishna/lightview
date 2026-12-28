@@ -64,6 +64,9 @@ abstract final class FaceSizes {
 
   static const double header = 72;
 
+  /// On Choose cover, as it would look.
+  static const double cover = 148;
+
   /// A grid cell at most: three across a phone, five across a tablet.
   static const double grid = 120;
 }

@@ -220,7 +220,7 @@ class FakePeople implements PeopleClient {
   Future<List<Face>> personFaces(String personId) async {
     final p = _find(personId);
     if (p == null) return [];
-    return [for (final item in p.items) _faceOf(item, p.slot)];
+    return [for (final item in p.items.take(12)) _faceOf(item, p.slot)];
   }
 
   /// As the engine's, with no pixels to measure: a face nobody named is at the back when less
@@ -274,7 +274,17 @@ class FakePeople implements PeopleClient {
   Future<PersonOutcome> setHidden(String id, bool hidden) async => _edit(id, (p) => p.hidden = hidden);
 
   @override
-  Future<PersonOutcome> setCover(String id, Face face) async => _edit(id, (p) => p.cover = face);
+  Future<PersonOutcome> setCover(String id, Face face) async {
+    final person = _find(id);
+    if (person == null) return const PersonNotFound();
+    final owner = _own(person);
+    final before = owner.cover;
+    owner.cover = face;
+    final undo = _nextId++;
+    _undos[undo] = () => owner.cover = before;
+    _changed();
+    return PersonDone(owner.id, undo: undo, change: _version);
+  }
 
   @override
   Future<PersonOutcome> decide(String id, List<Face> faces, {required bool confirmed}) async => _edit(id, (p) {

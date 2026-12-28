@@ -25,7 +25,8 @@ internal class PeopleRefresh(
 ) {
     private val q = catalog.peopleQueries
 
-    internal class Snapshot(val state: People.State, val questions: List<People.Question>)
+    /** [changesAt]: the choices' changes it holds. */
+    internal class Snapshot(val state: People.State, val questions: List<People.Question>, val changesAt: Long)
 
     @Volatile private var current: Snapshot? = null
 
@@ -72,9 +73,8 @@ internal class PeopleRefresh(
         val before = current
         if (before != null && facesAt == lastFaces && before.state.chosen.places() == chosen.places()) {
             val updated = before.state.withPersons(chosen)
-            val updatedSnapshot =
-                if (updated === before.state) before else Snapshot(updated, updated.questions())
-            return Regrouped(chosen, changesAt, null, updatedSnapshot)
+            val questions = if (updated === before.state) before.questions else updated.questions()
+            return Regrouped(chosen, changesAt, null, Snapshot(updated, questions, changesAt))
         }
         val content = q.faceContent().executeAsList().associateBy { it.content_key }
         val snapshot = store.faces()
@@ -93,7 +93,9 @@ internal class PeopleRefresh(
                 )
             }
         val previous = store.grouping()
-        val state = People.assign(faces, snapshot.lists, snapshot.vectors, chosen, previous, profile)
+        val placed = People.assign(faces, snapshot.lists, snapshot.vectors, chosen, previous, profile)
+        val covers = before?.state?.mirror?.covers() ?: q.leadingFaces().executeAsList().toSet()
+        val state = placed.withCovers(Covers(placed, store.looks.all()).best(covers))
         // Computed here on the regroup thread so opening People or Review never stalls on it.
         val questions = state.questions()
         val about =
@@ -107,7 +109,8 @@ internal class PeopleRefresh(
      */
     @Synchronized
     fun commit(regrouped: Regrouped): Boolean {
-        val now = if (choices.changes == regrouped.changesAt) regrouped.chosen else choices.folded()
+        val changesAt = choices.changes
+        val now = if (changesAt == regrouped.changesAt) regrouped.chosen else choices.folded()
         val grouped = regrouped.grouped
         if (grouped == null) {
             val before = current ?: return false
@@ -116,8 +119,7 @@ internal class PeopleRefresh(
                 if (now.persons == regrouped.chosen.persons && regrouped.updated != null) {
                     regrouped.updated
                 } else {
-                    val state = before.state.withPersons(now)
-                    if (state === before.state) before else Snapshot(state, before.questions)
+                    Snapshot(before.state.withPersons(now), before.questions, changesAt)
                 }
             current = next
             write(next.state.mirror, faces = false)
@@ -132,7 +134,7 @@ internal class PeopleRefresh(
         }
         val state = grouped.state.withPersons(now)
         store.keep(grouped.previous, state.grouping)
-        current = Snapshot(state, grouped.questions)
+        current = Snapshot(state, grouped.questions, changesAt)
         lastFaces = grouped.facesAt
         write(state.mirror, faces = true)
         refreshed.value++
@@ -143,6 +145,28 @@ internal class PeopleRefresh(
                 "${mirror.faces.mapNotNullTo(HashSet()) { it.group_id }.size} groups, ${mirror.persons.size} shown, " +
                 "${mirror.faces.count { it.person_id != null }} faces placed",
         )
+        return true
+    }
+
+    /**
+     * One round of closer looks at the faces that may be covers, and the covers they give. A change made meanwhile
+     * leaves them to the regroup it asks for.
+     *
+     * @return whether another round may find more to do
+     */
+    fun lookCloser(looks: CoverLooks, goOn: () -> Boolean): Boolean {
+        val before = current ?: return false
+        if (!looks.look(Covers(before.state, store.looks.all()).unseen(), goOn)) return false
+        val covers = Covers(before.state, store.looks.all()).best(before.state.mirror.covers())
+        synchronized(this) {
+            if (current !== before || choices.changes != before.changesAt) return false
+            if (covers != before.state.mirror.covers()) {
+                val state = before.state.withCovers(covers)
+                current = Snapshot(state, before.questions, before.changesAt)
+                write(state.mirror, faces = true)
+                refreshed.value++
+            }
+        }
         return true
     }
 

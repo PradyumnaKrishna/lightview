@@ -320,6 +320,7 @@ class FaceStrip<T> extends StatelessWidget {
     required this.face,
     required this.size,
     this.caption,
+    this.mark,
     this.onTap,
     this.more,
     this.padding = EdgeInsets.zero,
@@ -329,6 +330,7 @@ class FaceStrip<T> extends StatelessWidget {
   final Face Function(T item) face;
   final double size;
   final String? Function(T item)? caption;
+  final FaceMark Function(T item)? mark;
   final ValueChanged<T>? onTap;
 
   /// After the first [most], when not all fit.
@@ -366,6 +368,7 @@ class FaceStrip<T> extends StatelessWidget {
                   size: size,
                   caption: caption?.call(item),
                   label: captioned ? context.l10n.peopleNotNamedYet : context.l10n.peopleFace,
+                  mark: mark?.call(item) ?? FaceMark.none,
                   onTap: onTap == null ? null : () => onTap(item),
                 ),
               );

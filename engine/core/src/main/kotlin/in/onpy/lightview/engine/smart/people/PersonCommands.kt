@@ -134,6 +134,18 @@ internal class PersonWrites(
                 Outcome.Done(person)
             }
         }
+
+    /** As [edit], with what takes [change] back; a group made a person of stays one. */
+    fun undoable(id: String, change: (String) -> PersonChoices.Undo?, write: Patch.(String) -> Unit): Undoable =
+        locked {
+            return writing { writes ->
+                val person = own(id, writes) ?: return Undoable.NotFound
+                val undo = change(person) ?: return Undoable.NotFound
+                val before = Before()
+                writes.add(before) { write(person) }
+                done(person, undo, before)
+            }
+        }
 }
 
 internal class Made(
@@ -166,37 +178,23 @@ class PersonCommands internal constructor(
                     done(person, undo, before, listOf(id))
                 }
             }
-            return writer.writing { writes ->
-                val person = writer.own(id, writes) ?: return Undoable.NotFound
-                val undo = choices.rename(person, name) ?: return Undoable.NotFound
-                val before = Before()
-                writes.add(before) { row(person) }
-                done(person, undo, before)
-            }
+            return writer.undoable(id, { choices.rename(it, name) }) { row(it) }
         }
 
     fun setHidden(id: String, hidden: Boolean): Outcome = writer.edit(id, { choices.setHidden(it, hidden) }) { row(it) }
 
-    fun setCover(id: String, face: FaceKey?): Outcome = writer.edit(id, { choices.setCover(it, face) }) { row(it) }
+    fun setCover(id: String, face: FaceKey): Undoable = writer.undoable(id, { choices.setCover(it, face) }) { row(it) }
 
     fun decide(id: String, faces: Collection<FaceKey>, confirmed: Boolean): Outcome =
         writer.edit(id, { choices.decide(it, faces, confirmed) }) { decide(it, faces, confirmed) }
 
-    /** A group becomes a person; the undo takes back the answer, not that. */
-    fun answer(id: String, yes: Collection<FaceKey>, no: Collection<FaceKey>): Undoable =
-        writer.locked {
-            return writer.writing { writes ->
-                val person = writer.own(id, writes) ?: return Undoable.NotFound
-                val undo = choices.answer(person, yes, no) ?: return Undoable.NotFound
-                val sure = yes.toSet()
-                val before = Before()
-                writes.add(before) {
-                    decide(person, sure, confirmed = true)
-                    decide(person, no.filter { it !in sure }, confirmed = false)
-                }
-                done(person, undo, before)
-            }
+    fun answer(id: String, yes: Collection<FaceKey>, no: Collection<FaceKey>): Undoable {
+        val sure = yes.toSet()
+        return writer.undoable(id, { choices.answer(it, yes, no) }) {
+            decide(it, sure, confirmed = true)
+            decide(it, no.filter { face -> face !in sure }, confirmed = false)
         }
+    }
 
     fun removeItems(id: String, itemIds: Collection<String>): Outcome {
         val faces =

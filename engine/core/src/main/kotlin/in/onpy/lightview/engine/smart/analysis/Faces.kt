@@ -31,6 +31,12 @@ object Faces {
 val FaceBox.edges: FloatArray get() = floatArrayOf(x0.toFloat(), y0.toFloat(), x1.toFloat(), y1.toFloat())
 
 object Align {
+    /** [points] in [template]'s frame, where a face's lean and size are gone. */
+    fun upright(points: List<DetectedFace.Point>, template: List<DetectedFace.Point>): List<DetectedFace.Point> {
+        val m = similarity(points, template)
+        return points.map { DetectedFace.Point(m[0] * it.x + m[1] * it.y + m[2], m[3] * it.x + m[4] * it.y + m[5]) }
+    }
+
     /**
      * Umeyama's least-squares fit in closed form: with points centred and read as complex numbers, the
      * scaled rotation is Σ to·conj(from) / Σ |from|², which can't reflect.

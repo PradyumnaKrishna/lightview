@@ -43,6 +43,7 @@ import `in`.onpy.lightview.engine.smart.analysis.PhotoPixels
 import `in`.onpy.lightview.engine.smart.analysis.Towers
 import `in`.onpy.lightview.engine.smart.analysis.fakePlans
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
+import `in`.onpy.lightview.engine.smart.people.CoverLooks
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.engine.smart.people.PersonSummary
 import `in`.onpy.lightview.engine.smart.people.peopleNow
@@ -154,6 +155,9 @@ class PipelineHarness internal constructor(
             batch = batch,
             towers = towers,
         )
+
+    internal fun coverLooks(runtime: ModelRuntime = FakeRuntime(), phone: PhoneLoad = PhoneLoad.Idle) =
+        CoverLooks(store.looks, plans, models, runtime, pixels(), phone)
 
     internal fun pixels(
         decoder: PixelDecoder = FakePixelDecoder(),

@@ -674,7 +674,7 @@ class PeopleApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<String>();
   }
 
-  /// Clear faces first, one per shot, spread over days; then the others, best first; then repeats of a shot.
+  /// To suggest as the cover, at most 12, best first: one a shot, spread over the years.
   Future<List<FaceMessage>> personFaces(String personId) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.PeopleApi.personFaces$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(

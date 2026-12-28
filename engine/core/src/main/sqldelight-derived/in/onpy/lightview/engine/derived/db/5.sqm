@@ -1,0 +1,17 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Closer looks at the faces that may be covers, made again from what is kept.
+CREATE TABLE face_look (
+    face_id INTEGER NOT NULL PRIMARY KEY,
+    version INTEGER NOT NULL,
+    seen INTEGER NOT NULL,
+    eyes REAL NOT NULL,
+    light REAL NOT NULL,
+    sides REAL NOT NULL,
+    blown REAL NOT NULL,
+    grain REAL NOT NULL,
+    mouth REAL NOT NULL,
+    nod REAL NOT NULL,
+    roll REAL NOT NULL,
+    off_centre REAL NOT NULL,
+    beside REAL NOT NULL
+);

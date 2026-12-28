@@ -72,6 +72,36 @@ class PeopleChangesTest {
         }
 
     @Test
+    fun `a cover the user chose can be undone, back to the one People chose`() =
+        runTest {
+            val (h, _) = library(mapOf("a" to 8))
+            val group = h.peopleList().single()
+            val other =
+                h.people.regrouping.state!!.facesOf(Who.of(group.id)!!).map { it.face.key }.first {
+                    it.toString() !=
+                        group.cover.key
+                }
+
+            val chosen = assertIs<People.Undoable.Done>(h.people.commands.setCover(group.id, other))
+            assertEquals(
+                other.toString(),
+                h
+                    .peopleList()
+                    .single()
+                    .cover.key,
+            )
+
+            h.people.commands.undo(chosen.undo)
+            assertEquals(
+                group.cover.key,
+                h
+                    .peopleList()
+                    .single()
+                    .cover.key,
+            )
+        }
+
+    @Test
     fun `naming a group and undoing it show before any regroup, with where the group went`() =
         runTest {
             val (h, _) = library(mapOf("a" to 8))

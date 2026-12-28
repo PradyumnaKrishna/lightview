@@ -58,6 +58,7 @@ internal class DerivedStore(
     private val graph = FaceGraphStore(derived, log)
     val facesChanges: StateFlow<Long> = graph.changes.asStateFlow()
     internal val images = ImageVectorStore(q, catalog, this)
+    internal val looks = FaceLooks(q, this)
     val state = AnalysisState(catalog, derived, this)
     val poorVectors = PoorVectors()
 
@@ -175,6 +176,8 @@ internal class DerivedStore(
             val id = again[i]
             val norm = checkNotNull(quality.norm).toDouble()
             val poor = quality.poor
+            // The photo was read again, perhaps from another preview.
+            id?.let(q::dropFaceLook)
             q.putFace(
                 id,
                 key,
@@ -389,6 +392,7 @@ internal class DerivedStore(
                 q.forgetContentFaceVectors(chunk)
                 q.forgetContentNear(chunk)
                 q.forgetContentGroups(chunk)
+                q.forgetContentLooks(chunk)
                 q.forgetContentFaces(chunk)
                 q.forgetContentImageVector(chunk)
             }

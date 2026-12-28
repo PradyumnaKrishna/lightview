@@ -113,6 +113,12 @@ class _SelectionSheet extends ConsumerWidget {
             label: l10n.timelineSelectionNotPerson(called(l10n, ref.watch(personProvider(id)))),
             onPressed: act((ids) => _done(notThisPerson(context, ref, id, ids))),
           ),
+        if (scope case PersonScope(:final id) when summary?.count == 1)
+          (
+            icon: Icons.portrait_outlined,
+            label: l10n.peopleUseAsCover,
+            onPressed: act((ids) => _done(usePhotoAsCover(context, ref, id, ids.single))),
+          ),
         // Hidden items are neither shared nor saved to Downloads, which other apps can read.
         if (!hidden) ...[
           (

@@ -67,9 +67,6 @@ data class FaceQuality(
         )
     }
 
-    private fun ramp(x: Float, from: Float, to: Float): Double =
-        ((x - from) / (to - from)).toDouble().coerceIn(0.0, 1.0)
-
     data class Bar(
         val size: Int,
         val score: Float,
@@ -96,15 +93,7 @@ data class FaceQuality(
             chip: Pixels,
             norm: Float,
         ): FaceQuality {
-            // Pose is read in the chip's frame, where roll and scale are gone.
-            val m = Align.similarity(points, template)
-            val p =
-                points.map {
-                    DetectedFace.Point(
-                        m[0] * it.x + m[1] * it.y + m[2],
-                        m[3] * it.x + m[4] * it.y + m[5],
-                    )
-                }
+            val p = Align.upright(points, template)
             val yaw = yaw(p)
             return FaceQuality(size, score, sharpness(chip, yaw), yaw, pitch(p, template), norm)
         }
@@ -169,3 +158,6 @@ data class FaceQuality(
         }
     }
 }
+
+/** How far [x] is from [from] to [to], 0 to 1. */
+internal fun ramp(x: Float, from: Float, to: Float): Double = ((x - from) / (to - from)).toDouble().coerceIn(0.0, 1.0)

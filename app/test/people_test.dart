@@ -23,10 +23,12 @@ import 'package:light_view/presentation/viewer/widgets/face_menu.dart';
 import 'package:light_view/presentation/viewer/widgets/face_targets.dart';
 import 'package:light_view/providers/folders_providers.dart';
 import 'package:light_view/providers/people_providers.dart';
+import 'package:light_view/providers/selection_provider.dart';
 import 'package:light_view/providers/smart_features_providers.dart';
 import 'package:light_view/ui/components/faces.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/components/tile_grid.dart';
+import 'package:light_view/ui/tokens.dart';
 
 import 'pump_app.dart';
 
@@ -117,14 +119,58 @@ void main() {
     expect(engine.people.now.where((p) => p.name == 'Ravi'), hasLength(1));
   });
 
-  testWidgets('the menu on a person opens Choose cover', (tester) async {
-    await openPeople(tester);
-    await openUnnamed(tester);
+  group('Choose cover', () {
+    Face cover() => engine.people.now.firstWhere((p) => p.id == asha).cover;
 
-    await tap(tester, find.byIcon(Icons.more_vert));
-    await tap(tester, find.text('Choose cover'));
+    Future<void> openCover(WidgetTester tester) async {
+      await openPeople(tester);
+      await tap(tester, find.text('Asha'));
+      await tap(tester, find.byIcon(Icons.more_vert));
+      await tap(tester, find.text('Choose cover'));
+    }
 
-    expect(find.byType(CloseButton), findsOneWidget);
+    String shown(WidgetTester tester) =>
+        tester.widget<PersonFace>(find.byWidgetPredicate((w) => w is PersonFace && w.size == FaceSizes.cover)).face.key;
+
+    testWidgets('a photo tapped shows their face in it, and only Done makes it the cover', (tester) async {
+      await openCover(tester);
+      final before = cover();
+      expect(shown(tester), before.key);
+
+      await tap(tester, find.byType(MediaTile).at(3));
+      final picked = shown(tester);
+      expect(picked, isNot(before.key));
+      expect(cover(), before);
+
+      await tap(tester, find.text('Done'));
+      expect(cover().key, picked);
+      expect(find.text('Done'), findsNothing);
+    });
+
+    testWidgets('one photo held on their page can become it, with Undo; two offer no such thing', (tester) async {
+      tester.view.physicalSize = const Size(412, 915) * tester.view.devicePixelRatio;
+      addTearDown(tester.view.reset);
+      await openPeople(tester);
+      await tap(tester, find.text('Asha'));
+      final before = cover();
+      await tester.longPress(find.byType(MediaTile).at(3));
+      await tester.pumpAndSettle();
+      Future<void> toggleNext() async {
+        await tester.tap(find.byType(MediaTile).at(4));
+        await tester.pump(summaryAfter);
+        await tester.pumpAndSettle();
+      }
+
+      await toggleNext();
+      expect(find.text('Use as cover'), findsNothing);
+
+      await toggleNext();
+      await tap(tester, find.text('Use as cover'));
+      expect(cover(), isNot(before));
+
+      await tap(tester, find.text('Undo'));
+      expect(cover(), before);
+    });
   });
 
   testWidgets('saving a name someone has asks: different people keeps the two apart', (tester) async {

@@ -335,7 +335,19 @@
   "peopleIsOffMessage": "Turn it on to find the people in your photos, on this phone.",
   "commonTurnOn": "Turn on",
   "peopleChooseCover": "Choose cover",
-  "peopleNoFacesForCover": "No faces to choose from",
+  "peopleCoverSuggested": "Suggested",
+  "@peopleCoverSuggested": {
+    "description": "On Choose cover, a heading above the best faces of the person."
+  },
+  "peopleCoverPhotos": "Photos",
+  "@peopleCoverPhotos": {
+    "description": "On Choose cover, a heading above every photo of the person: tapping one takes their face in it."
+  },
+  "peopleUseAsCover": "Use as cover",
+  "@peopleUseAsCover": {
+    "description": "On a person's page, with one photo selected: makes their face in it the person's cover."
+  },
+  "peopleCoverChanged": "Cover changed",
   "commonMore": "More",
   "commonDone": "Done",
   "peopleHideHint": "Tap the people you don't want to see",

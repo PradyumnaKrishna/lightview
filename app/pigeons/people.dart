@@ -126,7 +126,7 @@ abstract class PeopleApi {
   @async
   List<String> candidates(String faceKey);
 
-  /// Clear faces first, one per shot, spread over days; then the others, best first; then repeats of a shot.
+  /// To suggest as the cover, at most 12, best first: one a shot, spread over the years.
   @async
   List<FaceMessage> personFaces(String personId);
 

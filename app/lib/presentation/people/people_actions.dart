@@ -114,6 +114,25 @@ Future<void> notThisPerson(BuildContext context, WidgetRef ref, String id, Set<S
   }
 }
 
+/// The face of person [id] in photo [itemId]; null when it is gone from there.
+Future<Face?> faceOf(WidgetRef ref, String id, String itemId) async {
+  final people = ref.read(peopleProvider.notifier);
+  final person = people.person(id)?.id;
+  return [
+    for (final f in await people.facesIn(itemId))
+      if (f.personId == person) f.face,
+  ].firstOrNull;
+}
+
+/// Makes the face of person [id] in photo [itemId] their cover, with Undo.
+Future<void> usePhotoAsCover(BuildContext context, WidgetRef ref, String id, String itemId) async {
+  final people = ref.read(peopleProvider.notifier);
+  final done = context.l10n.peopleCoverChanged;
+  final face = await faceOf(ref, id, itemId);
+  if (face == null || !context.mounted) return;
+  await changePerson(context, people, people.setCover(id, face), done: done, close: false);
+}
+
 void openFace(BuildContext context, WidgetRef ref, FaceInItem f) {
   final id = f.personId;
   final person = id == null ? null : ref.read(personProvider(id));

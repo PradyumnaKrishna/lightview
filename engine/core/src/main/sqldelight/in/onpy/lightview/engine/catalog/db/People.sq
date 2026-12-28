@@ -18,7 +18,7 @@ CREATE TABLE asset_face (
     y0 INTEGER NOT NULL,
     x1 INTEGER NOT NULL,
     y1 INTEGER NOT NULL,
-    score REAL NOT NULL,                -- how good a cover it makes, 0 to 1 (FaceQuality.cover), for covers and order
+    score REAL NOT NULL,                -- how clear it is, 0 to 1 (FaceQuality.cover), for order; its person's cover has 2 more (Covers)
     person_id TEXT,
     how TEXT,
     group_id INTEGER                    -- its group (FaceGroups), null when it is in none
@@ -72,6 +72,9 @@ FROM asset_face f
 JOIN timeline_asset t ON t.fingerprint = f.fingerprint AND t.hidden = 0 AND t.archived = 0
 WHERE f.person_id IS NOT NULL
 GROUP BY f.face_key;
+
+leadingFaces:
+SELECT face_key FROM asset_face WHERE score >= 2;
 
 persons:
 SELECT * FROM person;

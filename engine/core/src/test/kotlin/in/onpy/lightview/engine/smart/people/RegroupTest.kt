@@ -13,6 +13,7 @@ import `in`.onpy.lightview.engine.models.installFake
 import `in`.onpy.lightview.engine.smart.FaceImages
 import `in`.onpy.lightview.engine.smart.analysis.Analysis
 import `in`.onpy.lightview.engine.smart.analysis.FakeFaces
+import `in`.onpy.lightview.engine.smart.analysis.PhoneLoad
 import `in`.onpy.lightview.engine.smart.analysis.fakePlans
 import `in`.onpy.lightview.engine.work.FakeWorkRequests
 import kotlinx.coroutines.delay
@@ -28,6 +29,8 @@ import kotlinx.coroutines.test.runTest
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
@@ -62,6 +65,7 @@ class RegroupTest {
                 FakeWorkRequests(inFront = true),
                 testScheduler.timeSource,
                 MutableStateFlow(Analysis.Saved(0, settled = false)),
+                h.coverLooks(),
                 backgroundScope,
                 StandardTestDispatcher(testScheduler),
             )
@@ -88,6 +92,7 @@ class RegroupTest {
                 FakeWorkRequests(inFront = true),
                 testScheduler.timeSource,
                 saved,
+                h.coverLooks(),
                 backgroundScope,
                 StandardTestDispatcher(testScheduler),
             )
@@ -111,6 +116,7 @@ class RegroupTest {
                 FakeWorkRequests(inFront = true),
                 testScheduler.timeSource,
                 MutableStateFlow(Analysis.Saved(0, settled = false)),
+                h.coverLooks(),
                 backgroundScope,
                 StandardTestDispatcher(testScheduler),
             )
@@ -122,6 +128,47 @@ class RegroupTest {
 
             assertSame(first, second)
             assertTrue(first.questionCount > 0)
+        }
+
+    @Test
+    fun `faces are looked at closer once, a round at a time, unless the phone is hot`() =
+        runTest {
+            val h = analysedLibraryWithQuestion()
+            val refresh = h.people.regrouping
+            val hot =
+                object : PhoneLoad by PhoneLoad.Idle {
+                    override fun hot() = true
+                }
+
+            assertFalse(refresh.lookCloser(h.coverLooks(phone = hot)) { true })
+            assertTrue(
+                h.store.looks
+                    .all()
+                    .isEmpty(),
+            )
+
+            assertTrue(refresh.lookCloser(h.coverLooks()) { true })
+            assertEquals(
+                h.store.faceCount(),
+                h.store.looks
+                    .all()
+                    .size,
+            )
+            assertFalse(refresh.lookCloser(h.coverLooks()) { true }, "nothing is left to look at")
+        }
+
+    @Test
+    fun `covers a closer look finds are taken after a choice undone before the regroup`() =
+        runTest {
+            val h = analysedLibraryWithQuestion()
+            val group = h.peopleList().first()
+            val asha = assertIs<People.Undoable.Done>(h.people.commands.rename(group.id, DisplayName.parse("Asha"))).id
+            h.regrouped()
+            val chosen = h.people.commands.setCover(asha, FaceKey.parse(group.cover.key)!!)
+            h.people.commands.undo(assertIs<People.Undoable.Done>(chosen).undo)
+            h.regrouped()
+
+            assertTrue(h.people.regrouping.lookCloser(h.coverLooks()) { true })
         }
 
     private suspend fun analysedLibraryWithQuestion(): PipelineHarness {
@@ -176,6 +223,7 @@ class RegroupTest {
                 FakeWorkRequests(inFront = true),
                 testScheduler.timeSource,
                 MutableStateFlow(Analysis.Saved(0, settled = false)),
+                h.coverLooks(),
                 backgroundScope,
                 StandardTestDispatcher(testScheduler),
             )
@@ -214,6 +262,7 @@ class RegroupTest {
                 FakeWorkRequests(inFront),
                 testScheduler.timeSource,
                 saved,
+                h.coverLooks(),
                 backgroundScope,
                 StandardTestDispatcher(testScheduler),
             )

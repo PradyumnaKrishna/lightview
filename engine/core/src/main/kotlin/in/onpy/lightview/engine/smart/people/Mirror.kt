@@ -5,7 +5,22 @@ import `in`.onpy.lightview.engine.catalog.db.Asset_face
 import `in`.onpy.lightview.engine.data.choices.PersonChoices
 import `in`.onpy.lightview.engine.catalog.db.Person as PersonRow
 
+/** Over any clearness, so a person's cover leads their faces wherever a merge or a name takes them. */
+private const val LEADS = 2.0
+
 internal class Mirror(val persons: List<PersonRow>, val faces: List<Asset_face>) {
+    fun withCovers(covers: Set<String>) =
+        Mirror(
+            persons,
+            faces.map {
+                val clear = if (it.score >= LEADS) it.score - LEADS else it.score
+                it.copy(score = if (it.face_key in covers) clear + LEADS else clear)
+            },
+        )
+
+    /** The keys of the faces that lead. */
+    fun covers(): Set<String> = faces.filter { it.score >= LEADS }.mapTo(HashSet()) { it.face_key }
+
     fun withPersons(chosen: PersonChoices.Folded, decisions: Decisions) =
         Mirror(rows(chosen, decisions) + persons.filter { Who.of(it.id) is Who.Group }, faces)
 

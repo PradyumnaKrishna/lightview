@@ -68,7 +68,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: EngineCalls
     override suspend fun personFaces(personId: String): List<FaceMessage> =
         engine {
             val shown = peopleFaces.ofPerson(personId).associateBy { it.key }
-            smartFeatures.people.coverFaces(personId, shown.keys.toList()).map { shown.getValue(it).toMessage() }
+            smartFeatures.people.coverFaces(personId, shown.keys).map { shown.getValue(it).toMessage() }
         }
 
     override suspend fun facesIn(itemId: String): List<FaceInItemMessage> =
@@ -89,7 +89,7 @@ internal class PeopleHost(scope: CoroutineScope, private val engine: EngineCalls
 
     override suspend fun setCover(id: String, faceKey: String): PersonOutcomeMessage {
         val face = FaceKey.parse(faceKey) ?: return outcome(PersonResult.NOT_FOUND)
-        return people { commands.setCover(id, face) }.toMessage()
+        return undoable(people { commands.setCover(id, face) })
     }
 
     override suspend fun decide(id: String, faceKeys: List<String>, confirmed: Boolean): PersonOutcomeMessage =

@@ -12,6 +12,7 @@ The catalog records which version produced each derived row (`Derivations`), and
 | the place table (`tools/geonames/build.sh`) or how photos are placed in it | `Places.VERSION` | places and areas, from kept metadata |
 | how thumbnails are made | `Previews.THUMB_VERSION` | thumbnails, from masters, or kept embedded previews for items without one |
 | face pre-processing (decoding, cropping, alignment, what is kept), or `FaceGraph.K` | `Analysis.FACES_VERSION` | faces, from kept masters |
+| what a closer look at a face measures (`FaceLook`) | `FaceLook.VERSION` | the faces that may be covers, from kept masters |
 | image-vector pre-processing | `Analysis.IMAGE_VERSION` | image vectors, from kept masters, into a new set that replaces the old once complete |
 
 A new model file changes its key and re-derives every pass that uses it by itself. A change to a `FaceProfile` or `FaceQuality` bar needs no bump: it applies at the next regroup. Lowering a Poor bar is the exception: faces under it were stored with no vector, so it needs a new `Analysis.FACES_VERSION`.

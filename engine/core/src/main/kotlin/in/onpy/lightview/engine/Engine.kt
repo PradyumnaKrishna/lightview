@@ -74,6 +74,7 @@ import `in`.onpy.lightview.engine.smart.analysis.PhotoPixels
 import `in`.onpy.lightview.engine.smart.analysis.Towers
 import `in`.onpy.lightview.engine.smart.analysis.backgroundThread
 import `in`.onpy.lightview.engine.smart.derived.DerivedStore
+import `in`.onpy.lightview.engine.smart.people.CoverLooks
 import `in`.onpy.lightview.engine.smart.people.People
 import `in`.onpy.lightview.engine.smart.photosearch.FirstIndexing
 import `in`.onpy.lightview.engine.smart.photosearch.PhotoSearch
@@ -365,6 +366,8 @@ class Engine(
                 laneAsks.ask(StageId.Tidy)
             },
         )
+
+    private val coverLooks = CoverLooks(derivedStore.looks, config.models.plans, models, runtime, photoPixels, device)
 
     private val searchIndex = SearchIndex(database, smartFeatures.people.moves)
 
@@ -668,7 +671,14 @@ class Engine(
         Derivations().record(database)
         val exit = ExitLog(database, platform.system.exits, log).record()
         smartFeatures.recover(exit.stoppedByUser, analysis.saved, onDemand)
-        smartFeatures.people.start(laneAsks, platform.basics.elapsed, analysis.saved, onDemand, regroupThread)
+        smartFeatures.people.start(
+            laneAsks,
+            platform.basics.elapsed,
+            analysis.saved,
+            coverLooks,
+            onDemand,
+            regroupThread,
+        )
         onDemand.launch { device.lastExit(exit.device) }
         onDemand.launch { accounts.checkAccess() }
         onDemand.launch { settings.reconcile() }

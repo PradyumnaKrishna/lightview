@@ -16,6 +16,7 @@ import `in`.onpy.lightview.engine.smart.derived.DerivedStore
 import `in`.onpy.lightview.engine.work.START_GRACE
 import `in`.onpy.lightview.engine.work.WorkRequests
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
@@ -99,28 +100,28 @@ class People internal constructor(
         val faces = HashMap<String, Pair<String?, String?>>()
     }
 
+    private val regroup = Channel<Unit>(Channel.CONFLATED)
+
     fun suggestions(id: String): List<Suggestion> = regrouping.state?.suggest(id).orEmpty()
 
     fun questions(): List<Question> = regrouping.questions
 
     fun candidates(face: FaceKey): List<String> = regrouping.state?.candidates(face).orEmpty()
 
-    fun coverFaces(id: String, shown: List<String>): List<String> {
-        val state = regrouping.state ?: return shown
+    /** The keys among [shown] to suggest as the cover of [id], best first. */
+    fun coverFaces(id: String, shown: Collection<String>): List<String> {
+        val state = regrouping.state ?: return shown.take(1)
+        val who = Who.of(moves.resolve(id)) ?: return emptyList()
         val keys = shown.toHashSet()
-        val keyOf = LinkedHashMap<Face, String>()
-        Who.of(moves.resolve(id))?.let(state::facesOf)?.forEach { p ->
-            val key = p.face.key.toString()
-            if (key in keys) keyOf[p.face] = key
-        }
-        val ranked = coverOrder(keyOf.keys.toList(), state.vectors, keyOf::getValue).map(keyOf::getValue)
-        val done = ranked.toHashSet()
-        return ranked + shown.filter { it !in done }
+        return Covers(state, store.looks.all()).suggested(who) { it.key.toString() in keys }.map { it.key.toString() }
     }
 
     /** Read together so people and their moves agree. Shared while the engine is running. */
-    fun shown(every: Duration = 1.seconds): Flow<PeopleShown> =
-        if (every == 1.seconds) live?.filterNotNull() ?: shownFlow(every) else shownFlow(every)
+    fun shown(every: Duration = 1.seconds): Flow<PeopleShown> {
+        // The app opened: covers left to look at while it was away are looked at now.
+        regroup.trySend(Unit)
+        return if (every == 1.seconds) live?.filterNotNull() ?: shownFlow(every) else shownFlow(every)
+    }
 
     private fun shownFlow(every: Duration): Flow<PeopleShown> =
         flow {
@@ -151,17 +152,17 @@ class People internal constructor(
         }
 
     /** Regroups as faces and choices change, paced to a tenth of the time at most while analysis adds faces. Once. */
-    @OptIn(FlowPreview::class)
+    @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
     internal fun start(
         work: WorkRequests,
         time: TimeSource.WithComparableMarks,
         saved: Flow<Analysis.Saved>,
+        covers: CoverLooks,
         scope: CoroutineScope,
         on: CoroutineContext,
     ) {
         if (!pacing.compareAndSet(false, true)) return
         live = shownFlow(1.seconds).stateIn(scope, SharingStarted.Lazily, null)
-        val regroup = Channel<Unit>(Channel.CONFLATED)
         val lastStarted = AtomicReference<ComparableTimeMark?>()
         val lastTook = AtomicReference(Duration.ZERO)
 
@@ -207,6 +208,10 @@ class People internal constructor(
                     if (regrouped) {
                         precutCovers(crops, catalog, log)
                         crops.prune(regrouping.faceKeys())
+                    }
+                    // While the app is open and nothing else is asked: one short round at a time.
+                    while (work.inFront && regroup.isEmpty && regrouping.lookCloser(covers) { regroup.isEmpty }) {
+                        precutCovers(crops, catalog, log)
                     }
                 } catch (e: Exception) {
                     log.error("people refresh failed", e)
@@ -260,12 +265,12 @@ class People internal constructor(
         fun rejected(who: Who): Set<Long> = (who as? Who.Person)?.let { decisions.rejectedFor[it.id] }.orEmpty()
 
         fun withPersons(now: PersonChoices.Folded): State =
-            if (now.persons == chosen.persons) {
-                this
-            } else {
-                val mirror = mirror.withPersons(now, decisions)
-                State(now, decisions, grouping, placed, mirror, vectors, references, profile, byKey, groups, byWho)
-            }
+            if (now.persons == chosen.persons) this else with(now, mirror.withPersons(now, decisions))
+
+        fun withCovers(covers: Set<String>): State = with(chosen, mirror.withCovers(covers))
+
+        private fun with(chosen: PersonChoices.Folded, mirror: Mirror) =
+            State(chosen, decisions, grouping, placed, mirror, vectors, references, profile, byKey, groups, byWho)
     }
 
     internal companion object {

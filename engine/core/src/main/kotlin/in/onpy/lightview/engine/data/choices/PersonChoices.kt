@@ -144,9 +144,9 @@ class PersonChoices internal constructor(private val log: ChoiceLog, kind: Kind,
     fun setHidden(id: String, hidden: Boolean): Boolean =
         personWrite(id) { listOf(Op(id, PERSON_HIDDEN, value = if (hidden) ON else OFF)) }
 
-    /** Null leaves the cover to People. */
-    fun setCover(id: String, face: FaceKey?): Boolean =
-        personWrite(id) { listOf(Op(id, PERSON_COVER, value = face?.toString())) }
+    /** Null, writing nothing, when there is no such person. */
+    fun setCover(id: String, face: FaceKey): Undo? =
+        log.locked { if (has(id)) undoable(listOf(Op(id, PERSON_COVER, value = face.toString()))) else null }
 
     /** Either answer holds over anything grouping finds. */
     fun decide(id: String, faces: Collection<FaceKey>, confirmed: Boolean): Boolean =
