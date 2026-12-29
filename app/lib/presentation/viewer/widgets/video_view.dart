@@ -29,7 +29,7 @@ class VideoView extends StatefulWidget {
 
 class _VideoViewState extends State<VideoView> {
   late VideoPlayerController _controller;
-  var _failed = false;
+  Object? _failure;
 
   @override
   void initState() {
@@ -40,16 +40,19 @@ class _VideoViewState extends State<VideoView> {
   void _open() {
     final controller = VideoPlayerController.contentUri(Uri.parse(widget.uri));
     _controller = controller;
-    _failed = false;
+    _failure = null;
     controller.initialize().then(
       (_) {
         if (mounted && identical(_controller, controller)) setState(() {});
       },
-      onError: (Object _) {
-        if (mounted && identical(_controller, controller)) setState(() => _failed = true);
+      onError: (Object error) {
+        if (mounted && identical(_controller, controller)) setState(() => _failure = error);
       },
     );
   }
+
+  /// ExoPlayer names its renderer when the phone's video decoder gave up; a read that failed is a source error.
+  static bool _undecodable(Object failure) => failure.toString().contains('VideoRenderer error');
 
   void _retry() {
     unawaited(_controller.dispose());
@@ -76,8 +79,10 @@ class _VideoViewState extends State<VideoView> {
             Center(
               child: AspectRatio(aspectRatio: value.aspectRatio, child: VideoPlayer(_controller)),
             ),
-          if (_failed || value.hasError)
-            ViewerNotice(context.l10n.viewerVideoFailed, retry: _retry)
+          if (_failure ?? value.errorDescription case final failure?)
+            _undecodable(failure)
+                ? ViewerNotice(context.l10n.viewerVideoCantPlay)
+                : ViewerNotice(context.l10n.viewerVideoFailed, retry: _retry)
           else if (!value.isInitialized)
             Center(
               child: Spinner(size: IconSizes.large, color: palette.onMedia),

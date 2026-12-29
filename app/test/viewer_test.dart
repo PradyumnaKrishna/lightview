@@ -2,6 +2,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/item_details.dart';
@@ -14,16 +15,45 @@ import 'package:light_view/presentation/viewer/details/details_panel.dart';
 import 'package:light_view/presentation/viewer/viewer_page.dart';
 import 'package:light_view/presentation/viewer/widgets/asset_page.dart';
 import 'package:light_view/presentation/viewer/widgets/download_pill.dart';
+import 'package:light_view/presentation/viewer/widgets/video_view.dart';
 import 'package:light_view/presentation/viewer/widgets/viewer_bottom_bar.dart';
 import 'package:light_view/presentation/viewer/widgets/zoomable_image.dart';
 import 'package:light_view/providers/engine_providers.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 import 'package:light_view/ui/components/toast_box.dart';
 import 'package:light_view/ui/theme.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import 'pump_app.dart';
 
 void main() {
+  testWidgets('a video the phone has no decoder for says so; only one that failed to load offers to try again', (
+    tester,
+  ) async {
+    final platform = VideoPlayerPlatform.instance;
+    addTearDown(() => VideoPlayerPlatform.instance = platform);
+    Future<void> openFailing(String error) async {
+      VideoPlayerPlatform.instance = _FailingPlayer('Video player had error $error');
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appTheme(Brightness.dark),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: VideoView(key: ValueKey(error), uri: 'content://video', controlsVisible: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await openFailing(
+      'ExoPlaybackException: MediaCodecVideoRenderer error, index=0, format_supported=NO_UNSUPPORTED_TYPE',
+    );
+    expect(find.text('This phone can\'t play this video.'), findsOneWidget);
+    expect(find.text('Try again'), findsNothing);
+
+    await openFailing('ExoPlaybackException: Source error');
+    expect(find.text('Try again'), findsOneWidget);
+  });
+
   testWidgets('a tile opens the viewer there; it pages sideways and closes on a swipe down', (tester) async {
     await pumpApp(tester, FakeEngine(itemCount: 2000));
     await tester.pumpAndSettle();
@@ -497,3 +527,22 @@ String _idAt(WidgetTester tester, int index) =>
 String _firstId(WidgetTester tester) => _idAt(tester, 0);
 
 String _shown(WidgetTester tester) => tester.widget<AssetPage>(find.byType(AssetPage).hitTestable().first).item.id;
+
+class _FailingPlayer extends VideoPlayerPlatform {
+  _FailingPlayer(this.message);
+
+  final String message;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int?> createWithOptions(VideoCreationOptions options) async => 1;
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int playerId) =>
+      Stream.error(PlatformException(code: 'VideoError', message: message));
+
+  @override
+  Future<void> dispose(int playerId) async {}
+}

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.Matrix
+import android.media.ThumbnailUtils
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -257,7 +258,8 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
         return try {
             Upright.Decoded(resolver.loadThumbnail(uri(id), Size(longSide, longSide), null))
         } catch (_: FileNotFoundException) {
-            Upright.Unavailable
+            // What the store says of a video it can't decode too, so the file decides.
+            frameOf(File(shown.path), longSide)
         } catch (_: SecurityException) {
             Upright.Unavailable
         } catch (_: IOException) {
@@ -391,6 +393,15 @@ private fun tile(given: Bitmap, side: Int): ByteArray {
 
 private const val THUMBNAIL_QUALITY = 85
 private const val TILE_MOST_LONG = 3
+
+private fun frameOf(video: File, longSide: Int): Upright {
+    if (!video.canRead()) return Upright.Unavailable
+    return try {
+        Upright.Decoded(ThumbnailUtils.createVideoThumbnail(video, Size(longSide, longSide), null))
+    } catch (_: IOException) {
+        Upright.Undecodable
+    }
+}
 
 internal sealed interface Upright {
     class Decoded(val bitmap: Bitmap) : Upright

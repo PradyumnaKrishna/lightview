@@ -815,6 +815,10 @@
   "viewerSeek": "Seek",
   "viewerMute": "Mute",
   "viewerUnmute": "Unmute",
+  "viewerVideoCantPlay": "This phone can't play this video.",
+  "@viewerVideoCantPlay": {
+    "description": "Over a video whose format the phone has no decoder for: trying again wouldn't help."
+  },
   "viewerVideoFailed": "This video can't be played right now. Check the connection and try again.",
   "commonShare": "Share",
   "commonUnhide": "Unhide",
