@@ -4,7 +4,7 @@ import 'outcome.dart';
 /// Each level holds the one before.
 enum BackupLevel { data, details, complete }
 
-/// A backup's progress, ending in [BackupSaved], [BackupNeedsPassphrase] or [BackupFailed].
+/// A backup's progress, ending in [BackupSaved], [BackupNeedsPassphrase], [BackupCancelled] or [BackupFailed].
 sealed class BackupEvent {
   const BackupEvent();
 }
@@ -22,6 +22,11 @@ final class BackupSaved extends BackupEvent {
 
 final class BackupNeedsPassphrase extends BackupEvent {
   const BackupNeedsPassphrase();
+}
+
+/// By the user; no file is left.
+final class BackupCancelled extends BackupEvent {
+  const BackupCancelled();
 }
 
 final class BackupFailed extends BackupEvent {

@@ -46,6 +46,8 @@ class BackupFiles extends AsyncNotifier<Map<BackupLevel, int>> {
   Stream<BackupEvent> backUp(BackupLevel level, {required bool encrypt}) =>
       ref.container.read(backupClientProvider).backUp(level, encrypt: encrypt);
 
+  Future<void> cancelBackUp() => ref.container.read(backupClientProvider).cancelBackUp();
+
   Future<Outcome<PickedFile>> pickRestoreFile() => ref.command((read) => read(backupClientProvider).pickRestoreFile());
 
   Future<RestoreFile> inspect(PickedFile file, {String? passphrase}) =>

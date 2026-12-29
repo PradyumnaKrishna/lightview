@@ -278,6 +278,9 @@ abstract interface class BackupClient {
   /// failed.
   Stream<BackupEvent> backUp(BackupLevel level, {required bool encrypt});
 
+  /// The backup under way then ends in [BackupCancelled], unless it was as good as done.
+  Future<void> cancelBackUp();
+
   Future<Outcome<PickedFile>> pickRestoreFile();
 
   /// [passphrase] opens a file this phone has no key for.

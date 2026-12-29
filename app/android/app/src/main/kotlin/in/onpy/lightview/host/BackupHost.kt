@@ -15,6 +15,7 @@ import `in`.onpy.lightview.engine.backup.keys.Passphrase
 import `in`.onpy.lightview.engine.backup.keys.PassphraseRead
 import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.host.backup.BackupApi
+import `in`.onpy.lightview.host.backup.BackupCancelledMessage
 import `in`.onpy.lightview.host.backup.BackupEndMessage
 import `in`.onpy.lightview.host.backup.BackupFailedMessage
 import `in`.onpy.lightview.host.backup.BackupFileMessage
@@ -82,8 +83,11 @@ internal class BackupHost(
         when (val saved = engine { backups.export(level.toLevel(), encrypt) }) {
             is BackupResult.Saved -> BackupSavedMessage(saved.path)
             BackupResult.NeedsPassphrase -> BackupNeedsPassphraseMessage()
+            BackupResult.Cancelled -> BackupCancelledMessage()
             is BackupResult.Failed -> BackupFailedMessage(saved.cause.toMessage())
         }
+
+    override suspend fun cancelBackUp() = engine { backups.cancelExport() }
 
     override suspend fun pickRestoreFile(): PickedFileMessage? {
         val uri = requests.document("*/*") ?: return null
@@ -148,52 +152,52 @@ internal class BackupHost(
                 )
             }
         }
-
-    private fun BackupLevelMessage.toLevel() =
-        when (this) {
-            BackupLevelMessage.DATA -> BackupLevel.Data
-            BackupLevelMessage.DETAILS -> BackupLevel.Details
-            BackupLevelMessage.COMPLETE -> BackupLevel.Complete
-        }
-
-    private fun Refusal.toMessage(): RestoreFileMessage =
-        when (this) {
-            Refusal.Locked -> {
-                LockedFileMessage(wrong = false)
-            }
-
-            Refusal.WrongPassphrase -> {
-                LockedFileMessage(wrong = true)
-            }
-
-            is Refusal.Invalid -> {
-                RefusedFileMessage(
-                    when (refusal) {
-                        BackupRefusal.NotABackup -> BackupRefusalMessage.NOT_ABACKUP
-                        BackupRefusal.MadeByNewer -> BackupRefusalMessage.MADE_BY_NEWER
-                        BackupRefusal.MadeEarlier -> BackupRefusalMessage.MADE_EARLIER
-                        BackupRefusal.Damaged -> BackupRefusalMessage.DAMAGED
-                        BackupRefusal.Incomplete -> BackupRefusalMessage.INCOMPLETE
-                    },
-                )
-            }
-
-            is Refusal.Unreadable -> {
-                UnreadableFileMessage(cause.toMessage())
-            }
-        }
-
-    // A translation only: core judges causes, and Pigeon files can't share the enum.
-    private fun Cause.toMessage() =
-        when (this) {
-            Cause.Offline -> CauseMessage.OFFLINE
-            Cause.SignedOut -> CauseMessage.SIGNED_OUT
-            Cause.NoPermission -> CauseMessage.NO_PERMISSION
-            Cause.NoSpace -> CauseMessage.NO_SPACE
-            Cause.Unreadable -> CauseMessage.UNREADABLE
-            Cause.Unknown -> CauseMessage.UNKNOWN
-        }
 }
+
+private fun BackupLevelMessage.toLevel() =
+    when (this) {
+        BackupLevelMessage.DATA -> BackupLevel.Data
+        BackupLevelMessage.DETAILS -> BackupLevel.Details
+        BackupLevelMessage.COMPLETE -> BackupLevel.Complete
+    }
+
+private fun Refusal.toMessage(): RestoreFileMessage =
+    when (this) {
+        Refusal.Locked -> {
+            LockedFileMessage(wrong = false)
+        }
+
+        Refusal.WrongPassphrase -> {
+            LockedFileMessage(wrong = true)
+        }
+
+        is Refusal.Invalid -> {
+            RefusedFileMessage(
+                when (refusal) {
+                    BackupRefusal.NotABackup -> BackupRefusalMessage.NOT_ABACKUP
+                    BackupRefusal.MadeByNewer -> BackupRefusalMessage.MADE_BY_NEWER
+                    BackupRefusal.MadeEarlier -> BackupRefusalMessage.MADE_EARLIER
+                    BackupRefusal.Damaged -> BackupRefusalMessage.DAMAGED
+                    BackupRefusal.Incomplete -> BackupRefusalMessage.INCOMPLETE
+                },
+            )
+        }
+
+        is Refusal.Unreadable -> {
+            UnreadableFileMessage(cause.toMessage())
+        }
+    }
+
+// A translation only: core judges causes, and Pigeon files can't share the enum.
+private fun Cause.toMessage() =
+    when (this) {
+        Cause.Offline -> CauseMessage.OFFLINE
+        Cause.SignedOut -> CauseMessage.SIGNED_OUT
+        Cause.NoPermission -> CauseMessage.NO_PERMISSION
+        Cause.NoSpace -> CauseMessage.NO_SPACE
+        Cause.Unreadable -> CauseMessage.UNREADABLE
+        Cause.Unknown -> CauseMessage.UNKNOWN
+    }
 
 internal class BackupProgressHost(scope: CoroutineScope, private val engine: EngineCalls) :
     BackupProgressStreamHandler() {

@@ -142,6 +142,23 @@ void main() {
     expect(find.byType(BackupPage), findsOneWidget, reason: 'back on the page, not popped past it');
   });
 
+  testWidgets('Cancel ends a backup being written, back on Backup with nothing said', (tester) async {
+    await openSettings(tester, backupPages);
+    engine
+      ..keptPassphrase = '1'
+      ..holdBackup = Completer<void>();
+    await tap(tester, find.text('Export backup to a file'));
+    await tester.tap(find.text('Collections'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Exporting…'), findsOneWidget);
+
+    await tap(tester, find.text('Cancel'));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(BackupPage), findsOneWidget);
+  });
+
   testWidgets('an encrypted backup asks for its passphrase, kept only on Got it', (tester) async {
     await openSettings(tester, backupPages);
     await tap(tester, find.text('Export backup to a file'));

@@ -219,6 +219,42 @@ class BackupNeedsPassphraseMessage extends BackupEndMessage {
   }
 }
 
+/// By [BackupApi.cancelBackUp]; no partial file is left.
+class BackupCancelledMessage extends BackupEndMessage {
+  BackupCancelledMessage();
+
+  List<Object?> _toList() {
+    return <Object?>[];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static BackupCancelledMessage decode(Object result) {
+    result as List<Object?>;
+    return BackupCancelledMessage();
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! BackupCancelledMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'BackupCancelledMessage()';
+  }
+}
+
 /// No partial file is left.
 class BackupFailedMessage extends BackupEndMessage {
   BackupFailedMessage({required this.cause});
@@ -791,41 +827,44 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is BackupNeedsPassphraseMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is BackupFailedMessage) {
+    } else if (value is BackupCancelledMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is BackupProgressMessage) {
+    } else if (value is BackupFailedMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is PickedFileMessage) {
+    } else if (value is BackupProgressMessage) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is BackupFileMessage) {
+    } else if (value is PickedFileMessage) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is LockedFileMessage) {
+    } else if (value is BackupFileMessage) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is RefusedFileMessage) {
+    } else if (value is LockedFileMessage) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is UnreadableFileMessage) {
+    } else if (value is RefusedFileMessage) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is RestoredMessage) {
+    } else if (value is UnreadableFileMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is RestoreRefusedMessage) {
+    } else if (value is RestoredMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is PassphraseShownMessage) {
+    } else if (value is RestoreRefusedMessage) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is PassphraseLockedMessage) {
+    } else if (value is PassphraseShownMessage) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is PassphraseUnknownMessage) {
+    } else if (value is PassphraseLockedMessage) {
       buffer.putUint8(146);
+      writeValue(buffer, value.encode());
+    } else if (value is PassphraseUnknownMessage) {
+      buffer.putUint8(147);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -851,28 +890,30 @@ class _PigeonCodec extends StandardMessageCodec {
       case 134:
         return BackupNeedsPassphraseMessage.decode(readValue(buffer)!);
       case 135:
-        return BackupFailedMessage.decode(readValue(buffer)!);
+        return BackupCancelledMessage.decode(readValue(buffer)!);
       case 136:
-        return BackupProgressMessage.decode(readValue(buffer)!);
+        return BackupFailedMessage.decode(readValue(buffer)!);
       case 137:
-        return PickedFileMessage.decode(readValue(buffer)!);
+        return BackupProgressMessage.decode(readValue(buffer)!);
       case 138:
-        return BackupFileMessage.decode(readValue(buffer)!);
+        return PickedFileMessage.decode(readValue(buffer)!);
       case 139:
-        return LockedFileMessage.decode(readValue(buffer)!);
+        return BackupFileMessage.decode(readValue(buffer)!);
       case 140:
-        return RefusedFileMessage.decode(readValue(buffer)!);
+        return LockedFileMessage.decode(readValue(buffer)!);
       case 141:
-        return UnreadableFileMessage.decode(readValue(buffer)!);
+        return RefusedFileMessage.decode(readValue(buffer)!);
       case 142:
-        return RestoredMessage.decode(readValue(buffer)!);
+        return UnreadableFileMessage.decode(readValue(buffer)!);
       case 143:
-        return RestoreRefusedMessage.decode(readValue(buffer)!);
+        return RestoredMessage.decode(readValue(buffer)!);
       case 144:
-        return PassphraseShownMessage.decode(readValue(buffer)!);
+        return RestoreRefusedMessage.decode(readValue(buffer)!);
       case 145:
-        return PassphraseLockedMessage.decode(readValue(buffer)!);
+        return PassphraseShownMessage.decode(readValue(buffer)!);
       case 146:
+        return PassphraseLockedMessage.decode(readValue(buffer)!);
+      case 147:
         return PassphraseUnknownMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1028,6 +1069,20 @@ class BackupApi {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as BackupEndMessage;
+  }
+
+  /// [backUp] then ends with [BackupCancelledMessage], or as it would have when it was at its last photo.
+  Future<void> cancelBackUp() async {
+    final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.BackupApi.cancelBackUp$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    _extractReplyValueOrThrow(pigeonVar_replyList, pigeonVar_channelName, isNullValid: true);
   }
 
   /// Null when nothing was picked.

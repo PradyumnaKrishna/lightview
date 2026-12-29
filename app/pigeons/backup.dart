@@ -33,6 +33,9 @@ class BackupSavedMessage extends BackupEndMessage {
 
 class BackupNeedsPassphraseMessage extends BackupEndMessage {}
 
+/// By [BackupApi.cancelBackUp]; no partial file is left.
+class BackupCancelledMessage extends BackupEndMessage {}
+
 /// No partial file is left.
 class BackupFailedMessage extends BackupEndMessage {
   BackupFailedMessage({required this.cause});
@@ -155,6 +158,10 @@ abstract class BackupApi {
 
   @async
   BackupEndMessage backUp(BackupLevelMessage level, bool encrypt);
+
+  /// [backUp] then ends with [BackupCancelledMessage], or as it would have when it was at its last photo.
+  @async
+  void cancelBackUp();
 
   /// Null when nothing was picked.
   @async

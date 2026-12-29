@@ -68,7 +68,7 @@ class SizeArchitectureTest {
                 "engine.source.drive.DriveSource" to 14,
                 "engine.system.health.Issues" to 11,
                 "engine.work.budget.DownloadBudget" to 13,
-                "host.BackupHost" to 13,
+                "host.BackupHost" to 11,
                 "host.HealthHost" to 20,
                 "host.PeopleHost" to 23,
                 "host.SearchHost" to 15,

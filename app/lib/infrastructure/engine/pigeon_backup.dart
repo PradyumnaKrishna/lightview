@@ -70,6 +70,7 @@ class PigeonBackup implements BackupClient {
       events.add(switch (end) {
         pigeon.BackupSavedMessage(:final path) => BackupSaved(path),
         pigeon.BackupNeedsPassphraseMessage() => const BackupNeedsPassphrase(),
+        pigeon.BackupCancelledMessage() => const BackupCancelled(),
         pigeon.BackupFailedMessage(:final cause) => BackupFailed(causeOf(cause)),
       });
     } on Object catch (e, s) {
@@ -79,6 +80,9 @@ class PigeonBackup implements BackupClient {
       await events.close();
     }
   }
+
+  @override
+  Future<void> cancelBackUp() => _api.cancelBackUp();
 
   @override
   Stream<({int read, int total})> restoreProgress() =>

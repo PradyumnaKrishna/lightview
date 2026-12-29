@@ -367,6 +367,40 @@ class BackupNeedsPassphraseMessage  : BackupEndMessage() {
 }
 
 /**
+ * By [BackupApi.cancelBackUp]; no partial file is left.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+class BackupCancelledMessage  : BackupEndMessage() {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): BackupCancelledMessage {
+      return BackupCancelledMessage()
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    return true
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    return result
+  }
+  override fun toString(): String {
+    return "BackupCancelledMessage()"
+  }
+}
+
+/**
  * No partial file is left.
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -913,60 +947,65 @@ private open class BackupPigeonCodec : StandardMessageCodec() {
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BackupFailedMessage.fromList(it)
+          BackupCancelledMessage.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BackupProgressMessage.fromList(it)
+          BackupFailedMessage.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PickedFileMessage.fromList(it)
+          BackupProgressMessage.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          BackupFileMessage.fromList(it)
+          PickedFileMessage.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          LockedFileMessage.fromList(it)
+          BackupFileMessage.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RefusedFileMessage.fromList(it)
+          LockedFileMessage.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          UnreadableFileMessage.fromList(it)
+          RefusedFileMessage.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RestoredMessage.fromList(it)
+          UnreadableFileMessage.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          RestoreRefusedMessage.fromList(it)
+          RestoredMessage.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PassphraseShownMessage.fromList(it)
+          RestoreRefusedMessage.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PassphraseLockedMessage.fromList(it)
+          PassphraseShownMessage.fromList(it)
         }
       }
       146.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PassphraseLockedMessage.fromList(it)
+        }
+      }
+      147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PassphraseUnknownMessage.fromList(it)
         }
@@ -1000,52 +1039,56 @@ private open class BackupPigeonCodec : StandardMessageCodec() {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is BackupFailedMessage -> {
+      is BackupCancelledMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is BackupProgressMessage -> {
+      is BackupFailedMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is PickedFileMessage -> {
+      is BackupProgressMessage -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is BackupFileMessage -> {
+      is PickedFileMessage -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is LockedFileMessage -> {
+      is BackupFileMessage -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is RefusedFileMessage -> {
+      is LockedFileMessage -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is UnreadableFileMessage -> {
+      is RefusedFileMessage -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is RestoredMessage -> {
+      is UnreadableFileMessage -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is RestoreRefusedMessage -> {
+      is RestoredMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is PassphraseShownMessage -> {
+      is RestoreRefusedMessage -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is PassphraseLockedMessage -> {
+      is PassphraseShownMessage -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is PassphraseUnknownMessage -> {
+      is PassphraseLockedMessage -> {
         stream.write(146)
+        writeValue(stream, value.toList())
+      }
+      is PassphraseUnknownMessage -> {
+        stream.write(147)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1072,6 +1115,8 @@ interface BackupApi {
   suspend fun passphrase(): PassphraseReadMessage
   suspend fun backupSizes(): BackupSizesMessage
   suspend fun backUp(level: BackupLevelMessage, encrypt: Boolean): BackupEndMessage
+  /** [backUp] then ends with [BackupCancelledMessage], or as it would have when it was at its last photo. */
+  suspend fun cancelBackUp()
   /** Null when nothing was picked. */
   suspend fun pickRestoreFile(): PickedFileMessage?
   /** [passphrase] for a file this phone has no key for. */
@@ -1200,6 +1245,24 @@ interface BackupApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.backUp(levelArg, encryptArg))
+              } catch (exception: Throwable) {
+                BackupPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.BackupApi.cancelBackUp$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                api.cancelBackUp()
+                listOf(null)
               } catch (exception: Throwable) {
                 BackupPigeonUtils.wrapError(exception)
               }

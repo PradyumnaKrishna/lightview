@@ -9,6 +9,7 @@ import '../../domain/models/outcome.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/backup_providers.dart';
 import '../../providers/device_providers.dart';
+import '../../ui/components/app_button.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/progress_dialog.dart';
 import '../../ui/components/sheet.dart';
@@ -36,7 +37,10 @@ Future<void> backUpToFile(BuildContext context, WidgetRef ref, Map<BackupLevel, 
       // Back would leave the backup running unseen; it ends on its own, saved or failed.
       builder: (_) => PopScope(
         canPop: false,
-        child: _BackupDialog(events: files.backUp(choice.level, encrypt: choice.encrypt)),
+        child: _BackupDialog(
+          events: files.backUp(choice.level, encrypt: choice.encrypt),
+          onCancel: () => unawaited(files.cancelBackUp()),
+        ),
       ),
     );
     if (!context.mounted) return;
@@ -143,9 +147,10 @@ Future<bool> _confirmRestore(BuildContext context, BackupFile file) {
 
 /// Subscribes once, so a rebuild never starts another backup.
 class _BackupDialog extends StatefulWidget {
-  const _BackupDialog({required this.events});
+  const _BackupDialog({required this.events, required this.onCancel});
 
   final Stream<BackupEvent> events;
+  final VoidCallback onCancel;
 
   @override
   State<_BackupDialog> createState() => _BackupDialogState();
@@ -161,7 +166,7 @@ class _BackupDialogState extends State<_BackupDialog> {
     super.initState();
     _subscription = widget.events.listen(
       (event) => switch (event) {
-        BackupSaved() || BackupNeedsPassphrase() || BackupFailed() => _end(event),
+        BackupSaved() || BackupNeedsPassphrase() || BackupCancelled() || BackupFailed() => _end(event),
         _ => setState(() => _last = event),
       },
       onError: (Object _) => _end(const BackupFailed(Cause.unknown)),
@@ -189,9 +194,16 @@ class _BackupDialogState extends State<_BackupDialog> {
       title: context.l10n.backupExporting,
       fraction: done / total,
       lines: [context.l10n.backupExportProgress(done, total)],
+      actions: [_cancel(context)],
     ),
-    _ => ProgressDialog(title: context.l10n.backupExporting),
+    _ => ProgressDialog(title: context.l10n.backupExporting, actions: [_cancel(context)]),
   };
+
+  Widget _cancel(BuildContext context) => AppButton(
+    emphasis: ButtonEmphasis.plain,
+    onPressed: widget.onCancel,
+    label: MaterialLocalizations.of(context).cancelButtonLabel,
+  );
 }
 
 class _RestoreDialog extends StatefulWidget {

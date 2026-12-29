@@ -44,6 +44,13 @@ class Backups internal constructor(
 
     val restoreProgress: StateFlow<BackupProgress?> = restoring.asStateFlow()
 
+    @Volatile private var stopped = false
+
+    /** Stops the export under way at its next photo; what it wrote goes. */
+    fun cancelExport() {
+        stopped = true
+    }
+
     suspend fun export(level: BackupLevel, encrypt: Boolean): BackupResult =
         withContext(io) {
             val writing = file.writing(encrypt) ?: return@withContext BackupResult.NeedsPassphrase
@@ -54,6 +61,7 @@ class Backups internal constructor(
                 )
             }
             try {
+                stopped = false
                 exportProgress.value = BackupProgress(0, 0)
                 write(level, writing)
             } finally {
@@ -67,6 +75,7 @@ class Backups internal constructor(
         val saved =
             resolver.saveToDownloads(name, "application/octet-stream") { out ->
                 writing.write(out, level, appVersion, Build.MODEL.orEmpty()) { done, total ->
+                    if (stopped) throw IOException("The export was cancelled")
                     exportProgress.value = BackupProgress(done.toLong(), total.toLong())
                 }
             }
@@ -77,7 +86,7 @@ class Backups internal constructor(
             }
 
             is DownloadsWrite.Failed -> {
-                BackupResult.Failed(saved.reason, saved.cause)
+                if (stopped) BackupResult.Cancelled else BackupResult.Failed(saved.reason, saved.cause)
             }
         }
     }
@@ -170,6 +179,8 @@ sealed interface BackupResult {
     data class Saved(val path: String, val manifest: BackupManifest) : BackupResult
 
     data object NeedsPassphrase : BackupResult
+
+    data object Cancelled : BackupResult
 
     data class Failed(val reason: String, val cause: Cause) : BackupResult
 }

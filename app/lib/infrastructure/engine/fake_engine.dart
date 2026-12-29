@@ -989,8 +989,19 @@ class FakeEngine
     for (var done = 0; done < total; done += total ~/ 4) {
       yield BackupWriting(done, total);
     }
+    if (holdBackup case final hold?) {
+      await hold.future;
+      yield const BackupCancelled();
+      return;
+    }
     yield backupEnd;
   }
+
+  /// Set, a backup goes on until it is cancelled.
+  Completer<void>? holdBackup;
+
+  @override
+  Future<void> cancelBackUp() async => holdBackup?.complete();
 
   BackupEvent backupEnd = const BackupSaved('Downloads/Light View/lightview-backup.lvbackup');
 
