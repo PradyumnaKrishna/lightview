@@ -28,6 +28,8 @@ internal object Notifications {
 
     const val PHONE_ACCESS = 8
 
+    const val STORAGE = 9
+
     const val FIRST_MILESTONE = 10
 
     const val FIRST_DOWNLOAD = 100

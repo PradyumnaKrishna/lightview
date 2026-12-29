@@ -45,6 +45,7 @@ import `in`.onpy.lightview.engine.work.PhoneState
 import `in`.onpy.lightview.engine.work.Power
 import `in`.onpy.lightview.engine.work.RunOutcome
 import `in`.onpy.lightview.engine.work.Scheduler
+import `in`.onpy.lightview.engine.work.StorageNotices
 import `in`.onpy.lightview.engine.work.WorkNotices
 import `in`.onpy.lightview.engine.work.WorkPorts
 import kotlinx.coroutines.CoroutineDispatcher
@@ -94,13 +95,18 @@ fun testDatabases(
         derived,
     )
 
-fun testSystem(root: File, prefs: PrefsStore = FakePrefsStore(), browse: BrowsePorts = testBrowse()): SystemPorts =
-    SystemPorts(LocalFiles(root), FreeSpace { Long.MAX_VALUE }, prefs, TestBuild, { FACTS }, { emptyList() }, browse)
+fun testSystem(
+    root: File,
+    prefs: PrefsStore = FakePrefsStore(),
+    browse: BrowsePorts = testBrowse(),
+    free: FreeSpace = FreeSpace { Long.MAX_VALUE },
+): SystemPorts = SystemPorts(LocalFiles(root), free, prefs, TestBuild, { FACTS }, { emptyList() }, browse)
 
 fun testWork(
     phone: PhoneState = PhoneState(online = true, metered = false, power = Power.Charging, saver = false),
     scheduler: Scheduler = IdleScheduler(),
-): WorkPorts = WorkPorts(MutableStateFlow(phone), { false }, scheduler, SilentNotices)
+    storage: StorageNotices = StorageNotices {},
+): WorkPorts = WorkPorts(MutableStateFlow(phone), { false }, scheduler, storage, SilentNotices)
 
 fun testSmart(faceImages: FaceImages = NoFaceImages, jobs: ModelJobs = ModelJobs {}): SmartPorts =
     SmartPorts(

@@ -31,6 +31,7 @@ import `in`.onpy.lightview.engine.android.media.androidBrowse
 import `in`.onpy.lightview.engine.android.notices.AccessAlerts
 import `in`.onpy.lightview.engine.android.notices.Milestones
 import `in`.onpy.lightview.engine.android.notices.Notifications
+import `in`.onpy.lightview.engine.android.notices.StorageNotice
 import `in`.onpy.lightview.engine.android.phone.PhoneMediaStore
 import `in`.onpy.lightview.engine.android.phone.PhoneWatch
 import `in`.onpy.lightview.engine.android.platform.AndroidBuild
@@ -144,7 +145,10 @@ class LightViewEngine internal constructor(
             Platform(
                 basics = basics,
                 system = system,
-                work = WorkPorts(signals.now, ProcessPresence, schedule) { WorkNotification.clearLeftOver(context) },
+                work =
+                    WorkPorts(signals.now, ProcessPresence, schedule, StorageNotice(context, clock)) {
+                        WorkNotification.clearLeftOver(context)
+                    },
                 library = LibraryPorts(drive, secrets.cryptConfig, phoneMedia, AccessAlerts(context, clock)),
                 media =
                     MediaPorts({ context.bundledPlaces() }, AndroidPreviewCodec(descriptors, VideoFrames(context))),

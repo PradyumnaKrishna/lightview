@@ -103,6 +103,10 @@
     <!-- An action: opens the app, which asks Android for access. -->
     <string name="lv_phone_access_allow">Allow</string>
 
+    <string name="lv_storage_low_title">This phone is low on space</string>
+    <!-- %1$s: how much must be free, such as 500 MB. -->
+    <string name="lv_storage_low_text">New photos wait until %1$s are free.</string>
+
     <!-- A smart feature's model while it downloads, before the app knows which. -->
     <string name="lv_models_downloading">Downloading</string>
     <!-- %1$s: a smart feature, or the People mode, being downloaded. -->

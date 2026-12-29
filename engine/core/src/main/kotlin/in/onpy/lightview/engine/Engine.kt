@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine
 
+import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.backup.file.BackupFile
 import `in`.onpy.lightview.engine.backup.file.BackupMerger
 import `in`.onpy.lightview.engine.backup.file.BackupWriter
@@ -109,6 +110,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
@@ -680,6 +682,19 @@ class Engine(
             regroupThread,
         )
         onDemand.launch { device.lastExit(exit.device) }
+        // Known before it is told: said to have room first, a phone still low would lose its notice for good.
+        storagePause.value = localStorage.check()
+        onDemand.launch {
+            // With no folder nothing waits for the room.
+            val folders =
+                database.librarySourceQueries
+                    .all()
+                    .asFlow()
+                    .map { it.executeAsList().isNotEmpty() }
+            combine(storagePause, folders) { pause, any -> pause != null && any }
+                .distinctUntilChanged()
+                .collect { platform.work.storage.show(it) }
+        }
         onDemand.launch { accounts.checkAccess() }
         onDemand.launch { settings.reconcile() }
     }

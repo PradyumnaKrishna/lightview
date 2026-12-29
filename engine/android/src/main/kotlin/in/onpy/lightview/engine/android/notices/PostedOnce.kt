@@ -10,8 +10,11 @@ internal class PostedOnce(private val context: Context, prefs: String, private v
     // Opened lazily: both posters are built with the engine.
     private val store by lazy { context.getSharedPreferences(prefs, Context.MODE_PRIVATE) }
 
+    /** Takes it off the screen, still remembered as shown. */
+    fun hide() = context.getSystemService(NotificationManager::class.java).cancel(id)
+
     fun clear() {
-        context.getSystemService(NotificationManager::class.java).cancel(id)
+        hide()
         store.edit().remove(POSTED).apply()
     }
 

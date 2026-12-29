@@ -73,6 +73,51 @@ class EngineTest {
     private val clock = MutableClock()
 
     @Test
+    fun `a phone low on space is told once there are photos waiting for it, and told off when there is room`() =
+        runBlocking {
+            var free = 100_000_000L
+            val told = mutableListOf<Boolean>()
+            withDriveEngine(
+                mapOf("a.jpg" to jpeg()),
+                system = { testSystem(it, free = { free }) },
+                work = testWork(storage = { synchronized(told) { told += it } }),
+            ) { engine, photosId ->
+                engine.start()
+                engine.lanes.run(Instant.MAX)
+                engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
+                withTimeout(5.seconds) {
+                    while (synchronized(told) { told.lastOrNull() } !=
+                        true
+                    ) {
+                        delay(10.milliseconds)
+                    }
+                }
+
+                free = 1_000_000_000L
+                engine.lanes.run(Instant.MAX)
+                withTimeout(5.seconds) { while (synchronized(told) { told.last() }) delay(10.milliseconds) }
+                assertEquals(1, told.count { it })
+            }
+        }
+
+    @Test
+    fun `an engine started low on space never says there is room, which would take the notice down for good`() =
+        runBlocking {
+            val told = mutableListOf<Boolean>()
+            withDriveEngine(
+                mapOf("a.jpg" to jpeg()),
+                system = { testSystem(it, free = { 100_000_000L }) },
+                work = testWork(storage = { synchronized(told) { told += it } }),
+            ) { engine, photosId ->
+                engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
+                engine.start()
+                withTimeout(5.seconds) { while (synchronized(told) { told.isEmpty() }) delay(10.milliseconds) }
+
+                assertEquals(listOf(true), synchronized(told) { told.toList() })
+            }
+        }
+
+    @Test
     fun `a Drive folder added is listed, read and shown in the timeline`() =
         runBlocking {
             val photos = mapOf("2024/a.jpg" to jpeg(), "2024/b.jpg" to jpeg(), "notes.txt" to "not media".toByteArray())
@@ -436,7 +481,7 @@ class EngineTest {
                     }
                 }
             val work = testWork(scheduler = scheduler)
-            val inFront = WorkPorts(work.phone, { true }, scheduler, work.notices)
+            val inFront = WorkPorts(work.phone, { true }, scheduler, work.storage, work.notices)
             withDriveEngine(mapOf("a.jpg" to jpeg()), work = inFront) { engine, photosId ->
                 engine.folders.addDrive("user@example.com", photosId, "Photos", cryptKey = null)
             }
