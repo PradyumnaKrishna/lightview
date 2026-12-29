@@ -86,7 +86,7 @@ A command runs through `Ref.command` (`providers/command.dart`), which invalidat
 
 | Rule | Enforced by |
 |---|---|
-| The user's media is never modified | `MediaSource` has no write operation; the media token is `drive.readonly`; the phone's photos move only to Android's trash and back, through its own dialog (`PhoneMediaStore.trashRequest`), recorded by `PhoneTrash`, which only `LightViewEngine.trash` reaches; `ReadOnlyArchitectureTest` |
+| The user's media is never modified | `MediaSource` has no write operation; the media token is `drive.readonly`; the phone's photos move only to Android's trash and back, and are deleted only from there, through its own dialogs (`PhoneMediaStore.trashRequest`), recorded by `PhoneTrash`, which only `LightViewEngine.trash` reaches; `ReadOnlyArchitectureTest` |
 | The only write outside the phone is to the app folder, sealed with the library's key | `backup/sync/space/AppData` with a `drive.appdata` token; `ReadOnlyArchitectureTest` |
 | Models come only from their publishers' pinned hosts, by GET | `ModelFetcher`, `ModelCatalog.HOSTS`; `ReadOnlyArchitectureTest` |
 | Background downloads never pass the daily limit | `DownloadBudget`, reserved only in `work/budget/` and `StageRunner`; `SyncArchitectureTest` |

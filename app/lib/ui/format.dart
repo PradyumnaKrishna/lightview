@@ -55,3 +55,9 @@ final _dates = <(String, String), DateFormat>{};
 
 DateFormat _date(String pattern, AppLocalizations l10n) =>
     _dates.putIfAbsent((pattern, l10n.localeName), () => DateFormat(pattern, l10n.localeName));
+
+/// Days until [until], a part of one counting as one; 0 once it is past.
+int daysLeft(DateTime until) {
+  final left = until.difference(DateTime.now());
+  return left.isNegative ? 0 : (left.inMinutes / Duration.minutesPerDay).ceil();
+}

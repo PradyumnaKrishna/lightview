@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+import 'dart:ui' show ImageByteFormat;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,5 +26,18 @@ void main() {
     expect(ViewerImage('a.jpg', maxSide: 1024), isNot(ViewerImage('a.jpg')));
     expect(ViewerImage('a.jpg', maxSide: 1024), ViewerImage('a.jpg', maxSide: 1024));
     expect(ViewerImage('a.jpg', maxSide: 1024).hashCode, ViewerImage('a.jpg', maxSide: 1024).hashCode);
+  });
+
+  test('a photo read by the engine is decoded no larger than asked', () async {
+    final photo = await createTestImage(width: 40, height: 20);
+    final bytes = (await photo.toByteData(format: ImageByteFormat.png))!.buffer.asUint8List();
+    final shown = Completer<ImageInfo>();
+    LoadedViewerImage(
+      'a',
+      (_) async => bytes,
+      maxSide: 10,
+    ).resolve(ImageConfiguration.empty).addListener(ImageStreamListener((image, _) => shown.complete(image)));
+    final image = (await shown.future).image;
+    expect((image.width, image.height), (10, 5));
   });
 }

@@ -23,7 +23,6 @@ import '../presentation/onboarding/phone_photos.dart';
 import '../presentation/pages/kit/kit_page.dart';
 import '../presentation/pages/library_page.dart';
 import '../presentation/pages/photos_page.dart';
-import '../presentation/pages/trash_page.dart';
 import '../presentation/people/cover_page.dart';
 import '../presentation/people/hide_people_page.dart';
 import '../presentation/people/merge_page.dart';
@@ -74,7 +73,15 @@ GoRouter appRouter() => GoRouter(
         emptyMessage: context.l10n.libraryFavoritesEmptyMessage,
       ),
     ),
-    GoRoute(path: Routes.trash, builder: (_, _) => const TrashPage()),
+    GoRoute(
+      path: Routes.trash,
+      builder: (context, _) => ItemGridPage(
+        scope: trashScope,
+        title: context.l10n.trashTitle,
+        emptyTitle: context.l10n.trashEmptyTitle,
+        emptyMessage: context.l10n.trashEmptyMessage,
+      ),
+    ),
     GoRoute(
       path: Routes.archive,
       builder: (context, _) => ItemGridPage(

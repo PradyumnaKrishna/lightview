@@ -17,7 +17,7 @@ interface PhoneDisplay {
      */
     fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray?
 
-    /** Its file and its size upright; null when the store no longer has it. @throws SourceException when refused. */
+    /** Its file and its size upright, in Android's trash too; null when the store no longer has it. @throws SourceException when refused. */
     fun shown(id: Long): PhoneShown?
 
     /** The link other apps open it by. */

@@ -6,9 +6,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/models/export.dart';
 import '../../domain/models/mark.dart';
+import '../../domain/models/trash_move.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/choices_providers.dart';
 import '../../providers/engine_providers.dart';
+import '../../providers/viewer_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/list_row.dart';
 import '../../ui/components/sheet.dart';
@@ -44,13 +46,31 @@ String markedText(AppLocalizations l10n, Mark mark, {required bool on, required 
 String _withNotReady(AppLocalizations l10n, String done, int notReady) =>
     notReady == 0 ? done : l10n.choicesDoneNotReady(done, notReady);
 
-/// Android asks first, every time; a no changes nothing. Only the phone's own among [ids] move.
-/// Returns how many moved.
-Future<int> moveToTrash(BuildContext context, WidgetRef ref, Set<String> ids, {bool trashed = true}) async {
+/// Android asks first, every time; a no changes nothing. Only the phone's own among [ids] move, and only what is in
+/// the trash is deleted. Returns how many moved.
+Future<int> moveToTrash(
+  BuildContext context,
+  WidgetRef ref,
+  Set<String> ids, {
+  TrashMove move = TrashMove.toTrash,
+}) async {
   final l10n = context.l10n;
-  final moved = await ref.read(libraryClientProvider).moveToTrash(ids, trashed: trashed);
+  final moved = await _move(ref, ids, move);
   if (moved > 0 && context.mounted) {
-    showToast(context, trashed ? l10n.trashMoved(moved) : l10n.trashRestored(moved), kind: ToastKind.success);
+    showToast(context, switch (move) {
+      TrashMove.toTrash => l10n.trashMoved(moved),
+      TrashMove.restore => l10n.trashRestored(moved),
+      TrashMove.delete => l10n.trashDeleted(moved),
+    }, kind: ToastKind.success);
+  }
+  return moved;
+}
+
+Future<int> _move(WidgetRef ref, Set<String> ids, TrashMove move) async {
+  final container = ProviderScope.containerOf(ref.context, listen: false);
+  final moved = await container.read(libraryClientProvider).moveToTrash(ids, move);
+  for (final item in ids.map(viewerItemProvider.call)) {
+    if (container.exists(item)) container.read(item.notifier).moved();
   }
   return moved;
 }
@@ -88,7 +108,7 @@ Future<bool> trashAndArchive(BuildContext context, WidgetRef ref, Set<String> id
   if (!yes) return false;
   final marks = ref.read(marksProvider.notifier);
   final (:changed, :notReady) = await marks.set(ids, Mark.archived, on: true);
-  final trashed = await ref.read(libraryClientProvider).moveToTrash(ids, trashed: true);
+  final trashed = await _move(ref, ids, TrashMove.toTrash);
   if (!context.mounted) return true;
   final archived = fromDrive - notReady.length;
   if (trashed == 0 && archived == 0) {

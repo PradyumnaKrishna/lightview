@@ -232,6 +232,12 @@ Future<Map<DateTime, List<MediaItem>>> _rankedChunk(Ref ref, RankedScope scope, 
   };
 }
 
+/// The phone's items in Android's trash, read again as the library changes.
+final trashProvider = FutureProvider.autoDispose((ref) {
+  ref.watch(libraryGenerationProvider);
+  return ref.watch(libraryClientProvider).trashed();
+});
+
 final daysProvider = AsyncNotifierProvider.autoDispose.family<Days, List<LibraryDay>, Scope>(Days.new);
 
 class Days extends AsyncNotifier<List<LibraryDay>> {
@@ -246,6 +252,9 @@ class Days extends AsyncNotifier<List<LibraryDay>> {
     switch (scope) {
       case RankedScope():
         return _rankedDays(rankedSnapshot(ref, scope));
+      case TrashScope():
+        final items = await ref.watch(trashProvider.future);
+        return [if (items.isNotEmpty) (day: _sliceDay(0), count: items.length, signature: Object.hashAll(items))];
       case SearchScope():
         final chosen = _searched(ref, scope);
         if (chosen == null) return const [];
@@ -316,6 +325,7 @@ final chunkProvider = FutureProvider.autoDispose.family<Map<DateTime, List<Media
   final (scope, chunk) = key;
   ref.cacheFor(scope);
   if (scope is RankedScope) return _rankedChunk(ref, scope, chunk);
+  if (scope is TrashScope) return {chunk.from: await ref.watch(trashProvider.future)};
   final chosen = scope is SearchScope ? _searched(ref, scope) : const <Clause>[];
   if (chosen == null) return const {};
   int signature(List<LibraryDay> days, {DateTime? since}) => Object.hashAll([

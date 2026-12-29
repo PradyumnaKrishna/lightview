@@ -16,14 +16,17 @@ import `in`.onpy.lightview.host.library.LibraryApi
 import `in`.onpy.lightview.host.library.PersonQueryMessage
 import `in`.onpy.lightview.host.library.SummaryMessage
 import `in`.onpy.lightview.host.library.TimelineQueryMessage
+import `in`.onpy.lightview.host.library.TrashMoveMessage
 import java.time.LocalDate
 import java.time.ZoneOffset
 
 internal class LibraryHost(private val engine: EngineCalls, private val requests: ActivityRequests) : LibraryApi {
-    override suspend fun moveToTrash(itemIds: List<String>, trashed: Boolean): Long =
-        engine { trash(itemIds, if (trashed) TrashMove.ToTrash else TrashMove.Restore, requests::answered) }.toLong()
+    override suspend fun moveToTrash(itemIds: List<String>, move: TrashMoveMessage): Long =
+        engine { trash(itemIds, TrashMove.entries[move.ordinal], requests::answered) }.toLong()
 
     override suspend fun trashed(): List<ItemMessage> = engine { phoneItems.trashed() }.map { it.toMessage() }
+
+    override suspend fun trashedPhoto(itemId: String): ByteArray? = engine { phoneItems.trashedPhoto(itemId) }
 
     override suspend fun phoneThumbnail(itemId: String, side: Long): ByteArray? =
         engine { phoneItems.thumbnail(itemId, side.toInt()) }
@@ -59,22 +62,23 @@ internal class LibraryHost(private val engine: EngineCalls, private val requests
             is FolderQueryMessage -> ItemQuery.Folder(sourceId, path)
             is PersonQueryMessage -> ItemQuery.Person(id)
         }
-
-    private fun TimelineItem.toMessage() =
-        ItemMessage(
-            id = id,
-            isVideo = isVideo,
-            capturedAt = localDateTime.toInstant(ZoneOffset.UTC).toEpochMilli(),
-            width = shownWidth ?: 0,
-            height = shownHeight ?: 0,
-            durationMs = durationMs,
-            isFavorite = isFavorite,
-            markable = markable,
-            isMotionPhoto = isMotionPhoto,
-            isLivePhoto = isLivePhoto,
-            thumbnailPath = thumbnailPath,
-            onPhone = onPhone,
-        )
 }
 
 private fun DayBucket.toMessage() = DayMessage(day.toEpochDay(), count, signature)
+
+private fun TimelineItem.toMessage() =
+    ItemMessage(
+        id = id,
+        isVideo = isVideo,
+        capturedAt = localDateTime.toInstant(ZoneOffset.UTC).toEpochMilli(),
+        width = shownWidth ?: 0,
+        height = shownHeight ?: 0,
+        durationMs = durationMs,
+        isFavorite = isFavorite,
+        markable = markable,
+        isMotionPhoto = isMotionPhoto,
+        isLivePhoto = isLivePhoto,
+        thumbnailPath = thumbnailPath,
+        onPhone = onPhone,
+        trashedUntil = trashedUntil?.toEpochMilli(),
+    )

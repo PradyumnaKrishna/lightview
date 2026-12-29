@@ -41,11 +41,15 @@ class ViewerItemOpener extends AsyncNotifier<ViewerItem> {
 
   final _faceWatches = <ProviderSubscription<Object?>>[];
 
+  late void Function() _letGo;
+
+  /// Its file moved: it is opened afresh once no page shows it.
+  void moved() => _letGo();
+
   @override
   Future<ViewerItem> build() async {
-    ref
-      ..keepFor(viewerItemKeep)
-      ..onDispose(_forgetFaces);
+    _letGo = ref.keepFor(viewerItemKeep);
+    ref.onDispose(_forgetFaces);
     final item = await ref.watch(viewerClientProvider).open(id, fetch: false);
     if (!ref.mounted) return item;
     _readyFaces(item);

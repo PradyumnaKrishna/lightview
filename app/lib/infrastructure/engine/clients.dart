@@ -22,6 +22,7 @@ import '../../domain/models/settings.dart';
 import '../../domain/models/smart_features.dart';
 import '../../domain/models/storage_use.dart';
 import '../../domain/models/sync.dart';
+import '../../domain/models/trash_move.dart';
 import '../../domain/models/viewer_item.dart';
 
 abstract interface class LibraryClient {
@@ -30,11 +31,15 @@ abstract interface class LibraryClient {
   /// Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none.
   Future<Uint8List?> phoneThumbnail(String itemId, int side);
 
-  /// Moves the phone's own among [ids] to Android's trash, or back, after Android's dialog; the others are left.
-  /// How many moved; 0 when the user said no.
-  Future<int> moveToTrash(Set<String> ids, {required bool trashed});
+  /// The file of a photo in Android's trash; null when it is gone.
+  Future<Uint8List?> trashedPhoto(String itemId);
 
-  /// The phone's items in Android's trash, newest first.
+  /// Moves the phone's own among [ids] to Android's trash, back, or from there deletes them for good, after Android's
+  /// dialog; the others are left.
+  /// How many moved; 0 when the user said no.
+  Future<int> moveToTrash(Set<String> ids, TrashMove move);
+
+  /// The phone's items in Android's trash, the next to be deleted first.
   Future<List<MediaItem>> trashed();
 
   Future<List<LibraryDay>> days(LibraryScope scope);

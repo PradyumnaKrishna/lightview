@@ -140,7 +140,9 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   bool get _wide => MediaQuery.sizeOf(context).width >= Breakpoints.expanded;
 
   void _showDetails() {
-    if (_details || _shownItem() == null) return;
+    final item = _shownItem();
+    // The catalog tells nothing more of what is in the trash.
+    if (_details || item == null || item.trashedUntil != null) return;
     setState(() => _details = true);
     WidgetsBinding.instance.addPostFrameCallback((_) => _toRest());
   }

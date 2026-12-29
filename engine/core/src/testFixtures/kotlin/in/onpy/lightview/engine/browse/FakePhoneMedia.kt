@@ -31,7 +31,7 @@ class FakePhoneMedia :
     var refused = false
 
     /** Null as a store that refuses the trash read. */
-    var trashed: List<Long>? = emptyList()
+    var inTrash: Map<Long, Instant>? = emptyMap()
 
     /** Each file's size upright, as [shown] gives it; 4000×3000 for one not set. */
     val sizes = mutableMapOf<Long, Pair<Int, Int>>()
@@ -88,12 +88,13 @@ class FakePhoneMedia :
     override fun shown(id: Long): PhoneShown? {
         val file = visible().firstOrNull { it.file.id == id }?.file ?: return null
         val (width, height) = sizes[id] ?: (4000 to 3000)
-        return PhoneShown("/phone/${file.folder}/${file.name}", width, height, video = false)
+        val path = "/phone/${file.folder}/${file.name}".takeIf { inTrash?.contains(id) != true }
+        return PhoneShown(path, width, height, video = false)
     }
 
     override fun link(id: Long) = "phone:$id"
 
-    override fun trashedIds(): List<Long>? = if (access == PhoneAccess.Full) trashed else emptyList()
+    override fun trashed(): Map<Long, Instant>? = if (access == PhoneAccess.Full) inTrash else emptyMap()
 
     override fun open(id: Long): SourceFile {
         val bytes =

@@ -200,6 +200,19 @@ class FlutterError (
   val details: Any? = null
 ) : RuntimeException()
 
+/** In the engine's order: the host maps a move by its position. */
+enum class TrashMoveMessage(val raw: Int) {
+  TO_TRASH(0),
+  RESTORE(1),
+  DELETE(2);
+
+  companion object {
+    fun ofRaw(raw: Int): TrashMoveMessage? {
+      return values().firstOrNull { it.raw == raw }
+    }
+  }
+}
+
 /**
  * What a grid shows: the library's own scopes. A search by date is read through `SearchApi`.
  *
@@ -481,7 +494,9 @@ data class ItemMessage (
   val markable: Boolean,
   val thumbnailPath: String? = null,
   /** Read where it is on the phone: its tile is Android's own thumbnail ([LibraryApi.phoneThumbnail]). */
-  val onPhone: Boolean
+  val onPhone: Boolean,
+  /** In Android's trash until then, when Android deletes it. */
+  val trashedUntil: Long? = null
 )
  {
   companion object {
@@ -498,7 +513,8 @@ data class ItemMessage (
       val markable = pigeonVar_list[9] as Boolean
       val thumbnailPath = pigeonVar_list[10] as String?
       val onPhone = pigeonVar_list[11] as Boolean
-      return ItemMessage(id, isVideo, capturedAt, width, height, durationMs, isMotionPhoto, isLivePhoto, isFavorite, markable, thumbnailPath, onPhone)
+      val trashedUntil = pigeonVar_list[12] as Long?
+      return ItemMessage(id, isVideo, capturedAt, width, height, durationMs, isMotionPhoto, isLivePhoto, isFavorite, markable, thumbnailPath, onPhone, trashedUntil)
     }
   }
   fun toList(): List<Any?> {
@@ -515,6 +531,7 @@ data class ItemMessage (
       markable,
       thumbnailPath,
       onPhone,
+      trashedUntil,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -525,7 +542,7 @@ data class ItemMessage (
       return true
     }
     val other = other as ItemMessage
-    return LibraryPigeonUtils.deepEquals(this.id, other.id) && LibraryPigeonUtils.deepEquals(this.isVideo, other.isVideo) && LibraryPigeonUtils.deepEquals(this.capturedAt, other.capturedAt) && LibraryPigeonUtils.deepEquals(this.width, other.width) && LibraryPigeonUtils.deepEquals(this.height, other.height) && LibraryPigeonUtils.deepEquals(this.durationMs, other.durationMs) && LibraryPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && LibraryPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && LibraryPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && LibraryPigeonUtils.deepEquals(this.markable, other.markable) && LibraryPigeonUtils.deepEquals(this.thumbnailPath, other.thumbnailPath) && LibraryPigeonUtils.deepEquals(this.onPhone, other.onPhone)
+    return LibraryPigeonUtils.deepEquals(this.id, other.id) && LibraryPigeonUtils.deepEquals(this.isVideo, other.isVideo) && LibraryPigeonUtils.deepEquals(this.capturedAt, other.capturedAt) && LibraryPigeonUtils.deepEquals(this.width, other.width) && LibraryPigeonUtils.deepEquals(this.height, other.height) && LibraryPigeonUtils.deepEquals(this.durationMs, other.durationMs) && LibraryPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && LibraryPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && LibraryPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && LibraryPigeonUtils.deepEquals(this.markable, other.markable) && LibraryPigeonUtils.deepEquals(this.thumbnailPath, other.thumbnailPath) && LibraryPigeonUtils.deepEquals(this.onPhone, other.onPhone) && LibraryPigeonUtils.deepEquals(this.trashedUntil, other.trashedUntil)
   }
 
   override fun hashCode(): Int {
@@ -542,10 +559,11 @@ data class ItemMessage (
     result = 31 * result + LibraryPigeonUtils.deepHash(this.markable)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.thumbnailPath)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.onPhone)
+    result = 31 * result + LibraryPigeonUtils.deepHash(this.trashedUntil)
     return result
   }
   override fun toString(): String {
-    return "ItemMessage(id=$id, isVideo=$isVideo, capturedAt=$capturedAt, width=$width, height=$height, durationMs=$durationMs, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, isFavorite=$isFavorite, markable=$markable, thumbnailPath=$thumbnailPath, onPhone=$onPhone)"
+    return "ItemMessage(id=$id, isVideo=$isVideo, capturedAt=$capturedAt, width=$width, height=$height, durationMs=$durationMs, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, isFavorite=$isFavorite, markable=$markable, thumbnailPath=$thumbnailPath, onPhone=$onPhone, trashedUntil=$trashedUntil)"
   }
 }
 
@@ -602,46 +620,51 @@ private open class LibraryPigeonCodec : StandardMessageCodec() {
   override fun readValueOfType(type: Byte, buffer: ByteBuffer): Any? {
     return when (type) {
       129.toByte() -> {
-        (readValue(buffer) as? List<Any?>)?.let {
-          TimelineQueryMessage.fromList(it)
+        (readValue(buffer) as Long?)?.let {
+          TrashMoveMessage.ofRaw(it.toInt())
         }
       }
       130.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FavoritesQueryMessage.fromList(it)
+          TimelineQueryMessage.fromList(it)
         }
       }
       131.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ArchivedQueryMessage.fromList(it)
+          FavoritesQueryMessage.fromList(it)
         }
       }
       132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          HiddenQueryMessage.fromList(it)
+          ArchivedQueryMessage.fromList(it)
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          FolderQueryMessage.fromList(it)
+          HiddenQueryMessage.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PersonQueryMessage.fromList(it)
+          FolderQueryMessage.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          DayMessage.fromList(it)
+          PersonQueryMessage.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ItemMessage.fromList(it)
+          DayMessage.fromList(it)
         }
       }
       137.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ItemMessage.fromList(it)
+        }
+      }
+      138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           SummaryMessage.fromList(it)
         }
@@ -651,40 +674,44 @@ private open class LibraryPigeonCodec : StandardMessageCodec() {
   }
   override fun writeValue(stream: ByteArrayOutputStream, value: Any?)   {
     when (value) {
-      is TimelineQueryMessage -> {
+      is TrashMoveMessage -> {
         stream.write(129)
-        writeValue(stream, value.toList())
+        writeValue(stream, value.raw.toLong())
       }
-      is FavoritesQueryMessage -> {
+      is TimelineQueryMessage -> {
         stream.write(130)
         writeValue(stream, value.toList())
       }
-      is ArchivedQueryMessage -> {
+      is FavoritesQueryMessage -> {
         stream.write(131)
         writeValue(stream, value.toList())
       }
-      is HiddenQueryMessage -> {
+      is ArchivedQueryMessage -> {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is FolderQueryMessage -> {
+      is HiddenQueryMessage -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is PersonQueryMessage -> {
+      is FolderQueryMessage -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is DayMessage -> {
+      is PersonQueryMessage -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is ItemMessage -> {
+      is DayMessage -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is SummaryMessage -> {
+      is ItemMessage -> {
         stream.write(137)
+        writeValue(stream, value.toList())
+      }
+      is SummaryMessage -> {
+        stream.write(138)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -697,12 +724,14 @@ private open class LibraryPigeonCodec : StandardMessageCodec() {
 interface LibraryApi {
   suspend fun days(query: ItemQueryMessage): List<DayMessage>
   /**
-   * Moves the phone's own among [itemIds] to Android's trash, or back, after Android's dialog; others are left.
-   * Returns how many moved, 0 when the user said no.
+   * Moves the phone's own among [itemIds] to Android's trash, back, or from there deletes them for good, after
+   * Android's dialog; others are left. Returns how many moved, 0 when the user said no.
    */
-  suspend fun moveToTrash(itemIds: List<String>, trashed: Boolean): Long
-  /** The phone's items in Android's trash, newest first. */
+  suspend fun moveToTrash(itemIds: List<String>, move: TrashMoveMessage): Long
+  /** The phone's items in Android's trash, the next to be deleted first. */
   suspend fun trashed(): List<ItemMessage>
+  /** The file of a photo in Android's trash; null when it is gone. */
+  suspend fun trashedPhoto(itemId: String): ByteArray?
   /** Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none. */
   suspend fun phoneThumbnail(itemId: String, side: Long): ByteArray?
   /** Whole days, covering at least the [items] newest items. */
@@ -746,10 +775,10 @@ interface LibraryApi {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val itemIdsArg = args[0] as List<String>
-            val trashedArg = args[1] as Boolean
+            val moveArg = args[1] as TrashMoveMessage
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.moveToTrash(itemIdsArg, trashedArg))
+                listOf(api.moveToTrash(itemIdsArg, moveArg))
               } catch (exception: Throwable) {
                 LibraryPigeonUtils.wrapError(exception)
               }
@@ -767,6 +796,25 @@ interface LibraryApi {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.trashed())
+              } catch (exception: Throwable) {
+                LibraryPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.light_view.LibraryApi.trashedPhoto$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val itemIdArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.trashedPhoto(itemIdArg))
               } catch (exception: Throwable) {
                 LibraryPigeonUtils.wrapError(exception)
               }

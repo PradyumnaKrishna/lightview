@@ -60,7 +60,9 @@ class ViewerTopBar extends ConsumerWidget {
                     ),
                   ),
                   middle: item == null ? null : _Title(item: item),
-                  trailing: item == null || (hidden && !(item.isMotionPhoto || item.isLivePhoto))
+                  trailing: item?.trashedUntil != null
+                      ? _DaysLeft(until: item!.trashedUntil!)
+                      : item == null || (hidden && !(item.isMotionPhoto || item.isLivePhoto))
                       ? null
                       : _Pill(
                           child: Row(
@@ -136,6 +138,29 @@ class _Title extends ConsumerWidget {
       ],
     );
   }
+}
+
+class _DaysLeft extends StatelessWidget {
+  const _DaysLeft({required this.until});
+
+  final DateTime until;
+
+  @override
+  Widget build(BuildContext context) => _Pill(
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: minTouchTarget),
+      child: Center(
+        widthFactor: 1,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.l),
+          child: Text(
+            context.l10n.trashDaysLeft(daysLeft(until)),
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(color: context.palette.onMedia),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _MotionButton extends ConsumerWidget {

@@ -32,7 +32,7 @@ A pull request should:
 
 ### Rules every change keeps
 
-- **The user's media is never modified.** No code path may upload, rename, move or delete files in the user's library.
+- **The user's media is never modified.** No code path may upload, rename, move or delete files in the user's library. The one exception: the user may move the phone's own photos to Android's trash and back, and delete them from there, each time through Android's own dialog.
 - **No personal data in the repository or in tests.** Use the public samples and generated fixtures (`tools/fixtures/build.sh`, `tools/fixtures/crypt.sh`).
 - **Download once, rebuild on the phone.** What cost bandwidth and is needed again is kept; schema, rule, thumbnail and model changes must re-derive from kept data with no downloads. A reader change reads again only the headers of the file types it affects.
 - **Nothing is deleted on the strength of one listing.** Only a complete walk of a folder can mark files missing.

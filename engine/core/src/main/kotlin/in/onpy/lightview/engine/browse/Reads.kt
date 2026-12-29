@@ -63,5 +63,8 @@ sealed interface OriginalResult {
 
 data class ExportRun(val results: List<ItemExport>, val stopped: Boolean = false)
 
-/** A phone file as Android shows it: its path, which apps allowed to read the phone's photos may open, upright. */
-data class PhoneShown(val path: String, val width: Int, val height: Int, val video: Boolean)
+/**
+ * A phone file as Android shows it, upright. [path] opens for any app allowed to read the phone's photos; it is null for
+ * a file in the trash, which Android opens by path only for the app that made it.
+ */
+data class PhoneShown(val path: String?, val width: Int, val height: Int, val video: Boolean)

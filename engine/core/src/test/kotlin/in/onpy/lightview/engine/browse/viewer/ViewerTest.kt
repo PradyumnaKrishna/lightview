@@ -12,6 +12,7 @@ import `in`.onpy.lightview.engine.source.Cause
 import `in`.onpy.lightview.engine.source.readUpTo
 import `in`.onpy.lightview.engine.work.OwnerReadGate
 import kotlinx.coroutines.runBlocking
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -103,6 +104,20 @@ class ViewerTest {
             assertEquals(Triple(3072, 2048, 0L), Triple(opened.width, opened.height, opened.originalBytes))
             assertEquals(0, source.opens)
             assertEquals(0, setup.budget.usedToday())
+        }
+
+    @Test
+    fun `a phone photo in the trash opens, and one deleted from it is gone`() =
+        runBlocking {
+            val (_, photo) = setup.harness.onPhone(setup.phone)
+            setup.harness.catalog.driver
+                .execute(null, "UPDATE source_object SET missing_since = 1", 0)
+
+            setup.phone.inTrash = mapOf(1L to Instant.MAX)
+
+            assertNull(assertIs<OpenResult.Photo>(viewer.open(photo)).masterPath, "Android opens it by path for no one")
+            setup.phone.remove(1)
+            assertEquals(OpenResult.Gone, viewer.open(photo))
         }
 
     @Test

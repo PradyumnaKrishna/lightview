@@ -37,9 +37,9 @@ internal object AndroidPixels : PixelDecoder {
  * Subsampled while decoding by the largest power of two keeping the long side at least [longSide], so a
  * 50 MP original never lives in memory at full size. Null when undecodable.
  */
-internal fun decodeUpright(file: File, longSide: Int): Bitmap? =
+internal fun decodeUpright(photo: ImageDecoder.Source, longSide: Int): Bitmap? =
     try {
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+        ImageDecoder.decodeBitmap(photo) { decoder, info, _ ->
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             decoder.setTargetSampleSize(sampleSize(max(info.size.width, info.size.height), longSide))
         }

@@ -583,14 +583,15 @@ class Sweep internal constructor(
     }
 
     /**
-     * The phone's files the user moved into Android's trash or back out ([move]). The store's feed would notice
-     * only at the next walk, so the catalog follows at once: a trashed file is the user's own deletion, hidden as gone.
+     * The phone's files the user moved into Android's trash, back out or deleted there ([move]). The store's feed would
+     * notice only at the next walk, so the catalog follows at once: a trashed file is the user's own deletion, hidden as
+     * gone.
      */
     fun trashed(objectIds: Collection<Long>, move: TrashMove) {
         db.transaction {
             objectIds.chunked(IN_CHUNK).forEach {
                 when (move) {
-                    TrashMove.ToTrash -> db.sourceObjectQueries.markTrashed(clock.millis(), it)
+                    TrashMove.ToTrash, TrashMove.Delete -> db.sourceObjectQueries.markTrashed(clock.millis(), it)
                     TrashMove.Restore -> db.sourceObjectQueries.markRestored(it)
                 }
             }

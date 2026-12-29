@@ -16,6 +16,7 @@ import '../../providers/folders_providers.dart';
 import '../../providers/settings_providers.dart';
 import '../../providers/sync_providers.dart';
 import '../../routing/routes.dart';
+import '../../ui/components/action_pill.dart';
 import '../../ui/components/async_body.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/page_scaffold.dart';
@@ -26,7 +27,6 @@ import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../../ui/typography.dart';
 import '../ask_mobile_data.dart';
-import 'action_pill.dart';
 import 'crypt_import.dart';
 import 'folder_info.dart';
 import 'folder_tile.dart';
@@ -250,21 +250,21 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
     return [
       switch ((_fix(folder, state.health), state.health)) {
         (null, _) => _checkNowAction(),
-        (final fix?, FolderHealth.lost) => (icon: Icons.link, label: l10n.foldersReconnect, onPressed: fix),
-        (final fix?, FolderHealth.needsConfig) => (
+        (final fix?, FolderHealth.lost) => PillAction(icon: Icons.link, label: l10n.foldersReconnect, onPressed: fix),
+        (final fix?, FolderHealth.needsConfig) => PillAction(
           icon: Icons.key_outlined,
           label: l10n.foldersImportConf,
           onPressed: fix,
         ),
-        (final fix?, _) => (icon: Icons.login, label: l10n.commonSignIn, onPressed: fix),
+        (final fix?, _) => PillAction(icon: Icons.login, label: l10n.commonSignIn, onPressed: fix),
       },
-      (icon: Icons.edit_outlined, label: l10n.foldersRename, onPressed: () => _rename(folder)),
-      (icon: Icons.info_outline, label: l10n.foldersInfo, onPressed: () => _info(folder, state)),
-      (icon: Icons.delete_outline, label: l10n.commonRemove, onPressed: () => _remove(folder)),
+      PillAction(icon: Icons.edit_outlined, label: l10n.foldersRename, onPressed: () => _rename(folder)),
+      PillAction(icon: Icons.info_outline, label: l10n.foldersInfo, onPressed: () => _info(folder, state)),
+      PillAction(icon: Icons.delete_outline, label: l10n.commonRemove, onPressed: () => _remove(folder)),
     ];
   }
 
-  PillAction _checkNowAction() => (
+  PillAction _checkNowAction() => PillAction(
     icon: Icons.sync,
     label: context.l10n.foldersCheckNow,
     onPressed: () async {
@@ -287,7 +287,7 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
   /// Hides [folders], or shows them when all are hidden.
   PillAction _hideAction(List<Subfolder> folders, {required bool phone}) {
     final show = folders.every((f) => !f.shown);
-    return (
+    return PillAction(
       icon: show ? Icons.visibility_outlined : Icons.visibility_off_outlined,
       label: show ? context.l10n.foldersShow : context.l10n.commonHide,
       onPressed: () async {

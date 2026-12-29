@@ -14,6 +14,7 @@ class MediaTile extends StatelessWidget {
     this.waiting = false,
     this.video = false,
     this.duration,
+    this.note,
     this.badge,
     this.favorite = false,
     this.badges = true,
@@ -30,6 +31,9 @@ class MediaTile extends StatelessWidget {
 
   final bool video;
   final String? duration;
+
+  /// Where [duration] goes, in its place.
+  final String? note;
 
   final IconData? badge;
   final bool favorite;
@@ -112,11 +116,14 @@ class MediaTile extends StatelessWidget {
                   right: Space.xs,
                   child: _Chip(icon: badge),
                 ),
-              if (video)
+              if (video || note != null)
                 Positioned(
                   bottom: Space.xs,
                   right: Space.xs,
-                  child: duration == null ? const _Chip(icon: Icons.play_arrow_rounded) : _Chip(text: duration),
+                  child: _Chip(
+                    icon: video && (note != null || duration == null) ? Icons.play_arrow_rounded : null,
+                    text: note ?? duration,
+                  ),
                 ),
               if (favorite)
                 Positioned(
@@ -173,9 +180,14 @@ class _Chip extends StatelessWidget {
       decoration: BoxDecoration(color: context.palette.scrim, borderRadius: BorderRadius.circular(Radii.xs)),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: 1),
-        child: icon != null
-            ? Icon(icon, size: IconSizes.badge, color: onMedia)
-            : Text(text!, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: onMedia)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (icon case final icon?) Icon(icon, size: IconSizes.badge, color: onMedia),
+            if (text case final text?)
+              Text(text, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: onMedia)),
+          ],
+        ),
       ),
     );
   }

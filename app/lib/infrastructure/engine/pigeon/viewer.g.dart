@@ -124,17 +124,18 @@ enum UnreadableCauseMessage { headersTooLarge, unknownFormat, damaged }
 
 sealed class OpenedMessage {}
 
-/// [originalBytes]: what viewing the original downloads (for a motion photo, only the still's).
+/// [originalBytes]: what viewing the original downloads (for a motion photo, only the still's). [path] is null for a
+/// photo in Android's trash, which the library's `trashedPhoto` reads.
 class OpenedPhotoMessage extends OpenedMessage {
   OpenedPhotoMessage({
-    required this.path,
+    this.path,
     required this.width,
     required this.height,
     this.motionUri,
     required this.originalBytes,
   });
 
-  String path;
+  String? path;
 
   int width;
 
@@ -155,7 +156,7 @@ class OpenedPhotoMessage extends OpenedMessage {
   static OpenedPhotoMessage decode(Object result) {
     result as List<Object?>;
     return OpenedPhotoMessage(
-      path: result[0]! as String,
+      path: result[0] as String?,
       width: result[1]! as int,
       height: result[2]! as int,
       motionUri: result[3] as String?,

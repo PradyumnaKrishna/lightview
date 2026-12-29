@@ -29,11 +29,12 @@ enum NotOpenedReason {
 
 sealed class OpenedMessage {}
 
-/// [originalBytes]: what viewing the original downloads (for a motion photo, only the still's).
+/// [originalBytes]: what viewing the original downloads (for a motion photo, only the still's). [path] is null for a
+/// photo in Android's trash, which the library's `trashedPhoto` reads.
 class OpenedPhotoMessage extends OpenedMessage {
-  OpenedPhotoMessage({required this.path, required this.width, required this.height, required this.originalBytes});
+  OpenedPhotoMessage({required this.width, required this.height, required this.originalBytes});
 
-  String path;
+  String? path;
   int width;
   int height;
   String? motionUri;

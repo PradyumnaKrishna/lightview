@@ -26,6 +26,7 @@ import '../../domain/models/settings.dart';
 import '../../domain/models/smart_features.dart';
 import '../../domain/models/storage_use.dart';
 import '../../domain/models/sync.dart';
+import '../../domain/models/trash_move.dart';
 import '../../domain/models/viewer_item.dart';
 import 'clients.dart';
 import 'fake_people.dart';
@@ -202,28 +203,47 @@ class FakeEngine
   /// Items in the fake phone's trash; the dialog says yes unless [trashRefused].
   final List<MediaItem> inTrash = [];
 
+  final _trashed = <_Fake>[];
+
   bool trashRefused = false;
 
   @override
-  Future<int> moveToTrash(Set<String> ids, {required bool trashed}) async {
+  Future<int> moveToTrash(Set<String> ids, TrashMove move) async {
     if (trashRefused) return 0;
-    if (trashed) {
+    if (move == TrashMove.toTrash) {
       final moving = [
         for (final f in _items)
           if (ids.contains(f.item.id) && f.item.onPhone) f,
       ];
       _items.removeWhere(moving.contains);
-      inTrash.insertAll(0, moving.map((f) => f.item));
+      final until = DateTime.now().add(const Duration(days: 30));
+      inTrash.addAll(moving.map((f) => f.item.copyWith(trashedUntil: until)));
+      _trashed.addAll(moving);
       if (moving.isNotEmpty) _libraryChanged();
       return moving.length;
     }
-    final back = inTrash.where((i) => ids.contains(i.id)).length;
+    final gone = inTrash.where((i) => ids.contains(i.id)).length;
     inTrash.removeWhere((i) => ids.contains(i.id));
-    return back;
+    if (move == TrashMove.restore) {
+      _items
+        ..addAll(_trashed.where((f) => ids.contains(f.item.id)))
+        ..sort((a, b) => b.item.capturedAt.compareTo(a.item.capturedAt));
+    }
+    _trashed.removeWhere((f) => ids.contains(f.item.id));
+    if (gone > 0) _libraryChanged();
+    return gone;
   }
 
   @override
   Future<List<MediaItem>> trashed() async => List.unmodifiable(inTrash);
+
+  final List<String> trashedPhotosRead = [];
+
+  @override
+  Future<Uint8List?> trashedPhoto(String itemId) async {
+    trashedPhotosRead.add(itemId);
+    return null;
+  }
 
   @override
   Stream<LibraryStatus> status() async* {
@@ -1561,7 +1581,7 @@ class _Fake {
 
 /// The engine gives items as they are now; only the fake changes one in place.
 extension on MediaItem {
-  MediaItem copyWith({bool? isFavorite, bool? isMarkable}) => MediaItem(
+  MediaItem copyWith({bool? isFavorite, bool? isMarkable, DateTime? trashedUntil}) => MediaItem(
     id: id,
     kind: kind,
     capturedAt: capturedAt,
@@ -1573,5 +1593,7 @@ extension on MediaItem {
     isLivePhoto: isLivePhoto,
     isMarkable: isMarkable ?? this.isMarkable,
     thumbnailPath: thumbnailPath,
+    onPhone: onPhone,
+    trashedUntil: trashedUntil,
   );
 }

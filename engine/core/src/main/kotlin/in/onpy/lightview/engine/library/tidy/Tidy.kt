@@ -186,7 +186,7 @@ internal class Retention(
         val rows = db.sourceObjectQueries.goneBefore(clock.instant().minus(GONE_FOR).toEpochMilli()).executeAsList()
         val trashed =
             if (rows.any { it.on_phone } && phone.access == PhoneAccess.Full) {
-                phone.trashedIds()?.mapTo(HashSet(), PhoneSource::locatorOf)
+                phone.trashed()?.keys?.mapTo(HashSet(), PhoneSource::locatorOf)
             } else {
                 null
             }

@@ -183,12 +183,6 @@ class PhoneAccessed extends AsyncNotifier<PhoneAccess> {
   );
 }
 
-/// The phone's items in Android's trash, read again as the library changes.
-final trashProvider = FutureProvider.autoDispose((ref) {
-  ref.watch(libraryGenerationProvider);
-  return ref.watch(libraryClientProvider).trashed();
-});
-
 final notShownFoldersProvider = FutureProvider.autoDispose((ref) {
   ref.watch(syncStatusProvider.select((s) => s.value?.lastSynced));
   ref.watch(libraryGenerationProvider);

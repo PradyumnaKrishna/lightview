@@ -7,15 +7,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:light_view/domain/models/drive_folders.dart';
 import 'package:light_view/domain/models/library_status.dart';
+import 'package:light_view/domain/models/opened.dart';
 import 'package:light_view/domain/models/outcome.dart';
 import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/sync.dart';
+import 'package:light_view/domain/models/trash_move.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/presentation/folders/account_avatar.dart';
-import 'package:light_view/presentation/folders/action_pill.dart';
 import 'package:light_view/presentation/folders/add_folder_page.dart';
 import 'package:light_view/presentation/folders/folder_tile.dart';
 import 'package:light_view/routing/routes.dart';
+import 'package:light_view/ui/components/action_pill.dart';
 import 'package:light_view/ui/components/media_tile.dart';
 
 import 'pump_app.dart';
@@ -82,6 +84,7 @@ void main() {
   ) async {
     final fake = FakeEngine(itemCount: 30)..putOnPhone(30);
     await fake.addPhone();
+    final before = await _shown(fake);
     await start(tester, fake);
     await tester.longPress(find.byType(MediaTile).first);
     await tester.pumpAndSettle();
@@ -91,10 +94,51 @@ void main() {
     expect(engine.inTrash, hasLength(1));
     await tap(tester, find.bySemanticsLabel('Library'));
     await tap(tester, find.text('Trash'));
-    await tap(tester, find.byType(MediaTile).first);
+    expect(find.text('30 days'), findsOneWidget);
+    await tester.longPress(find.byType(MediaTile).first);
+    await tester.pumpAndSettle();
     await tap(tester, find.text('Restore'));
 
     expect(engine.inTrash, isEmpty);
+    expect(await _shown(engine), before);
+  });
+
+  testWidgets('a photo trashed after it was opened is opened afresh in the Trash, where only the engine can read it', (
+    tester,
+  ) async {
+    final fake = FakeEngine(itemCount: 30)..putOnPhone(30);
+    await fake.addPhone();
+    final id = (await fake.itemsBetween(timelineScope, DateTime.utc(2000), DateTime.utc(2100))).first.id;
+    fake.opened[id] = const OpenedPhoto(path: '/none.jpg', width: 4000, height: 3000);
+    await start(tester, fake);
+    await tap(tester, find.byType(MediaTile).first);
+    await tap(tester, find.text('Trash'));
+    fake.opened[id] = const OpenedPhoto(path: null, width: 4000, height: 3000);
+    await tap(tester, find.bySemanticsLabel('Library'));
+    await tap(tester, find.text('Trash'));
+    await tap(tester, find.byType(MediaTile).first);
+
+    expect(fake.trashedPhotosRead, [id]);
+  });
+
+  testWidgets('a photo opened in the Trash can only be restored or deleted, and is gone once deleted', (tester) async {
+    final fake = FakeEngine(itemCount: 30)..putOnPhone(30);
+    await fake.addPhone();
+    final before = await _shown(fake);
+    final first = (await fake.itemsBetween(timelineScope, DateTime.utc(2000), DateTime.utc(2100))).first.id;
+    await fake.moveToTrash({first}, TrashMove.toTrash);
+    await start(tester, fake);
+    await tap(tester, find.bySemanticsLabel('Library'));
+    await tap(tester, find.text('Trash'));
+    await tap(tester, find.byType(MediaTile).first);
+
+    expect(find.text('Restore'), findsOneWidget);
+    expect(find.text('Share'), findsNothing);
+    expect(find.text('Info'), findsNothing);
+    await tap(tester, find.text('Delete'));
+
+    expect(find.text('Nothing in the Trash'), findsOneWidget);
+    expect(await _shown(engine), before - 1);
   });
 
   testWidgets('a library found in Drive after signing in asks for its recovery key, then syncs', (tester) async {
@@ -632,3 +676,5 @@ class _FailingFolders extends FakeEngine {
     bool everywhere = false,
   }) => throw PlatformException(code: 'io');
 }
+
+Future<int> _shown(FakeEngine engine) async => (await engine.days(timelineScope)).fold<int>(0, (n, d) => n + d.count);

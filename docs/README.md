@@ -14,6 +14,7 @@ These pages describe how Light View is built and how to work on it. Where a page
 
 - [Search](ui/search.md): words, filters, Photo search's ranked results and its states.
 - [Archive](ui/archive.md): a bin for cloud items, and what leaves the phone after 30 days.
+- [Trash](ui/trash.md): the phone's photos in Android's trash, restored or deleted for good.
 
 **Developer guides** show you how to do a task.
 

@@ -10,23 +10,25 @@ import `in`.onpy.lightview.engine.source.TrashMove
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 
-/** The phone's own items moved into Android's trash and back, only through `LightViewEngine.trash` and its dialog. */
+/** The phone's own items moved to and from Android's trash, only through `LightViewEngine.trash` and its dialog. */
 class PhoneTrash internal constructor(
     private val db: CatalogDatabase,
+    private val contents: TrashContents,
     private val sweep: Sweep,
     private val io: CoroutineContext,
 ) {
     /**
-     * Records the phone's own among [assetIds] as moved into Android's trash or back out; the others are left alone.
-     * [confirm] is given the files and must return true only once Android has moved them, after its dialog. The
-     * catalog follows at once.
+     * Records the phone's own among [assetIds] as moved into Android's trash, back out, or deleted; the others are left
+     * alone, and so is what isn't in the trash when deleting. [confirm] is given the files and must return true only
+     * once Android has moved them, after its dialog. The catalog follows at once.
      *
      * @return how many moved; 0 when the user said no.
      */
     suspend fun trash(assetIds: List<String>, move: TrashMove, confirm: suspend (List<PhoneItem>) -> Boolean): Int {
         val phoneFiles =
             withContext(io) {
-                assetIds.chunked(IN_CHUNK).flatMap { db.sourceObjectQueries.phoneFilesOf(it).executeAsList() }
+                val movable = if (move == TrashMove.Delete) assetIds.intersect(contents.ids()) else assetIds
+                movable.chunked(IN_CHUNK).flatMap { db.sourceObjectQueries.phoneFilesOf(it).executeAsList() }
             }
         if (phoneFiles.isEmpty()) return 0
         // Android 16 (API 36) enforces a 2,000-URI cap per trash request.

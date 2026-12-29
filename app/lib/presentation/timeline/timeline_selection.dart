@@ -5,9 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/mark.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/selection_summary.dart';
+import '../../domain/models/trash_move.dart';
 import '../../l10n/l10n.dart';
 import '../../providers/people_providers.dart';
 import '../../providers/selection_provider.dart';
+import '../../ui/components/action_pill.dart';
 import '../../ui/components/action_sheet.dart';
 import '../../ui/components/floating_pill.dart';
 import '../../ui/tokens.dart';
@@ -50,7 +52,11 @@ class TimelineSelectionBars extends StatelessWidget {
         // It waits for the first summary, which decides its actions, so it rises with all of them in place.
         child: Consumer(
           builder: (context, ref, _) => _Rising(
-            child: selecting && ref.watch(selectionSummaryProvider(scope)).hasValue
+            child: !selecting
+                ? null
+                : scope is TrashScope
+                ? _TrashPill(scope: scope)
+                : ref.watch(selectionSummaryProvider(scope)).hasValue
                 ? _SelectionSheet(scope: scope)
                 : null,
           ),
@@ -81,6 +87,34 @@ class _SelectionCount extends ConsumerWidget {
           onPressed: ref.read(selectionProvider(scope).notifier).clear,
         ),
       ),
+    );
+  }
+}
+
+class _TrashPill extends ConsumerWidget {
+  const _TrashPill({required this.scope});
+
+  final Scope scope;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = context.l10n;
+    VoidCallback move(TrashMove move) => () async {
+      final selection = ref.read(selectionProvider(scope).notifier);
+      final ids = ref.read(selectionProvider(scope));
+      if (await moveToTrash(context, ref, ids, move: move) > 0 && context.mounted) selection.clear();
+    };
+    return ActionPill(
+      named: true,
+      actions: [
+        PillAction(icon: Icons.restore_rounded, label: l10n.trashRestore, onPressed: move(TrashMove.restore)),
+        PillAction(
+          icon: Icons.delete_outline_rounded,
+          label: l10n.commonDelete,
+          onPressed: move(TrashMove.delete),
+          destructive: true,
+        ),
+      ],
     );
   }
 }

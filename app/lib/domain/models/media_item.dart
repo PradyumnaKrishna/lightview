@@ -18,6 +18,7 @@ class MediaItem {
     this.isMarkable = true,
     this.thumbnailPath,
     this.onPhone = false,
+    this.trashedUntil,
   });
 
   final String id;
@@ -44,6 +45,9 @@ class MediaItem {
   /// Read where it is on the phone: its tile is Android's own thumbnail.
   final bool onPhone;
 
+  /// In Android's trash until then, when Android deletes it: it can only be restored or deleted.
+  final DateTime? trashedUntil;
+
   // Every field: providers notify only when a new value is unequal, so an item favorited
   // or given a thumbnail must not equal what it was.
   @override
@@ -60,7 +64,8 @@ class MediaItem {
       other.isLivePhoto == isLivePhoto &&
       other.isMarkable == isMarkable &&
       other.thumbnailPath == thumbnailPath &&
-      other.onPhone == onPhone;
+      other.onPhone == onPhone &&
+      other.trashedUntil == trashedUntil;
 
   @override
   int get hashCode => Object.hash(
@@ -76,5 +81,6 @@ class MediaItem {
     isMarkable,
     thumbnailPath,
     onPhone,
+    trashedUntil,
   );
 }

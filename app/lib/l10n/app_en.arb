@@ -3012,7 +3012,7 @@
   },
   "smartFeaturesModels": "Models",
   "phoneWhereTitle": "Where are your photos?",
-  "phoneWhereMessage": "You can add the other one later. Light View never changes your files.",
+  "phoneWhereMessage": "You can add the other one later. Light View changes nothing in Drive, and nothing on this phone unless you ask.",
   "phoneOnThisPhone": "On this phone",
   "@phoneOnThisPhone": {
     "description": "The phone's own photos and videos, as a place photos come from, beside Google Drive."
@@ -3050,6 +3050,38 @@
   "trashEmptyTitle": "Nothing in the Trash",
   "trashEmptyMessage": "Photos from this phone you move to the Trash stay here for 30 days. Then Android deletes them.",
   "trashRestore": "Restore",
+  "trashDeleted": "{count, plural, =1{Deleted} other{Deleted {count}}}",
+  "@trashDeleted": {
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "trashDaysLeft": "{days, plural, =0{Today} =1{1 day} other{{days} days}}",
+  "@trashDaysLeft": {
+    "description": "How long until Android deletes a photo in its trash, on the photo.",
+    "placeholders": {
+      "days": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "trashTileLabel": "{photo}, {days, plural, =0{deleted today} =1{deleted in 1 day} other{deleted in {days} days}}",
+  "@trashTileLabel": {
+    "description": "What a screen reader says for a photo in the trash; photo is timelineTileLabel.",
+    "placeholders": {
+      "photo": {
+        "type": "String"
+      },
+      "days": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
   "trashMoved": "{count, plural, =1{Moved to the Trash} other{Moved {count} to the Trash}}",
   "@trashMoved": {
     "placeholders": {

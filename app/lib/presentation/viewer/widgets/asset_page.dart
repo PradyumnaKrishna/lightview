@@ -215,8 +215,8 @@ class _AssetPageState extends ConsumerState<AssetPage> {
             if (atLimit != _atLimit) setState(() => _atLimit = atLimit);
           },
           child: _framed(item, width, height, [
-            if (preview != null) _layer(ViewerImage(preview.path, maxSide: math.max(preview.width, preview.height))),
-            if (shown != null) _layer(ViewerImage(shown.path)),
+            if (preview != null) _layer(_image(item, preview)),
+            if (shown?.path case final path?) _layer(ViewerImage(path)),
             if ((widget.settled, widget.onFace) case (true, final onFace?)) FaceTargets(itemId: item.id, onTap: onFace),
             if (selected != null) HighlightRing(box: selected.face.box),
             if (playing)
@@ -258,6 +258,14 @@ class _AssetPageState extends ConsumerState<AssetPage> {
         },
       ],
     );
+  }
+
+  ImageProvider _image(MediaItem item, OpenedPhoto photo) {
+    final maxSide = math.max(photo.width, photo.height);
+    return switch (photo.path) {
+      final path? => ViewerImage(path, maxSide: maxSide),
+      null => LoadedViewerImage(item.id, ref.read(libraryClientProvider).trashedPhoto, maxSide: maxSide),
+    };
   }
 
   /// The original has more to show than the preview: more pixels by a tenth (a small

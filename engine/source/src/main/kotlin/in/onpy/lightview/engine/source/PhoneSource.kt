@@ -34,16 +34,16 @@ interface PhoneMedia {
     fun open(id: Long): SourceFile
 
     /**
-     * The files in Android's trash; empty once access is gone, as there is nothing to show then. Null when the store
-     * refused or didn't answer.
+     * The files in Android's trash, each with when Android deletes it; empty once access is gone, as there is nothing
+     * to show then. Null when the store refused or didn't answer.
      */
-    fun trashedIds(): List<Long>?
+    fun trashed(): Map<Long, Instant>?
 }
 
 enum class PhoneAccess { Full, Partial, None }
 
-/** Which way the user moves phone files: into Android's trash, or back out of it. */
-enum class TrashMove { ToTrash, Restore }
+/** Which way the user moves phone files: into Android's trash, back out of it, or out of it for good. */
+enum class TrashMove { ToTrash, Restore, Delete }
 
 /** A phone file as the platform's trash request names it. */
 data class PhoneItem(val id: Long, val kind: MediaKind)

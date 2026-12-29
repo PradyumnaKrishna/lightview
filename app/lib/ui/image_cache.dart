@@ -38,29 +38,21 @@ class ImageBinding extends WidgetsFlutterBinding {
 ValueListenable<bool> get thumbnailsShown => _thumbnailsShown;
 final _thumbnailsShown = ValueNotifier(true);
 
+/// Kept in the viewer's side of [SplitImageCache].
+abstract interface class ViewerKey {}
+
 /// Decoded, a preview takes about 11 MB on a tablet and an original 50 to 67 MB.
 /// [maxSide] bounds the decode: a phone's original, shown where it is, can be 50 MP.
-class ViewerImage extends FileImage {
+class ViewerImage extends FileImage implements ViewerKey {
   ViewerImage(String path, {this.maxSide}) : super(File(path));
 
   final int? maxSide;
 
   @override
-  ImageStreamCompleter loadImage(FileImage key, ImageDecoderCallback decode) {
-    final most = maxSide;
-    if (most == null) return super.loadImage(key, decode);
-    return super.loadImage(
-      key,
-      (buffer, {getTargetSize}) => decode(
-        buffer,
-        getTargetSize: (width, height) {
-          final long = max(width, height);
-          if (long <= most) return ui.TargetImageSize(width: width, height: height);
-          return ui.TargetImageSize(width: width * most ~/ long, height: height * most ~/ long);
-        },
-      ),
-    );
-  }
+  ImageStreamCompleter loadImage(FileImage key, ImageDecoderCallback decode) => super.loadImage(key, switch (maxSide) {
+    final most? => (buffer, {getTargetSize}) => _decodeWithin(most, buffer, decode),
+    null => decode,
+  });
 
   @override
   bool operator ==(Object other) =>
@@ -68,6 +60,44 @@ class ViewerImage extends FileImage {
 
   @override
   int get hashCode => Object.hash(file.path, scale, maxSide);
+}
+
+Future<ui.Codec> _decodeWithin(int most, ui.ImmutableBuffer buffer, ImageDecoderCallback decode) => decode(
+  buffer,
+  getTargetSize: (width, height) {
+    final long = max(width, height);
+    if (long <= most) return ui.TargetImageSize(width: width, height: height);
+    return ui.TargetImageSize(width: width * most ~/ long, height: height * most ~/ long);
+  },
+);
+
+/// A photo only [_load] can read, as other apps' files in Android's trash are.
+@immutable
+class LoadedViewerImage extends ImageProvider<LoadedViewerImage> implements ViewerKey {
+  const LoadedViewerImage(this.itemId, this._load, {required this.maxSide});
+
+  final String itemId;
+  final Future<Uint8List?> Function(String itemId) _load;
+  final int maxSide;
+
+  @override
+  Future<LoadedViewerImage> obtainKey(ImageConfiguration configuration) => SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(LoadedViewerImage key, ImageDecoderCallback decode) =>
+      MultiFrameImageStreamCompleter(codec: _codec(decode), scale: 1);
+
+  Future<ui.Codec> _codec(ImageDecoderCallback decode) async {
+    final bytes = await _load(itemId);
+    if (bytes == null) throw StateError('No file for $itemId');
+    return _decodeWithin(maxSide, await ui.ImmutableBuffer.fromUint8List(bytes), decode);
+  }
+
+  @override
+  bool operator ==(Object other) => other is LoadedViewerImage && other.itemId == itemId && other.maxSide == maxSide;
+
+  @override
+  int get hashCode => Object.hash(itemId, maxSide);
 }
 
 /// The viewer's photos get a small cache of their own, so they can't push out a screen of grid
@@ -93,19 +123,19 @@ class SplitImageCache extends ImageCache {
     Object key,
     ImageStreamCompleter Function() loader, {
     ImageErrorListener? onError,
-  }) => key is ViewerImage
+  }) => key is ViewerKey
       ? _viewer.putIfAbsent(key, loader, onError: onError)
       : super.putIfAbsent(key, loader, onError: onError);
 
   @override
   bool evict(Object key, {bool includeLive = true}) =>
-      key is ViewerImage ? _viewer.evict(key, includeLive: includeLive) : super.evict(key, includeLive: includeLive);
+      key is ViewerKey ? _viewer.evict(key, includeLive: includeLive) : super.evict(key, includeLive: includeLive);
 
   @override
-  bool containsKey(Object key) => key is ViewerImage ? _viewer.containsKey(key) : super.containsKey(key);
+  bool containsKey(Object key) => key is ViewerKey ? _viewer.containsKey(key) : super.containsKey(key);
 
   @override
-  ImageCacheStatus statusForKey(Object key) => key is ViewerImage ? _viewer.statusForKey(key) : super.statusForKey(key);
+  ImageCacheStatus statusForKey(Object key) => key is ViewerKey ? _viewer.statusForKey(key) : super.statusForKey(key);
 
   void clearViewer() => _viewer.clear();
 

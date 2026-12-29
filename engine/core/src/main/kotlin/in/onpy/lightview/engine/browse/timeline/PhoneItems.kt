@@ -3,9 +3,6 @@ package `in`.onpy.lightview.engine.browse.timeline
 
 import `in`.onpy.lightview.engine.browse.PhoneDisplay
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.data.db.IN_CHUNK
-import `in`.onpy.lightview.engine.source.MediaKind
-import `in`.onpy.lightview.engine.source.PhoneMedia
 import `in`.onpy.lightview.engine.source.PhoneSource
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
@@ -13,7 +10,7 @@ import kotlin.coroutines.CoroutineContext
 /** The phone's own items as the app shows them: their tiles, and those in Android's trash. */
 class PhoneItems internal constructor(
     private val db: CatalogDatabase,
-    private val media: PhoneMedia,
+    private val trash: TrashContents,
     private val display: PhoneDisplay,
     private val io: CoroutineContext,
 ) {
@@ -30,32 +27,9 @@ class PhoneItems internal constructor(
             }
         }
 
-    /** The phone's items in Android's trash, newest first; empty when access is gone. */
-    suspend fun trashed(): List<TimelineItem> =
-        withContext(io) {
-            media
-                .trashedIds()
-                .orEmpty()
-                .map(PhoneSource::locatorOf)
-                .chunked(IN_CHUNK)
-                .flatMap { db.sourceObjectQueries.trashedItems(it).executeAsList() }
-                .map {
-                    TimelineItem(
-                        id = it.id,
-                        isVideo = it.kind == MediaKind.Video,
-                        localDateTime = wallClock(it.local_date_time),
-                        name = it.name,
-                        durationMs = it.duration_ms,
-                        width = it.width,
-                        height = it.height,
-                        orientation = it.orientation,
-                        isMotionPhoto = false,
-                        isLivePhoto = false,
-                        thumbnailPath = null,
-                        isFavorite = false,
-                        markable = false,
-                        onPhone = true,
-                    )
-                }.sortedByDescending { it.localDateTime }
-        }
+    /** The file of a photo in Android's trash; null when it is gone. */
+    suspend fun trashedPhoto(assetId: String): ByteArray? = withContext(io) { trash.photo(assetId) }
+
+    /** The phone's items in Android's trash, the next to be deleted first; empty when access is gone. */
+    suspend fun trashed(): List<TimelineItem> = withContext(io) { trash.items() }
 }

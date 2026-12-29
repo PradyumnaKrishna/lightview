@@ -7,6 +7,7 @@ import '../../domain/models/library_status.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/scope.dart';
 import '../../domain/models/selection_summary.dart';
+import '../../domain/models/trash_move.dart';
 import 'clients.dart';
 import 'pigeon/library.g.dart' as pigeon;
 import 'pigeon/status.g.dart' as pigeon;
@@ -18,13 +19,20 @@ class PigeonLibrary implements LibraryClient {
   final pigeon.LibraryApi _library;
 
   @override
-  Future<int> moveToTrash(Set<String> ids, {required bool trashed}) => _library.moveToTrash(ids.toList(), trashed);
+  Future<int> moveToTrash(Set<String> ids, TrashMove move) => _library.moveToTrash(ids.toList(), switch (move) {
+    TrashMove.toTrash => pigeon.TrashMoveMessage.toTrash,
+    TrashMove.restore => pigeon.TrashMoveMessage.restore,
+    TrashMove.delete => pigeon.TrashMoveMessage.delete,
+  });
 
   @override
   Future<List<MediaItem>> trashed() async => [for (final m in await _library.trashed()) _item(m)];
 
   @override
   Future<Uint8List?> phoneThumbnail(String itemId, int side) => _library.phoneThumbnail(itemId, side);
+
+  @override
+  Future<Uint8List?> trashedPhoto(String itemId) => _library.trashedPhoto(itemId);
 
   @override
   Stream<LibraryStatus> status() => pigeon.status().map(
@@ -134,6 +142,7 @@ class PigeonLibrary implements LibraryClient {
     isMarkable: m.markable,
     thumbnailPath: m.thumbnailPath,
     onPhone: m.onPhone,
+    trashedUntil: _time(m.trashedUntil),
   );
 
   @override

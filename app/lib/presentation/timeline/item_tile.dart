@@ -47,6 +47,12 @@ class ItemTile extends ConsumerWidget {
     void toggle() => ref.read(selectionProvider(scope).notifier).toggle(id);
     final video = item.kind == MediaKind.video;
     final badges = !TimelineMoving.of(context);
+    final l10n = context.l10n;
+    final label = tileLabel(l10n, video: video, at: item.capturedAt, thisYear: thisYear);
+    final days = switch (item.trashedUntil) {
+      final until? => daysLeft(until),
+      null => null,
+    };
     final tile = QueuedThumbnail(
       queue: thumbnails,
       order: number,
@@ -60,8 +66,9 @@ class ItemTile extends ConsumerWidget {
         image: image,
         waiting: waiting,
         badges: badges,
-        label: tileLabel(context.l10n, video: video, at: item.capturedAt, thisYear: thisYear),
+        label: days == null ? label : l10n.trashTileLabel(label, days),
         video: video,
+        note: scope is TrashScope && days != null ? l10n.trashDaysLeft(days) : null,
         // A length not read yet (0) shows nothing rather than "0:00".
         duration: switch (item.duration) {
           final d? when d > Duration.zero => formatDuration(d),

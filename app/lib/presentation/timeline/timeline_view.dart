@@ -274,8 +274,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   /// the layout uses, so a drag-select doesn't rebuild the grid.
   Widget _grid(LibraryIndex index) {
     final kept = ref.watch(settingsProvider.select((s) => s.value?.timelineColumns));
-    // A ranked list's order isn't by date: dates would read as one.
-    final ranked = scope is RankedScope;
+    // A ranked list's order isn't by date, nor the trash's: dates would read as one.
+    final undated = scope is RankedScope || scope is TrashScope;
     final l10n = context.l10n;
     final labels = {
       if (scope case RankedScope(:final snapshot))
@@ -288,7 +288,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
           },
     };
     final groupByDate =
-        !ranked && (scope != timelineScope || ref.watch(settingsProvider.select((s) => s.value?.groupByDate ?? true)));
+        !undated && (scope != timelineScope || ref.watch(settingsProvider.select((s) => s.value?.groupByDate ?? true)));
     final selecting = ref.watch(selectionProvider(scope).select((s) => s.isNotEmpty));
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -342,7 +342,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   onPinching: _pinching,
                   child: TimelineSkipping(
                     notifier: _skipping,
-                    child: ranked
+                    child: undated
                         ? list
                         : TimelineScrubber(
                             layout: layout,

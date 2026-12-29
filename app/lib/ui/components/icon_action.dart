@@ -21,7 +21,8 @@ class IconAction extends StatelessWidget {
       child: InkResponse(
         onTap: onPressed,
         radius: Space.xxl,
-        child: Padding(
+        child: Container(
+          constraints: const BoxConstraints(minWidth: minTouchTarget),
           padding: const EdgeInsets.symmetric(horizontal: Space.xs, vertical: Space.s),
           child: Column(
             mainAxisSize: MainAxisSize.min,

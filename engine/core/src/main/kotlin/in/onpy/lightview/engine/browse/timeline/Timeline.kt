@@ -299,6 +299,8 @@ data class TimelineItem(
     val markable: Boolean,
     /** Read where it is on the phone: its tile and pixels come from Android, not from files of ours. */
     val onPhone: Boolean = false,
+    /** In Android's trash until then, when Android deletes it. */
+    val trashedUntil: Instant? = null,
 ) {
     val turned: Boolean get() = turned(orientation)
 

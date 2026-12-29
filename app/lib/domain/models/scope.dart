@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 /// What a grid shows. Equal by value, so two equal scopes are one key for providers. Hidden items
-/// appear only in [HiddenScope], archived ones only in [ArchivedScope].
+/// appear only in [HiddenScope], archived ones only in [ArchivedScope], and those in Android's trash only in
+/// [TrashScope].
 sealed class Scope {
   const Scope();
 }
@@ -58,6 +59,13 @@ final class PersonScope extends LibraryScope {
   int get hashCode => Object.hash(PersonScope, id);
 }
 
+/// What is in Android's trash, the next to be deleted first.
+final class TrashScope extends Scope {
+  const TrashScope._();
+}
+
+const trashScope = TrashScope._();
+
 /// A search by date: [snapshot] names clauses the app keeps, which the engine's library knows
 /// nothing of.
 final class SearchScope extends Scope {
@@ -90,6 +98,7 @@ String encodeScope(Scope scope) => switch (scope) {
   FavoritesScope() => 'favorites',
   ArchivedScope() => 'archived',
   HiddenScope() => 'hidden',
+  TrashScope() => 'trash',
   FolderScope(:final sourceId, :final path) => 'folder:$sourceId:$path',
   PersonScope(:final id) => 'person:$id',
   SearchScope(:final snapshot) => 'search:$snapshot',
@@ -105,6 +114,7 @@ Scope decodeScope(String? text) {
     ('favorites', null) => favoritesScope,
     ('archived', null) => archivedScope,
     ('hidden', null) => hiddenScope,
+    ('trash', null) => trashScope,
     ('folder', final key?) => switch (int.tryParse(key.split(':').first)) {
       final sourceId? when key.contains(':') => FolderScope(sourceId, key.substring(key.indexOf(':') + 1)),
       _ => timelineScope,

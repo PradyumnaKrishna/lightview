@@ -75,7 +75,13 @@ class ItemMessage {
 
   /// Read where it is on the phone: its tile is Android's own thumbnail ([LibraryApi.phoneThumbnail]).
   bool onPhone;
+
+  /// In Android's trash until then, when Android deletes it.
+  int? trashedUntil;
 }
+
+/// In the engine's order: the host maps a move by its position.
+enum TrashMoveMessage { toTrash, restore, delete }
 
 class SummaryMessage {
   SummaryMessage({
@@ -98,14 +104,18 @@ abstract class LibraryApi {
   @async
   List<DayMessage> days(ItemQueryMessage query);
 
-  /// Moves the phone's own among [itemIds] to Android's trash, or back, after Android's dialog; others are left.
-  /// Returns how many moved, 0 when the user said no.
+  /// Moves the phone's own among [itemIds] to Android's trash, back, or from there deletes them for good, after
+  /// Android's dialog; others are left. Returns how many moved, 0 when the user said no.
   @async
-  int moveToTrash(List<String> itemIds, bool trashed);
+  int moveToTrash(List<String> itemIds, TrashMoveMessage move);
 
-  /// The phone's items in Android's trash, newest first.
+  /// The phone's items in Android's trash, the next to be deleted first.
   @async
   List<ItemMessage> trashed();
+
+  /// The file of a photo in Android's trash; null when it is gone.
+  @async
+  Uint8List? trashedPhoto(String itemId);
 
   /// Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none.
   @async

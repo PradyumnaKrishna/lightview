@@ -88,6 +88,9 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
+/// In the engine's order: the host maps a move by its position.
+enum TrashMoveMessage { toTrash, restore, delete }
+
 /// What a grid shows: the library's own scopes. A search by date is read through `SearchApi`.
 sealed class ItemQueryMessage {}
 
@@ -377,6 +380,7 @@ class ItemMessage {
     required this.markable,
     this.thumbnailPath,
     required this.onPhone,
+    this.trashedUntil,
   });
 
   String id;
@@ -405,6 +409,9 @@ class ItemMessage {
   /// Read where it is on the phone: its tile is Android's own thumbnail ([LibraryApi.phoneThumbnail]).
   bool onPhone;
 
+  /// In Android's trash until then, when Android deletes it.
+  int? trashedUntil;
+
   List<Object?> _toList() {
     return <Object?>[
       id,
@@ -419,6 +426,7 @@ class ItemMessage {
       markable,
       thumbnailPath,
       onPhone,
+      trashedUntil,
     ];
   }
 
@@ -441,6 +449,7 @@ class ItemMessage {
       markable: result[9]! as bool,
       thumbnailPath: result[10] as String?,
       onPhone: result[11]! as bool,
+      trashedUntil: result[12] as int?,
     );
   }
 
@@ -464,7 +473,8 @@ class ItemMessage {
         _deepEquals(isFavorite, other.isFavorite) &&
         _deepEquals(markable, other.markable) &&
         _deepEquals(thumbnailPath, other.thumbnailPath) &&
-        _deepEquals(onPhone, other.onPhone);
+        _deepEquals(onPhone, other.onPhone) &&
+        _deepEquals(trashedUntil, other.trashedUntil);
   }
 
   @override
@@ -473,7 +483,7 @@ class ItemMessage {
 
   @override
   String toString() {
-    return 'ItemMessage(id: $id, isVideo: $isVideo, capturedAt: $capturedAt, width: $width, height: $height, durationMs: $durationMs, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, isFavorite: $isFavorite, markable: $markable, thumbnailPath: $thumbnailPath, onPhone: $onPhone)';
+    return 'ItemMessage(id: $id, isVideo: $isVideo, capturedAt: $capturedAt, width: $width, height: $height, durationMs: $durationMs, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, isFavorite: $isFavorite, markable: $markable, thumbnailPath: $thumbnailPath, onPhone: $onPhone, trashedUntil: $trashedUntil)';
   }
 }
 
@@ -539,32 +549,35 @@ class _PigeonCodec extends StandardMessageCodec {
     if (value is int) {
       buffer.putUint8(4);
       buffer.putInt64(value);
-    } else if (value is TimelineQueryMessage) {
+    } else if (value is TrashMoveMessage) {
       buffer.putUint8(129);
-      writeValue(buffer, value.encode());
-    } else if (value is FavoritesQueryMessage) {
+      writeValue(buffer, value.index);
+    } else if (value is TimelineQueryMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.encode());
-    } else if (value is ArchivedQueryMessage) {
+    } else if (value is FavoritesQueryMessage) {
       buffer.putUint8(131);
       writeValue(buffer, value.encode());
-    } else if (value is HiddenQueryMessage) {
+    } else if (value is ArchivedQueryMessage) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is FolderQueryMessage) {
+    } else if (value is HiddenQueryMessage) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is PersonQueryMessage) {
+    } else if (value is FolderQueryMessage) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is DayMessage) {
+    } else if (value is PersonQueryMessage) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is ItemMessage) {
+    } else if (value is DayMessage) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is SummaryMessage) {
+    } else if (value is ItemMessage) {
       buffer.putUint8(137);
+      writeValue(buffer, value.encode());
+    } else if (value is SummaryMessage) {
+      buffer.putUint8(138);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -575,22 +588,25 @@ class _PigeonCodec extends StandardMessageCodec {
   Object? readValueOfType(int type, ReadBuffer buffer) {
     switch (type) {
       case 129:
-        return TimelineQueryMessage.decode(readValue(buffer)!);
+        final value = readValue(buffer) as int?;
+        return value == null ? null : TrashMoveMessage.values[value];
       case 130:
-        return FavoritesQueryMessage.decode(readValue(buffer)!);
+        return TimelineQueryMessage.decode(readValue(buffer)!);
       case 131:
-        return ArchivedQueryMessage.decode(readValue(buffer)!);
+        return FavoritesQueryMessage.decode(readValue(buffer)!);
       case 132:
-        return HiddenQueryMessage.decode(readValue(buffer)!);
+        return ArchivedQueryMessage.decode(readValue(buffer)!);
       case 133:
-        return FolderQueryMessage.decode(readValue(buffer)!);
+        return HiddenQueryMessage.decode(readValue(buffer)!);
       case 134:
-        return PersonQueryMessage.decode(readValue(buffer)!);
+        return FolderQueryMessage.decode(readValue(buffer)!);
       case 135:
-        return DayMessage.decode(readValue(buffer)!);
+        return PersonQueryMessage.decode(readValue(buffer)!);
       case 136:
-        return ItemMessage.decode(readValue(buffer)!);
+        return DayMessage.decode(readValue(buffer)!);
       case 137:
+        return ItemMessage.decode(readValue(buffer)!);
+      case 138:
         return SummaryMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -629,16 +645,16 @@ class LibraryApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<DayMessage>();
   }
 
-  /// Moves the phone's own among [itemIds] to Android's trash, or back, after Android's dialog; others are left.
-  /// Returns how many moved, 0 when the user said no.
-  Future<int> moveToTrash(List<String> itemIds, bool trashed) async {
+  /// Moves the phone's own among [itemIds] to Android's trash, back, or from there deletes them for good, after
+  /// Android's dialog; others are left. Returns how many moved, 0 when the user said no.
+  Future<int> moveToTrash(List<String> itemIds, TrashMoveMessage move) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.moveToTrash$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemIds, trashed]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemIds, move]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
@@ -649,7 +665,7 @@ class LibraryApi {
     return pigeonVar_replyValue! as int;
   }
 
-  /// The phone's items in Android's trash, newest first.
+  /// The phone's items in Android's trash, the next to be deleted first.
   Future<List<ItemMessage>> trashed() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.trashed$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -666,6 +682,26 @@ class LibraryApi {
       isNullValid: false,
     );
     return (pigeonVar_replyValue! as List<Object?>).cast<ItemMessage>();
+  }
+
+  /// The file of a photo in Android's trash; null when it is gone.
+  Future<Uint8List?> trashedPhoto(String itemId) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.light_view.LibraryApi.trashedPhoto$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[itemId]);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as Uint8List?;
   }
 
   /// Android's thumbnail of a phone item, JPEG at about [side] pixels; null when it has none.

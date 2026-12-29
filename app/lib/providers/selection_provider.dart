@@ -73,6 +73,8 @@ class Selection extends Notifier<Set<String>> {
         final chosen = ref.read(searchedClausesProvider)[snapshot];
         if (chosen == null) return;
         read = (month) async => library.itemsOf(await search.between(chosen, month.from, month.until));
+      case TrashScope():
+        read = (_) => library.trashed();
       case RankedScope():
         return;
     }

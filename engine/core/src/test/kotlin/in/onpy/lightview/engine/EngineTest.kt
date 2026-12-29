@@ -536,10 +536,11 @@ class EngineTest {
                         .id
 
                 val moved = engine.phoneTrash.trash(listOf(id), TrashMove.ToTrash) { it.single().id == phoneId }
-                phone.trashed = listOf(phoneId)
+                val until = Instant.parse("2027-01-28T09:00:00Z")
+                phone.inTrash = mapOf(phoneId to until)
 
                 assertEquals(1, moved)
-                assertEquals(listOf(id to true), engine.phoneItems.trashed().map { it.id to it.onPhone })
+                assertEquals(listOf(id to until), engine.phoneItems.trashed().map { it.id to it.trashedUntil })
                 assertEquals(0, engine.timeline.count(ItemQuery.Timeline))
             }
         }

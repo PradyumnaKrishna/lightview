@@ -5,8 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 extension KeepFor on Ref {
   /// Keeps this provider [keep] after its last listener leaves, and as long when it is only
-  /// read, never listened to (an item readied before its page shows).
-  void keepFor(Duration keep) {
+  /// read, never listened to (an item readied before its page shows). The function returned stops keeping it: it goes
+  /// with its last listener.
+  void Function() keepFor(Duration keep) {
     final link = keepAlive();
     var listened = false;
     Timer? timer;
@@ -28,5 +29,6 @@ extension KeepFor on Ref {
         closeLater();
       })
       ..onDispose(() => timer?.cancel());
+    return link.close;
   }
 }

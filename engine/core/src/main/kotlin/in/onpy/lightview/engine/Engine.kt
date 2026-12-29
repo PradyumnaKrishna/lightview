@@ -22,6 +22,7 @@ import `in`.onpy.lightview.engine.browse.timeline.PeopleFaces
 import `in`.onpy.lightview.engine.browse.timeline.PhoneItems
 import `in`.onpy.lightview.engine.browse.timeline.PhoneTrash
 import `in`.onpy.lightview.engine.browse.timeline.Timeline
+import `in`.onpy.lightview.engine.browse.timeline.TrashContents
 import `in`.onpy.lightview.engine.browse.viewer.Exports
 import `in`.onpy.lightview.engine.browse.viewer.OwnerReadRules
 import `in`.onpy.lightview.engine.browse.viewer.Viewer
@@ -371,6 +372,8 @@ class Engine(
 
     private val coverLooks = CoverLooks(derivedStore.looks, config.models.plans, models, runtime, photoPixels, device)
 
+    private val trashContents = TrashContents(database, platform.library.phoneMedia)
+
     private val searchIndex = SearchIndex(database, smartFeatures.people.moves)
 
     val timeline: Timeline = Timeline(database, files, smartFeatures.people.moves, searchIndex, io)
@@ -433,9 +436,9 @@ class Engine(
 
     val exports: Exports = Exports(database, files, ownerReadRules, platform.system.browse, io)
 
-    val phoneItems: PhoneItems = PhoneItems(database, platform.library.phoneMedia, platform.system.browse.display, io)
+    val phoneItems: PhoneItems = PhoneItems(database, trashContents, platform.system.browse.display, io)
 
-    val phoneTrash: PhoneTrash = PhoneTrash(database, sweep, io)
+    val phoneTrash: PhoneTrash = PhoneTrash(database, trashContents, sweep, io)
 
     val folders =
         Folders(

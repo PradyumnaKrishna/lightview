@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/models/mark.dart';
 import '../../../domain/models/media_item.dart';
 import '../../../domain/models/opened.dart';
+import '../../../domain/models/trash_move.dart';
 import '../../../l10n/l10n.dart';
 import '../../../providers/engine_providers.dart';
 import '../../../providers/viewer_providers.dart';
@@ -91,11 +92,24 @@ class ViewerBottomBar extends ConsumerWidget {
   }
 
   /// [quick] in the order they claim the bar's places, what doesn't fit going to More; [more] is always
-  /// in More. Hidden items are
+  /// in More. What is in Android's trash can only be restored or deleted. Hidden items are
   /// neither shared, saved to Downloads nor archived, and a phone item has no Repair: its repairs
   /// re-derive from kept data, or download a preview, and the phone keeps neither for its own.
   ({List<MenuEntry> quick, List<MenuEntry> more}) _actions(BuildContext context, WidgetRef ref, MediaItem item) {
     final l10n = context.l10n;
+    // The viewer leaves once one has gone.
+    VoidCallback move(TrashMove move) => () async {
+      if (await moveToTrash(context, ref, {item.id}, move: move) > 0 && context.mounted) Navigator.of(context).pop();
+    };
+    if (item.trashedUntil != null) {
+      return (
+        quick: [
+          (icon: Icons.restore_rounded, label: l10n.trashRestore, onTap: move(TrashMove.restore)),
+          (icon: Icons.delete_outline_rounded, label: l10n.commonDelete, onTap: move(TrashMove.delete)),
+        ],
+        more: const [],
+      );
+    }
     final hidden = marked(item, Mark.hidden);
     final archived = marked(item, Mark.archived);
     final onPhone = item.onPhone;
@@ -120,15 +134,9 @@ class ViewerBottomBar extends ConsumerWidget {
         (icon: Icons.visibility_outlined, label: l10n.commonUnhide, onTap: () => onMark(item, Mark.hidden, on: false))
       else ...[
         (icon: Icons.visibility_off_outlined, label: l10n.commonHide, onTap: () => onMark(item, Mark.hidden, on: true)),
-        // The phone's own go to Android's trash, not the Archive; the viewer leaves once one has gone.
+        // The phone's own go to Android's trash, not the Archive.
         if (onPhone)
-          (
-            icon: Icons.delete_outline_rounded,
-            label: l10n.commonTrash,
-            onTap: () async {
-              if (await moveToTrash(context, ref, {item.id}) > 0 && context.mounted) Navigator.of(context).pop();
-            },
-          )
+          (icon: Icons.delete_outline_rounded, label: l10n.commonTrash, onTap: move(TrashMove.toTrash))
         else
           (
             icon: archived ? Icons.unarchive_outlined : Icons.archive_outlined,

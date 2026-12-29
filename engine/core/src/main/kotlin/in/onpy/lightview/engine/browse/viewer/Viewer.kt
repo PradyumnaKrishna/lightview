@@ -8,7 +8,6 @@ import `in`.onpy.lightview.engine.browse.timeline.FaceInItem
 import `in`.onpy.lightview.engine.browse.timeline.PeopleFaces
 import `in`.onpy.lightview.engine.browse.timeline.TimelineItem
 import `in`.onpy.lightview.engine.browse.timeline.wallClock
-import `in`.onpy.lightview.engine.catalog.db.Asset_content
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.data.kept.PreviewFiles
 import `in`.onpy.lightview.engine.library.previews.Masters
@@ -130,8 +129,12 @@ class Viewer internal constructor(
         withContext(io) {
             val content =
                 catalog.previewQueries.contentOf(assetId).executeAsOneOrNull()
-                    ?: return@withContext OpenResult.Gone
-            if (rules.onPhone(content.source_id)) return@withContext openOnPhone(assetId, content)
+                    ?: return@withContext openFromTrash(assetId)
+            if (rules.onPhone(content.source_id)) {
+                return@withContext openOnPhone(content.locator, content.kind) {
+                    motionClip(assetId, content.motion_video_length)
+                }
+            }
             val video = content.kind == MediaKind.Video
             if (video && !plays(assetId)) return@withContext OpenResult.TooLarge
             if (!fetch && !video && !files.master(content.content_key).isFile) return@withContext OpenResult.NotKept
@@ -173,16 +176,24 @@ class Viewer internal constructor(
             }
         }
 
+    /** To the catalog a photo in Android's trash is missing, but its file is on the phone until Android deletes it. */
+    private fun openFromTrash(assetId: String): OpenResult =
+        catalog.sourceObjectQueries
+            .phoneFilesOf(listOf(assetId))
+            .executeAsOneOrNull()
+            ?.let { openOnPhone(it.locator, it.kind) { null } }
+            ?: OpenResult.Gone
+
     /** Nothing is fetched or kept: Android's own file is shown, decoded no larger than [PHONE_VIEW_SIDE]. */
-    private fun openOnPhone(assetId: String, content: Asset_content): OpenResult {
-        val id = PhoneSource.idOf(content.locator)
+    private fun openOnPhone(locator: String, kind: MediaKind, motionClip: () -> String?): OpenResult {
+        val id = PhoneSource.idOf(locator)
         val shown =
             try {
                 ports.display.shown(id)
             } catch (_: SourceException) {
                 return OpenResult.NoPhoneAccess
             } ?: return OpenResult.Gone
-        if (content.kind == MediaKind.Video) {
+        if (kind == MediaKind.Video) {
             return if (ports.players.plays(shown.width, shown.height)) {
                 OpenResult.Video(ports.display.link(id), posterPath = null)
             } else {
@@ -194,7 +205,7 @@ class Viewer internal constructor(
             masterPath = shown.path,
             width = (shown.width * scale).roundToInt(),
             height = (shown.height * scale).roundToInt(),
-            motionClipUri = motionClip(assetId, content.motion_video_length),
+            motionClipUri = motionClip(),
             originalBytes = 0,
         )
     }
@@ -224,8 +235,9 @@ class Viewer internal constructor(
 class PlayableOriginal(val name: String, val size: Long, val motionVideoLength: Long?, val open: () -> SourceFile)
 
 sealed interface OpenResult {
+    /** [masterPath] is null for a photo in Android's trash, which `PhoneItems.trashedPhoto` reads. */
     data class Photo(
-        val masterPath: String,
+        val masterPath: String?,
         val width: Int,
         val height: Int,
         val motionClipUri: String?,

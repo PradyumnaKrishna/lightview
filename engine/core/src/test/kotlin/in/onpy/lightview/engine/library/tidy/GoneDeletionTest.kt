@@ -10,6 +10,7 @@ import `in`.onpy.lightview.engine.media.tags.testJpeg
 import `in`.onpy.lightview.engine.source.PhoneAccess
 import kotlinx.coroutines.runBlocking
 import java.time.Duration
+import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -125,14 +126,14 @@ class GoneDeletionTest {
                         .id,
                 ),
             )
-            media.trashed = listOf(id)
+            media.inTrash = mapOf(id to Instant.EPOCH)
             pipeline.clock.advance(Retention.GONE_FOR.plusDays(1))
 
             assertEquals(0, pipeline.retention().deleteLongGone(media))
-            media.trashed = null
+            media.inTrash = null
             assertEquals(0, pipeline.retention().deleteLongGone(media))
 
-            media.trashed = emptyList()
+            media.inTrash = emptyMap()
             media.access = PhoneAccess.None
             assertEquals(0, pipeline.retention().deleteLongGone(media))
             media.access = PhoneAccess.Full

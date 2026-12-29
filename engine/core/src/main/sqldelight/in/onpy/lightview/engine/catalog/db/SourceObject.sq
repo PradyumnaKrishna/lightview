@@ -114,12 +114,11 @@ WHERE a.id = ? AND so.source_id IN (SELECT id FROM folder WHERE on_phone);
 
 -- Items in Android's trash, as tiles: missing from every other view.
 trashedItems:
-SELECT a.id, a.kind, a.local_date_time, so.name, m.width, m.height, m.orientation, m.duration_ms
+SELECT a.id, a.kind, a.local_date_time, so.locator, so.name, m.width, m.height, m.orientation, m.duration_ms
 FROM source_object so
 JOIN asset a ON a.source_object_id = so.id
 LEFT JOIN asset_metadata m ON m.asset_id = a.id
-WHERE so.source_id IN (SELECT id FROM folder WHERE on_phone) AND so.locator IN ?
-ORDER BY a.local_date_time DESC;
+WHERE so.source_id IN (SELECT id FROM folder WHERE on_phone) AND so.locator IN ?;
 
 markTrashed:
 UPDATE source_object SET missing_since = :now WHERE id IN :ids AND missing_since IS NULL;

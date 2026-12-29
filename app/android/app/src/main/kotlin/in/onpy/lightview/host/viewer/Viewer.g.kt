@@ -263,12 +263,13 @@ enum class UnreadableCauseMessage(val raw: Int) {
  */
 sealed class OpenedMessage 
 /**
- * [originalBytes]: what viewing the original downloads (for a motion photo, only the still's).
+ * [originalBytes]: what viewing the original downloads (for a motion photo, only the still's). [path] is null for a
+ * photo in Android's trash, which the library's `trashedPhoto` reads.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
 data class OpenedPhotoMessage (
-  val path: String,
+  val path: String? = null,
   val width: Long,
   val height: Long,
   val motionUri: String? = null,
@@ -277,7 +278,7 @@ data class OpenedPhotoMessage (
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): OpenedPhotoMessage {
-      val path = pigeonVar_list[0] as String
+      val path = pigeonVar_list[0] as String?
       val width = pigeonVar_list[1] as Long
       val height = pigeonVar_list[2] as Long
       val motionUri = pigeonVar_list[3] as String?

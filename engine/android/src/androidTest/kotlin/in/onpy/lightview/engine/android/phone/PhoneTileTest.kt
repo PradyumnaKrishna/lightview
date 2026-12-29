@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -32,7 +33,7 @@ class PhoneTileTest {
             file.outputStream().use { input.copyTo(it) }
         }
 
-        val jpeg = uprightTile(file, 160, 120, 60)!!
+        val jpeg = uprightTile(ImageDecoder.createSource(file), 160, 120, 60)!!
         val tile = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
         val left = tile.getPixel(tile.width / 4, tile.height / 2)
 

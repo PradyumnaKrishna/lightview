@@ -8,6 +8,7 @@ import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.media.ThumbnailUtils
 import android.net.Uri
@@ -44,7 +45,8 @@ import java.time.Instant
 
 /**
  * Android's media store, read-only but for [trashRequest]: only queries and files opened in mode `"r"`, and
- * Android's own request to move the user's chosen items to its trash, which asks the user first.
+ * Android's own requests to move the user's chosen items to its trash and back, and to delete them from there, each of
+ * which asks the user first.
  */
 class PhoneMediaStore(private val context: Context) : PhoneMedia {
     private val resolver = context.contentResolver
@@ -152,10 +154,14 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
                 }
         }
 
-    /** The one write the app asks for: Android shows its dialog, and only the user's yes moves anything. */
+    /** The one write the app asks for: Android shows its dialog, and only the user's yes moves or deletes anything. */
     fun trashRequest(items: Collection<PhoneItem>, move: TrashMove): IntentSender {
         val uris = items.map { mediaUri(it.id, it.kind) }
-        return MediaStore.createTrashRequest(resolver, uris, move == TrashMove.ToTrash).intentSender
+        return when (move) {
+            TrashMove.ToTrash -> MediaStore.createTrashRequest(resolver, uris, true)
+            TrashMove.Restore -> MediaStore.createTrashRequest(resolver, uris, false)
+            TrashMove.Delete -> MediaStore.createDeleteRequest(resolver, uris)
+        }.intentSender
     }
 
     // Android takes only its photo and video collections' addresses in a request.
@@ -166,17 +172,20 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
         }
 
     /** What is in Android's trash now; it empties itself 30 days after each item went in. */
-    override fun trashedIds(): List<Long>? {
-        val query =
-            Bundle().apply {
-                putString(ContentResolver.QUERY_ARG_SQL_SELECTION, MEDIA)
-                putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
-            }
+    override fun trashed(): Map<Long, Instant>? {
+        val columns = arrayOf(FileColumns._ID, FileColumns.DATE_EXPIRES)
         return try {
-            resolver.query(ALL, arrayOf(FileColumns._ID), query, null)?.use { cursor ->
-                buildList { while (cursor.moveToNext()) add(cursor.getLong(0)) }
+            query(ALL, columns, MEDIA, trash = MediaStore.MATCH_ONLY) { cursor ->
+                buildMap {
+                    while (cursor.moveToNext()) {
+                        put(
+                            cursor.getLong(0),
+                            Instant.ofEpochSecond(cursor.getLong(1)),
+                        )
+                    }
+                }
             }
-        } catch (_: SecurityException) {
+        } catch (_: SourceException) {
             null
         }
     }
@@ -191,7 +200,6 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
      * there is none to give.
      */
     fun thumbnail(id: Long, side: Int, orientation: Int?, frontCamera: Boolean): ByteArray? {
-        // Not found among present files when in Android's trash; its thumbnail is better than no tile.
         fun fromFile(): ByteArray? {
             val shown =
                 try {
@@ -199,7 +207,9 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
                 } catch (_: SourceException) {
                     null
                 }
-            return shown?.takeIf { !it.video }?.let { uprightTile(File(it.path), it.width, it.height, side) }
+            return shown?.takeIf { !it.video }?.let {
+                uprightTile(ImageDecoder.createSource(resolver, uri(id)), it.width, it.height, side)
+            }
         }
         // Pixel Camera, saving selfies as previewed, mirrors the photo but not the thumbnail it embeds.
         if (orientation in MIRRORED || frontCamera) fromFile()?.let { return it }
@@ -226,16 +236,23 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
                 FileColumns.HEIGHT,
                 FileColumns.ORIENTATION,
                 FileColumns.MEDIA_TYPE,
+                FileColumns.IS_TRASHED,
             ),
             "$MEDIA AND ${FileColumns._ID} = ?",
             arrayOf(id.toString()),
+            trash = MediaStore.MATCH_INCLUDE,
         ) { cursor ->
             if (!cursor.moveToFirst()) return@query null
             val path = cursor.getString(0) ?: return@query null
             val (width, height) = cursor.getInt(1) to cursor.getInt(2)
             val video = cursor.getInt(4) == FileColumns.MEDIA_TYPE_VIDEO
             val upright = cursor.getInt(3) % 180 == 0
-            PhoneShown(path, if (upright) width else height, if (upright) height else width, video)
+            PhoneShown(
+                path.takeIf { cursor.getInt(5) == 0 },
+                if (upright) width else height,
+                if (upright) height else width,
+                video,
+            )
         }
 
     /** Upright and subsampled to about [longSide]: a photo decoded from its file, a video as the frame Android gives. */
@@ -246,9 +263,9 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
             } catch (_: SourceException) {
                 null
             } ?: return Upright.Unavailable
+        val file = File(shown.path ?: return Upright.Unavailable)
         if (!shown.video) {
-            val file = File(shown.path)
-            val bitmap = decodeUpright(file, longSide)
+            val bitmap = decodeUpright(ImageDecoder.createSource(file), longSide)
             return when {
                 bitmap != null -> Upright.Decoded(bitmap)
                 file.canRead() -> Upright.Undecodable
@@ -259,7 +276,7 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
             Upright.Decoded(resolver.loadThumbnail(uri(id), Size(longSide, longSide), null))
         } catch (_: FileNotFoundException) {
             // What the store says of a video it can't decode too, so the file decides.
-            frameOf(File(shown.path), longSide)
+            frameOf(file, longSide)
         } catch (_: SecurityException) {
             Upright.Unavailable
         } catch (_: IOException) {
@@ -292,11 +309,18 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
         projection: Array<String>,
         selection: String,
         args: Array<String>? = null,
+        trash: Int = MediaStore.MATCH_EXCLUDE,
         read: (Cursor) -> T,
     ): T =
         refusal {
+            val query =
+                Bundle().apply {
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, args)
+                    putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, trash)
+                }
             val cursor =
-                resolver.query(uri, projection, selection, args, null)
+                resolver.query(uri, projection, query, null)
                     ?: throw SourceException(SourceError.Unavailable, "The media store did not answer")
             cursor.use(read)
         }
@@ -354,13 +378,13 @@ class PhoneMediaStore(private val context: Context) : PhoneMedia {
 }
 
 /**
- * The photo in [file], whose upright size is [width] by [height], decoded upright with every EXIF orientation
+ * [photo], whose upright size is [width] by [height], decoded upright with every EXIF orientation
  * applied, as a JPEG [tile]; null when undecodable.
  */
-internal fun uprightTile(file: File, width: Int, height: Int, side: Int): ByteArray? {
+internal fun uprightTile(photo: ImageDecoder.Source, width: Int, height: Int, side: Int): ByteArray? {
     val short = minOf(width, height)
     val longSide = if (short > 0) (side.toLong() * maxOf(width, height) / short).toInt() else side
-    return decodeUpright(file, longSide)?.let { tile(it, side) }
+    return decodeUpright(photo, longSide)?.let { tile(it, side) }
 }
 
 /**

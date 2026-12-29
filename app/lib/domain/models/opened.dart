@@ -4,8 +4,8 @@ sealed class Opened {
   const Opened();
 }
 
-/// [motionUri] is null for a still, or offline with mobile data set to Never. [originalBytes] is
-/// 0 when this is the original.
+/// [path] is null in Android's trash, where only the engine can read the file. [motionUri] is null for a still, or
+/// offline with mobile data set to Never. [originalBytes] is 0 when this is the original.
 final class OpenedPhoto extends Opened {
   const OpenedPhoto({
     required this.path,
@@ -14,7 +14,7 @@ final class OpenedPhoto extends Opened {
     this.motionUri,
     this.originalBytes = 0,
   });
-  final String path;
+  final String? path;
   final int width;
   final int height;
   final String? motionUri;

@@ -42,8 +42,8 @@ class ReadOnlyArchitectureTest {
             Regex(
                 // A request body (every OkHttp write but DELETE needs one), DELETE, a method by
                 // name, file write modes, and the media store's own writes and write requests but
-                // its trash request, which the next test pins.
-                """openOutputStream|requestMethod|RequestBody|create(?!TrashRequest)\w*Request|""" +
+                // its trash and delete requests, which the next test pins.
+                """openOutputStream|requestMethod|RequestBody|create(?!(?:Trash|Delete)Request)\w*Request|""" +
                     """\.(post|patch|delete|method|insert|update|applyBatch)\(|"w[ta]?"|"rw[t]?"""",
             )
         val found =
@@ -57,7 +57,7 @@ class ReadOnlyArchitectureTest {
     }
 
     @Test
-    fun `the phone's media is changed only through android's trash, which asks the user`() {
+    fun `the phone's media is trashed, restored and deleted only through android's requests, which ask the user`() {
         val code =
             listOf("engine", "app/android")
                 .flatMap {
@@ -68,10 +68,16 @@ class ReadOnlyArchitectureTest {
                             f.extension == "kt" && "/build/" !in f.path
                         }.toList()
                 }.filter { "/test/" !in it.path && "/androidTest/" !in it.path }
-        val trash = Regex("""MediaStore\.create\w+Request""")
-        val calls = code.flatMap { file -> trash.findAll(file.readText()).map { "${file.name}: ${it.value}" } }
+        val asks = Regex("""MediaStore\.create\w+Request""")
+        val calls = code.flatMap { file -> asks.findAll(file.readText()).map { "${file.name}: ${it.value}" } }
 
-        assertEquals(listOf("PhoneMediaStore.kt: MediaStore.createTrashRequest"), calls)
+        assertEquals(
+            setOf(
+                "PhoneMediaStore.kt: MediaStore.createTrashRequest",
+                "PhoneMediaStore.kt: MediaStore.createDeleteRequest",
+            ),
+            calls.toSet(),
+        )
     }
 
     @Test
