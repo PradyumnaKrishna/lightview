@@ -2319,6 +2319,15 @@
   "libraryEngineUnavailable": "Engine unavailable",
   "libraryFavorites": "Favorites",
   "libraryArchive": "Archive",
+  "archiveTileLabel": "{photo}, archived",
+  "@archiveTileLabel": {
+    "description": "What a screen reader says for an archived photo among others; photo is timelineTileLabel.",
+    "placeholders": {
+      "photo": {
+        "type": "String"
+      }
+    }
+  },
   "libraryHidden": "Hidden",
   "libraryCloudFolders": "Folders",
   "libraryStorageLow": "Background data waits: the phone has under 500 MB free",
@@ -2400,9 +2409,29 @@
   },
   "searchPlace": "Place",
   "searchCamera": "Camera",
+  "searchCameraAll": "All",
+  "@searchCameraAll": {
+    "description": "Chooses every camera of one maker."
+  },
+  "searchCameraOther": "Other",
+  "@searchCameraOther": {
+    "description": "Cameras whose photos name no maker."
+  },
+  "searchCameraSomeChosen": "{maker}, some chosen",
+  "@searchCameraSomeChosen": {
+    "description": "What a screen reader says for the dot beside a maker with cameras chosen.",
+    "placeholders": {
+      "maker": {
+        "type": "String"
+      }
+    }
+  },
   "searchDate": "Date",
   "searchType": "Type",
-  "searchFavorites": "Favorites",
+  "searchCollection": "Collection",
+  "@searchCollection": {
+    "description": "Search filter: where to look, any of Favorites, Archive and Trash."
+  },
   "searchFilter": "Filter",
   "@searchFilter": {
     "description": "A small chip after the filters in force, opening the kinds to filter by."
@@ -2755,6 +2784,29 @@
     }
   },
   "searchPickRange": "Pick a range",
+  "searchRangeFrom": "From",
+  "@searchRangeFrom": {
+    "description": "Above the first month or day of a range; searchRangeTo is above the last."
+  },
+  "searchRangeTo": "To",
+  "searchRangeHint": "Tap a month",
+  "@searchRangeHint": {
+    "description": "Under searchRangeFrom, in place of a month, until one is picked."
+  },
+  "searchRangeSameMonth": "Same month",
+  "@searchRangeSameMonth": {
+    "description": "Under searchRangeTo, in place of a month, while the range is one month."
+  },
+  "searchRangeYear": "Year",
+  "@searchRangeYear": {
+    "description": "Heading over all the years, to pick one."
+  },
+  "searchRangeEarlier": "Earlier",
+  "@searchRangeEarlier": {
+    "description": "Turns to the year or the month before; searchRangeLater to the one after."
+  },
+  "searchRangeLater": "Later",
+  "searchWholeMonth": "Whole month",
   "searchApply": "Apply",
   "searchTypeName": "{type, select, photos{Photos} videos{Videos} motionPhotos{Motion photos} livePhotos{Live Photos} raw{RAW} screenshots{Screenshots} panoramas{Panoramas} other{Items}}",
   "@searchTypeName": {

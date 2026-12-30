@@ -92,13 +92,14 @@ List<Clause>? _searched(Ref ref, SearchScope scope) =>
 
 /// [gone] were found hidden or deleted since the search, and leave the list for good.
 /// [starts] are where its slices begin, a section always at one, and [sections] the slices that begin
-/// a section.
+/// a section; [within] is where the search looked besides everything shown.
 typedef RankedSnapshot = ({
   int snapshot,
   List<String> ids,
   Set<String> gone,
   List<int> starts,
   Map<int, SectionKind> sections,
+  Set<SearchCollection> within,
 });
 
 /// Each search's latest results, by snapshot, item IDs in their order, kept until its next: the
@@ -115,7 +116,12 @@ class RankedList extends Notifier<Map<int, RankedSnapshot>> {
 
   /// Replaces [owner]'s last, and those of searches closed since; a new scope each time, so a new
   /// search starts at its top. [sections] are where tiers after the first begin.
-  Scope keep(Ref owner, List<String> ids, {List<Section> sections = const []}) {
+  Scope keep(
+    Ref owner,
+    List<String> ids, {
+    List<Section> sections = const [],
+    Set<SearchCollection> within = const {},
+  }) {
     final snapshot = ++_last;
     final cuts = {for (final s in sections) s.start: s.kind};
     final starts = <int>[];
@@ -131,7 +137,9 @@ class RankedList extends Notifier<Map<int, RankedSnapshot>> {
       ..[owner] = snapshot;
     state = {
       for (final s in _owners.values)
-        s: state[s] ?? (snapshot: snapshot, ids: ids, gone: const {}, starts: starts, sections: sectionOf),
+        s:
+            state[s] ??
+            (snapshot: snapshot, ids: ids, gone: const {}, starts: starts, sections: sectionOf, within: within),
     };
     return RankedScope(snapshot);
   }
@@ -147,6 +155,7 @@ class RankedList extends Notifier<Map<int, RankedSnapshot>> {
         gone: {...now.gone, ...ids},
         starts: now.starts,
         sections: now.sections,
+        within: now.within,
       ),
     };
   }
@@ -208,7 +217,7 @@ Future<Map<DateTime, List<MediaItem>>> _rankedChunk(Ref ref, RankedScope scope, 
   final ranked = ref.watch(
     rankedListProvider.select(
       (r) => switch (r[snapshot]) {
-        final r? => (ids: r.ids, starts: r.starts),
+        final r? => (ids: r.ids, starts: r.starts, within: r.within),
         null => null,
       },
     ),
@@ -217,7 +226,7 @@ Future<Map<DateTime, List<MediaItem>>> _rankedChunk(Ref ref, RankedScope scope, 
   if (ranked == null || slice >= ranked.starts.length) return {chunk.from: const []};
   final end = slice + 1 < ranked.starts.length ? ranked.starts[slice + 1] : ranked.ids.length;
   final wanted = ranked.ids.sublist(ranked.starts[slice], end);
-  final items = await ref.watch(libraryClientProvider).itemsOf(wanted);
+  final items = await ref.watch(libraryClientProvider).itemsOf(wanted, within: ranked.within);
   final found = {for (final i in items) i.id};
   ref.read(rankedListProvider.notifier)._left(snapshot, {
     for (final id in wanted)
@@ -347,7 +356,10 @@ final chunkProvider = FutureProvider.autoDispose.family<Map<DateTime, List<Media
   final library = ref.watch(libraryClientProvider);
   final items = scope is LibraryScope
       ? await library.itemsBetween(scope, chunk.from, chunk.until)
-      : await library.itemsOf(await ref.watch(searchClientProvider).between(chosen, chunk.from, chunk.until));
+      : await library.itemsOf(
+          await ref.watch(searchClientProvider).between(chosen, chunk.from, chunk.until),
+          within: collectionsOf(chosen),
+        );
   final byDay = <DateTime, List<MediaItem>>{};
   for (final item in items) {
     final at = item.capturedAt;

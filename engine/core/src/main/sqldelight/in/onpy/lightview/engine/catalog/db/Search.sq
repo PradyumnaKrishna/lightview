@@ -1,6 +1,5 @@
 -- SPDX-License-Identifier: GPL-3.0-or-later
--- Search's tables and reads; SearchIndex and SearchDocs own them. Each photo once, never a hidden
--- or archived one.
+-- Search's tables and reads; SearchIndex and SearchDocs own them. Each photo once, never a hidden one.
 
 -- One document per item: the words a search matches, as Text.kt's docText gives them. A stable
 -- docid, as asset's key is text and its rowid may change on VACUUM.
@@ -72,8 +71,9 @@ END;
 -- null, '' or 0: each costs time on every row, so only those the clauses need are read.
 -- types: bit 0 photo, 1 video, 2 motion photo, 3 Live Photo, 4 raw, 5 screenshot, 6 panorama
 -- (MediaType's order), each worked out only when :typeBits asks for it (the Live Photo and file
--- name tests cost on every row); marks: bit 0 favorite (OwnerMark's order), with
--- :withMarks; tile: what a photo's tile shows. The unary plus sorts the rows found
+-- name tests cost on every row); collections: bit 0 favorites, 1 archive, 2 trash (PhotoCollection's
+-- order), with :withCollections; tile: what a photo's tile shows. :leftOut are unshown_asset's reasons
+-- to leave a photo out; of those missing only the :trashed are kept. The unary plus sorts the rows found
 -- rather than walking the date index with the whole row built for each.
 candidates:
 SELECT c.id, c.content_key, c.local_date_time,
@@ -85,9 +85,7 @@ SELECT c.id, c.content_key, c.local_date_time,
        CASE WHEN :withPeople THEN c.fingerprint END AS fingerprint,
        CASE WHEN :withCameras THEN c.camera ELSE '' END AS camera,
        c.types,
-       CASE WHEN :withMarks THEN
-         CAST(EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = c.fingerprint AND um.kind = 'favorite') AS INTEGER)
-       ELSE 0 END AS marks,
+       c.collections,
        CASE WHEN :withTiles THEN
          EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = c.fingerprint AND um.kind = 'favorite') || ':' ||
          coalesce((SELECT coalesce(p.thumb_version, '') || ':' || coalesce(p.thumb_tier, '')
@@ -117,13 +115,20 @@ FROM (
          | (CASE WHEN :typeBits & 64 THEN coalesce(s.kind = 'image' AND s.width > 0 AND s.height > 0
              AND max(s.width, s.height) >= 2.5 * min(s.width, s.height), 0) << 6 ELSE 0 END)
            AS types,
+         CASE WHEN :withCollections THEN
+           CASE WHEN s.missing THEN 4
+                WHEN s.id IN (SELECT id FROM unshown_asset WHERE why = 'archived') THEN 2
+                ELSE CAST(EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = s.fingerprint AND um.kind = 'favorite') AS INTEGER) END
+         ELSE 0 END AS collections,
          s.id IN (SELECT d.asset_id FROM search_doc d
            WHERE d.docid IN (SELECT docid FROM search_fts WHERE search_fts MATCH :words)) AS matches_words,
          s.id IN (SELECT d.asset_id FROM search_doc d
            WHERE d.docid IN (SELECT docid FROM search_fts WHERE search_fts MATCH :asWords)) AS matches_as_words
-  FROM shown_asset s
+  FROM search_asset s
   LEFT JOIN asset_place pl ON pl.asset_id = s.id
-  WHERE (:fromMillis IS NULL OR s.local_date_time >= :fromMillis)
+  WHERE s.id NOT IN (SELECT id FROM unshown_asset WHERE why IN :leftOut)
+    AND (s.missing = 0 OR s.id IN :trashed)
+    AND (:fromMillis IS NULL OR s.local_date_time >= :fromMillis)
     AND (:toMillis IS NULL OR s.local_date_time < :toMillis)
     AND (:anyPlace OR s.id IN (
       SELECT asset_id FROM asset_place
@@ -136,13 +141,12 @@ FROM (
     AND (:peopleNeeded = 0 OR (SELECT count(DISTINCT f.person_id) FROM asset_face f
          WHERE f.fingerprint = s.fingerprint AND f.person_id IN :people) >= :peopleNeeded)
     AND NOT EXISTS (SELECT 1 FROM asset_face f WHERE f.fingerprint = s.fingerprint AND f.person_id IN :notPeople)
-    AND (:marksNeeded = 0 OR (SELECT count(*) FROM user_mark um
-         WHERE um.fingerprint = s.fingerprint AND um.kind IN :marks) >= :marksNeeded)
-    AND (:anyMarks OR NOT EXISTS (SELECT 1 FROM user_mark um WHERE um.fingerprint = s.fingerprint AND um.kind IN :notMarks))
 ) c
 WHERE (:anyWords OR c.matches_words OR c.matches_as_words OR c.content_key IN :scored)
   AND (:anyType OR c.types & :types != 0)
   AND (:notTypes = 0 OR c.types & :notTypes = 0)
+  AND (:anyCollection OR c.collections & :collections != 0)
+  AND (:notCollections = 0 OR c.collections & :notCollections = 0)
   AND (:anyCamera OR c.camera IN :cameras)
   AND c.camera NOT IN :notCameras
 ORDER BY +c.local_date_time DESC, c.id;

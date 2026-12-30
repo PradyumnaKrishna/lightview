@@ -216,12 +216,14 @@ enum class MediaTypeMessage(val raw: Int) {
   }
 }
 
-/** In the engine's order: the host maps a mark by its position. */
-enum class OwnerMarkMessage(val raw: Int) {
-  FAVORITE(0);
+/** In the engine's order: the host maps a collection by its position. */
+enum class PhotoCollectionMessage(val raw: Int) {
+  FAVORITES(0),
+  ARCHIVE(1),
+  TRASH(2);
 
   companion object {
-    fun ofRaw(raw: Int): OwnerMarkMessage? {
+    fun ofRaw(raw: Int): PhotoCollectionMessage? {
       return values().firstOrNull { it.raw == raw }
     }
   }
@@ -603,24 +605,20 @@ data class TypeFilterMessage (
   }
 }
 
-/**
- * Photos the owner marked so.
- *
- * Generated class from Pigeon that represents data sent in messages.
- */
-data class MarkFilterMessage (
-  val mark: OwnerMarkMessage
+/** Generated class from Pigeon that represents data sent in messages. */
+data class CollectionFilterMessage (
+  val collection: PhotoCollectionMessage
 ) : FilterMessage()
  {
   companion object {
-    fun fromList(pigeonVar_list: List<Any?>): MarkFilterMessage {
-      val mark = pigeonVar_list[0] as OwnerMarkMessage
-      return MarkFilterMessage(mark)
+    fun fromList(pigeonVar_list: List<Any?>): CollectionFilterMessage {
+      val collection = pigeonVar_list[0] as PhotoCollectionMessage
+      return CollectionFilterMessage(collection)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
-      mark,
+      collection,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -630,17 +628,17 @@ data class MarkFilterMessage (
     if (this === other) {
       return true
     }
-    val other = other as MarkFilterMessage
-    return SearchPigeonUtils.deepEquals(this.mark, other.mark)
+    val other = other as CollectionFilterMessage
+    return SearchPigeonUtils.deepEquals(this.collection, other.collection)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
-    result = 31 * result + SearchPigeonUtils.deepHash(this.mark)
+    result = 31 * result + SearchPigeonUtils.deepHash(this.collection)
     return result
   }
   override fun toString(): String {
-    return "MarkFilterMessage(mark=$mark)"
+    return "CollectionFilterMessage(collection=$collection)"
   }
 }
 
@@ -691,7 +689,7 @@ data class ClauseMessage (
 
 /**
  * A value with the name it is shown by, a person's full name, qualified when two share a name
- * ("Paris · Texas"); null for dates, types and marks, which the app words itself, and a person
+ * ("Paris · Texas"); null for dates, types and collections, which the app words itself, and a person
  * without a name.
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -1075,23 +1073,78 @@ data class PlaceCountMessage (
   }
 }
 
-/** Generated class from Pigeon that represents data sent in messages. */
+/**
+ * A year with photos, and the item that stands for it.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class YearMessage (
+  val year: Long,
+  val itemId: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): YearMessage {
+      val year = pigeonVar_list[0] as Long
+      val itemId = pigeonVar_list[1] as String
+      return YearMessage(year, itemId)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      year,
+      itemId,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as YearMessage
+    return SearchPigeonUtils.deepEquals(this.year, other.year) && SearchPigeonUtils.deepEquals(this.itemId, other.itemId)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + SearchPigeonUtils.deepHash(this.year)
+    result = 31 * result + SearchPigeonUtils.deepHash(this.itemId)
+    return result
+  }
+  override fun toString(): String {
+    return "YearMessage(year=$year, itemId=$itemId)"
+  }
+}
+
+/**
+ * [name] finds it; [maker] and [model] say it, [maker] null when its photos name none.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
 data class CameraCountMessage (
   val name: String,
-  val count: Long
+  val count: Long,
+  val maker: String? = null,
+  val model: String
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): CameraCountMessage {
       val name = pigeonVar_list[0] as String
       val count = pigeonVar_list[1] as Long
-      return CameraCountMessage(name, count)
+      val maker = pigeonVar_list[2] as String?
+      val model = pigeonVar_list[3] as String
+      return CameraCountMessage(name, count, maker, model)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       name,
       count,
+      maker,
+      model,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -1102,17 +1155,19 @@ data class CameraCountMessage (
       return true
     }
     val other = other as CameraCountMessage
-    return SearchPigeonUtils.deepEquals(this.name, other.name) && SearchPigeonUtils.deepEquals(this.count, other.count)
+    return SearchPigeonUtils.deepEquals(this.name, other.name) && SearchPigeonUtils.deepEquals(this.count, other.count) && SearchPigeonUtils.deepEquals(this.maker, other.maker) && SearchPigeonUtils.deepEquals(this.model, other.model)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + SearchPigeonUtils.deepHash(this.name)
     result = 31 * result + SearchPigeonUtils.deepHash(this.count)
+    result = 31 * result + SearchPigeonUtils.deepHash(this.maker)
+    result = 31 * result + SearchPigeonUtils.deepHash(this.model)
     return result
   }
   override fun toString(): String {
-    return "CameraCountMessage(name=$name, count=$count)"
+    return "CameraCountMessage(name=$name, count=$count, maker=$maker, model=$model)"
   }
 }
 
@@ -1174,7 +1229,7 @@ private open class SearchPigeonCodec : StandardMessageCodec() {
       }
       130.toByte() -> {
         (readValue(buffer) as Long?)?.let {
-          OwnerMarkMessage.ofRaw(it.toInt())
+          PhotoCollectionMessage.ofRaw(it.toInt())
         }
       }
       131.toByte() -> {
@@ -1239,7 +1294,7 @@ private open class SearchPigeonCodec : StandardMessageCodec() {
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          MarkFilterMessage.fromList(it)
+          CollectionFilterMessage.fromList(it)
         }
       }
       144.toByte() -> {
@@ -1284,10 +1339,15 @@ private open class SearchPigeonCodec : StandardMessageCodec() {
       }
       152.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          CameraCountMessage.fromList(it)
+          YearMessage.fromList(it)
         }
       }
       153.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          CameraCountMessage.fromList(it)
+        }
+      }
+      154.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           SearchDayMessage.fromList(it)
         }
@@ -1301,7 +1361,7 @@ private open class SearchPigeonCodec : StandardMessageCodec() {
         stream.write(129)
         writeValue(stream, value.raw.toLong())
       }
-      is OwnerMarkMessage -> {
+      is PhotoCollectionMessage -> {
         stream.write(130)
         writeValue(stream, value.raw.toLong())
       }
@@ -1353,7 +1413,7 @@ private open class SearchPigeonCodec : StandardMessageCodec() {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is MarkFilterMessage -> {
+      is CollectionFilterMessage -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
@@ -1389,12 +1449,16 @@ private open class SearchPigeonCodec : StandardMessageCodec() {
         stream.write(151)
         writeValue(stream, value.toList())
       }
-      is CameraCountMessage -> {
+      is YearMessage -> {
         stream.write(152)
         writeValue(stream, value.toList())
       }
-      is SearchDayMessage -> {
+      is CameraCountMessage -> {
         stream.write(153)
+        writeValue(stream, value.toList())
+      }
+      is SearchDayMessage -> {
+        stream.write(154)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1419,7 +1483,8 @@ interface SearchApi {
   /** At most 200, most photos first. */
   suspend fun places(): List<PlaceCountMessage>
   suspend fun cameras(): List<CameraCountMessage>
-  suspend fun years(): List<Long>
+  /** Every year with photos, the newest first. */
+  suspend fun years(): List<YearMessage>
   /** The days of the photos [clauses] hold, by date. */
   suspend fun days(clauses: List<ClauseMessage>): List<SearchDayMessage>
   /**

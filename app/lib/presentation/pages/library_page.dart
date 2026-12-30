@@ -50,16 +50,7 @@ class LibraryPage extends ConsumerWidget {
             : const StateView.loading(),
       );
     }
-    // The last folders read, while they are read again; neither tile is lost when they can't be.
-    final (fromDrive, onPhone) = ref.watch(
-      libraryFoldersProvider.select(
-        (v) => switch (v) {
-          AsyncValue(value: final folders?) => (folders.any((f) => !f.onPhone), folders.any((f) => f.onPhone)),
-          AsyncError() => (true, true),
-          _ => (false, false),
-        },
-      ),
-    );
+    final (:archive, :trash) = ref.watch(removalsProvider);
     final needsOwner =
         ref.watch(statusProvider.select((s) => s.requireValue.needsOwner)) +
         (ref.watch(syncProblemProvider) == null ? 0 : 1);
@@ -71,13 +62,13 @@ class LibraryPage extends ConsumerWidget {
         onTap: () => context.push(Routes.favorites),
       ),
       GridTileItem(icon: Icons.lock_outline, label: l10n.libraryHidden, onTap: () => context.push(Routes.hidden)),
-      if (fromDrive)
+      if (archive)
         GridTileItem(
           icon: Icons.archive_outlined,
           label: l10n.libraryArchive,
           onTap: () => context.push(Routes.archive),
         ),
-      if (onPhone)
+      if (trash)
         GridTileItem(
           icon: Icons.delete_outline_rounded,
           label: l10n.trashTitle,

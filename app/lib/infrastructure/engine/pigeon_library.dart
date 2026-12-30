@@ -6,6 +6,7 @@ import '../../domain/models/library_day.dart';
 import '../../domain/models/library_status.dart';
 import '../../domain/models/media_item.dart';
 import '../../domain/models/scope.dart';
+import '../../domain/models/search_query.dart';
 import '../../domain/models/selection_summary.dart';
 import '../../domain/models/trash_move.dart';
 import 'clients.dart';
@@ -124,9 +125,14 @@ class PigeonLibrary implements LibraryClient {
   ];
 
   @override
-  Future<List<MediaItem>> itemsOf(List<String> ids) async => [
+  Future<List<MediaItem>> itemsOf(List<String> ids, {Set<SearchCollection> within = const {}}) async => [
     if (ids.isNotEmpty)
-      for (final m in await _library.itemsOf(ids)) _item(m),
+      for (final m in await _library.itemsOf(
+        ids,
+        within.contains(SearchCollection.archive),
+        within.contains(SearchCollection.trash),
+      ))
+        _item(m),
   ];
 
   static MediaItem _item(pigeon.ItemMessage m) => MediaItem(
@@ -142,6 +148,7 @@ class PigeonLibrary implements LibraryClient {
     isMarkable: m.markable,
     thumbnailPath: m.thumbnailPath,
     onPhone: m.onPhone,
+    isArchived: m.archived,
     trashedUntil: _time(m.trashedUntil),
   );
 
@@ -150,7 +157,14 @@ class PigeonLibrary implements LibraryClient {
     if (ids.isEmpty) return null;
     final s = await _library.summary(ids.toList());
     if (s.count == 0) return null;
-    return SelectionSummary(count: s.count, bytes: s.bytes, favorites: s.favorites, onPhone: s.onPhone);
+    return SelectionSummary(
+      count: s.count,
+      bytes: s.bytes,
+      favorites: s.favorites,
+      onPhone: s.onPhone,
+      archived: s.archived,
+      trashed: s.trashed,
+    );
   }
 
   static pigeon.ItemQueryMessage _query(LibraryScope scope) => switch (scope) {

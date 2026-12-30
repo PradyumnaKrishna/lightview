@@ -46,17 +46,20 @@ sealed interface Filter {
         override val kind get() = Kind.Type
     }
 
-    /** Photos the owner marked so. */
-    data class Mark(val mark: OwnerMark) : Filter {
-        override val kind get() = Kind.Mark
+    data class Collection(val collection: PhotoCollection) : Filter {
+        override val kind get() = Kind.Collection
     }
 }
 
 /** In the order suggestions of one standing come. */
-enum class Kind { Person, Place, Dates, Camera, Type, Mark }
+enum class Kind { Person, Place, Dates, Camera, Type, Collection }
 
-/** A mark the owner sets on photos that a search can hold photos to. */
-enum class OwnerMark { Favorite, }
+/**
+ * Where a search can look besides everything shown. What is in [Archive], or in Android's [Trash], is found only by a
+ * search that names it; an archived favorite is in the archive alone. No words name those two, which
+ * would bring them into searches that never meant them.
+ */
+enum class PhotoCollection { Favorites, Archive, Trash }
 
 enum class Season { Spring, Summer, Monsoon, Autumn, Winter }
 
@@ -201,4 +204,14 @@ enum class MediaType { Photo, Video, MotionPhoto, LivePhoto, Raw, Screenshot, Pa
 /** [id]: a row of the catalog's `place`. */
 data class PlaceCount(val id: String, val name: String, val count: Long)
 
-data class CameraCount(val name: String, val count: Long)
+/** A year with photos and [itemId], the one that stands for it. */
+data class YearCover(val year: Int, val itemId: String)
+
+/** [name] finds it; [maker] and [model] say it, [maker] null when its photos name none. */
+data class CameraCount(val name: String, val count: Long, val maker: String? = null, val model: String = name)
+
+/** The collections these clauses hold photos to. */
+internal fun List<Clause>.collections(): Set<PhotoCollection> =
+    filter {
+        it.mode != Mode.None
+    }.flatMap { it.values }.filterIsInstance<Filter.Collection>().mapTo(HashSet()) { it.collection }

@@ -495,6 +495,7 @@ data class ItemMessage (
   val thumbnailPath: String? = null,
   /** Read where it is on the phone: its tile is Android's own thumbnail ([LibraryApi.phoneThumbnail]). */
   val onPhone: Boolean,
+  val archived: Boolean,
   /** In Android's trash until then, when Android deletes it. */
   val trashedUntil: Long? = null
 )
@@ -513,8 +514,9 @@ data class ItemMessage (
       val markable = pigeonVar_list[9] as Boolean
       val thumbnailPath = pigeonVar_list[10] as String?
       val onPhone = pigeonVar_list[11] as Boolean
-      val trashedUntil = pigeonVar_list[12] as Long?
-      return ItemMessage(id, isVideo, capturedAt, width, height, durationMs, isMotionPhoto, isLivePhoto, isFavorite, markable, thumbnailPath, onPhone, trashedUntil)
+      val archived = pigeonVar_list[12] as Boolean
+      val trashedUntil = pigeonVar_list[13] as Long?
+      return ItemMessage(id, isVideo, capturedAt, width, height, durationMs, isMotionPhoto, isLivePhoto, isFavorite, markable, thumbnailPath, onPhone, archived, trashedUntil)
     }
   }
   fun toList(): List<Any?> {
@@ -531,6 +533,7 @@ data class ItemMessage (
       markable,
       thumbnailPath,
       onPhone,
+      archived,
       trashedUntil,
     )
   }
@@ -542,7 +545,7 @@ data class ItemMessage (
       return true
     }
     val other = other as ItemMessage
-    return LibraryPigeonUtils.deepEquals(this.id, other.id) && LibraryPigeonUtils.deepEquals(this.isVideo, other.isVideo) && LibraryPigeonUtils.deepEquals(this.capturedAt, other.capturedAt) && LibraryPigeonUtils.deepEquals(this.width, other.width) && LibraryPigeonUtils.deepEquals(this.height, other.height) && LibraryPigeonUtils.deepEquals(this.durationMs, other.durationMs) && LibraryPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && LibraryPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && LibraryPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && LibraryPigeonUtils.deepEquals(this.markable, other.markable) && LibraryPigeonUtils.deepEquals(this.thumbnailPath, other.thumbnailPath) && LibraryPigeonUtils.deepEquals(this.onPhone, other.onPhone) && LibraryPigeonUtils.deepEquals(this.trashedUntil, other.trashedUntil)
+    return LibraryPigeonUtils.deepEquals(this.id, other.id) && LibraryPigeonUtils.deepEquals(this.isVideo, other.isVideo) && LibraryPigeonUtils.deepEquals(this.capturedAt, other.capturedAt) && LibraryPigeonUtils.deepEquals(this.width, other.width) && LibraryPigeonUtils.deepEquals(this.height, other.height) && LibraryPigeonUtils.deepEquals(this.durationMs, other.durationMs) && LibraryPigeonUtils.deepEquals(this.isMotionPhoto, other.isMotionPhoto) && LibraryPigeonUtils.deepEquals(this.isLivePhoto, other.isLivePhoto) && LibraryPigeonUtils.deepEquals(this.isFavorite, other.isFavorite) && LibraryPigeonUtils.deepEquals(this.markable, other.markable) && LibraryPigeonUtils.deepEquals(this.thumbnailPath, other.thumbnailPath) && LibraryPigeonUtils.deepEquals(this.onPhone, other.onPhone) && LibraryPigeonUtils.deepEquals(this.archived, other.archived) && LibraryPigeonUtils.deepEquals(this.trashedUntil, other.trashedUntil)
   }
 
   override fun hashCode(): Int {
@@ -559,11 +562,12 @@ data class ItemMessage (
     result = 31 * result + LibraryPigeonUtils.deepHash(this.markable)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.thumbnailPath)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.onPhone)
+    result = 31 * result + LibraryPigeonUtils.deepHash(this.archived)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.trashedUntil)
     return result
   }
   override fun toString(): String {
-    return "ItemMessage(id=$id, isVideo=$isVideo, capturedAt=$capturedAt, width=$width, height=$height, durationMs=$durationMs, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, isFavorite=$isFavorite, markable=$markable, thumbnailPath=$thumbnailPath, onPhone=$onPhone, trashedUntil=$trashedUntil)"
+    return "ItemMessage(id=$id, isVideo=$isVideo, capturedAt=$capturedAt, width=$width, height=$height, durationMs=$durationMs, isMotionPhoto=$isMotionPhoto, isLivePhoto=$isLivePhoto, isFavorite=$isFavorite, markable=$markable, thumbnailPath=$thumbnailPath, onPhone=$onPhone, archived=$archived, trashedUntil=$trashedUntil)"
   }
 }
 
@@ -573,7 +577,10 @@ data class SummaryMessage (
   val bytes: Long,
   val favorites: Long,
   /** The phone's own: they go to the Trash, where the others are archived. */
-  val onPhone: Long
+  val onPhone: Long,
+  val archived: Long,
+  /** In Android's trash: they can only be restored or deleted. */
+  val trashed: Long
 )
  {
   companion object {
@@ -582,7 +589,9 @@ data class SummaryMessage (
       val bytes = pigeonVar_list[1] as Long
       val favorites = pigeonVar_list[2] as Long
       val onPhone = pigeonVar_list[3] as Long
-      return SummaryMessage(count, bytes, favorites, onPhone)
+      val archived = pigeonVar_list[4] as Long
+      val trashed = pigeonVar_list[5] as Long
+      return SummaryMessage(count, bytes, favorites, onPhone, archived, trashed)
     }
   }
   fun toList(): List<Any?> {
@@ -591,6 +600,8 @@ data class SummaryMessage (
       bytes,
       favorites,
       onPhone,
+      archived,
+      trashed,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -601,7 +612,7 @@ data class SummaryMessage (
       return true
     }
     val other = other as SummaryMessage
-    return LibraryPigeonUtils.deepEquals(this.count, other.count) && LibraryPigeonUtils.deepEquals(this.bytes, other.bytes) && LibraryPigeonUtils.deepEquals(this.favorites, other.favorites) && LibraryPigeonUtils.deepEquals(this.onPhone, other.onPhone)
+    return LibraryPigeonUtils.deepEquals(this.count, other.count) && LibraryPigeonUtils.deepEquals(this.bytes, other.bytes) && LibraryPigeonUtils.deepEquals(this.favorites, other.favorites) && LibraryPigeonUtils.deepEquals(this.onPhone, other.onPhone) && LibraryPigeonUtils.deepEquals(this.archived, other.archived) && LibraryPigeonUtils.deepEquals(this.trashed, other.trashed)
   }
 
   override fun hashCode(): Int {
@@ -610,10 +621,12 @@ data class SummaryMessage (
     result = 31 * result + LibraryPigeonUtils.deepHash(this.bytes)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.favorites)
     result = 31 * result + LibraryPigeonUtils.deepHash(this.onPhone)
+    result = 31 * result + LibraryPigeonUtils.deepHash(this.archived)
+    result = 31 * result + LibraryPigeonUtils.deepHash(this.trashed)
     return result
   }
   override fun toString(): String {
-    return "SummaryMessage(count=$count, bytes=$bytes, favorites=$favorites, onPhone=$onPhone)"
+    return "SummaryMessage(count=$count, bytes=$bytes, favorites=$favorites, onPhone=$onPhone, archived=$archived, trashed=$trashed)"
   }
 }
 private open class LibraryPigeonCodec : StandardMessageCodec() {
@@ -738,8 +751,8 @@ interface LibraryApi {
   suspend fun newestDays(items: Long): List<DayMessage>
   suspend fun between(query: ItemQueryMessage, fromDay: Long, untilDay: Long): List<ItemMessage>
   suspend fun summary(ids: List<String>): SummaryMessage
-  /** In [ids]' order, leaving out items hidden or gone since. */
-  suspend fun itemsOf(ids: List<String>): List<ItemMessage>
+  /** In [ids]' order, leaving out items hidden or gone since, and unless asked for those [archived] or [trashed]. */
+  suspend fun itemsOf(ids: List<String>, archived: Boolean, trashed: Boolean): List<ItemMessage>
 
   companion object {
     /** The codec used by LibraryApi. */
@@ -910,9 +923,11 @@ interface LibraryApi {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val idsArg = args[0] as List<String>
+            val archivedArg = args[1] as Boolean
+            val trashedArg = args[2] as Boolean
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
-                listOf(api.itemsOf(idsArg))
+                listOf(api.itemsOf(idsArg, archivedArg, trashedArg))
               } catch (exception: Throwable) {
                 LibraryPigeonUtils.wrapError(exception)
               }

@@ -1,6 +1,6 @@
 # Archive
 
-Archive is a bin for cloud items. An archived item leaves the timeline, folders, search (its results, counts and the names it suggests), People (faces, counts, covers and the faces Review shows) and every count, as a hidden one does. Unlike Hidden, it needs no screen lock. The mark is a choice like a favorite: it syncs to the library's other devices and goes into backups.
+Archive is a bin for cloud items. An archived item leaves the timeline, folders, search (its results unless [Collection](search.md) looks in the archive, its counts and the names it suggests), People (faces, counts, covers and the faces Review shows) and every count, as a hidden one does. Unlike Hidden, it needs no screen lock. The mark is a choice like a favorite: it syncs to the library's other devices and goes into backups.
 
 ## The page
 

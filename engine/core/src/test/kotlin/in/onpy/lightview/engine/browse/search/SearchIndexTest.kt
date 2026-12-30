@@ -152,6 +152,23 @@ class SearchIndexTest {
         }
 
     @Test
+    fun `a favorite stands for its year, else the newest`() =
+        runTest {
+            source.put("june.jpg", testJpeg("2025:06:14 18:32:10"))
+            source.put("july.jpg", testJpeg("2025:07:15 18:32:10"))
+            source.put("older.jpg", testJpeg("2023:01:15 18:32:10"))
+            source.put("old.jpg", testJpeg("2023:03:15 18:32:10"))
+            Scanner(catalog.db).scan(catalog.sourceId, source)
+            readDetails(catalog, source, user = choices)
+            choices.marks.mark(setOf(fingerprintOf("june.jpg")), Mark.Favorite, on = true)
+
+            val years = search.years()
+
+            assertEquals(listOf(2025, 2023), years.map { it.year })
+            assertEquals(listOf("june.jpg", "old.jpg"), timeline.itemsOf(years.map { it.itemId }).map { it.name })
+        }
+
+    @Test
     fun `a word with a combining mark starts only words it starts`() =
         runTest {
             listOf("ಬೆಂಗಳೂರು.jpg", "ಬಳ್ಳಾರಿ.jpg").forEach { source.put(it, testJpeg("2025:07:14 18:32:10")) }

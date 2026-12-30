@@ -118,7 +118,7 @@ extension on SearchChip {
   /// names two at most and people by their short names, [full] all of them by their full names.
   /// For words naming several alike, the words and how many they name, and in [full], each of them.
   ({IconData icon, String short, String full}) look(AppLocalizations l10n, Map<String, Person> people) {
-    final icon = held.picks.first.value.look(l10n, null).icon;
+    final icon = held.picks.length > 1 ? held.kind.look(l10n).icon : held.picks.single.value.look(l10n, null).icon;
     if (this case TypedChip(undecided: true, :final candidates, :final key)) {
       final kinds = {for (final c in candidates) c.value.kind};
       final summary = l10n.searchUndecided(
@@ -135,13 +135,14 @@ extension on SearchChip {
       Clause(mode: SearchMode.none) => l10n.searchNoneOf(joined),
       _ => joined,
     };
-    final short = [
+    // Two cameras of one model are said once.
+    final short = {
       for (final (:value, :label) in held.picks)
         value.look(l10n, switch (value) {
           PersonFilter(:final id) => people[id]?.shortName ?? label,
           _ => label,
         }).name,
-    ];
+    }.toList();
     final shortJoined = join(short.take(2));
     return (
       icon: icon,

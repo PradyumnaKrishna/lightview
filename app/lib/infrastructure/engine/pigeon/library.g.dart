@@ -380,6 +380,7 @@ class ItemMessage {
     required this.markable,
     this.thumbnailPath,
     required this.onPhone,
+    required this.archived,
     this.trashedUntil,
   });
 
@@ -409,6 +410,8 @@ class ItemMessage {
   /// Read where it is on the phone: its tile is Android's own thumbnail ([LibraryApi.phoneThumbnail]).
   bool onPhone;
 
+  bool archived;
+
   /// In Android's trash until then, when Android deletes it.
   int? trashedUntil;
 
@@ -426,6 +429,7 @@ class ItemMessage {
       markable,
       thumbnailPath,
       onPhone,
+      archived,
       trashedUntil,
     ];
   }
@@ -449,7 +453,8 @@ class ItemMessage {
       markable: result[9]! as bool,
       thumbnailPath: result[10] as String?,
       onPhone: result[11]! as bool,
-      trashedUntil: result[12] as int?,
+      archived: result[12]! as bool,
+      trashedUntil: result[13] as int?,
     );
   }
 
@@ -474,6 +479,7 @@ class ItemMessage {
         _deepEquals(markable, other.markable) &&
         _deepEquals(thumbnailPath, other.thumbnailPath) &&
         _deepEquals(onPhone, other.onPhone) &&
+        _deepEquals(archived, other.archived) &&
         _deepEquals(trashedUntil, other.trashedUntil);
   }
 
@@ -483,12 +489,19 @@ class ItemMessage {
 
   @override
   String toString() {
-    return 'ItemMessage(id: $id, isVideo: $isVideo, capturedAt: $capturedAt, width: $width, height: $height, durationMs: $durationMs, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, isFavorite: $isFavorite, markable: $markable, thumbnailPath: $thumbnailPath, onPhone: $onPhone, trashedUntil: $trashedUntil)';
+    return 'ItemMessage(id: $id, isVideo: $isVideo, capturedAt: $capturedAt, width: $width, height: $height, durationMs: $durationMs, isMotionPhoto: $isMotionPhoto, isLivePhoto: $isLivePhoto, isFavorite: $isFavorite, markable: $markable, thumbnailPath: $thumbnailPath, onPhone: $onPhone, archived: $archived, trashedUntil: $trashedUntil)';
   }
 }
 
 class SummaryMessage {
-  SummaryMessage({required this.count, required this.bytes, required this.favorites, required this.onPhone});
+  SummaryMessage({
+    required this.count,
+    required this.bytes,
+    required this.favorites,
+    required this.onPhone,
+    required this.archived,
+    required this.trashed,
+  });
 
   int count;
 
@@ -499,8 +512,13 @@ class SummaryMessage {
   /// The phone's own: they go to the Trash, where the others are archived.
   int onPhone;
 
+  int archived;
+
+  /// In Android's trash: they can only be restored or deleted.
+  int trashed;
+
   List<Object?> _toList() {
-    return <Object?>[count, bytes, favorites, onPhone];
+    return <Object?>[count, bytes, favorites, onPhone, archived, trashed];
   }
 
   Object encode() {
@@ -514,6 +532,8 @@ class SummaryMessage {
       bytes: result[1]! as int,
       favorites: result[2]! as int,
       onPhone: result[3]! as int,
+      archived: result[4]! as int,
+      trashed: result[5]! as int,
     );
   }
 
@@ -529,7 +549,9 @@ class SummaryMessage {
     return _deepEquals(count, other.count) &&
         _deepEquals(bytes, other.bytes) &&
         _deepEquals(favorites, other.favorites) &&
-        _deepEquals(onPhone, other.onPhone);
+        _deepEquals(onPhone, other.onPhone) &&
+        _deepEquals(archived, other.archived) &&
+        _deepEquals(trashed, other.trashed);
   }
 
   @override
@@ -538,7 +560,7 @@ class SummaryMessage {
 
   @override
   String toString() {
-    return 'SummaryMessage(count: $count, bytes: $bytes, favorites: $favorites, onPhone: $onPhone)';
+    return 'SummaryMessage(count: $count, bytes: $bytes, favorites: $favorites, onPhone: $onPhone, archived: $archived, trashed: $trashed)';
   }
 }
 
@@ -779,15 +801,15 @@ class LibraryApi {
     return pigeonVar_replyValue! as SummaryMessage;
   }
 
-  /// In [ids]' order, leaving out items hidden or gone since.
-  Future<List<ItemMessage>> itemsOf(List<String> ids) async {
+  /// In [ids]' order, leaving out items hidden or gone since, and unless asked for those [archived] or [trashed].
+  Future<List<ItemMessage>> itemsOf(List<String> ids, bool archived, bool trashed) async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.LibraryApi.itemsOf$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,
       binaryMessenger: pigeonVar_binaryMessenger,
     );
-    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids]);
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(<Object?>[ids, archived, trashed]);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
 
     final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(

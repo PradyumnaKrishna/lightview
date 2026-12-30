@@ -45,6 +45,7 @@ class FakeSearch implements SearchClient {
     ];
     final clauses = [...request.chosen, for (final c in read) c.held.clause];
     final left = read.fold(text, (t, c) => t.replaceFirst(c.key, ' ')).split(' ').where((w) => w.isNotEmpty).join(' ');
+    final items = _engine._found(collectionsOf(clauses));
     final named = _matcher(clauses, left);
     final filtered = _matcher(clauses);
     final ring = switch (clauses.where((c) => c.kind == SearchKind.place && c.mode != SearchMode.none).firstOrNull) {
@@ -58,18 +59,18 @@ class FakeSearch implements SearchClient {
     final meaning = _engine.smartFeatures.photoSearchReady ? left : '';
     final scored = <(String, int)>[
       if (meaning.isNotEmpty)
-        for (final f in _engine._items)
+        for (final f in items)
           if (filtered(f) && !named(f))
             if (Object.hash(meaning, f.item.id) % 100 case final score when score < 8) (f.item.id, score),
     ]..sort((a, b) => b.$2.compareTo(a.$2));
     final first = [
-      for (final f in _engine._items)
+      for (final f in items)
         if (named(f)) f.item.id,
       for (final (id, _) in scored) id,
     ];
     final nearby = [
       if (ring != null)
-        for (final f in _engine._items)
+        for (final f in items)
           if (ring(f)) f.item.id,
     ];
     return SearchAnswer(
@@ -117,14 +118,22 @@ class FakeSearch implements SearchClient {
   ];
 
   @override
-  Future<List<PickCount>> cameras() async => [
+  Future<List<CameraCount>> cameras() async => [
     for (final (name, count) in _counts((f) => f.camera))
-      (pick: (value: CameraFilter(name), label: name), count: count),
+      (name: name, count: count, maker: makers[name], model: name.split(' ').skip(1).join(' ')),
   ];
 
+  /// Each camera's maker, its name's first word unless a test takes it away.
+  final Map<String, String> makers = {for (final name in FakeEngine._cameras) name: name.split(' ').first};
+
   @override
-  Future<List<int>> years() async =>
-      {for (final f in _engine._items.where((f) => f.shown)) f.item.capturedAt.year}.toList();
+  Future<List<({int year, String itemId})>> years() async {
+    final newest = <int, String>{};
+    for (final f in _engine._items.where((f) => f.shown)) {
+      newest.putIfAbsent(f.item.capturedAt.year, () => f.item.id);
+    }
+    return [for (final MapEntry(:key, :value) in newest.entries) (year: key, itemId: value)];
+  }
 
   List<(String, int)> _counts(String Function(_Fake) of) {
     final counts = <String, int>{};
@@ -135,20 +144,21 @@ class FakeSearch implements SearchClient {
   }
 
   @override
-  Future<List<LibraryDay>> days(List<Clause> chosen) async => _engine._count(_engine._items.where(_matcher(chosen)));
+  Future<List<LibraryDay>> days(List<Clause> chosen) async =>
+      _engine._count(_engine._found(collectionsOf(chosen)).where(_matcher(chosen)));
 
   @override
   Future<List<String>> between(List<Clause> chosen, DateTime from, DateTime until) async {
     final held = _matcher(chosen);
     return [
-      for (final f in _engine._items)
+      for (final f in _engine._found(collectionsOf(chosen)))
         if (!FakeEngine._dayOf(f.item).isBefore(from) && FakeEngine._dayOf(f.item).isBefore(until) && held(f))
           f.item.id,
     ];
   }
 
   /// The engine's search rules: every clause, and every word starting a word of the name, folder,
-  /// camera or place names; never hidden or archived.
+  /// camera or place names.
   bool Function(_Fake) _matcher(List<Clause> clauses, [String words = '']) {
     final separators = RegExp(r'[\s/_\-.,]+');
     final terms = words.toLowerCase().split(separators).where((w) => w.isNotEmpty).toList();
@@ -159,7 +169,11 @@ class FakeSearch implements SearchClient {
         PlaceFilter(:final id) => f.place == id,
         CameraFilter(:final name) => f.camera == name,
         TypeFilter(:final type) => f.types.contains(type),
-        MarkFilter(mark: SearchMark.favorite) => f.item.isFavorite,
+        CollectionFilter(:final collection) => switch (collection) {
+          SearchCollection.favorites => f.item.isFavorite && !f.archived,
+          SearchCollection.archive => f.archived,
+          SearchCollection.trash => f.item.trashedUntil != null,
+        },
         DaysFilter(:final from, :final to) => !day.isBefore(from) && !day.isAfter(to),
         MonthFilter(:final month, :final year) => day.month == month.index + 1 && (year == null || day.year == year),
         // The fake has no seasons: nothing tests one.
@@ -168,7 +182,6 @@ class FakeSearch implements SearchClient {
     }
 
     return (f) {
-      if (!f.shown) return false;
       for (final c in clauses) {
         final held = switch (c.mode) {
           SearchMode.all => c.values.every((v) => holds(f, v)),

@@ -183,6 +183,23 @@ class PhoneAccessed extends AsyncNotifier<PhoneAccess> {
   );
 }
 
+/// Where photos can go: Drive's to the archive, the phone's to the trash. By the last folders read, while they are read
+/// again; neither is lost when they can't be.
+final removalsProvider = Provider.autoDispose<({bool archive, bool trash})>(
+  (ref) => ref.watch(
+    libraryFoldersProvider.select(
+      (v) => switch (v) {
+        AsyncValue(value: final folders?) => (
+          archive: folders.any((f) => !f.onPhone),
+          trash: folders.any((f) => f.onPhone),
+        ),
+        AsyncError() => (archive: true, trash: true),
+        _ => (archive: false, trash: false),
+      },
+    ),
+  ),
+);
+
 final notShownFoldersProvider = FutureProvider.autoDispose((ref) {
   ref.watch(syncStatusProvider.select((s) => s.value?.lastSynced));
   ref.watch(libraryGenerationProvider);

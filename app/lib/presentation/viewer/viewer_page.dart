@@ -116,7 +116,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
   bool _markedBefore(MediaItem item, Mark mark) => switch (mark) {
     Mark.favorite => item.isFavorite,
     Mark.hidden => ref.read(viewerItemProvider(item.id)).value?.details?.isHidden ?? widget.scope is HiddenScope,
-    Mark.archived => ref.read(viewerItemProvider(item.id)).value?.details?.isArchived ?? widget.scope is ArchivedScope,
+    Mark.archived => ref.read(viewerItemProvider(item.id)).value?.details?.isArchived ?? item.isArchived,
   };
 
   void _mark(MediaItem item, Mark mark, {required bool on}) {
@@ -324,6 +324,7 @@ class _ViewerPageState extends ConsumerState<ViewerPage> {
                 ref.read(viewerListingProvider(_visit).notifier).paged(page);
                 ref.read(motionPlayingProvider.notifier).stop();
                 ref.read(selectedFaceProvider.notifier).clear();
+                if (_details && _shownItem()?.trashedUntil != null) _closeDetails();
               }
               return false;
             },

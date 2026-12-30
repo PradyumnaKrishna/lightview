@@ -7,13 +7,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/photo_search.dart';
 import '../../domain/models/search_query.dart';
 import '../../l10n/l10n.dart';
-import '../../providers/engine_providers.dart';
 import '../../providers/people_providers.dart';
 import '../../providers/search_providers.dart';
 import '../../ui/components/dialogs.dart';
 import '../../ui/components/faces.dart';
 import '../../ui/components/filter_pill.dart';
 import '../../ui/tokens.dart';
+import 'camera_picker.dart';
+import 'date_picker.dart';
 import 'people_picker.dart';
 import 'search_chip.dart';
 import 'search_filters.dart';
@@ -79,7 +80,7 @@ class FilterBar extends ConsumerWidget {
   static List<SearchKind> _labelled(List<SearchKind> kinds, {required bool wide}) => [
     SearchKind.dates,
     if (kinds.contains(SearchKind.place)) SearchKind.place,
-    SearchKind.mark,
+    SearchKind.collection,
     if (wide || !kinds.contains(SearchKind.place)) SearchKind.type,
   ];
 
@@ -115,17 +116,11 @@ class FilterBar extends ConsumerWidget {
         query: chip.key,
         matching: chip.candidates,
       ),
-      SearchKind.place => pickFacet(
+      SearchKind.place => pickPlace(context, current: {for (final c in current) c.value}, among: chip.candidates),
+      SearchKind.camera => pickCameras(
         context,
-        facets: placesProvider,
         current: {for (final c in current) c.value},
-        among: chip.candidates,
-      ),
-      SearchKind.camera => pickFacet(
-        context,
-        facets: camerasProvider,
-        current: {for (final c in current) c.value},
-        among: chip.candidates,
+        among: {for (final c in chip.candidates) c.value},
       ),
       _ => _whichMeaning(context, ref, chip),
     };
@@ -166,12 +161,12 @@ Future<void> openFilter(BuildContext context, WidgetRef ref, SearchKind kind) as
   final state = ref.read(searchProvider);
   final current = {for (final p in state.inForce(kind)) p.value};
   final picked = await switch (kind) {
-    SearchKind.place => pickFacet(context, facets: placesProvider, current: current),
-    SearchKind.camera => pickFacet(context, facets: camerasProvider, current: current),
-    SearchKind.dates => pickDate(context, years: yearsProvider, current: current),
+    SearchKind.place => pickPlace(context, current: current),
+    SearchKind.camera => pickCameras(context, current: current),
+    SearchKind.dates => pickDate(context, current: current),
     SearchKind.type => pickTypes(context, current),
     SearchKind.person => pickPeople(context, chosen: state.inForce(kind), mode: state.modeOf(kind)),
-    SearchKind.mark => pickMarks(context, current: current),
+    SearchKind.collection => pickCollections(context, offered: ref.read(searchCollectionsProvider), current: current),
   };
   switch (picked) {
     case Chosen(:final picks, :final mode):

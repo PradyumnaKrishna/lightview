@@ -25,6 +25,19 @@ String formatDays(AppLocalizations l10n, DateTime first, DateTime last) {
 
 String formatMonth(AppLocalizations l10n, DateTime month) => _date('MMMM y', l10n).format(month);
 
+String formatShortMonth(AppLocalizations l10n, DateTime month) => _date('MMM y', l10n).format(month);
+
+String formatMonthName(AppLocalizations l10n, DateTime month) => _date('MMM', l10n).format(month);
+
+/// From one month to another, or the one they both are.
+String formatMonths(AppLocalizations l10n, DateTime first, DateTime last) =>
+    first.year == last.year && first.month == last.month
+    ? formatShortMonth(l10n, first)
+    : l10n.formatDayRange(
+        first.year == last.year ? formatMonthName(l10n, first) : formatShortMonth(l10n, first),
+        formatShortMonth(l10n, last),
+      );
+
 String formatWeekday(AppLocalizations l10n, DateTime day, {required int thisYear}) =>
     _date(day.year == thisYear ? 'EEE, d MMM' : 'EEE, d MMM y', l10n).format(day);
 

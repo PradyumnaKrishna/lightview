@@ -56,9 +56,11 @@ class TimelineSelectionBars extends StatelessWidget {
                 ? null
                 : scope is TrashScope
                 ? _TrashPill(scope: scope)
-                : ref.watch(selectionSummaryProvider(scope)).hasValue
-                ? _SelectionSheet(scope: scope)
-                : null,
+                : switch (ref.watch(selectionSummaryProvider(scope))) {
+                    AsyncValue(value: final summary?) when summary.trashed == summary.count => _TrashPill(scope: scope),
+                    AsyncValue(hasValue: true) => _SelectionSheet(scope: scope),
+                    _ => null,
+                  },
           ),
         ),
       ),
@@ -139,6 +141,18 @@ class _SelectionSheet extends ConsumerWidget {
       final selection = ref.read(selectionProvider(scope).notifier);
       if (await action(ref.read(selectionProvider(scope))) && context.mounted) selection.clear();
     };
+    // Nothing else can be done with what is in the trash until it is back.
+    if (summary != null && summary.trashed > 0) {
+      return ActionSheet(
+        actions: [
+          (
+            icon: Icons.restore_rounded,
+            label: l10n.trashRestore,
+            onPressed: act((ids) async => await moveToTrash(context, ref, ids, move: TrashMove.restore) > 0),
+          ),
+        ],
+      );
+    }
     return ActionSheet(
       actions: [
         if (scope case PersonScope(:final id))
@@ -196,7 +210,7 @@ class _SelectionSheet extends ConsumerWidget {
     VoidCallback Function(Future<bool> Function(Set<String> ids)) act,
   ) {
     final l10n = context.l10n;
-    if (scope is ArchivedScope) {
+    if (shown.archived == shown.count) {
       return (
         icon: Icons.unarchive_outlined,
         label: l10n.commonUnarchive,

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.engine.browse.search
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
-import `in`.onpy.lightview.engine.data.choices.Mark
 import `in`.onpy.lightview.engine.data.db.DAY_MILLIS
 import `in`.onpy.lightview.engine.data.db.Memo
 import `in`.onpy.lightview.engine.data.db.SHOWN_MARK
@@ -23,7 +22,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * One photo a search may show, as the candidates query reads it: [day] on the clock where it was
  * taken; [tile] what its tile shows, when asked for; [matchesWords] and [matchesAsWords] whether
- * [NameMatch.words] and [NameMatch.asWords] name it; [marks] the owner's marks, by [OwnerMark] bit. A column no clause asked
+ * [NameMatch.words] and [NameMatch.asWords] name it; [collections] those it is in, by [PhotoCollection] bit. A column no clause asked
  * for is null, empty or 0.
  */
 internal class Row(
@@ -38,7 +37,7 @@ internal class Row(
     val fingerprint: String?,
     val camera: String,
     val types: Int,
-    val marks: Int = 0,
+    val collections: Int = 0,
     val tile: String = "",
     val matchesWords: Boolean = false,
     val matchesAsWords: Boolean = false,
@@ -57,11 +56,17 @@ internal class NameMatch(val words: String, val asWords: String = "", val scored
  */
 internal class Holding(val inside: BitSet, val ring: Map<Int, Double> = emptyMap())
 
+/** What is in Android's trash now, by item ID. */
+fun interface TrashedItems {
+    fun ids(): Set<String>
+}
+
 /**
  * Search's reads of the catalog: the photos a search's clauses keep, as narrowly as SQL can tell,
  * and what each clause holds among them, as sets; words are matched through [docs]. Also the
  * library's names for reading words.
  *
+ * @param trash what is in Android's trash, read only for a search that looks there
  * @param home the phone's region, for a photo whose season depends on where it was taken but which
  *   has no position
  * @param refreshNames how often at most the names are read again while the library changes
@@ -71,6 +76,7 @@ internal class Holding(val inside: BitSet, val ring: Map<Int, Double> = emptyMap
 class SearchIndex(
     private val db: CatalogDatabase,
     private val moves: PersonMoves = PersonMoves(),
+    private val trash: TrashedItems? = null,
     internal val home: () -> String? = { Locale.getDefault().country.ifEmpty { null } },
     private val refreshNames: Duration = Duration.ofSeconds(5),
     private val nanos: () -> Long = System::nanoTime,
@@ -103,8 +109,8 @@ class SearchIndex(
         val places = positive(Kind.Place)
         val types = positive(Kind.Type)
         val cameras = positive(Kind.Camera)
-        val marks = positive(Kind.Mark)
-        val notMarks = negative(Kind.Mark).flatMap { it.only<Filter.Mark>() }
+        val collections = narrow.collections()
+        val trashed = if (PhotoCollection.Trash in collections) trash?.ids().orEmpty() else emptySet()
         val days = narrow.filter { it.kind == Kind.Dates && it.mode != Mode.None }.mapNotNull(::hull)
         val from = days.maxOfOrNull { it.start }
         val to = days.minOfOrNull { it.endInclusive }
@@ -116,7 +122,9 @@ class SearchIndex(
                 withPlaces = needs(Kind.Place) || needs.any { it is Filter.Season },
                 withPeople = needs(Kind.Person),
                 withCameras = needs(Kind.Camera),
-                withMarks = needs(Kind.Mark),
+                withCollections = needs(Kind.Collection),
+                leftOut = if (PhotoCollection.Archive in collections) LEFT_OUT else LEFT_OUT + "archived",
+                trashed = trashed.take(TRASHED_IN_SQL),
                 typeBits = needs.filterIsInstance<Filter.Type>().mask(),
                 withTiles = tiles,
                 rawExtensions = MediaKind.rawExtensions,
@@ -139,10 +147,10 @@ class SearchIndex(
                 anyCamera = cameras == null,
                 cameras = cameras.only<Filter.Camera>().map { it.name },
                 notCameras = negative(Kind.Camera).flatMap { it.only<Filter.Camera>() }.map { it.name },
-                marksNeeded = marks.needed(),
-                marks = marks.only<Filter.Mark>().map { it.mark.stored },
-                anyMarks = notMarks.isEmpty(),
-                notMarks = notMarks.map { it.mark.stored },
+                anyCollection = collections.isEmpty(),
+                collections = collections.mask(),
+                notCollections =
+                    negative(Kind.Collection).flatMap { it.only<Filter.Collection>() }.map { it.collection }.mask(),
             ) {
                 id,
                 contentKey,
@@ -155,7 +163,7 @@ class SearchIndex(
                 fingerprint,
                 camera,
                 mask,
-                marked,
+                inCollections,
                 tile,
                 matchesWords,
                 matchesAsWords,
@@ -172,7 +180,7 @@ class SearchIndex(
                     fingerprint,
                     camera,
                     mask.toInt(),
-                    marked.toInt(),
+                    inCollections.toInt(),
                     tile,
                     matchesWords,
                     matchesAsWords,
@@ -301,8 +309,8 @@ class SearchIndex(
                 mark { it.types and value.type.bit != 0 }
             }
 
-            is Filter.Mark -> {
-                mark { it.marks and value.mark.bit != 0 }
+            is Filter.Collection -> {
+                mark { it.collections and value.collection.bit != 0 }
             }
         }
         return inside to ring
@@ -387,6 +395,12 @@ class SearchIndex(
         )
 
     private companion object {
+        /** `unshown_asset`'s reasons no search finds a photo. One missing is found only as one of the trash's. */
+        val LEFT_OUT = listOf("skipped", "live_video", "hidden")
+
+        /** Well under SQLite's 32,766 parameters. */
+        const val TRASHED_IN_SQL = 10_000
+
         /** A clause's values, known to be [F]s by its kind; none for no clause. */
         inline fun <reified F : Filter> Clause?.only(): List<F> = this?.values.orEmpty().filterIsInstance<F>()
 
@@ -399,6 +413,8 @@ class SearchIndex(
             }
 
         fun List<Filter.Type>.mask(): Long = fold(0L) { mask, it -> mask or it.type.bit.toLong() }
+
+        fun Collection<PhotoCollection>.mask(): Long = fold(0L) { mask, it -> mask or it.bit.toLong() }
 
         /** The days a dates clause can't hold outside of, or null when it can't say (a season, say). */
         fun hull(clause: Clause): ClosedRange<LocalDate>? {
@@ -428,11 +444,5 @@ internal data class Names(val people: List<NamedPerson>, val places: List<NamedP
 /** MediaType's bit in the candidates query's `types`. */
 private val MediaType.bit get() = 1 shl ordinal
 
-/** OwnerMark's bit in the candidates query's `marks`. */
-private val OwnerMark.bit get() = 1 shl ordinal
-
-private val OwnerMark.stored
-    get() =
-        when (this) {
-            OwnerMark.Favorite -> Mark.Favorite
-        }.dbValue
+/** PhotoCollection's bit in the candidates query's `collections`. */
+private val PhotoCollection.bit get() = 1 shl ordinal

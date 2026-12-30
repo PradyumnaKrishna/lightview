@@ -78,12 +78,14 @@ class PigeonSearch implements SearchClient {
   ];
 
   @override
-  Future<List<PickCount>> cameras() async => [
-    for (final c in await _search.cameras()) (pick: (value: CameraFilter(c.name), label: c.name), count: c.count),
+  Future<List<CameraCount>> cameras() async => [
+    for (final c in await _search.cameras()) (name: c.name, count: c.count, maker: c.maker, model: c.model),
   ];
 
   @override
-  Future<List<int>> years() => _search.years();
+  Future<List<({int year, String itemId})>> years() async => [
+    for (final y in await _search.years()) (year: y.year, itemId: y.itemId),
+  ];
 
   @override
   Future<List<LibraryDay>> days(List<Clause> chosen) async => [
@@ -129,7 +131,9 @@ class PigeonSearch implements SearchClient {
     ),
     CameraFilter(:final name) => pigeon.CameraFilterMessage(name: name),
     TypeFilter(:final type) => pigeon.TypeFilterMessage(type: pigeon.MediaTypeMessage.values.byName(type.name)),
-    MarkFilter(:final mark) => pigeon.MarkFilterMessage(mark: pigeon.OwnerMarkMessage.values.byName(mark.name)),
+    CollectionFilter(:final collection) => pigeon.CollectionFilterMessage(
+      collection: pigeon.PhotoCollectionMessage.values.byName(collection.name),
+    ),
   };
 
   static SearchFilter _fromFilter(pigeon.FilterMessage f) => switch (f) {
@@ -143,7 +147,9 @@ class PigeonSearch implements SearchClient {
     pigeon.MonthFilterMessage(:final month, :final year) => MonthFilter(Month.values.byName(month.name), year: year),
     pigeon.CameraFilterMessage(:final name) => CameraFilter(name),
     pigeon.TypeFilterMessage(:final type) => TypeFilter(SearchType.values.byName(type.name)),
-    pigeon.MarkFilterMessage(:final mark) => MarkFilter(SearchMark.values.byName(mark.name)),
+    pigeon.CollectionFilterMessage(:final collection) => CollectionFilter(
+      SearchCollection.values.byName(collection.name),
+    ),
   };
 
   /// Days travel as epoch days of wall-clock dates held in UTC fields.

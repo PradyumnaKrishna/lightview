@@ -7,7 +7,7 @@ import `in`.onpy.lightview.engine.browse.search.Clause
 import `in`.onpy.lightview.engine.browse.search.Filter
 import `in`.onpy.lightview.engine.browse.search.MediaType
 import `in`.onpy.lightview.engine.browse.search.Mode
-import `in`.onpy.lightview.engine.browse.search.OwnerMark
+import `in`.onpy.lightview.engine.browse.search.PhotoCollection
 import `in`.onpy.lightview.engine.browse.search.PhotoStatus
 import `in`.onpy.lightview.engine.browse.search.SearchAnswer
 import `in`.onpy.lightview.engine.browse.search.SearchRequest
@@ -19,15 +19,15 @@ import `in`.onpy.lightview.host.search.CameraFilterMessage
 import `in`.onpy.lightview.host.search.ChipMessage
 import `in`.onpy.lightview.host.search.ChipStateMessage
 import `in`.onpy.lightview.host.search.ClauseMessage
+import `in`.onpy.lightview.host.search.CollectionFilterMessage
 import `in`.onpy.lightview.host.search.DaysFilterMessage
 import `in`.onpy.lightview.host.search.FilterMessage
-import `in`.onpy.lightview.host.search.MarkFilterMessage
 import `in`.onpy.lightview.host.search.MediaTypeMessage
 import `in`.onpy.lightview.host.search.ModeMessage
 import `in`.onpy.lightview.host.search.MonthFilterMessage
 import `in`.onpy.lightview.host.search.MonthMessage
-import `in`.onpy.lightview.host.search.OwnerMarkMessage
 import `in`.onpy.lightview.host.search.PersonFilterMessage
+import `in`.onpy.lightview.host.search.PhotoCollectionMessage
 import `in`.onpy.lightview.host.search.PickMessage
 import `in`.onpy.lightview.host.search.PlaceCountMessage
 import `in`.onpy.lightview.host.search.PlaceFilterMessage
@@ -41,6 +41,7 @@ import `in`.onpy.lightview.host.search.SectionKindMessage
 import `in`.onpy.lightview.host.search.SectionMessage
 import `in`.onpy.lightview.host.search.SuggestionMessage
 import `in`.onpy.lightview.host.search.TypeFilterMessage
+import `in`.onpy.lightview.host.search.YearMessage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -123,9 +124,10 @@ internal class SearchHost(private val scope: CoroutineScope, private val engine:
         engine { search.places().map { PlaceCountMessage(it.id, it.name, it.count) } }
 
     override suspend fun cameras(): List<CameraCountMessage> =
-        engine { search.cameras().map { CameraCountMessage(it.name, it.count) } }
+        engine { search.cameras().map { CameraCountMessage(it.name, it.count, it.maker, it.model) } }
 
-    override suspend fun years(): List<Long> = engine { search.years().map { it.toLong() } }
+    override suspend fun years(): List<YearMessage> =
+        engine { search.years().map { YearMessage(it.year.toLong(), it.itemId) } }
 
     override suspend fun days(clauses: List<ClauseMessage>): List<SearchDayMessage> =
         engine {
@@ -177,7 +179,7 @@ internal class SearchHost(private val scope: CoroutineScope, private val engine:
             is MonthFilterMessage -> Filter.Month(Month.entries[month.ordinal], year?.toInt())
             is CameraFilterMessage -> Filter.Camera(name)
             is TypeFilterMessage -> Filter.Type(MediaType.entries[type.ordinal])
-            is MarkFilterMessage -> Filter.Mark(OwnerMark.entries[mark.ordinal])
+            is CollectionFilterMessage -> Filter.Collection(PhotoCollection.entries[collection.ordinal])
         }
 
     private fun Filter.toMessage(): FilterMessage =
@@ -210,8 +212,8 @@ internal class SearchHost(private val scope: CoroutineScope, private val engine:
                 TypeFilterMessage(MediaTypeMessage.entries[type.ordinal])
             }
 
-            is Filter.Mark -> {
-                MarkFilterMessage(OwnerMarkMessage.entries[mark.ordinal])
+            is Filter.Collection -> {
+                CollectionFilterMessage(PhotoCollectionMessage.entries[collection.ordinal])
             }
         }
 }

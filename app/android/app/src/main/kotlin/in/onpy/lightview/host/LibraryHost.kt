@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package `in`.onpy.lightview.host
 
+import `in`.onpy.lightview.engine.browse.search.PhotoCollection
 import `in`.onpy.lightview.engine.browse.timeline.DayBucket
 import `in`.onpy.lightview.engine.browse.timeline.ItemQuery
 import `in`.onpy.lightview.engine.browse.timeline.TimelineItem
@@ -47,11 +48,18 @@ internal class LibraryHost(private val engine: EngineCalls, private val requests
     override suspend fun summary(ids: List<String>): SummaryMessage =
         engine {
             val s = timeline.summary(ids)
-            SummaryMessage(s.items, s.bytes, s.favorites, s.onPhone)
+            SummaryMessage(s.items, s.bytes, s.favorites, s.onPhone, s.archived, s.trashed)
         }
 
-    override suspend fun itemsOf(ids: List<String>): List<ItemMessage> =
-        engine { timeline.itemsOf(ids).map { it.toMessage() } }
+    override suspend fun itemsOf(ids: List<String>, archived: Boolean, trashed: Boolean): List<ItemMessage> =
+        engine {
+            val within =
+                setOfNotNull(
+                    PhotoCollection.Archive.takeIf { archived },
+                    PhotoCollection.Trash.takeIf { trashed },
+                )
+            timeline.itemsOf(ids, within).map { it.toMessage() }
+        }
 
     private fun ItemQueryMessage.toEngine(): ItemQuery =
         when (this) {
@@ -80,5 +88,6 @@ private fun TimelineItem.toMessage() =
         isLivePhoto = isLivePhoto,
         thumbnailPath = thumbnailPath,
         onPhone = onPhone,
+        archived = isArchived,
         trashedUntil = trashedUntil?.toEpochMilli(),
     )

@@ -7,6 +7,7 @@ import '../domain/library_index.dart';
 import '../domain/models/library_day.dart';
 import '../domain/models/media_item.dart';
 import '../domain/models/scope.dart';
+import '../domain/models/search_query.dart';
 import '../domain/models/selection_summary.dart';
 import 'engine_providers.dart';
 
@@ -72,7 +73,8 @@ class Selection extends Notifier<Set<String>> {
         final search = ref.read(searchClientProvider);
         final chosen = ref.read(searchedClausesProvider)[snapshot];
         if (chosen == null) return;
-        read = (month) async => library.itemsOf(await search.between(chosen, month.from, month.until));
+        read = (month) async =>
+            library.itemsOf(await search.between(chosen, month.from, month.until), within: collectionsOf(chosen));
       case TrashScope():
         read = (_) => library.trashed();
       case RankedScope():

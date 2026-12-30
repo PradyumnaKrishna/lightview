@@ -13,8 +13,8 @@ import 'package:pigeon/pigeon.dart';
 )
 enum MediaTypeMessage { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
 
-/// In the engine's order: the host maps a mark by its position.
-enum OwnerMarkMessage { favorite }
+/// In the engine's order: the host maps a collection by its position.
+enum PhotoCollectionMessage { favorites, archive, trash }
 
 /// [all]: every value holds (people together); [any]: one of them; [none]: none of them.
 enum ModeMessage { all, any, none }
@@ -71,10 +71,9 @@ class TypeFilterMessage extends FilterMessage {
   MediaTypeMessage type;
 }
 
-/// Photos the owner marked so.
-class MarkFilterMessage extends FilterMessage {
-  MarkFilterMessage({required this.mark});
-  OwnerMarkMessage mark;
+class CollectionFilterMessage extends FilterMessage {
+  CollectionFilterMessage({required this.collection});
+  PhotoCollectionMessage collection;
 }
 
 /// Values of one kind, combined by [mode]. Clauses hold together.
@@ -85,7 +84,7 @@ class ClauseMessage {
 }
 
 /// A value with the name it is shown by, a person's full name, qualified when two share a name
-/// ("Paris · Texas"); null for dates, types and marks, which the app words itself, and a person
+/// ("Paris · Texas"); null for dates, types and collections, which the app words itself, and a person
 /// without a name.
 class PickMessage {
   PickMessage({required this.value});
@@ -187,11 +186,22 @@ class PlaceCountMessage {
   int count;
 }
 
+/// A year with photos, and the item that stands for it.
+class YearMessage {
+  YearMessage({required this.year, required this.itemId});
+
+  int year;
+  String itemId;
+}
+
+/// [name] finds it; [maker] and [model] say it, [maker] null when its photos name none.
 class CameraCountMessage {
-  CameraCountMessage({required this.name, required this.count});
+  CameraCountMessage({required this.name, required this.count, required this.model});
 
   String name;
   int count;
+  String? maker;
+  String model;
 }
 
 /// A day of a search by date; [signature] moves when any of its tiles changes.
@@ -227,8 +237,9 @@ abstract class SearchApi {
   @async
   List<CameraCountMessage> cameras();
 
+  /// Every year with photos, the newest first.
   @async
-  List<int> years();
+  List<YearMessage> years();
 
   /// The days of the photos [clauses] hold, by date.
   @async

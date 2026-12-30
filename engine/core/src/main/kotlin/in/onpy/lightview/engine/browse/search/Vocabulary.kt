@@ -3,9 +3,9 @@ package `in`.onpy.lightview.engine.browse.search
 
 /**
  * What a name stands for at one place in the words, best first: a person's whole name, a place, a
- * camera, a word for a type or a mark, then part of a person's name.
+ * camera, a word for a type or for favorites, then part of a person's name.
  */
-internal enum class Standing { WholePerson, Place, Camera, Type, Mark, PartOfPerson }
+internal enum class Standing { WholePerson, Place, Camera, Type, Collection, PartOfPerson }
 
 /**
  * One name the words can match, with the value it picks. Of two of one [standing], [own] comes first
@@ -24,7 +24,7 @@ internal data class Entry(
     val joined: String = keys.joinToString(" ")
 }
 
-/** The library's names: its named people, places, cameras, and the words for kinds of item and for the owner's marks. */
+/** The library's names: its named people, places, cameras, and the words for kinds of item and for favorites. */
 internal class Vocabulary(val entries: List<Entry>) {
     private val byFirst: Map<String, List<Entry>> = entries.groupBy { it.keys.first() }
 
@@ -117,13 +117,7 @@ internal class Vocabulary(val entries: List<Entry>) {
                 "motion photos" to MediaType.MotionPhoto,
             )
 
-        private val MARK_WORDS =
-            listOf(
-                "favorite" to OwnerMark.Favorite,
-                "favorites" to OwnerMark.Favorite,
-                "favourite" to OwnerMark.Favorite,
-                "favourites" to OwnerMark.Favorite,
-            )
+        private val FAVORITE_WORDS = listOf("favorite", "favorites", "favourite", "favourites")
 
         fun of(names: Names): Vocabulary {
             val entries = ArrayList<Entry>()
@@ -183,9 +177,8 @@ internal class Vocabulary(val entries: List<Entry>) {
             for ((word, type) in TYPE_WORDS) {
                 entries += Entry(nameKeys(word), Pick(Filter.Type(type), word), 0, Standing.Type)
             }
-            for ((word, mark) in MARK_WORDS) {
-                entries += Entry(nameKeys(word), Pick(Filter.Mark(mark), word), 0, Standing.Mark)
-            }
+            val favorites = Filter.Collection(PhotoCollection.Favorites)
+            FAVORITE_WORDS.mapTo(entries) { Entry(nameKeys(it), Pick(favorites, it), 0, Standing.Collection) }
             return Vocabulary(entries)
         }
     }

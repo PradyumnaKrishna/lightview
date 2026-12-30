@@ -374,9 +374,9 @@ class Engine(
 
     private val trashContents = TrashContents(database, platform.library.phoneMedia)
 
-    private val searchIndex = SearchIndex(database, smartFeatures.people.moves)
+    private val searchIndex = SearchIndex(database, smartFeatures.people.moves, trashContents)
 
-    val timeline: Timeline = Timeline(database, files, smartFeatures.people.moves, searchIndex, io)
+    val timeline: Timeline = Timeline(database, files, smartFeatures.people.moves, searchIndex, trashContents, io)
 
     val peopleFaces: PeopleFaces = PeopleFaces(database, smartFeatures.people.moves, io) { smartFeatures.peopleOn }
 

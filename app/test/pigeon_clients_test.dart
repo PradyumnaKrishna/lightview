@@ -41,6 +41,7 @@ class _Host extends LibraryApi {
       isLivePhoto: false,
       thumbnailPath: '/thumbs/a.webp',
       onPhone: false,
+      archived: false,
     ),
   ];
 }
@@ -196,7 +197,7 @@ void main() {
     expect(await engine.suggest('pri'), isEmpty);
   });
 
-  test('the search enums the host maps by position are declared in the engine\'s order', () {
+  test('the enums the host maps by position are declared in the engine\'s order', () {
     const engine = '../engine/core/src/main/kotlin/in/onpy/lightview/engine';
     final query = File('$engine/browse/search/Query.kt').readAsStringSync();
     // An enum's entries after [after] in [source], without comments, singular and in lower case.
@@ -212,11 +213,14 @@ void main() {
     List<String> dart(List<Enum> values) => [for (final v in values) _entry(v.name)];
 
     expect(dart(search_api.ModeMessage.values), kotlin(query, 'Mode'));
-    expect(dart(search_api.OwnerMarkMessage.values), kotlin(query, 'OwnerMark'));
+    expect(dart(search_api.PhotoCollectionMessage.values), kotlin(query, 'PhotoCollection'));
     expect(dart(search_api.SeasonMessage.values), kotlin(query, 'Season'));
     expect(dart(search_api.ChipStateMessage.values), kotlin(query, 'State', after: 'class Chip('));
     expect(dart(search_api.SectionKindMessage.values), kotlin(query, 'Kind', after: 'class Section('));
     expect(dart(search_api.MediaTypeMessage.values), kotlin(query, 'MediaType'));
+    final phone = File('../engine/source/src/main/kotlin/in/onpy/lightview/engine/source/PhoneSource.kt')
+        .readAsStringSync();
+    expect(dart(TrashMoveMessage.values), kotlin(phone, 'TrashMove'));
   });
 
   test('a photo opens at its preview\'s size, which the catalog may not know yet', () async {

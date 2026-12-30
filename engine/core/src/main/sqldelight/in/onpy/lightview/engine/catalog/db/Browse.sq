@@ -37,33 +37,34 @@ SELECT t.*, t.source_object_id IN (SELECT id FROM skipped_object) AS in_hidden_f
 FROM present_asset t
 LEFT JOIN preview_state p ON p.content_key = t.content_key;
 
--- The photos search and its names leave out: missing, skipped, the video half of a Live Photo,
--- hidden, archived. Usually few, so a query that only counts can drop them from every row rather
--- than build each photo shown. Each branch drives from its small table or index.
+-- The photos search and its names leave out, and why: missing, skipped, the video half of a Live
+-- Photo, hidden, archived; one left out for two reasons is there twice. Usually few, so a query that
+-- only counts can drop them from every row rather than build each photo shown. Each branch drives
+-- from its small table or index.
 CREATE VIEW unshown_asset AS
-SELECT a.id FROM source_object so JOIN asset a ON a.source_object_id = so.id WHERE so.missing_since IS NOT NULL
-UNION ALL SELECT a.id FROM skipped_object s CROSS JOIN asset a ON a.source_object_id = s.id
-UNION ALL SELECT vm.asset_id FROM asset_metadata vm CROSS JOIN asset va ON va.id = vm.asset_id
+SELECT a.id, 'missing' AS why FROM source_object so JOIN asset a ON a.source_object_id = so.id WHERE so.missing_since IS NOT NULL
+UNION ALL SELECT a.id, 'skipped' FROM skipped_object s CROSS JOIN asset a ON a.source_object_id = s.id
+UNION ALL SELECT vm.asset_id, 'live_video' FROM asset_metadata vm CROSS JOIN asset va ON va.id = vm.asset_id
   WHERE vm.live_photo_id > '' AND va.kind = 'video' AND EXISTS (
     SELECT 1 FROM asset_metadata still JOIN asset sa ON sa.id = still.asset_id
     WHERE still.live_photo_id = vm.live_photo_id AND sa.kind = 'image'
   )
-UNION ALL SELECT ps.asset_id FROM user_mark um CROSS JOIN processing_state ps ON ps.fingerprint = um.fingerprint
+UNION ALL SELECT ps.asset_id, um.kind FROM user_mark um CROSS JOIN processing_state ps ON ps.fingerprint = um.fingerprint
   WHERE um.kind IN ('hidden', 'archived');
 
--- What search reads: the timeline's photos, from the base tables alone, so neither previews nor
--- a pass's progress move it.
-CREATE VIEW shown_asset AS
+-- What search reads, less what unshown_asset leaves out: every photo, from the base tables alone, so
+-- neither previews nor a pass's progress move it.
+CREATE VIEW search_asset AS
 SELECT a.id, a.kind, a.local_date_time, so.name, so.parent_path,
        coalesce(CASE WHEN ps.content_size = so.size AND ps.content_modified_at = so.modified_at THEN ps.content_key END,
                 so.locator || '|' || so.size || '|' || so.modified_at) AS content_key,
        ps.fingerprint,
+       so.missing_since IS NOT NULL AS missing,
        m.width, m.height, m.make, m.model, m.latitude, m.motion_video_length, m.live_photo_id
 FROM asset a
 JOIN source_object so ON so.id = a.source_object_id
 LEFT JOIN asset_metadata m ON m.asset_id = a.id
-LEFT JOIN processing_state ps ON ps.asset_id = a.id
-WHERE a.id NOT IN (SELECT id FROM unshown_asset);
+LEFT JOIN processing_state ps ON ps.asset_id = a.id;
 
 -- local_date_time is wall-clock millis read as UTC. A day's signature mixes only what a tile shows,
 -- each row weighted by a number of its own so opposite changes on two items do not cancel.
@@ -104,7 +105,7 @@ WHERE CASE :mark WHEN 'hidden' THEN b.hidden = 1 WHEN 'archived' THEN b.hidden =
 ORDER BY b.local_date_time DESC, b.id;
 
 shownWithIds:
-SELECT * FROM browse_item WHERE id IN ? AND in_hidden_folder = 0 AND hidden = 0 AND archived = 0;
+SELECT * FROM browse_item WHERE id IN :ids AND in_hidden_folder = 0 AND hidden = 0 AND (archived = 0 OR :archived);
 
 details:
 SELECT t.*, so.locator, so.modified_at, ps.error,
@@ -145,7 +146,7 @@ SELECT CASE WHEN model IS NOT NULL AND make IS NOT NULL AND trim(make) != ''
               AND lower(substr(trim(model), 1, length(substr(trim(make) || ' ', 1, instr(trim(make) || ' ', ' ') - 1)))) = lower(substr(trim(make) || ' ', 1, instr(trim(make) || ' ', ' ') - 1))
          THEN trim(coalesce(model, ''))
          ELSE trim(coalesce(make, '') || ' ' || coalesce(model, '')) END AS camera,
-       count(*) AS count
+       min(make) AS make, min(model) AS model, count(*) AS count
 FROM asset_metadata
 WHERE (make IS NOT NULL OR model IS NOT NULL) AND asset_id NOT IN (SELECT id FROM unshown_asset)
 GROUP BY camera
@@ -155,10 +156,18 @@ summaryOf:
 SELECT count(*) AS items,
        CAST(coalesce(sum(t.size), 0) AS INTEGER) AS bytes,
        CAST(coalesce(sum(t.favorite), 0) AS INTEGER) AS favorites,
+       CAST(coalesce(sum(t.archived), 0) AS INTEGER) AS archived,
        CAST(coalesce(sum(t.source_id IN (SELECT id FROM folder WHERE on_phone)), 0) AS INTEGER) AS on_phone
 FROM timeline_asset t
 WHERE t.id IN ?;
 
+-- Each year with the item that stands for it: the row max() picked, whose tile can show first, then a
+-- favorite, a photo over a video, and the newest.
 years:
-SELECT DISTINCT CAST(strftime('%Y', local_date_time / 1000, 'unixepoch') AS INTEGER) AS year
-FROM timeline_asset WHERE hidden = 0 AND archived = 0 ORDER BY year DESC;
+SELECT CAST(strftime('%Y', local_date_time / 1000, 'unixepoch') AS INTEGER) AS year, id,
+       max((thumb_tier IS NOT NULL OR source_id IN (SELECT id FROM folder WHERE on_phone)) * 800000000000000
+           + favorite * 400000000000000 + (kind = 'image') * 200000000000000 + local_date_time) AS rank
+FROM browse_item
+WHERE hidden = 0 AND archived = 0 AND in_hidden_folder = 0
+GROUP BY year
+ORDER BY year DESC;

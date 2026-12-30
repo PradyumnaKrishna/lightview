@@ -3,11 +3,13 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../domain/models/media_item.dart';
 import '../domain/models/photo_search.dart';
 import '../domain/models/scope.dart';
 import '../domain/models/search_query.dart';
 import '../domain/models/smart_features.dart';
 import 'engine_providers.dart';
+import 'folders_providers.dart';
 import 'people_providers.dart';
 import 'smart_features_providers.dart';
 
@@ -28,7 +30,7 @@ final photoSearchReadyProvider = Provider.autoDispose<bool>(
 /// The kinds the library has something of: people, places and cameras come and go, and a kind still being read counts
 /// as there, as it mostly is.
 final searchKindsProvider = Provider.autoDispose<List<SearchKind>>((ref) {
-  bool any(FutureProvider<List<PickCount>> facets) => ref.watch(facets.select((f) => f.value?.isNotEmpty ?? true));
+  bool any(FutureProvider<List<Object?>> facets) => ref.watch(facets.select((f) => f.value?.isNotEmpty ?? true));
   final has = {
     SearchKind.person: ref.watch(peopleOnProvider) == true && ref.watch(visiblePeopleProvider)?.isNotEmpty == true,
     SearchKind.place: any(placesProvider),
@@ -37,6 +39,46 @@ final searchKindsProvider = Provider.autoDispose<List<SearchKind>>((ref) {
   return [
     for (final kind in SearchKind.values)
       if (has[kind] ?? true) kind,
+  ];
+});
+
+/// The collections a search can look in, those the library has: the archive is for Drive's photos, the trash for the
+/// phone's.
+final searchCollectionsProvider = Provider.autoDispose<List<SearchCollection>>((ref) {
+  final (:archive, :trash) = ref.watch(removalsProvider);
+  return [SearchCollection.favorites, if (archive) SearchCollection.archive, if (trash) SearchCollection.trash];
+});
+
+/// The newest years with photos, each with the photo that stands for it: the ones the Date picker shows. A range reaches
+/// the others.
+final recentYearsProvider = FutureProvider.autoDispose<List<({int year, MediaItem? cover})>>((ref) async {
+  final years = (await ref.watch(yearsProvider.future)).take(5).toList();
+  final items = await ref.watch(libraryClientProvider).itemsOf([for (final y in years) y.itemId]);
+  final byId = {for (final i in items) i.id: i};
+  return [for (final (:year, :itemId) in years) (year: year, cover: byId[itemId])];
+});
+
+/// A maker's cameras, the most used first; [name] is null for those whose photos name no maker. [names] are the values
+/// that find a camera: more than one when its photos write its maker in two ways.
+typedef CameraMaker = ({String? name, List<({String model, List<String> names})> cameras});
+
+/// The makers of the library's cameras, the most used first, and last the cameras that name none.
+final cameraMakersProvider = FutureProvider.autoDispose<List<CameraMaker>>((ref) async {
+  final photos = <String?, int>{};
+  final models = <String?, Map<String, List<String>>>{};
+  for (final c in await ref.watch(camerasProvider.future)) {
+    photos[c.maker] = (photos[c.maker] ?? 0) + c.count;
+    models.putIfAbsent(c.maker, () => {}).putIfAbsent(c.model, () => []).add(c.name);
+  }
+  final makers = [...models.keys]..sort((a, b) => a == null ? 1 : (b == null ? -1 : photos[b]!.compareTo(photos[a]!)));
+  return [
+    for (final maker in makers)
+      (
+        name: maker,
+        cameras: [
+          for (final MapEntry(key: model, value: names) in models[maker]!.entries) (model: model, names: names),
+        ],
+      ),
   ];
 });
 
@@ -129,9 +171,9 @@ class SearchState {
     SearchStart() || SearchByDate() => null,
   };
 
-  /// The chips to show: each value set by hand, but the people chosen by hand, who share one chip;
-  /// then what the shown answer read from words the field still holds, less the readings taken back
-  /// since and those of a kind now set by hand, which the words no longer set; people add up.
+  /// The chips to show: each value set by hand, but the people, the collections and the cameras, which share one chip
+  /// each; then what the shown answer read from words the field still holds, less the readings taken back since and
+  /// those of a kind now set by hand, which the words no longer set; people add up.
   late final List<SearchChip> chips = _chips();
 
   List<SearchChip> _chips() {
@@ -146,7 +188,7 @@ class SearchState {
     };
     return [
       for (final c in draft.chosen)
-        if (c.kind == SearchKind.person && c.mode != SearchMode.none)
+        if (_shared.contains(c.kind) && c.mode != SearchMode.none)
           ChosenChip(c)
         else
           for (final p in c.picks) ChosenChip(PickedClause([p], c.mode)),
@@ -175,6 +217,8 @@ class SearchState {
     _ => Clause.handMode(kind),
   };
 }
+
+const _shared = {SearchKind.person, SearchKind.collection, SearchKind.camera};
 
 bool _undecided(SearchChip c) => c is TypedChip && c.undecided;
 
@@ -399,10 +443,17 @@ class SearchController extends Notifier<SearchState> {
       ),
       view: answer.cantLoad
           ? SearchCantLoad(draft.text)
-          : SearchRanked(ref.read(rankedListProvider.notifier).keep(ref, answer.ids, sections: answer.sections), (
-              text: draft.text,
-              answer: answer,
-            )),
+          : SearchRanked(
+              ref
+                  .read(rankedListProvider.notifier)
+                  .keep(
+                    ref,
+                    answer.ids,
+                    sections: answer.sections,
+                    within: collectionsOf([for (final c in draft.chosen) c.clause]),
+                  ),
+              (text: draft.text, answer: answer),
+            ),
       searching: false,
     );
   }

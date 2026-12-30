@@ -204,12 +204,13 @@ class Search internal constructor(
     /** Places to pick, most photos first, counted and labelled as their search chips are. */
     suspend fun places(): List<PlaceCount> = withContext(io) { index.places() }
 
-    suspend fun years(): List<Int> =
+    /** Every year with photos, the newest first. */
+    suspend fun years(): List<YearCover> =
         withContext(io) {
             catalog.browseQueries
                 .years()
                 .executeAsList()
-                .mapNotNull { it?.toInt() }
+                .mapNotNull { row -> row.year?.let { YearCover(it.toInt(), row.id) } }
         }
 
     suspend fun cameras(): List<CameraCount> =
@@ -217,7 +218,7 @@ class Search internal constructor(
             catalog.browseQueries
                 .cameras()
                 .executeAsList()
-                .map { CameraCount(it.camera, it.count) }
+                .map { CameraCount(it.camera, it.count, makerOf(it.make), modelOf(it.make, it.model) ?: it.camera) }
         }
 
     /**

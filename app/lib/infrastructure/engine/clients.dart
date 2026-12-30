@@ -54,7 +54,7 @@ abstract interface class LibraryClient {
   Future<SelectionSummary?> summary(Set<String> ids);
 
   /// In [ids]' order, leaving out items hidden or gone since.
-  Future<List<MediaItem>> itemsOf(List<String> ids);
+  Future<List<MediaItem>> itemsOf(List<String> ids, {Set<SearchCollection> within = const {}});
 }
 
 abstract interface class SearchClient {
@@ -76,9 +76,10 @@ abstract interface class SearchClient {
   /// At most 200.
   Future<List<PickCount>> places();
 
-  Future<List<PickCount>> cameras();
+  Future<List<CameraCount>> cameras();
 
-  Future<List<int>> years();
+  /// Every year with photos, the newest first, each with the item that stands for it.
+  Future<List<({int year, String itemId})>> years();
 
   /// The days of the photos [chosen] holds, by date.
   Future<List<LibraryDay>> days(List<Clause> chosen);

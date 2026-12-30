@@ -5,11 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/models/scope.dart';
 import '../../providers/engine_providers.dart';
 import '../../ui/components/page_note.dart';
+import '../../ui/components/photo_card.dart';
 import '../../ui/palette.dart';
 import '../../ui/tokens.dart';
 import '../timeline/item_tile.dart';
 import '../timeline/timeline_thumbnails.dart';
-import 'folder_tile.dart';
 
 class OwnPhotosSection extends ConsumerStatefulWidget {
   const OwnPhotosSection({super.key, required this.scope, required this.hidden, required this.columns});
@@ -87,8 +87,8 @@ class _OwnPhotosSectionState extends ConsumerState<OwnPhotosSection> {
     const own = Radius.circular(Radii.xs);
     final full = count >= widget.columns;
     return BorderRadius.only(
-      topLeft: full && number == 0 ? FolderTile.corner : own,
-      topRight: full && number == widget.columns - 1 ? FolderTile.corner : own,
+      topLeft: full && number == 0 ? PhotoCard.corner : own,
+      topRight: full && number == widget.columns - 1 ? PhotoCard.corner : own,
       bottomLeft: own,
       bottomRight: own,
     );

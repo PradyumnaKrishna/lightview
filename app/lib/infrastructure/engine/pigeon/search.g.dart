@@ -90,8 +90,8 @@ int _deepHash(Object? value) {
 
 enum MediaTypeMessage { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
 
-/// In the engine's order: the host maps a mark by its position.
-enum OwnerMarkMessage { favorite }
+/// In the engine's order: the host maps a collection by its position.
+enum PhotoCollectionMessage { favorites, archive, trash }
 
 /// [all]: every value holds (people together); [any]: one of them; [none]: none of them.
 enum ModeMessage { all, any, none }
@@ -403,35 +403,34 @@ class TypeFilterMessage extends FilterMessage {
   }
 }
 
-/// Photos the owner marked so.
-class MarkFilterMessage extends FilterMessage {
-  MarkFilterMessage({required this.mark});
+class CollectionFilterMessage extends FilterMessage {
+  CollectionFilterMessage({required this.collection});
 
-  OwnerMarkMessage mark;
+  PhotoCollectionMessage collection;
 
   List<Object?> _toList() {
-    return <Object?>[mark];
+    return <Object?>[collection];
   }
 
   Object encode() {
     return _toList();
   }
 
-  static MarkFilterMessage decode(Object result) {
+  static CollectionFilterMessage decode(Object result) {
     result as List<Object?>;
-    return MarkFilterMessage(mark: result[0]! as OwnerMarkMessage);
+    return CollectionFilterMessage(collection: result[0]! as PhotoCollectionMessage);
   }
 
   @override
   // ignore: avoid_equals_and_hash_code_on_mutable_classes
   bool operator ==(Object other) {
-    if (other is! MarkFilterMessage || other.runtimeType != runtimeType) {
+    if (other is! CollectionFilterMessage || other.runtimeType != runtimeType) {
       return false;
     }
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(mark, other.mark);
+    return _deepEquals(collection, other.collection);
   }
 
   @override
@@ -440,7 +439,7 @@ class MarkFilterMessage extends FilterMessage {
 
   @override
   String toString() {
-    return 'MarkFilterMessage(mark: $mark)';
+    return 'CollectionFilterMessage(collection: $collection)';
   }
 }
 
@@ -488,7 +487,7 @@ class ClauseMessage {
 }
 
 /// A value with the name it is shown by, a person's full name, qualified when two share a name
-/// ("Paris · Texas"); null for dates, types and marks, which the app words itself, and a person
+/// ("Paris · Texas"); null for dates, types and collections, which the app words itself, and a person
 /// without a name.
 class PickMessage {
   PickMessage({required this.value, this.label});
@@ -889,15 +888,63 @@ class PlaceCountMessage {
   }
 }
 
+/// A year with photos, and the item that stands for it.
+class YearMessage {
+  YearMessage({required this.year, required this.itemId});
+
+  int year;
+
+  String itemId;
+
+  List<Object?> _toList() {
+    return <Object?>[year, itemId];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static YearMessage decode(Object result) {
+    result as List<Object?>;
+    return YearMessage(year: result[0]! as int, itemId: result[1]! as String);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! YearMessage || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(year, other.year) && _deepEquals(itemId, other.itemId);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'YearMessage(year: $year, itemId: $itemId)';
+  }
+}
+
+/// [name] finds it; [maker] and [model] say it, [maker] null when its photos name none.
 class CameraCountMessage {
-  CameraCountMessage({required this.name, required this.count});
+  CameraCountMessage({required this.name, required this.count, this.maker, required this.model});
 
   String name;
 
   int count;
 
+  String? maker;
+
+  String model;
+
   List<Object?> _toList() {
-    return <Object?>[name, count];
+    return <Object?>[name, count, maker, model];
   }
 
   Object encode() {
@@ -906,7 +953,12 @@ class CameraCountMessage {
 
   static CameraCountMessage decode(Object result) {
     result as List<Object?>;
-    return CameraCountMessage(name: result[0]! as String, count: result[1]! as int);
+    return CameraCountMessage(
+      name: result[0]! as String,
+      count: result[1]! as int,
+      maker: result[2] as String?,
+      model: result[3]! as String,
+    );
   }
 
   @override
@@ -918,7 +970,10 @@ class CameraCountMessage {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(name, other.name) && _deepEquals(count, other.count);
+    return _deepEquals(name, other.name) &&
+        _deepEquals(count, other.count) &&
+        _deepEquals(maker, other.maker) &&
+        _deepEquals(model, other.model);
   }
 
   @override
@@ -927,7 +982,7 @@ class CameraCountMessage {
 
   @override
   String toString() {
-    return 'CameraCountMessage(name: $name, count: $count)';
+    return 'CameraCountMessage(name: $name, count: $count, maker: $maker, model: $model)';
   }
 }
 
@@ -988,7 +1043,7 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is MediaTypeMessage) {
       buffer.putUint8(129);
       writeValue(buffer, value.index);
-    } else if (value is OwnerMarkMessage) {
+    } else if (value is PhotoCollectionMessage) {
       buffer.putUint8(130);
       writeValue(buffer, value.index);
     } else if (value is ModeMessage) {
@@ -1027,7 +1082,7 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is TypeFilterMessage) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is MarkFilterMessage) {
+    } else if (value is CollectionFilterMessage) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
     } else if (value is ClauseMessage) {
@@ -1054,11 +1109,14 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlaceCountMessage) {
       buffer.putUint8(151);
       writeValue(buffer, value.encode());
-    } else if (value is CameraCountMessage) {
+    } else if (value is YearMessage) {
       buffer.putUint8(152);
       writeValue(buffer, value.encode());
-    } else if (value is SearchDayMessage) {
+    } else if (value is CameraCountMessage) {
       buffer.putUint8(153);
+      writeValue(buffer, value.encode());
+    } else if (value is SearchDayMessage) {
+      buffer.putUint8(154);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1073,7 +1131,7 @@ class _PigeonCodec extends StandardMessageCodec {
         return value == null ? null : MediaTypeMessage.values[value];
       case 130:
         final value = readValue(buffer) as int?;
-        return value == null ? null : OwnerMarkMessage.values[value];
+        return value == null ? null : PhotoCollectionMessage.values[value];
       case 131:
         final value = readValue(buffer) as int?;
         return value == null ? null : ModeMessage.values[value];
@@ -1104,7 +1162,7 @@ class _PigeonCodec extends StandardMessageCodec {
       case 142:
         return TypeFilterMessage.decode(readValue(buffer)!);
       case 143:
-        return MarkFilterMessage.decode(readValue(buffer)!);
+        return CollectionFilterMessage.decode(readValue(buffer)!);
       case 144:
         return ClauseMessage.decode(readValue(buffer)!);
       case 145:
@@ -1122,8 +1180,10 @@ class _PigeonCodec extends StandardMessageCodec {
       case 151:
         return PlaceCountMessage.decode(readValue(buffer)!);
       case 152:
-        return CameraCountMessage.decode(readValue(buffer)!);
+        return YearMessage.decode(readValue(buffer)!);
       case 153:
+        return CameraCountMessage.decode(readValue(buffer)!);
+      case 154:
         return SearchDayMessage.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1249,7 +1309,8 @@ class SearchApi {
     return (pigeonVar_replyValue! as List<Object?>).cast<CameraCountMessage>();
   }
 
-  Future<List<int>> years() async {
+  /// Every year with photos, the newest first.
+  Future<List<YearMessage>> years() async {
     final pigeonVar_channelName = 'dev.flutter.pigeon.light_view.SearchApi.years$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
@@ -1264,7 +1325,7 @@ class SearchApi {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return (pigeonVar_replyValue! as List<Object?>).cast<int>();
+    return (pigeonVar_replyValue! as List<Object?>).cast<YearMessage>();
   }
 
   /// The days of the photos [clauses] hold, by date.

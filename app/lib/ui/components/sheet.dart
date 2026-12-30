@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import 'package:flutter/material.dart';
 
-import '../palette.dart';
 import '../tokens.dart';
 
-Future<T?> showSheet<T>(BuildContext context, {String? title, required WidgetBuilder builder}) =>
+/// With [tall], as high as its content needs, up to the whole screen; else about half of it at most.
+Future<T?> showSheet<T>(BuildContext context, {String? title, bool tall = false, required WidgetBuilder builder}) =>
     showModalBottomSheet<T>(
       context: context,
+      isScrollControlled: tall,
       showDragHandle: true,
       useSafeArea: true,
-      backgroundColor: context.palette.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(Radii.l))),
       builder: (context) => Padding(
         padding: const EdgeInsets.only(bottom: Space.l),

@@ -3,7 +3,9 @@ package `in`.onpy.lightview.engine.browse.timeline
 import app.cash.sqldelight.coroutines.asFlow
 import `in`.onpy.lightview.engine.browse.search.Clause
 import `in`.onpy.lightview.engine.browse.search.Filter
+import `in`.onpy.lightview.engine.browse.search.PhotoCollection
 import `in`.onpy.lightview.engine.browse.search.SearchIndex
+import `in`.onpy.lightview.engine.browse.search.collections
 import `in`.onpy.lightview.engine.catalog.db.Browse_item
 import `in`.onpy.lightview.engine.catalog.db.CatalogDatabase
 import `in`.onpy.lightview.engine.catalog.db.Days
@@ -43,6 +45,7 @@ class Timeline internal constructor(
     private val files: PreviewFiles,
     private val moves: PersonMoves = PersonMoves(),
     private val searchIndex: SearchIndex = SearchIndex(db, moves),
+    private val trash: TrashContents? = null,
     private val io: CoroutineContext = Dispatchers.IO,
 ) {
     private val written =
@@ -139,7 +142,7 @@ class Timeline internal constructor(
                 is ItemQuery.Search -> {
                     if (!until.isAfter(from)) return@withContext emptyList()
                     val window = Clause(Filter.Days(from, until.minusDays(1)))
-                    shownItems(db, files, searchIndex.shown(query.chosen + window).map { it.id })
+                    itemsNow(searchIndex.shown(query.chosen + window).map { it.id }, query.chosen.collections())
                 }
 
                 is ItemQuery.Scope -> {
@@ -162,11 +165,16 @@ class Timeline internal constructor(
     suspend fun summary(ids: Collection<String>): SelectionSummary =
         withContext(io) {
             ids.chunked(IN_CHUNK).map { db.browseQueries.summaryOf(it).executeAsOne() }.let { parts ->
+                val present = parts.sumOf { it.items }
+                val trashed =
+                    if (present < ids.size) trash?.ids().orEmpty().let { gone -> ids.count { it in gone } } else 0
                 SelectionSummary(
-                    items = parts.sumOf { it.items },
+                    items = present + trashed,
                     bytes = parts.sumOf { it.bytes ?: 0L },
                     favorites = parts.sumOf { it.favorites ?: 0L },
                     onPhone = parts.sumOf { it.on_phone ?: 0L },
+                    archived = parts.sumOf { it.archived ?: 0L },
+                    trashed = trashed.toLong(),
                 )
             }
         }
@@ -175,7 +183,8 @@ class Timeline internal constructor(
         withContext(io) {
             when (query) {
                 is ItemQuery.Search -> {
-                    shownItems(db, files, searchIndex.browse(query.chosen).drop(offset.toInt()).take(limit.toInt()))
+                    val page = searchIndex.browse(query.chosen).drop(offset.toInt()).take(limit.toInt())
+                    itemsNow(page, query.chosen.collections())
                 }
 
                 is ItemQuery.Scope -> {
@@ -204,8 +213,28 @@ class Timeline internal constructor(
             }
         }
 
-    /** In [ids]' order, leaving out items hidden, archived or gone since. */
-    suspend fun itemsOf(ids: List<String>): List<TimelineItem> = withContext(io) { shownItems(db, files, ids) }
+    /**
+     * In [ids]' order, leaving out items hidden or gone since, and those archived or in the trash unless [within], what
+     * the search that found them looked in, names where they are.
+     */
+    suspend fun itemsOf(ids: List<String>, within: Set<PhotoCollection> = emptySet()): List<TimelineItem> =
+        withContext(io) { itemsNow(ids, within) }
+
+    private fun itemsNow(ids: List<String>, within: Set<PhotoCollection>): List<TimelineItem> {
+        val found =
+            ids
+                .chunked(IN_CHUNK)
+                .flatMap { db.browseQueries.shownWithIds(it, PhotoCollection.Archive in within).executeAsList() }
+                .toItems(db, files)
+                .associateBy { it.id }
+        val trashed =
+            if (PhotoCollection.Trash in within && found.size < ids.size) {
+                trash?.items().orEmpty().associateBy { it.id }
+            } else {
+                emptyMap()
+            }
+        return ids.mapNotNull { found[it] ?: trashed[it] }
+    }
 
     private companion object {
         /** A new photo is several writes, its row and then its details, which the grids read once. */
@@ -232,15 +261,6 @@ private fun <T> scoped(query: ItemQuery.Scope, moves: PersonMoves, read: (ScopeA
 
 private const val PAGE = 256L
 
-private fun shownItems(db: CatalogDatabase, files: PreviewFiles, ids: List<String>): List<TimelineItem> {
-    val found =
-        ids
-            .chunked(IN_CHUNK)
-            .flatMap { db.browseQueries.shownWithIds(it).executeAsList() }
-            .associateBy { it.id }
-    return ids.mapNotNull { found[it] }.toItems(db, files)
-}
-
 private fun List<Browse_item>.toItems(db: CatalogDatabase, files: PreviewFiles): List<TimelineItem> {
     val phone =
         db.librarySourceQueries
@@ -266,6 +286,7 @@ private fun Browse_item.toItem(onPhone: Boolean, files: PreviewFiles) =
         isFavorite = favorite,
         markable = fingerprint != null,
         onPhone = onPhone,
+        isArchived = archived,
     )
 
 internal fun wallClock(millis: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneOffset.UTC)
@@ -279,6 +300,9 @@ data class SelectionSummary(
     val favorites: Long,
     /** The phone's own: they go to the Trash, where the others are archived. */
     val onPhone: Long = 0,
+    val archived: Long = 0,
+    /** In Android's trash: they can only be restored or deleted, and count in [items] alone. */
+    val trashed: Long = 0,
 )
 
 internal fun turned(orientation: Long?): Boolean = (orientation ?: 1) in 5..8
@@ -299,6 +323,7 @@ data class TimelineItem(
     val markable: Boolean,
     /** Read where it is on the phone: its tile and pixels come from Android, not from files of ours. */
     val onPhone: Boolean = false,
+    val isArchived: Boolean = false,
     /** In Android's trash until then, when Android deletes it. */
     val trashedUntil: Instant? = null,
 ) {

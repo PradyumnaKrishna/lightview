@@ -53,6 +53,7 @@ class ItemTile extends ConsumerWidget {
       final until? => daysLeft(until),
       null => null,
     };
+    final archived = item.isArchived && scope is! ArchivedScope;
     final tile = QueuedThumbnail(
       queue: thumbnails,
       order: number,
@@ -66,7 +67,11 @@ class ItemTile extends ConsumerWidget {
         image: image,
         waiting: waiting,
         badges: badges,
-        label: days == null ? label : l10n.trashTileLabel(label, days),
+        label: days != null
+            ? l10n.trashTileLabel(label, days)
+            : archived
+            ? l10n.archiveTileLabel(label)
+            : label,
         video: video,
         note: scope is TrashScope && days != null ? l10n.trashDaysLeft(days) : null,
         // A length not read yet (0) shows nothing rather than "0:00".
@@ -74,8 +79,12 @@ class ItemTile extends ConsumerWidget {
           final d? when d > Duration.zero => formatDuration(d),
           _ => null,
         },
-        // A Live Photo's video is its own item, so only the still is badged.
-        badge: item.isMotionPhoto
+        // Where a search found it comes first. A Live Photo's video is its own item, so only the still is badged.
+        badge: days != null && scope is! TrashScope
+            ? Icons.delete_outline_rounded
+            : archived
+            ? Icons.archive_outlined
+            : item.isMotionPhoto
             ? Icons.motion_photos_on_outlined
             : item.isLivePhoto && !video
             ? Icons.motion_photos_auto_outlined

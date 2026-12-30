@@ -57,6 +57,7 @@ class ItemMessage {
     required this.isMotionPhoto,
     required this.isLivePhoto,
     required this.onPhone,
+    required this.archived,
   });
 
   String id;
@@ -75,6 +76,7 @@ class ItemMessage {
 
   /// Read where it is on the phone: its tile is Android's own thumbnail ([LibraryApi.phoneThumbnail]).
   bool onPhone;
+  bool archived;
 
   /// In Android's trash until then, when Android deletes it.
   int? trashedUntil;
@@ -89,6 +91,8 @@ class SummaryMessage {
     required this.bytes,
     required this.favorites,
     required this.onPhone,
+    required this.archived,
+    required this.trashed,
   });
 
   int count;
@@ -97,6 +101,10 @@ class SummaryMessage {
 
   /// The phone's own: they go to the Trash, where the others are archived.
   int onPhone;
+  int archived;
+
+  /// In Android's trash: they can only be restored or deleted.
+  int trashed;
 }
 
 @HostApi()
@@ -131,7 +139,7 @@ abstract class LibraryApi {
   @async
   SummaryMessage summary(List<String> ids);
 
-  /// In [ids]' order, leaving out items hidden or gone since.
+  /// In [ids]' order, leaving out items hidden or gone since, and unless asked for those [archived] or [trashed].
   @async
-  List<ItemMessage> itemsOf(List<String> ids);
+  List<ItemMessage> itemsOf(List<String> ids, bool archived, bool trashed);
 }

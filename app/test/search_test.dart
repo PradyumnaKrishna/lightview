@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/material.dart' hide SearchController;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:light_view/domain/models/mark.dart';
 import 'package:light_view/domain/models/photo_search.dart';
+import 'package:light_view/domain/models/scope.dart';
 import 'package:light_view/domain/models/search_query.dart';
 import 'package:light_view/domain/models/smart_features.dart';
+import 'package:light_view/domain/models/trash_move.dart';
+import 'package:light_view/domain/models/viewer_item.dart';
 import 'package:light_view/infrastructure/engine/fake_engine.dart';
 import 'package:light_view/infrastructure/engine/fake_smart_features.dart';
+import 'package:light_view/l10n/l10n.dart';
 import 'package:light_view/presentation/search/filter_bar.dart';
+import 'package:light_view/presentation/search/search_chip.dart';
+import 'package:light_view/presentation/search/search_filters.dart';
 import 'package:light_view/presentation/search/search_page.dart';
 import 'package:light_view/presentation/smart_features/smart_feature_page.dart';
 import 'package:light_view/presentation/timeline/item_tile.dart';
@@ -213,7 +222,7 @@ void main() {
     tester.view.physicalSize = const Size(412, 915) * tester.view.devicePixelRatio;
     addTearDown(tester.view.reset);
     await openSearch(tester);
-    expect(await buttons(), ['Date', 'Place', 'Favorites']);
+    expect(await buttons(), ['Date', 'Place', 'Collection']);
     expect(await others(), ['Camera', 'Type']);
 
     await pumpApp(
@@ -228,7 +237,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Search'));
     await tester.pumpAndSettle();
-    expect(await buttons(), ['Date', 'Favorites', 'Type']);
+    expect(await buttons(), ['Date', 'Collection', 'Type']);
     expect(find.text('Filter'), findsNothing, reason: 'nothing is left to add');
   });
 
@@ -350,6 +359,7 @@ void main() {
     await tester.tap(find.text('Camera'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(ListRow).first);
+    await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
     expect(chip('Panaji'), findsNothing, reason: 'when a filter is chosen next');
   });
@@ -543,23 +553,245 @@ void main() {
     expect(find.text('Screenshots'), findsOneWidget);
   });
 
-  testWidgets('Favorites holds the photos to favorites', (tester) async {
-    await openSearch(tester);
-    await tester.tap(find.text('Favorites').first);
+  testWidgets('cameras are chosen by maker, those that name none last, and a choice stays while others are looked at', (
+    tester,
+  ) async {
+    final engine = FakeEngine(itemCount: 2000);
+    engine.search.makers.remove('Canon EOS R6');
+    await openSearch(tester, engine);
+    await tester.tap(find.text('Filter'));
     await tester.pumpAndSettle();
-    final sheet = find.byType(BottomSheet);
-    await tester.tap(find.descendant(of: sheet, matching: find.text('Favorites')));
-    await tester.tap(find.text('Apply'));
+    await tester.tap(find.text('Camera'));
     await tester.pumpAndSettle();
+    Future<void> tap(String text) async {
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
 
-    expect(chip('Favorites'), findsOneWidget);
-    expect(lit(tester, SearchKind.mark), [const MarkFilter(SearchMark.favorite)]);
+    await tap('Google');
+    await tap('All');
+    expect(
+      tester.getTopLeft(find.text('Other')).dy,
+      greaterThan(
+        [
+          for (final m in ['Google', 'Samsung', 'Apple']) tester.getTopLeft(find.text(m)).dy,
+        ].reduce(max),
+      ),
+    );
+    await tap('Other');
+    expect(find.text('Pixel 7'), findsNothing);
+    await tap('EOS R6');
+    await tap('Apply');
+
+    expect(lit(tester, SearchKind.camera).toSet(), {
+      const CameraFilter('Google Pixel 7'),
+      const CameraFilter('Google Pixel 9a'),
+      const CameraFilter('Canon EOS R6'),
+    });
+    expect(find.byType(ChipView), findsOneWidget);
   });
 
-  testWidgets('typed words leaving favorites out stay through the Favorites picker', (tester) async {
+  testWidgets('with many cameras both sides scroll, and the sheet stays', (tester) async {
+    final makers = [
+      for (var m = 0; m < 20; m++)
+        (
+          name: 'Maker $m',
+          cameras: [
+            for (var c = 0; c < 20; c++) (model: 'Model $m-$c', names: ['Maker $m Model $m-$c']),
+          ],
+        ),
+    ];
+    await pumpApp(
+      tester,
+      FakeEngine(itemCount: 200),
+      overrides: [cameraMakersProvider.overrideWith((ref) async => makers)],
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Filter'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Camera'));
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.text('Model 0-1'), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.text('Model 0-1').hitTestable(), findsNothing);
+    expect(find.text('Maker 0').hitTestable(), findsOneWidget, reason: 'the makers did not move');
+    await tester.drag(find.text('Maker 1'), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.text('Maker 0').hitTestable(), findsNothing);
+    await tester.drag(find.byType(ListRow).hitTestable().first, const Offset(0, 900));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(BottomSheet), findsOneWidget, reason: 'dragging a list down never closes the sheet');
+    expect(find.text('Apply').hitTestable(), findsOneWidget);
+  });
+
+  group('a range', () {
+    final thisYear = DateTime.now().year;
+
+    Future<void> tap(WidgetTester tester, String text) async {
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    Future<int> openRange(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 915) * tester.view.devicePixelRatio;
+      addTearDown(tester.view.reset);
+      final engine = FakeEngine(itemCount: 6000);
+      final oldest = (await engine.search.years()).last.year;
+      await openSearch(tester, engine);
+      await tap(tester, 'Date');
+      await tap(tester, 'Pick a range');
+      return oldest;
+    }
+
+    testWidgets('of months reaches any year from its name, and starts again on a third', (tester) async {
+      final oldest = await openRange(tester);
+      await tap(tester, '$thisYear');
+      await tap(tester, '$oldest');
+      await tap(tester, 'May');
+      expect(find.text('Same month'), findsOneWidget);
+      await tap(tester, 'Aug');
+      expect(find.text('May $oldest'), findsOneWidget);
+      expect(find.text('Aug $oldest'), findsOneWidget);
+      await tap(tester, 'Mar');
+      await tap(tester, 'Feb');
+      await tap(tester, 'Apply');
+
+      expect(lit(tester, SearchKind.dates), [DaysFilter(DateTime.utc(oldest, 2), DateTime.utc(oldest, 3, 31))]);
+      expect(chip('Feb – Mar $oldest'), findsOneWidget);
+    });
+
+    testWidgets('runs from one year into the next, by its arrows or a swipe', (tester) async {
+      await openRange(tester);
+      expect(tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.chevron_right)).onPressed, isNull);
+      await tester.tap(find.byTooltip('Earlier'));
+      await tester.pumpAndSettle();
+      await tester.fling(find.text('Jun'), const Offset(300, 0), 1000);
+      await tester.pumpAndSettle();
+      await tap(tester, 'Nov');
+      await tester.fling(find.text('Jun'), const Offset(-300, 0), 1000);
+      await tester.pumpAndSettle();
+      await tap(tester, 'Feb');
+      await tap(tester, 'Apply');
+
+      expect(chip('Nov ${thisYear - 2} – Feb ${thisYear - 1}'), findsOneWidget);
+    });
+
+    testWidgets('is exact to the day from either end, and never turns round', (tester) async {
+      final oldest = await openRange(tester);
+      await tap(tester, '$thisYear');
+      await tap(tester, '$oldest');
+      await tap(tester, 'Mar');
+      await tap(tester, 'Jun');
+      await tap(tester, 'From');
+      expect(find.text('March $oldest'), findsOneWidget, reason: 'the days of the month it starts in');
+      await tap(tester, '12');
+      expect(find.text('30 Jun $oldest'), findsOneWidget, reason: 'the other end stays');
+      await tap(tester, 'To');
+      await tap(tester, '4');
+      await tester.tap(find.byTooltip('Earlier'));
+      await tester.pumpAndSettle();
+      await tap(tester, 'Whole month');
+      expect(find.text('31 May $oldest'), findsOneWidget);
+      await tap(tester, 'From');
+      for (var month = 3; month < 6; month++) {
+        await tester.tap(find.byTooltip('Later'));
+        await tester.pumpAndSettle();
+      }
+      await tap(tester, '9');
+      await tap(tester, 'Apply');
+
+      expect(lit(tester, SearchKind.dates), [DaysFilter(DateTime.utc(oldest, 6, 9), DateTime.utc(oldest, 6, 9))]);
+    });
+  });
+
+  /// Searches the archive and the trash, with one photo there, whose ID it gives.
+  Future<String> searchPutAway(WidgetTester tester, FakeEngine engine) async {
+    engine.putOnPhone(5);
+    await engine.addPhone();
+    final onPhone = (await engine.itemsBetween(
+      timelineScope,
+      DateTime.utc(2000),
+      DateTime.utc(2100),
+    )).firstWhere((i) => i.onPhone).id;
+    await engine.moveToTrash({onPhone}, TrashMove.toTrash);
+    await openSearch(tester, engine);
+    await tester.tap(find.text('Collection'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Archive'));
+    await tester.tap(find.text('Trash'));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    return onPhone;
+  }
+
+  Finder tile(bool Function(String id) of) =>
+      find.byWidgetPredicate((w) => w is MediaTile && of((w.heroTag! as String).substring('item:'.length)));
+
+  testWidgets('the archive and the trash are searched only once chosen, and share a chip', (tester) async {
+    final engine = FakeEngine(itemCount: 200);
+    final onPhone = await searchPutAway(tester, engine);
+    final archived = await engine.itemsBetween(archivedScope, DateTime.utc(2000), DateTime.utc(2100));
+
+    expect(chip('Archive or Trash'), findsOneWidget);
+    expect(_ids(tester), containsAll([onPhone, archived.first.id]));
+    expect({onPhone, for (final i in archived) i.id}, containsAll(_ids(tester)));
+    expect(find.bySemanticsLabel(RegExp(r', archived$')), findsWidgets);
+  });
+
+  testWidgets('a trashed photo found with others can only be restored', (tester) async {
+    final engine = FakeEngine(itemCount: 200);
+    final onPhone = await searchPutAway(tester, engine);
+
+    await tester.longPress(tile((id) => id == onPhone).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete'), findsOneWidget);
+    await tester.tap(tile((id) => id != onPhone).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete'), findsNothing);
+    expect(find.text('Share'), findsNothing);
+    await tester.tap(find.text('Restore'));
+    await tester.pumpAndSettle();
+
+    expect(engine.inTrash, isEmpty);
+  });
+
+  testWidgets('the details close on a swipe to a photo in the trash, which has none', (tester) async {
+    final onPhone = await searchPutAway(tester, FakeEngine(itemCount: 200));
+    await tester.tap(tile((id) => id != onPhone).first);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(PageView), const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(find.byType(DetailsPanel), findsOneWidget);
+
+    await tester.fling(find.byType(PageView), const Offset(400, 0), 1500);
+    await tester.pumpAndSettle();
+    expect(find.text('Restore'), findsOneWidget, reason: 'the photo in the trash shows');
+    expect(find.byType(DetailsPanel), findsNothing);
+  });
+
+  testWidgets('an archived photo found offers Unarchive before its details are read', (tester) async {
+    final onPhone = await searchPutAway(tester, _NeverOpens(itemCount: 200));
+    await tester.tap(tile((id) => id != onPhone).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Unarchive'), findsOneWidget);
+  });
+
+  test('the last month ends on a day it has, and whole years are said as years', () {
+    expect(DaysFilter.lastMonths(1, DateTime.utc(2026, 3, 31)).from, DateTime.utc(2026, 2, 28));
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    String said(DaysFilter days) => days.look(l10n, null).name;
+    expect(said(DaysFilter(DateTime.utc(2012), DateTime.utc(2014, 12, 31))), '2012 – 2014');
+    expect(said(DaysFilter(DateTime.utc(2012), DateTime.utc(2012, 12, 31))), 'In 2012');
+  });
+
+  testWidgets('typed words leaving favorites out stay through the Collection picker', (tester) async {
     final engine = FakeEngine(itemCount: 2000);
     engine.search.readings['not favorites'] = [
-      const FakeReading('not favorites', [MarkFilter(SearchMark.favorite)], mode: SearchMode.none),
+      const FakeReading('not favorites', [CollectionFilter(SearchCollection.favorites)], mode: SearchMode.none),
     ];
     await openSearch(tester, engine);
     await submit(tester, 'not favorites');
@@ -567,7 +799,7 @@ void main() {
 
     await tester.tap(find.text('Filter'));
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text('Favorites')));
+    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text('Collection')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
@@ -698,4 +930,16 @@ int shown(WidgetTester tester) =>
         .ids
         .length;
 
+Set<String> _ids(WidgetTester tester) => {
+  for (final t in tester.widgetList<MediaTile>(find.byType(MediaTile)))
+    (t.heroTag! as String).substring('item:'.length),
+};
+
 String _idAt(WidgetTester tester, int index) => tester.widget<ItemTile>(find.byType(ItemTile).at(index)).item.id;
+
+class _NeverOpens extends FakeEngine {
+  _NeverOpens({required super.itemCount});
+
+  @override
+  Future<ViewerItem> open(String itemId, {bool fetch = true}) => Completer<ViewerItem>().future;
+}

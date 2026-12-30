@@ -173,21 +173,7 @@ class FakeEngine
   /// The newest [count] items become the phone's own.
   void putOnPhone(int count) {
     for (final f in _items.take(count)) {
-      final i = f.item;
-      f.item = MediaItem(
-        id: i.id,
-        kind: i.kind,
-        capturedAt: i.capturedAt,
-        width: i.width,
-        height: i.height,
-        duration: i.duration,
-        isFavorite: i.isFavorite,
-        isMotionPhoto: i.isMotionPhoto,
-        isLivePhoto: i.isLivePhoto,
-        isMarkable: i.isMarkable,
-        thumbnailPath: i.thumbnailPath,
-        onPhone: true,
-      );
+      f.item = f.item.copyWith(onPhone: true);
     }
     _libraryChanged();
   }
@@ -201,7 +187,7 @@ class FakeEngine
   }
 
   /// Items in the fake phone's trash; the dialog says yes unless [trashRefused].
-  final List<MediaItem> inTrash = [];
+  List<MediaItem> get inTrash => [for (final f in _trashed) f.item];
 
   final _trashed = <_Fake>[];
 
@@ -217,25 +203,32 @@ class FakeEngine
       ];
       _items.removeWhere(moving.contains);
       final until = DateTime.now().add(const Duration(days: 30));
-      inTrash.addAll(moving.map((f) => f.item.copyWith(trashedUntil: until)));
+      for (final f in moving) {
+        f.item = f.item.copyWith(trashedUntil: until);
+      }
       _trashed.addAll(moving);
       if (moving.isNotEmpty) _libraryChanged();
       return moving.length;
     }
-    final gone = inTrash.where((i) => ids.contains(i.id)).length;
-    inTrash.removeWhere((i) => ids.contains(i.id));
+    final moving = [
+      for (final f in _trashed)
+        if (ids.contains(f.item.id)) f,
+    ];
+    _trashed.removeWhere(moving.contains);
     if (move == TrashMove.restore) {
+      for (final f in moving) {
+        f.item = f.item.copyWith();
+      }
       _items
-        ..addAll(_trashed.where((f) => ids.contains(f.item.id)))
+        ..addAll(moving)
         ..sort((a, b) => b.item.capturedAt.compareTo(a.item.capturedAt));
     }
-    _trashed.removeWhere((f) => ids.contains(f.item.id));
-    if (gone > 0) _libraryChanged();
-    return gone;
+    if (moving.isNotEmpty) _libraryChanged();
+    return moving.length;
   }
 
   @override
-  Future<List<MediaItem>> trashed() async => List.unmodifiable(inTrash);
+  Future<List<MediaItem>> trashed() async => inTrash;
 
   final List<String> trashedPhotosRead = [];
 
@@ -1301,16 +1294,20 @@ class FakeEngine
     _libraryChanged();
   }
 
+  /// What a search that looks [within] may find, newest first.
+  List<_Fake> _found(Set<SearchCollection> within) => [
+    for (final f in _items)
+      if (!f.hidden && (!f.archived || within.contains(SearchCollection.archive))) f,
+    if (within.contains(SearchCollection.trash)) ..._trashed,
+  ]..sort((a, b) => b.item.capturedAt.compareTo(a.item.capturedAt));
+
   /// How many items each [itemsOf] asked for.
   final List<int> itemsRead = [];
 
   @override
-  Future<List<MediaItem>> itemsOf(List<String> ids) async {
+  Future<List<MediaItem>> itemsOf(List<String> ids, {Set<SearchCollection> within = const {}}) async {
     itemsRead.add(ids.length);
-    final shown = {
-      for (final f in _items)
-        if (!f.hidden) f.item.id: f.item,
-    };
+    final shown = {for (final f in _found(within)) f.item.id: f.item};
     return [for (final id in ids) ?shown[id]];
   }
 
@@ -1432,7 +1429,7 @@ class FakeEngine
         case Mark.favorite:
           f.item = f.item.copyWith(isFavorite: on);
         case Mark.archived:
-          f.archived = on;
+          f.item = f.item.copyWith(isArchived: on);
         case Mark.hidden:
           f.hidden = on;
       }
@@ -1481,7 +1478,7 @@ class FakeEngine
   @override
   Future<SelectionSummary?> summary(Set<String> ids) async {
     final items = [
-      for (final f in _items)
+      for (final f in _items.followedBy(_trashed))
         if (ids.contains(f.item.id)) f,
     ];
     // As the engine: the items may have gone since they were selected.
@@ -1491,6 +1488,8 @@ class FakeEngine
       bytes: items.fold(0, (sum, f) => sum + f.bytes),
       favorites: items.where((f) => f.item.isFavorite).length,
       onPhone: items.where((f) => f.item.onPhone).length,
+      archived: items.where((f) => f.archived).length,
+      trashed: items.where((f) => f.item.trashedUntil != null).length,
     );
   }
 
@@ -1513,7 +1512,7 @@ class FakeEngine
   ];
 
   static const _places = ['Bengaluru', 'Mumbai', 'Panaji', 'Pune', 'Mysuru', 'Delhi', 'Kochi', 'Jaipur', 'Shimla'];
-  static const _cameras = ['Pixel 9a', 'Galaxy Tab A9', 'iPhone 13', 'Canon EOS R6'];
+  static const _cameras = ['Google Pixel 9a', 'Samsung SM-X115', 'Apple iPhone 13', 'Canon EOS R6', 'Google Pixel 7'];
 
   static _Fake _item(DateTime day, int index, int count) {
     final key = day.year * 10000 + day.month * 100 + day.day;
@@ -1530,10 +1529,10 @@ class FakeEngine
       isFavorite: seed % 37 == 0,
       isMotionPhoto: !video && seed % 43 == 0,
       isLivePhoto: !video && seed % 47 == 0,
+      isArchived: seed % 41 == 0,
     );
     return _Fake(
       item,
-      archived: seed % 41 == 0,
       hidden: seed % 53 == 0,
       // A month's first day sits in its year folder, so a year holds photos beside its months.
       folder: day.day == 1 ? '${day.year}' : '${day.year}/${_monthNames[day.month - 1]}',
@@ -1556,7 +1555,6 @@ class FakeEngine
 class _Fake {
   _Fake(
     this.item, {
-    required this.archived,
     required this.hidden,
     required this.folder,
     required this.bytes,
@@ -1567,9 +1565,9 @@ class _Fake {
   });
 
   MediaItem item;
-  bool archived;
   bool hidden;
 
+  bool get archived => item.isArchived;
   bool get shown => !hidden && !archived;
   final String folder;
   final int bytes;
@@ -1581,19 +1579,21 @@ class _Fake {
 
 /// The engine gives items as they are now; only the fake changes one in place.
 extension on MediaItem {
-  MediaItem copyWith({bool? isFavorite, bool? isMarkable, DateTime? trashedUntil}) => MediaItem(
-    id: id,
-    kind: kind,
-    capturedAt: capturedAt,
-    width: width,
-    height: height,
-    duration: duration,
-    isFavorite: isFavorite ?? this.isFavorite,
-    isMotionPhoto: isMotionPhoto,
-    isLivePhoto: isLivePhoto,
-    isMarkable: isMarkable ?? this.isMarkable,
-    thumbnailPath: thumbnailPath,
-    onPhone: onPhone,
-    trashedUntil: trashedUntil,
-  );
+  MediaItem copyWith({bool? isFavorite, bool? isMarkable, bool? onPhone, bool? isArchived, DateTime? trashedUntil}) =>
+      MediaItem(
+        id: id,
+        kind: kind,
+        capturedAt: capturedAt,
+        width: width,
+        height: height,
+        duration: duration,
+        isFavorite: isFavorite ?? this.isFavorite,
+        isMotionPhoto: isMotionPhoto,
+        isLivePhoto: isLivePhoto,
+        isMarkable: isMarkable ?? this.isMarkable,
+        thumbnailPath: thumbnailPath,
+        onPhone: onPhone ?? this.onPhone,
+        isArchived: isArchived ?? this.isArchived,
+        trashedUntil: trashedUntil,
+      );
 }

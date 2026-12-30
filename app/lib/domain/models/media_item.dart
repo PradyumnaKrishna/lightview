@@ -18,6 +18,7 @@ class MediaItem {
     this.isMarkable = true,
     this.thumbnailPath,
     this.onPhone = false,
+    this.isArchived = false,
     this.trashedUntil,
   });
 
@@ -45,6 +46,8 @@ class MediaItem {
   /// Read where it is on the phone: its tile is Android's own thumbnail.
   final bool onPhone;
 
+  final bool isArchived;
+
   /// In Android's trash until then, when Android deletes it: it can only be restored or deleted.
   final DateTime? trashedUntil;
 
@@ -65,6 +68,7 @@ class MediaItem {
       other.isMarkable == isMarkable &&
       other.thumbnailPath == thumbnailPath &&
       other.onPhone == onPhone &&
+      other.isArchived == isArchived &&
       other.trashedUntil == trashedUntil;
 
   @override
@@ -81,6 +85,7 @@ class MediaItem {
     isMarkable,
     thumbnailPath,
     onPhone,
+    isArchived,
     trashedUntil,
   );
 }

@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import 'dart:math';
 
 /// An item matches when it is any of the chosen.
 enum SearchType { photos, videos, motionPhotos, livePhotos, raw, screenshots, panoramas }
 
 /// In the order the search screen's chips come.
-enum SearchKind { person, place, dates, camera, type, mark }
+enum SearchKind { person, place, dates, camera, type, collection }
 
-/// A mark the owner sets on photos that a search can hold photos to.
-enum SearchMark { favorite }
+/// Where a search can look. What is in the [archive] or the [trash] is found only when one is chosen.
+enum SearchCollection { favorites, archive, trash }
 
 /// [all]: every value holds (people together); [any]: one of them ("goa or kerala"); [none]: none of
 /// them ("not screenshots").
@@ -59,6 +60,12 @@ final class PlaceFilter extends SearchFilter {
 /// Wall-clock days held in UTC fields, [to] included.
 final class DaysFilter extends SearchFilter {
   DaysFilter(this.from, this.to) : assert(!to.isBefore(from) && from.isUtc && to.isUtc);
+
+  /// From the same day [months] back, or that month's last day: 31 March less a month is 28 February, not 3 March.
+  factory DaysFilter.lastMonths(int months, DateTime today) {
+    final lastDay = DateTime.utc(today.year, today.month - months + 1, 0).day;
+    return DaysFilter(DateTime.utc(today.year, today.month - months, min(today.day, lastDay)), today);
+  }
 
   final DateTime from;
   final DateTime to;
@@ -139,19 +146,19 @@ final class TypeFilter extends SearchFilter {
   int get hashCode => Object.hash(TypeFilter, type);
 }
 
-final class MarkFilter extends SearchFilter {
-  const MarkFilter(this.mark);
+final class CollectionFilter extends SearchFilter {
+  const CollectionFilter(this.collection);
 
-  final SearchMark mark;
-
-  @override
-  SearchKind get kind => SearchKind.mark;
+  final SearchCollection collection;
 
   @override
-  bool operator ==(Object other) => other is MarkFilter && other.mark == mark;
+  SearchKind get kind => SearchKind.collection;
 
   @override
-  int get hashCode => Object.hash(MarkFilter, mark);
+  bool operator ==(Object other) => other is CollectionFilter && other.collection == collection;
+
+  @override
+  int get hashCode => Object.hash(CollectionFilter, collection);
 }
 
 /// One condition on a search's photos: values of one kind, combined by [mode]. Clauses hold together.
@@ -180,8 +187,16 @@ class Clause {
   int get hashCode => Object.hash(mode, Object.hashAllUnordered(values));
 }
 
+/// Where [clauses] look besides everything shown.
+Set<SearchCollection> collectionsOf(Iterable<Clause> clauses) => {
+  for (final c in clauses)
+    if (c.mode != SearchMode.none)
+      for (final v in c.values)
+        if (v is CollectionFilter) v.collection,
+};
+
 /// A value with the name it is shown by, a person's full name, qualified when two share a name ("Paris ·
-/// Texas"); null when the app words it from the filter (dates, types, marks) or a person has no name.
+/// Texas"); null when the app words it from the filter (dates, types, collections) or a person has no name.
 typedef Pick = ({SearchFilter value, String? label});
 
 /// A clause with the name of each of its values, as a chip shows it.
@@ -196,6 +211,9 @@ final class PickedClause {
 
   Clause get clause => Clause([for (final p in picks) p.value], mode);
 }
+
+/// A camera with its photos: [name] finds it, [maker] and [model] say it, [maker] null when its photos name none.
+typedef CameraCount = ({String name, int count, String? maker, String model});
 
 /// A value a picker offers, with the photos it holds.
 typedef PickCount = ({Pick pick, int count});
